@@ -214,8 +214,8 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 self.logger.warning(f"无法使用下载器类型 '{self.downloader_type}': {e}，回退到默认配置")
 
         if not self.downloader_path:
-            from crawlo.downloader import HttpXDownloader
-            return HttpXDownloader
+            from crawlo.downloader import AioHttpDownloader
+            return AioHttpDownloader
 
         downloader_cls = load_object(self.downloader_path)
         if not issubclass(downloader_cls, DownloaderBase):

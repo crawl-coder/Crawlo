@@ -15,6 +15,11 @@ from aiohttp import (
 )
 
 try:
+    from aiohttp.connector import NEEDS_CLEANUP_CLOSED as _NEEDS_CLEANUP_CLOSED
+except ImportError:  # 旧版 aiohttp 无此常量，沿用原行为
+    _NEEDS_CLEANUP_CLOSED = True
+
+try:
     # aiohttp >= 3.14 提供顶层 encode_basic_auth（BasicAuth 已弃用）
     from aiohttp import encode_basic_auth
 except ImportError:
@@ -52,6 +57,32 @@ def _supports_happy_eyeballs() -> bool:
 
 
 _HAPPY_EYEBALLS_SUPPORTED = _supports_happy_eyeballs()
+
+
+def _connector_kwargs(verify_ssl: bool, limit: int, limit_per_host: int) -> dict:
+    """TCPConnector 参数（主 session 与重试临时 session 共用）
+
+    - ssl=False 关闭证书校验（verify_ssl 参数已被 aiohttp 弃用）；
+    - enable_cleanup_closed 只在 aiohttp 判定当前 Python 仍有 SSL 连接泄漏问题时开启，
+      新版 Python 上传入会触发 DeprecationWarning；
+    - keepalive / DNS 缓存保持 aiohttp 默认取向，连接复用开启。
+    """
+    kwargs = {
+        'limit': limit,
+        'limit_per_host': limit_per_host,  # 0=不限制单主机连接
+        'ttl_dns_cache': 300,
+        'keepalive_timeout': 15.0,
+        'force_close': False,
+        'use_dns_cache': True,
+        'family': socket.AF_UNSPEC,
+    }
+    if not verify_ssl:
+        kwargs['ssl'] = False
+    if _NEEDS_CLEANUP_CLOSED:
+        kwargs['enable_cleanup_closed'] = True
+    if _HAPPY_EYEBALLS_SUPPORTED:
+        kwargs['happy_eyeballs_delay'] = 0.25  # RFC 8305 快速连接建立
+    return kwargs
 from crawlo.http.exceptions import DownloadError  # noqa: E402
 
 
@@ -123,21 +154,7 @@ class AioHttpDownloader(DownloaderBase):
         # 2. keepalive_timeout=15: 使用 aiohttp 默认值（15秒）
         # 3. enable_cleanup_closed=True: 防止 SSL 连接泄漏（重要！）
         # 4. happy_eyeballs_delay=0.25: RFC 8305 快速连接建立（如果支持）
-        connector_kwargs = {
-            'verify_ssl': verify_ssl,
-            'limit': pool_limit,
-            'limit_per_host': pool_per_host,  # 0=不限制单主机连接
-            'ttl_dns_cache': 300,  # DNS 缓存 5 分钟
-            'keepalive_timeout': 15.0,  # 使用 aiohttp 默认值
-            'force_close': False,  # 启用连接复用
-            'use_dns_cache': True,
-            'family': socket.AF_UNSPEC,
-            'enable_cleanup_closed': True,  # 启用 SSL 连接清理（防止泄漏）
-        }
-        if _HAPPY_EYEBALLS_SUPPORTED:
-            connector_kwargs['happy_eyeballs_delay'] = 0.25  # RFC 8305 快速连接建立
-        
-        connector = TCPConnector(**connector_kwargs)
+        connector = TCPConnector(**_connector_kwargs(verify_ssl, pool_limit, pool_per_host))
 
         # 基于 DOWNLOAD_TIMEOUT 动态计算分层超时
         # 优化分配比例: connect=33%, sock_read=50%, sock_connect=33%, total=100%
@@ -296,21 +313,11 @@ class AioHttpDownloader(DownloaderBase):
         if timeout is not None:
             # 优化连接池配置，防止连接泄漏和死锁
             # 与主连接器保持一致的配置，确保行为一致
-            temp_connector_kwargs = {
-                'verify_ssl': safe_get_config(self.crawler.settings, "VERIFY_SSL", True, bool),
-                'limit': safe_get_config(self.crawler.settings, "CONNECTION_POOL_LIMIT", 100, int),
-                'limit_per_host': 0,  # 不限制单主机连接
-                'ttl_dns_cache': 300,
-                'keepalive_timeout': 15.0,  # 使用默认值
-                'force_close': False,
-                'use_dns_cache': True,
-                'family': socket.AF_UNSPEC,
-                'enable_cleanup_closed': True,  # 启用 SSL 连接清理
-            }
-            if _HAPPY_EYEBALLS_SUPPORTED:
-                temp_connector_kwargs['happy_eyeballs_delay'] = 0.25  # 快速连接建立
-            
-            connector = TCPConnector(**temp_connector_kwargs)
+            connector = TCPConnector(**_connector_kwargs(
+                safe_get_config(self.crawler.settings, "VERIFY_SSL", True, bool),
+                safe_get_config(self.crawler.settings, "CONNECTION_POOL_LIMIT", 100, int),
+                0,
+            ))
             async with ClientSession(connector=connector, timeout=timeout) as temp_session:
                 async with await self._send_request(temp_session, request) as resp:
                     return await self._process_response(request, resp)

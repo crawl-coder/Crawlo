@@ -7,6 +7,17 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **默认协议下载器由 httpx 改为 aiohttp**（`HYBRID_DEFAULT_PROTOCOL_DOWNLOADER`
+  默认值，及未配置 `DOWNLOADER` 时引擎的兜底下载器）。本地基准
+  （`scripts/throughput_bench.py`，3000 页、并发 32）默认配置从约 508 页/秒提升到
+  约 1555 页/秒；httpx 在并发升高后吞吐反而下降（连接池调度开销）。
+  **行为变化**：aiohttp 只支持 HTTP/1.1；需要 HTTP/2 或想保持原行为时设
+  `HYBRID_DEFAULT_PROTOCOL_DOWNLOADER = "httpx"`
+- aiohttp 下载器的连接器不再传入已弃用的 `verify_ssl`（改用 `ssl=False`），
+  `enable_cleanup_closed` 仅在当前 Python 需要时开启，消除 DeprecationWarning
+
 ## [1.7.4] - 2026-11-28
 
 1.7.x 的最后一个功能版本，此后 1.7.x 只发布 bug 与安全修复（`release/1.7`

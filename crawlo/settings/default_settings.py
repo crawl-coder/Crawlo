@@ -227,7 +227,7 @@ CURL_BROWSER_VERSION_MAP = {
 # ---------------------------------------------------------------------------#
 
 # 检测优先级：请求标记 > URL 模式 > 域名配置 > 文件扩展名 > 默认
-HYBRID_DEFAULT_PROTOCOL_DOWNLOADER = "httpx"            # 默认协议下载器
+HYBRID_DEFAULT_PROTOCOL_DOWNLOADER = "aiohttp"          # 默认协议下载器（1.7.5 起 aiohttp；可设 "httpx" 切回，httpx 支持 HTTP/2）
 HYBRID_DEFAULT_DYNAMIC_DOWNLOADER = "cloakbrowser"      # 默认动态下载器
 HYBRID_VERBOSE_LOGGING = False                          # 是否启用详细日志
 HYBRID_DYNAMIC_URL_PATTERNS = []                        # 需要动态加载的 URL 模式
