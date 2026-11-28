@@ -34,6 +34,17 @@ def _reset_framework():
         pass
 
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _reset_after_test():
+    """测试结束后也重置：initialize_framework(dict) 现在会真正完成初始化，
+    不重置会把本文件的分布式 / 自动模式配置泄漏给后续测试"""
+    yield
+    _reset_framework()
+
+
 def test_queue_type_standalone():
     """测试单机模式下的 QUEUE_TYPE"""
     _reset_framework()

@@ -24,6 +24,10 @@
   `crawlo run / help / list / check` 均直接依赖它，`pip install crawlo` 后
   命令行报错。`rich` 恢复为核心依赖；`crawlo check` 改用标准库
   `ast.unparse`（移除 `astor` 依赖），监听模式所需的 `watchdog` 改为按需导入
+- **`crawlo run --concurrency / --log-level / --no-stats` 丢失全部项目配置**：
+  `initialize_framework(dict)` 把 dict 当作 SettingManager 使用，初始化失败后
+  退回原始 dict，爬虫只带框架默认值和命令行参数运行（项目的管道、下载器、
+  队列、数据库配置全部丢失）。现在 dict 视为运行时覆盖项，项目 settings.py 照常加载
 - **`Request` 的 meta 含不可深拷贝对象时构造失败**：如锁、数据库连接，原本应降级为
   浅拷贝，却因日志函数未导入抛 `NameError`
 - **aiohttp 下载器丢失 Cookie**：aiohttp 默认的 CookieJar 会丢弃 IP 地址站点设置的 Cookie，

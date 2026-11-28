@@ -74,3 +74,29 @@ async def test_stats_record_written_when_dir_configured(tmp_path):
     data = json.loads(records[0].read_text(encoding="utf-8"))
     assert data["spider"] == "stats_record_probe"
     assert isinstance(data["stats"], dict) and data["stats"]
+
+
+def test_initialize_framework_dict_keeps_project_settings(tmp_path, monkeypatch):
+    """initialize_framework(dict) 视为运行时覆盖项；此前返回原始 dict、丢失项目 settings.py
+    （crawlo run --concurrency/--log-level/--no-stats 都走这条路径）"""
+    proj = tmp_path / "proj"
+    (proj / "probe_pkg").mkdir(parents=True)
+    (proj / "crawlo.cfg").write_text("[settings]\ndefault = probe_pkg.settings\n", encoding="utf-8")
+    (proj / "probe_pkg" / "__init__.py").write_text("", encoding="utf-8")
+    (proj / "probe_pkg" / "settings.py").write_text(
+        "PROJECT_NAME = 'probe_pkg'\nSPIDER_MODULES = ['probe_pkg.spiders']\n", encoding="utf-8")
+    monkeypatch.chdir(proj)
+    monkeypatch.syspath_prepend(str(proj))
+
+    from crawlo.core.application import reset_global_context
+    from crawlo.core.initialization import initialize_framework
+    reset_global_context()
+    try:
+        settings = initialize_framework({"LOG_LEVEL": "WARNING"})
+        assert not isinstance(settings, dict)
+        assert settings.get("PROJECT_NAME") == "probe_pkg"
+        assert settings.get("SPIDER_MODULES") == ["probe_pkg.spiders"]
+        assert settings.get("LOG_LEVEL") == "WARNING"
+        assert settings.get("DOWNLOAD_TIMEOUT") is not None   # 框架默认值仍在
+    finally:
+        reset_global_context()
