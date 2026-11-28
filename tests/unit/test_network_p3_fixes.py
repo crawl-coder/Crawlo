@@ -39,7 +39,8 @@ class TestRequestSerialization:
         from crawlo.http.request import Request
         
         data = {
-            'url': 'http://example.com',
+            # 显式带根路径：w3lib>=2.6 会给空路径补 '/'，避免断言随依赖版本变化
+            'url': 'http://example.com/',
             'method': 'GET',
             'params': {'page': 1},
             'priority': 100,
@@ -47,7 +48,7 @@ class TestRequestSerialization:
         
         request = Request.from_dict(data)
         
-        assert request.url == 'http://example.com?page=1'
+        assert request.url == 'http://example.com/?page=1'
         assert request.method == 'GET'
     
     def test_serialization_roundtrip(self):

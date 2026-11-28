@@ -16,17 +16,24 @@
 3. 优先级明确，可配置
 """
 
+import codecs
 import re
 from typing import Optional, Dict, Any
 
 # 尝试导入 w3lib 编码检测函数
+#
+# w3lib 2.6 起改为 WHATWG Encoding Standard 语义，与此前版本有三处差异：
+#   1. html_to_unicode 的 default_encoding / auto_detect_fun 参数被废弃；
+#   2. resolve_encoding / http_content_type_encoding 把 gbk 映射为 'gbk'
+#      （此前为超集 'gb18030'），对 utf-32 等非 WHATWG 编码返回 None；
+#   3. read_bom 不再识别 UTF-32 BOM（UTF-32LE BOM 被读成 UTF-16LE）。
+# 下面只取 w3lib 的底层解析函数，并在其上统一结果，使检测结果不随
+# w3lib 版本变化（支持 w3lib>=2.1）。
 try:
     from w3lib.encoding import (
         html_body_declared_encoding,
-        html_to_unicode,
-        http_content_type_encoding,
-        read_bom,
-        resolve_encoding,
+        http_content_type_encoding as _w3lib_http_content_type_encoding,
+        resolve_encoding as _w3lib_resolve_encoding,
     )
 
     W3LIB_AVAILABLE = True
@@ -35,10 +42,23 @@ except ImportError:
     # Define fallback function references
     # Actual implementations are defined below
     html_body_declared_encoding = None
-    html_to_unicode = None
-    http_content_type_encoding = None
-    read_bom = None
-    resolve_encoding = None
+    _w3lib_http_content_type_encoding = None
+    _w3lib_resolve_encoding = None
+
+
+# GB 系列统一按超集 gb18030 解码：gbk/gb2312 标注的中文页面常混有
+# 超出声明范围的字符，用超集解码可避免替换字符（与 w3lib<2.6 行为一致）
+_GB_FAMILY = frozenset({'gbk', 'gb2312', 'gb18030'})
+
+
+def _prefer_gb18030(encoding: Optional[str]) -> Optional[str]:
+    if not encoding:
+        return encoding
+    try:
+        name = codecs.lookup(encoding).name
+    except LookupError:
+        return encoding
+    return 'gb18030' if name in _GB_FAMILY else encoding
 
 
 # ============================================================================
@@ -180,9 +200,25 @@ def _resolve_encoding(encoding_alias: str) -> str:
     return encoding_map.get(normalized, encoding_alias)
 
 
-# Assign fallback implementations if w3lib is not available
-if not W3LIB_AVAILABLE:
-    read_bom = _read_bom
+# BOM 始终使用内置实现：w3lib 2.6 起不再识别 UTF-32 BOM
+read_bom = _read_bom
+
+if W3LIB_AVAILABLE:
+    def resolve_encoding(encoding_alias: str) -> Optional[str]:
+        """w3lib 解析编码别名；WHATWG 未收录的合法编码（如 utf-32）回退到 Python 编解码器名"""
+        resolved = _w3lib_resolve_encoding(encoding_alias)
+        if resolved is None:
+            try:
+                resolved = codecs.lookup(encoding_alias).name
+            except (LookupError, TypeError):
+                return None
+        return _prefer_gb18030(resolved)
+
+    def http_content_type_encoding(content_type: str) -> Optional[str]:
+        encoding = _w3lib_http_content_type_encoding(content_type)
+        return resolve_encoding(encoding) if encoding else None
+else:
+    # Assign fallback implementations if w3lib is not available
     http_content_type_encoding = _http_content_type_encoding
     html_body_declared_encoding = _html_body_declared_encoding
     resolve_encoding = _resolve_encoding
@@ -274,11 +310,15 @@ class EncodingDetector:
         """
         使用 w3lib 进行编码检测
 
-        w3lib 的 html_to_unicode 包含完整的检测逻辑：
+        检测顺序与 w3lib<2.6 的 html_to_unicode(auto_detect_fun=...) 一致：
         - BOM 检测
         - HTTP Content-Type 检测
-        - HTML meta 标签检测
-        - 内容自动检测
+        - HTML meta 标签 / XML 声明检测
+        - 内容自动检测（_auto_detect_callback）
+        - 默认编码
+
+        不再调用 html_to_unicode：其 auto_detect_fun / default_encoding 参数
+        自 w3lib 2.6 起废弃，且本方法只需要编码名、不需要解码结果。
 
         Args:
             body: 响应体字节内容
@@ -288,17 +328,16 @@ class EncodingDetector:
             str: 检测到的编码
         """
         headers = headers or {}
-        content_type = headers.get('Content-Type', '') or headers.get('content-type', '')
 
-        # 统一处理 bytes 类型的 content_type
-        if isinstance(content_type, bytes):
-            content_type = content_type.decode('latin-1')
+        encoding = cls._detect_bom(body)
+        if encoding:
+            return encoding
 
-        encoding, _ = html_to_unicode(
-            content_type,
-            body,
-            auto_detect_fun=cls._auto_detect_callback,
-            default_encoding=cls.DEFAULT_ENCODING,
+        encoding = (
+            cls._detect_from_headers(headers)
+            or cls._detect_from_html_meta(body)
+            or cls._auto_detect_callback(body)
+            or cls.DEFAULT_ENCODING
         )
         # w3lib 可能返回 gb18030 但内容实际是韩文/日文 → 回退到内置检测
         if encoding in ('gb18030', 'gbk', 'gb2312') and len(body) > 64:

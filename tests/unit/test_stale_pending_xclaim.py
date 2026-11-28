@@ -609,8 +609,8 @@ class TestRedisQueueSafeSerialization:
         queue._stream_compact = False
         queue.logger = Mock()
 
-        raw = queue._serialize_request(Request('http://example.com'))
+        raw = queue._serialize_request(Request('http://example.com/'))
         restored = queue._deserialize_request(raw)
 
         assert restored is not None
-        assert restored.url == 'http://example.com'
+        assert restored.url == 'http://example.com/'
