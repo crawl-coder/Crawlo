@@ -321,7 +321,7 @@ class CurlCffiDownloader(DownloaderBase):
         return Response(
             url=str(response.url),
             headers=dict(response.headers),
-            status=response.status,
+            status=response.status_code,
             body=body,
             request=request,
         )
