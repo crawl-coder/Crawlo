@@ -510,6 +510,9 @@ def get_mysql_helper(settings=None, spider=None) -> MySQLHelper:
     )
     
     async def _get_instance():
+        # 闭包内会给 settings 重新赋值，需声明 nonlocal，否则 settings 被视为
+        # 局部变量，下方 `if settings is None` 会抛 UnboundLocalError
+        nonlocal settings
         # 如果传入 spider，尝试从中获取配置
         if spider is not None:
             # 检查是否有 custom_settings
