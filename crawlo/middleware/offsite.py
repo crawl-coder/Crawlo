@@ -41,7 +41,7 @@ class OffsiteMiddleware:
         
         # Disable middleware if no allowed domains configured
         if not allowed_domains:
-            from crawlo.core.errors import NotConfiguredError
+            from crawlo.errors import NotConfiguredError
             raise NotConfiguredError("ALLOWED_DOMAINS not configured, OffsiteMiddleware disabled")
             
         o = cls(

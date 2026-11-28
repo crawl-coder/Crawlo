@@ -5,7 +5,10 @@ Memory Monitor Extension
 Monitor process memory usage and memory leak trends
 """
 import asyncio
-import psutil
+try:
+    import psutil
+except ImportError:  # psutil 属于 monitoring extra
+    psutil = None  # type: ignore[assignment]
 from typing import Any, Optional
 
 from .base import BaseMonitorExtension
@@ -58,6 +61,9 @@ class MemoryMonitorExtension(BaseMonitorExtension):
 
     async def _monitor_loop(self) -> None:
         """内存监控循环"""
+        if psutil is None:
+            self.logger.warning("psutil is not installed; memory monitor disabled")
+            return
         while True:
             try:
                 system_memory = psutil.virtual_memory()

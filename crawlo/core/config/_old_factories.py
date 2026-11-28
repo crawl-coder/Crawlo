@@ -147,11 +147,11 @@ def _make_from_env(cls: Type['CrawloConfig'],
     for env_key, (config_key, type_converter, default_value) in env_map.items():
         value = os.getenv(env_key)
         if value is not None:
-            if type_converter == int:
+            if type_converter is int:
                 kwargs[config_key] = int(value)
-            elif type_converter == bool:
+            elif type_converter is bool:
                 kwargs[config_key] = value.lower() in ('true', '1', 'yes')
-            elif type_converter == str:
+            elif type_converter is str:
                 kwargs[config_key] = value
         elif default_value is not None:
             kwargs[config_key] = default_value

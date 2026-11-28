@@ -7,7 +7,7 @@
 """
 from typing import Optional
 
-from crawlo.core.errors import CrawloException
+from crawlo.errors import CrawloException
 
 
 # ============= 请求/响应异常 =============

@@ -5,7 +5,13 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)：
 每个版本必须包含 `## [x.y.z] - YYYY-MM-DD` 条目；未发布的变更放在 `## [Unreleased]`。
 
-## [1.7.4] - 2026-08-10
+## [Unreleased]
+
+## [1.7.4] - 2026-11-28
+
+1.7.x 的最后一个功能版本，此后 1.7.x 只发布 bug 与安全修复（`release/1.7`
+分支）。本版本包含两项不兼容变更（下方 Breaking Changes），属 1.7 版本线的
+历史决策；自 1.8 起严格遵循语义化版本，见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ### Breaking Changes
 
@@ -13,8 +19,126 @@
   子包）：旧路径 `from crawlo.bot import ...` 将抛 ModuleNotFoundError，
   请迁移到 `crawlo.extensions.notifications.*`。属刻意提前的 breaking change
   （原计划 v2.0 移除）。
+- Redis 队列不再读取 pickle 格式数据（见 Security）：分布式部署从 1.7.3 及
+  更早版本升级须整群停机升级，并执行 `crawlo migrate-queue` 迁移排队中的请求，
+  步骤见 [升级与回滚](docs/deployment/upgrade-rollback.md)
 
-### 工程化（P0 稳定化路线图）
+### Security
+
+- **Redis 队列不再使用 pickle 反序列化**：共享 Redis 被写入恶意数据时，
+  pickle 反序列化等同远程代码执行。`QUEUE_SERIALIZATION_FORMAT` 默认改为
+  `msgpack`（可选 `json`），显式配置 `pickle` 会被归一化为 `msgpack`。
+  **升级注意**：旧版本写入、尚未处理的 pickle 队列数据不会被解析或删除，
+  而是隔离保留（优先级队列 `queue:requests:legacy`，Stream 队列
+  `stream:legacy`），Worker 日志会给出提示。升级后在可信环境执行
+  `crawlo migrate-queue <project> <spider>`（可先加 `--dry-run` 预览）即可
+  迁移回原队列；迁移使用受限的 Unpickler，只还原纯数据与 crawlo 自身的类，
+  含其他对象的条目保留原样并在报告中列出
+
+### Added
+
+- `crawlo migrate-queue <project> <spider> [--dry-run] [--format msgpack|json]`：
+  把旧版 pickle 队列数据（含隔离区、失败列表、死信 Stream）迁移为新格式
+- 代理动态模式成本控制：新增 `PROXY_API_TTL`（默认 0 保持逐请求拉取）；
+  >0 时缓存 API 结果并合并并发拉取（单飞防惊群），失败不缓存，
+  缓存代理被拉黑仍走直连降级兜底
+- `crawlo dead-letter replay`：死信定时重放子命令
+  （`--max-per-round` / `--interval` 循环 / `--rounds` 上限；默认单轮），
+  重放回主 Stream、retry_count 归零、剥离死信元数据，不重复入队
+- 开源协作规范：`CONTRIBUTING.md`（分支模型、版本与弃用规则、提交规范、
+  发布流程）、`SECURITY.md`、`CODE_OF_CONDUCT.md`、Issue / PR 模板
+- 发布流水线 `.github/workflows/release.yml`：推送 `v*` tag 后校验 tag 与
+  `__version__` 一致且位于 master → 复用 CI 全量门禁 → 构建并 `twine check`
+  → PyPI 可信发布 → 创建 GitHub Release（预发布 tag 自动标记 prerelease）
+- 稳定性报告模板与短跑实测数据（`docs/releases/stability-report.md`）；
+  基准脚本新增 `--distributed` 与 Redis ops/request 指标
+  （本地冒烟基线 20.5 ops/request）
+
+### Changed
+
+- `RETRY_PRIORITY` 符号修正（1.7.4 复查发现）：原对已取反内部值做加法，
+  默认 -100 实际把 NORMAL 重试升级为等效 HIGH；现作用于**用户优先级标度**
+  （负数=降低），并如实注明 legacy 模式下重试内存递归不重新入队、该值暂不被
+  队列消费；完整生效路径计划于 1.8.0 `RETRY_QUEUE_MODE=requeue`
+  （见 [DEPRECATION.md](docs/reference/DEPRECATION.md)）
+- 新增符号语义回归测试（5 项）与 DLQ 重放集成测试（7 项）、
+  代理缓存单测（7 项）
+
+### Fixed
+
+- **`Failure` 构造参数顺序**：下载器未就绪 / 返回空值时 `Failure` 的
+  `value` 与 `request` 写反，errback 拿不到真实异常
+- **下载器返回空值统一走失败路径**（errback + 失败统计 + 分布式 NACK）；
+  中间件把新请求重新入队时（如 Cloudflare 绕过）原请求按正常完成处理，
+  不产生假失败，也不在分布式模式下被重投导致重复抓取
+- **`start_requests` 解析失败不再空跑退出**：此前以 `finished` 结束并清掉
+  已有检查点，现在中止启动并保留检查点
+- **动态信号量等待中被取消不再泄漏并发槽**；派发循环的在途上限跟随
+  动态并发值，并改为事件唤醒（不再 10ms 忙轮询）
+- **`get_mysql_helper(spider=...)` 不再抛 `UnboundLocalError`**
+- **兼容 w3lib 2.6**：编码检测不再调用已废弃的 `html_to_unicode` 参数；
+  BOM 改用内置识别（保留 UTF-32），GB 系列统一按超集 `gb18030` 解码，
+  检测结果在 w3lib 2.1–2.6 间保持一致
+- 异常定义迁至顶层 `crawlo.errors`（`crawlo.core.errors` 保留为兼容别名），
+  解除下层模块对 `crawlo.core` 的依赖
+- **`crawlo dead-letter` 与 `crawlo cluster` 子命令参数错位一位**：此前
+  action 被当成 project 解析，所有子命令都只打印用法
+- **补接 `Spider.spider_closed()` 关闭钩子**：文档承诺"爬虫关闭时调用"，
+  但引擎从未实现调用点，用户实现的钩子静默失效。现于 `close_spider`
+  中在管道关闭前调用（异常仅告警不中断清理流程）
+- **`crawl(settings=dict)` 显式键现在对框架启动配置生效**：原先传入的
+  SettingManager 会被项目默认配置整体覆盖，`QUEUE_TYPE` / `RUN_MODE` 等
+  框架启动键在 `crawl()` 里显式指定后仍回落默认值（如显式 `memory` 实际
+  走 auto 探测）。现以"运行时自定义配置"（最高优先级）参与框架初始化
+- **DynamicRenderMiddleware 不再短路 HybridDownloader 自身路由**：原先零配置
+  时也无条件给请求打 `use_protocol_loader` 标记，而该标记在 hybrid 路由中
+  优先级最高，导致仅配置 `HYBRID_DYNAMIC_URL_PATTERNS` /
+  `HYBRID_DYNAMIC_DOMAINS` 的用户规则完全不生效。现改为三态判定：仅
+  `DYNAMIC_RENDER_*` 显式配置（patterns/domains 及其缓存）命中才打标；
+  默认回退不打标交由 hybrid 路由（默认同为协议下载，纯协议用户行为不变）；
+  `DYNAMIC_RENDER_DEFAULT_DYNAMIC=True` 时回退仍视为动态（语义保持）
+- Playwright 反检测脚本注入误用 `page.request.meta`（Playwright
+  APIRequestContext 无此属性，每次注入报 WARNING）；改为接收 crawlo
+  Request，`meta['playwright_stealth_level']` 按请求覆盖 stealth 级别
+- 请求去重指纹默认仅 method + 规范化 URL + body（headers/meta 不再参与）：
+  修复随机 UA、按请求变化的 Cookie 或 download_slot 不同导致同一 URL
+  去重失效（重复抓取 / 翻页死循环）；新增 `DUPEFILTER_INCLUDE_HEADERS` /
+  `DUPEFILTER_INCLUDE_META` 可显式纳入指定字段
+- Spider 回调直接 `return {...}` / `yield {...}` 统一包装为 `Item`：
+  修复 dict 输出被静默丢弃（仅 WARNING）或抛 `OutputError` 的数据丢失问题
+- `HttpXDownloader` 改用 Cookie header 合并，消除 httpx 0.28+ per-request
+  cookies 废弃警告（DeprecationWarning 全局 error 下会中断爬取）
+- `reset_global_context()` 同步重置 CoreInitializer 单例：修复 settings
+  缓存跨测试/跨项目泄漏（上一个项目的 SPIDER_MODULES 等配置被后续项目继承）
+- `CoreInitializer.initialize()` 增加防御：全局 initializer 注册表被清空
+  （如测试替换为空实例）时自动注册内置 initializer，避免阶段执行静默跳过
+  导致返回空 settings
+- 修复 redis-py 5.x 废弃 `close()` → `aclose()` 迁移（stream/priority/filter/pool/cluster/pipeline）
+- `BackpressureableQueueMixin.__init__` 正确初始化 `_stats/_name/_max_size`
+  （修复 DiskQueue 实例化报错）
+- 调度日志：`Filtered duplicate request` 降为 debug，关闭时打印汇总条数
+- Redis Stream 死信升级时不再丢失已投递消息；补回 `_SEED_LOCK_LUA`
+- `genspider` 模板修复：item_class 解析过滤导入类、parse 改为 yield Item 对象
+  （生成的爬虫可直接运行）
+
+### Fixed（代理中间件 ProxyMiddleware 收口）
+
+- **降级重试不再被去重静默吞掉**：代理失败触发降级时，重试副本携带
+  `dont_filter=True` + 防环计数——修复"代理失败自动降级/切换后重试"
+  因调度器指纹去重被静默过滤而实际不生效的问题
+- **失败代理 TTL 自动恢复**：新增 `PROXY_FAILED_TTL`（默认 300 秒），
+  拉黑代理到期自动恢复可选；修复静态池全部拉黑后永久死亡、只能重启的问题
+- **动态模式跳过已知失败代理**：API 返回拉黑中的代理时不再"warn 后照用"，
+  本轮直连并计入 `proxy/direct_downgrade` 指标
+- **失败归因收窄**：仅连接类异常（与 RetryMiddleware 可重试异常同源 +
+  OSError）及 403/407/429 响应计入代理失败；目标站故障不再误拉黑健康代理，
+  IP 被识别信号不再被当作成功清零计数
+- **日志凭据脱敏**：所有代理日志经 mask 输出（`http://***:***@host:port`），
+  不再泄漏 user:pass
+- **直连降级可观测**：写入 stats `proxy/direct_downgrade`（Prometheus 自动
+  映射 `crawlo_proxy_direct_downgrade_total`），纳入监控告警指标清单
+
+### 工程化
 
 - API 面冻结：新增 `docs/reference/api-surface.md`（454 个公共符号 100% 覆盖审计）
 - Deprecation 周期治理：`filterwarnings = error::DeprecationWarning` 全局强制；
@@ -49,28 +173,25 @@
   （切 `CrawloConfig.distributed()` 即自动生效，单机无副作用，显式设
   False 可关闭）
 
-### 修复
+### 文档
 
-- 请求去重指纹默认仅 method + 规范化 URL + body（headers/meta 不再参与）：
-  修复随机 UA、按请求变化的 Cookie 或 download_slot 不同导致同一 URL
-  去重失效（重复抓取 / 翻页死循环）；新增 `DUPEFILTER_INCLUDE_HEADERS` /
-  `DUPEFILTER_INCLUDE_META` 可显式纳入指定字段
-- Spider 回调直接 `return {...}` / `yield {...}` 统一包装为 `Item`：
-  修复 dict 输出被静默丢弃（仅 WARNING）或抛 `OutputError` 的数据丢失问题
-- `HttpXDownloader` 改用 Cookie header 合并，消除 httpx 0.28+ per-request
-  cookies 废弃警告（DeprecationWarning 全局 error 下会中断爬取）
-- `reset_global_context()` 同步重置 CoreInitializer 单例：修复 settings
-  缓存跨测试/跨项目泄漏（上一个项目的 SPIDER_MODULES 等配置被后续项目继承）
-- `CoreInitializer.initialize()` 增加防御：全局 initializer 注册表被清空
-  （如测试替换为空实例）时自动注册内置 initializer，避免阶段执行静默跳过
-  导致返回空 settings
-- 修复 redis-py 5.x 废弃 `close()` → `aclose()` 迁移（stream/priority/filter/pool/cluster/pipeline）
-- `BackpressureableQueueMixin.__init__` 正确初始化 `_stats/_name/_max_size`
-  （修复 DiskQueue 实例化报错）
-- 调度日志：`Filtered duplicate request` 降为 debug，关闭时打印汇总条数
-- Redis Stream 死信升级时不再丢失已投递消息；补回 `_SEED_LOCK_LUA`
-- `genspider` 模板修复：item_class 解析过滤导入类、parse 改为 yield Item 对象
-  （生成的爬虫可直接运行）
+- 代理配置文档一致性收口（对照源码逐键核查）：删除未实现的
+  `PROXY_ENABLED` / `PROXY_WHITELIST` / `PROXY_SWITCH_THRESHOLD` /
+  `PROXY_MODE` / `PROXY_API_PARAMS` / `BROWSER_PROXY` 及 jsonpath、
+  自定义函数提取器说明；补充"必须在 MIDDLEWARES 注册 ProxyMiddleware"
+  前置条件；修正 `meta={'proxy': ...}` 示例为 `Request(proxy=...)`；
+  socks5 支持声明收敛为仅 curl-cffi 下载器；项目模板同步清理死配置；
+  新增 arch 守护测试（docs 中 PROXY_* 键必须有源码读取点 + 幻影键禁复活）
+- 中间件优先级语义修正：文档/注释统一为实际执行序（请求阶段按优先级
+  数值降序执行、响应阶段升序），新增执行序契约守护测试锁定
+- 请求优先级体系澄清：修正 `Request.__init__` docstring 与
+  `RequestPriority` 的档位方向矛盾；补充分布式双档 Stream 映射说明；
+  新增中间件插入位置对照表与响应阶段互锁警告
+- `RETRY_PRIORITY` 语义修复：原实现对"已取反的内部值"做加法，默认 -100
+  实际把 NORMAL 重试升级为等效 HIGH（方向与注释相反）。现改为作用于
+  用户优先级标度（负数=降低），并在注释中如实说明：重试默认由
+  MiddlewareManager 内存递归重新下载、不重新入队，该值仅在副本被再次
+  调度时被队列消费；新增符号语义回归测试
 
 ## [1.7.3] - 2026-08-09
 

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=80.9.0", "wheel"]
+requires = ["setuptools>=68.0.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [tool.pytest.ini_options]
@@ -74,117 +74,86 @@ exclude_lines = [
 root_package = "crawlo"
 
 # 分层契约：上层可导入下层，下层禁止反向导入上层。
-# 当前存在大量违规（延迟导入），先全部列入 ignore_imports 白名单，
-# Phase 5 逐条清零后删除白名单条目。
+# CI 通过 lint-imports 强制守护；仅保留 66 条已确认的延迟导入/类型注解例外，
+# 新增反向依赖必须重构，不得直接追加白名单。
 [[tool.importlinter.contracts]]
 name = "Layered architecture"
 type = "layers"
 layers = [
-    "crawlo.commands | crawlo.shell | crawlo.mcp | crawlo.cli",
+    "crawlo.commands | crawlo.mcp | crawlo.cli",
     "crawlo.crawler_process | crawlo.crawler | crawlo.framework",
     "crawlo.core",
     "crawlo.downloader | crawlo.middleware | crawlo.pipelines | crawlo.spider | crawlo.extensions | crawlo.checkpoint",
-    "crawlo.queue | crawlo.network | crawlo.filters | crawlo.items | crawlo.backpressure | crawlo.cluster | crawlo.stats | crawlo.helpers",
-    "crawlo.settings | crawlo.utils | crawlo.logging",
+    "crawlo.queue | crawlo.filters | crawlo.items | crawlo.cluster | crawlo.stats",
+    "crawlo.settings | crawlo.utils",
+    "crawlo.logging",
 ]
-# Phase 0 白名单：当前所有违规导入（含同层互相导入 + 反向依赖）。
-# Phase 5 逐条清零，每修一处删一条。
+# 存量例外：逐条清零，每修一处删一条。
 ignore_imports = [
-    "crawlo.backpressure.interfaces -> crawlo.queue.interfaces",
-    "crawlo.backpressure.strategies -> crawlo.queue.interfaces",
-    # Phase 9.5: 各领域子模块继承 core.exceptions 中的基础异常（合法的异常共享，非领域耦合），
-    # v2.0 前不会删除 crawlo.core.exceptions，条目保留到 v2.0 后再评估是否上移/拆分。
-    "crawlo.middleware.offsite -> crawlo.core.exceptions",
-    "crawlo.utils.func_tools -> crawlo.core.exceptions",
-    "crawlo.utils.errors -> crawlo.core.exceptions",
-    "crawlo.utils.errors.error_handler -> crawlo.core.exceptions",
-    "crawlo.queue.exceptions -> crawlo.core.exceptions",
-    "crawlo.network.exceptions -> crawlo.core.exceptions",
-    "crawlo.spider.exceptions -> crawlo.core.exceptions",
-    "crawlo.items.exceptions -> crawlo.core.exceptions",
-    # Phase 9.5: middleware 延迟使用 core 异常与 crawlo.config（应用编排层的合法共享）。
-    # 这些延迟导入仅在 ``MiddlewareManager`` 初始化时触发，不影响架构分层。
-    "crawlo.middleware.middleware_manager -> crawlo.core.exceptions",
+    "crawlo -> crawlo.core",
+    "crawlo -> crawlo.core.application",
+    "crawlo.checkpoint.manager -> crawlo.commands.scheduler",
     "crawlo.cli -> crawlo.commands",
-    "crawlo.commands.shell -> crawlo.shell.core",
-    "crawlo.crawler_process -> crawlo.crawler",
+    "crawlo.cluster.coordinator -> crawlo.queue.task_tracker",
+    "crawlo.cluster.coordinator_lifecycle -> crawlo.queue.backends.redis_stream",
+    "crawlo.cluster.coordinator_lifecycle -> crawlo.queue.task_tracker",
+    "crawlo.cluster.coordinator_messaging -> crawlo.extensions.notifications",
+    "crawlo.core.application -> crawlo.commands.registry",
+    "crawlo.core.application -> crawlo.crawler._framework",
+    "crawlo.core.application -> crawlo.mcp.quick_fetcher",
+    "crawlo.core.interfaces -> crawlo.crawler",
+    "crawlo.downloader -> crawlo",
     "crawlo.downloader -> crawlo.middleware.middleware_manager",
     "crawlo.downloader.aiohttp_downloader -> crawlo.crawler",
+    "crawlo.downloader.httpx_downloader -> crawlo.http.exceptions",
+    "crawlo.downloader.interfaces -> crawlo.crawler",
+    "crawlo.extensions.interfaces -> crawlo.crawler",
+    "crawlo.extensions.interfaces -> crawlo.http.response",
+    "crawlo.extensions.monitor.base -> crawlo.core.resource_scope",
     "crawlo.extensions.monitor.monitor_manager -> crawlo.core.application",
     "crawlo.extensions.monitor.performance_monitor -> crawlo.core.application",
+    "crawlo.extensions.notifications.channels.dingtalk -> crawlo.core.application",
+    "crawlo.extensions.notifications.channels.email -> crawlo.core.application",
+    "crawlo.extensions.notifications.channels.feishu -> crawlo.core.application",
+    "crawlo.extensions.notifications.channels.sms -> crawlo.core.application",
+    "crawlo.extensions.notifications.channels.wecom -> crawlo.core.application",
+    "crawlo.extensions.notifications.core.handlers -> crawlo.core.application",
+    "crawlo.extensions.notifications.core.notifier -> crawlo.core.application",
+    "crawlo.extensions.notifications.monitoring.templates -> crawlo.core.application",
+    "crawlo.extensions.notifications.templates.manager -> crawlo.core.application",
+    "crawlo.extensions.notifications.utils.config_loader -> crawlo.core.application",
+    "crawlo.extensions.notifications.utils.config_loader -> crawlo.core.config",
+    "crawlo.extensions.notifications.utils.config_loader -> crawlo.project",
+    "crawlo.extensions.notifications.utils.deduplicator -> crawlo.core.application",
     "crawlo.filters.aioredis_filter -> crawlo.crawler",
-    "crawlo.filters.aioredis_filter -> crawlo.network.request",
-    "crawlo.framework -> crawlo.crawler",
-    "crawlo.network.response_adaptive -> crawlo.helpers.adaptive_selector",
-    # v2.0: CrawloConfig 迁移到 crawlo.core.config 后的跨层引用
-    #（project / bot 延迟使用配置类，合法的编排层 → core 依赖）
-    "crawlo.project -> crawlo.core.config",
-    # v2.0: SingletonMeta 迁移到 crawlo.core.singleton 后的跨层引用
-    #（logging 层使用单例元类，合法的工具依赖）
+    "crawlo.http.response -> crawlo.http.exceptions",
     "crawlo.logging.manager -> crawlo.core.singleton",
-    # Phase 5: pipelines 仅类型注解用 Spider（TYPE_CHECKING 块 + from __future__ import annotations）
+    "crawlo.middleware.interfaces -> crawlo.crawler",
+    "crawlo.middleware.middleware_manager -> crawlo",
+    "crawlo.middleware.middleware_manager -> crawlo.project",
+    "crawlo.middleware.retry -> crawlo.http.exceptions",
     "crawlo.pipelines.base_pipeline -> crawlo.spider",
     "crawlo.pipelines.console -> crawlo.spider",
     "crawlo.pipelines.dedup.mysql -> crawlo.spider",
-    # Phase 9.5: 领域子模块 import core.exceptions（异常继承/使用，合法共享）与
-    #            interfaces 在 TYPE_CHECKING/体内 引用 crawler（仅注解用途）。
-    # v2.0 后再评估异常是否上移 / crawler 类型标注是否继续保留。
-    "crawlo.core.interfaces -> crawlo.crawler",
-    "crawlo.middleware.interfaces -> crawlo.crawler",
-    "crawlo.middleware.default_header -> crawlo.core.exceptions",
-    "crawlo.downloader.interfaces -> crawlo.crawler",
-    "crawlo.extensions.interfaces -> crawlo.crawler",
-    "crawlo.extensions -> crawlo.core.exceptions",
-    "crawlo.extensions.logging -> crawlo.core.exceptions",
-    "crawlo.extensions.request_recorder -> crawlo.core.exceptions",
-    "crawlo.extensions.monitor.base -> crawlo.core.exceptions",
-    "crawlo.pipelines.sql.postgresql -> crawlo.core.exceptions",
-    "crawlo.pipelines.manager -> crawlo.core.exceptions",
-    "crawlo.queue.memory_queue -> crawlo.backpressure.intelligent_calculator",
-    "crawlo.queue.memory_queue -> crawlo.backpressure.metrics_collector",
-    "crawlo.queue.memory_queue -> crawlo.backpressure.monitor",
-    "crawlo.queue.queue_backpressure -> crawlo.backpressure",
-    "crawlo.queue.queue_manager -> crawlo.backpressure",
-    "crawlo.queue.redis_priority_queue -> crawlo.core.application",
-    # Phase 3.6：scheduling/ 业务代码已迁移到 commands/（L1），原 L4→L1/L3 反向依赖白名单失效。
-    # commands.cleanup → extensions.monitor、commands.scheduler → commands.job_executor、
-    # commands.registry → core.application 均为 L1→L4/L1/L3 合法向下依赖，无需白名单。
-    # Phase 9.5: spider.loader 已切到 crawlo.spider.interfaces，原旧路径白名单失效
-    # "crawlo.spider.loader -> crawlo.interfaces",
+    "crawlo.pipelines.manager -> crawlo.project",
+    "crawlo.project -> crawlo.core.application",
+    "crawlo.project -> crawlo.core.config",
+    "crawlo.queue.backends.redis_priority -> crawlo.core.application",
+    "crawlo.queue.queue_manager -> crawlo",
     "crawlo.spider.loader -> crawlo.spider.interfaces",
-    "crawlo.spider.spider -> crawlo.core.application",
+    "crawlo.spider.registry -> crawlo.core.application",
     "crawlo.spider.spider -> crawlo.crawler",
+    "crawlo.spider.spider -> crawlo.http.response",
     "crawlo.utils -> crawlo.middleware.priority",
-    "crawlo.utils.batch.batch_manager -> crawlo.logging",
-    "crawlo.utils.batch.batch_processor -> crawlo.logging",
-    "crawlo.utils.parsing.curl_parser -> crawlo.logging",
-    "crawlo.utils.parsing.curl_parser -> crawlo.network.request",
-    "crawlo.utils.db.database_connection_pool -> crawlo.logging",
-    "crawlo.utils.db.mongo_connection_pool -> crawlo.logging",
-    "crawlo.utils.db.mysql_connection_pool -> crawlo.logging",
-    "crawlo.utils.db.mysql_helper -> crawlo.logging",
-    "crawlo.utils.db.mysql_helper -> crawlo.settings.setting_manager",
-    "crawlo.utils.db.sql_builder -> crawlo.logging",
-    "crawlo.utils.errors.error_handler -> crawlo.core.application",
-    "crawlo.utils.errors.error_handler -> crawlo.logging",
-    "crawlo.utils.misc -> crawlo.spider",
-    "crawlo.utils.concurrency.process_utils -> crawlo.crawler",
     "crawlo.utils.concurrency.process_utils -> crawlo.settings.setting_manager",
     "crawlo.utils.concurrency.process_utils -> crawlo.spider",
-    "crawlo.utils.redis.keys -> crawlo.logging",
+    "crawlo.utils.db.mysql_helper -> crawlo.settings.setting_manager",
+    "crawlo.utils.errors.error_handler -> crawlo.core.application",
+    "crawlo.utils.func_tools -> crawlo",
+    "crawlo.utils.misc -> crawlo.plugin",
+    "crawlo.utils.misc -> crawlo.spider",
     "crawlo.utils.redis.pool -> crawlo.core.application",
-    "crawlo.utils.redis.pool -> crawlo.logging",
-    "crawlo.utils.request.request_serializer -> crawlo.logging",
-    "crawlo.utils.request.request_serializer -> crawlo.network.request",
+    "crawlo.utils.request.request -> crawlo",
     "crawlo.utils.request.request_serializer -> crawlo.spider",
     "crawlo.utils.resource_manager -> crawlo.core.application",
-    "crawlo.utils.resource_manager -> crawlo.logging",
-    # 根包 __getattr__ 惰性导入导致的间接依赖
-    "crawlo -> crawlo.helpers",
-    "crawlo -> crawlo.helpers.time_utils",
-    # Phase 4 Step 3：get_framework_initializer() facade 转发到 crawlo.core（lazy）
-    "crawlo -> crawlo.core",
-    "crawlo.utils.func_tools -> crawlo",
-    "crawlo.utils.request.request -> crawlo",
-    "crawlo.queue.redis_stream_queue -> crawlo",
 ]

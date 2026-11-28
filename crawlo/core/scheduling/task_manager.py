@@ -88,20 +88,27 @@ class DynamicSemaphore:
         self._response_times: deque[float] = deque(maxlen=10)
         self._last_adjust_time = time.time()
         self._lock = asyncio.Lock()
-        self._waiters: asyncio.Queue = asyncio.Queue()
+        self._waiters: deque[asyncio.Event] = deque()
         
     async def acquire(self) -> bool:
-        """获取信号量，支持动态调整"""
+        """获取信号量，支持动态调整与取消"""
         async with self._lock:
             # 如果当前活跃数 < 目标值，直接获取
             if self._active_count < self._target_value:
                 self._active_count += 1
                 return True
-        
-        # 否则等待
-        event = asyncio.Event()
-        await self._waiters.put(event)
-        await event.wait()
+            event = asyncio.Event()
+            self._waiters.append(event)
+
+        try:
+            await event.wait()
+        except asyncio.CancelledError:
+            # 等待者被取消：尚未被唤醒时直接摘除；已分配槽位时归还槽位
+            try:
+                self._waiters.remove(event)
+            except ValueError:
+                self.release()
+            raise
         return True
     
     def release(self) -> None:
@@ -122,13 +129,10 @@ class DynamicSemaphore:
         2. _adjust_semaphore_value() 在 asyncio.Lock 保护下调用
         3. 两者不会同时执行
         """
-        try:
-            while not self._waiters.empty() and self._active_count < self._target_value:
-                event = self._waiters.get_nowait()
-                self._active_count += 1
-                event.set()
-        except asyncio.QueueEmpty:
-            pass
+        while self._waiters and self._active_count < self._target_value:
+            event = self._waiters.popleft()
+            self._active_count += 1
+            event.set()
         
     def record_response_time(self, response_time: float) -> None:
         """记录响应时间"""
@@ -234,21 +238,25 @@ class TaskManager(Generic[T]):
             
         # 等待信号量，控制并发数
         await self.semaphore.acquire()
-        
-        # 如果设置了超时，包装协程
-        if timeout is not None:
-            coroutine = self._wrap_with_timeout(coroutine, timeout)
-        
-        task = asyncio.create_task(coroutine)
-        # 首次添加任务时清除完成事件
-        if not self.current_task:
-            self._all_done_event.clear()
-        self.current_task.add(task)
-        self._stats.active_tasks = len(self.current_task)
-        self._stats.total_tasks += 1
-        
-        # 更新峰值并发数
-        self._max_concurrent_seen = max(self._max_concurrent_seen, self._stats.active_tasks)
+        try:
+            # 如果设置了超时，包装协程
+            if timeout is not None:
+                coroutine = self._wrap_with_timeout(coroutine, timeout)
+
+            task = asyncio.create_task(coroutine)
+            # 首次添加任务时清除完成事件
+            if not self.current_task:
+                self._all_done_event.clear()
+            self.current_task.add(task)
+            self._stats.active_tasks = len(self.current_task)
+            self._stats.total_tasks += 1
+
+            # 更新峰值并发数
+            self._max_concurrent_seen = max(self._max_concurrent_seen, self._stats.active_tasks)
+        except BaseException:
+            # acquire 成功但任务尚未落地时被取消/异常，必须归还并发槽
+            self.semaphore.release()
+            raise
 
         def done_callback(_future: Future[T]) -> None:
             try:

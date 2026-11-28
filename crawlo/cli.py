@@ -1,3 +1,4 @@
+import logging
 # crawlo/cli.py
 # !/usr/bin/python
 # -*- coding: UTF-8 -*-
@@ -55,8 +56,8 @@ def main():
         try:
             module = __import__(commands['help'], fromlist=['main'])
             module.main([])
-        except Exception:  # nosec B110
-            pass  # Help command failed, silently ignore
+        except Exception as _exc:  # nosec B110
+            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
         sys.exit(1)
 
     # 动态导入并执行命令

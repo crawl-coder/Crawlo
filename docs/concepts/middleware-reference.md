@@ -11,7 +11,7 @@ Request → Retry → Proxy → Header → DynamicRender → Downloader
 Response ← Retry ← Proxy ← Header ← DynamicRender ← Downloader
 ```
 
-优先级数值越小，越靠外层（越先处理请求、越后处理响应）。
+优先级数值越大，越靠外层（越先处理请求、越后处理响应）。
 
 ## 内置中间件
 
@@ -24,7 +24,7 @@ Response ← Retry ← Proxy ← Header ← DynamicRender ← Downloader
 MAX_RETRY_TIMES = 3 # 最大重试次数
 RETRY_HTTP_CODES = [500, 502, 503] # 触发热重试的状态码
 IGNORE_HTTP_CODES = [404] # 跳过不重试的状态码
-RETRY_PRIORITY = 10 # 重试请求的优先级增量
+RETRY_PRIORITY = -100 # 重试优先级调整（作用于用户优先级：负数=降低；重试默认内存递归执行，不重新排队）
 RETRY_EXCEPTIONS = [] # 自定义异常类型
 ```
 
@@ -34,10 +34,13 @@ RETRY_EXCEPTIONS = [] # 自定义异常类型
 
 ### 2. ProxyMiddleware — 代理处理
 
-自动为请求分配代理，支持静态列表和动态 API。
+自动为请求分配代理，支持静态列表和动态 API。**不在默认装配中**，
+需手动注册后代理配置才生效。
 
 ```python
-PROXY_ENABLED = True
+MIDDLEWARES = {
+    'crawlo.middleware.ProxyMiddleware': 500,
+}
 PROXY_LIST = ["http://proxy1:8080", "http://proxy2:8080"]
 PROXY_API_URL = "http://proxy-api.com/get-proxy"
 ```
@@ -77,12 +80,20 @@ RANDOMNESS = True # 是否加随机抖动（±50%）
 
 ### 6. DynamicRenderMiddleware — 动态渲染
 
-检测页面是否需要浏览器渲染（SPA、动态加载内容），自动触发 HybridDownloader 切换。
+按显式配置判定请求是否需要浏览器渲染（SPA、动态加载内容），
+命中时给请求打 `use_dynamic_loader` / `use_protocol_loader` 标记，
+由 HybridDownloader 据此切换下载器。**仅在配置显式命中时打标**：
+未配置任何 DYNAMIC_RENDER_* 规则时不干预请求，HYBRID_* 路由规则
+照常生效（详见 downloader-guide 的路由优先级说明）。
 
 ```python
 DYNAMIC_RENDER_ENABLED = True
-DYNAMIC_RENDER_DOMAIN_PATTERNS = ['spa.example.com']
-DYNAMIC_RENDER_URL_PATTERNS = [r'/app/', r'/#/']
+DYNAMIC_RENDER_DOMAINS = ['spa.example.com']        # 动态域名
+DYNAMIC_RENDER_STATIC_DOMAINS = []                  # 强制静态域名
+DYNAMIC_RENDER_URL_PATTERNS = [r'/app/', r'/#/']    # 动态 URL 模式
+DYNAMIC_RENDER_STATIC_PATTERNS = [r'\.json$']       # 强制静态 URL 模式
+DYNAMIC_RENDER_DEFAULT_DYNAMIC = False              # 默认回退视为动态
+DYNAMIC_RENDER_CACHE_ENABLED = True                 # 域名判定结果缓存
 ```
 
 ### 7. CloudflareBypassMiddleware — Cloudflare 绕过

@@ -8,6 +8,7 @@
 在 crawlo/__init__.py 中自动调用 apply_windows_patches()，
 无需用户手动干预。
 """
+import logging
 import asyncio
 import sys
 import warnings
@@ -48,8 +49,8 @@ def _patch_proactor_pipe_transport():
                 pass
 
         _cls.__del__ = _patched_del
-    except Exception:  # nosec B110
-        pass
+    except Exception as _exc:  # nosec B110
+        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
 
 def _patch_base_subprocess_transport():
@@ -66,8 +67,8 @@ def _patch_base_subprocess_transport():
                 pass
 
         _cls.__del__ = _patched_del
-    except Exception:  # nosec B110
-        pass
+    except Exception as _exc:  # nosec B110
+        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
 
 def run_with_cleanup(coro):

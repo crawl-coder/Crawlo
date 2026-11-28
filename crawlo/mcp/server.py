@@ -21,6 +21,7 @@ Claude Desktop 配置:
   }
 }
 """
+import logging
 import base64
 from typing import Optional, Dict, List
 
@@ -38,8 +39,8 @@ def _resolve_runtime_context():
         from crawlo.core.application import RuntimeContext
         if default_container.is_registered(RuntimeContext):
             return default_container.resolve(RuntimeContext)
-    except Exception:  # noqa: S110  # nosec B110
-        pass
+    except Exception as _exc:  # nosec B110
+        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     from crawlo.core.application import get_global_context
     return get_global_context().runtime
 
@@ -50,8 +51,8 @@ async def _get_fetcher() -> QuickFetcher:
         from crawlo.core.application import default_container
         if default_container.is_registered(QuickFetcher):
             return default_container.resolve(QuickFetcher)
-    except Exception:  # pragma: no cover  # nosec B110
-        pass
+    except Exception as _exc:  # nosec B110
+        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     rctx = _resolve_runtime_context()
     if rctx.mcp_fetcher is not None:
         return rctx.mcp_fetcher
@@ -65,8 +66,8 @@ async def _get_fetcher() -> QuickFetcher:
             try:
                 from crawlo.core.application import default_container as _c
                 _c.register_instance(QuickFetcher, inst)
-            except Exception:  # pragma: no cover  # nosec B110
-                pass
+            except Exception as _exc:  # nosec B110
+                logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     return rctx.mcp_fetcher
 
 

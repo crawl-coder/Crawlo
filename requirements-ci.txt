@@ -6,3 +6,6 @@ pytest==9.1.1
 pytest-asyncio==1.4.0
 pytest-cov==7.1.0
 pytest-timeout==2.4.0
+# 内存 Redis（含 Lua 支持），用于无需真实 Redis 的队列单元测试
+fakeredis==2.41.0
+lupa==2.8

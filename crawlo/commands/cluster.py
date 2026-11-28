@@ -13,7 +13,6 @@
 默认连接 redis://127.0.0.1:6379/0，如需自定义用环境变量 REDIS_URL 或 --redis-url：
     crawlo cluster reset map_project map_spider --redis-url redis://user:pass@host:6379/2
 """
-import os
 import sys
 import asyncio
 
@@ -23,6 +22,10 @@ logger = get_logger(__name__)
 
 
 def main(args):
+    # cli.py 传入的参数不含命令名本身（如 ['state', '<project>', '<spider>']），
+    # 下方按"args[0] 为命令名"的约定取下标，这里补齐，修复 action 错位一位、
+    # 子命令永远只打印用法的问题
+    args = ['_'] + list(args)
     if len(args) < 2:
         _print_usage()
         return
@@ -69,14 +72,12 @@ def _print_usage():
     print("  crawlo cluster shutdown <project> <spider> [--no-cleanup]   通知集群结束（默认清运行数据）")
     print()
     print("公共选项（任一位置可加）:")
-    print("  --redis-url redis://host:port/db                            目标 Redis（默认环境变量 REDIS_URL 或 127.0.0.1:6379/0）")
+    print("  --redis-url redis://host:port/db                            目标 Redis（--redis-url > CRAWLO_REDIS_URL > REDIS_URL > 默认值）")
 
 
 def _extract_redis_url(args):
-    for i, arg in enumerate(args):
-        if arg == "--redis-url" and i + 1 < len(args):
-            return args[i + 1]
-    return os.environ.get("REDIS_URL", "redis://127.0.0.1:6379/0")
+    from crawlo.utils.redis_cli import resolve_redis_url
+    return resolve_redis_url(args)
 
 
 # ----------------------------------------------------------------------

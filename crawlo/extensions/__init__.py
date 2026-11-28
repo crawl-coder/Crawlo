@@ -20,7 +20,7 @@ from pprint import pformat
 
 from crawlo.logging import get_logger
 from crawlo.utils.misc import load_object
-from crawlo.core.errors import ExtensionInitError
+from crawlo.errors import ExtensionInitError
 from crawlo.plugin import (
     register_extension,
     unregister_extension,
@@ -42,7 +42,7 @@ class ExtensionManager:
         return cls(*args, **kwargs)
 
     def _add_extensions(self, extensions: List[str]) -> None:
-        from crawlo.core.errors import NotConfigured
+        from crawlo.errors import NotConfigured
         enabled_extensions = []
 
         for extension_path in extensions:

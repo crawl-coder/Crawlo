@@ -8,6 +8,7 @@
 - MODE_CONFIG_MAP 各运行模式配置映射
 """
 from enum import Enum
+from typing import Any, Dict
 
 
 class RunMode(Enum):
@@ -18,8 +19,6 @@ class RunMode(Enum):
 
 
 # 基础配置默认值（保持与 crawlo.settings.default_settings 一致，避免两处产生不同默认值导致覆盖异常）
-from typing import Any, Dict
-
 BASE_CONFIG: Dict[str, Any] = {
     'PROJECT_NAME': 'crawlo',
     'CONCURRENCY': 8,

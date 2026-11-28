@@ -5,6 +5,7 @@ Redis Streams 工具函数
 
 提供版本检测、Consumer Group 管理、单 Stream 读取等辅助功能。
 """
+import logging
 import asyncio
 import time as _time
 from typing import Optional, Tuple, List, Dict, Any
@@ -80,8 +81,8 @@ async def get_pending_count(redis_client, stream: str, group: str) -> int:
         result = await redis_client.xpending(stream, group)
         if result and isinstance(result, dict):
             return result.get("pending", 0)
-    except Exception:  # nosec B110
-        pass
+    except Exception as _exc:  # nosec B110
+        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     return 0
 
 
@@ -167,8 +168,8 @@ async def stream_read(
             return None
         if msgs:
             return msgs
-    except Exception:  # nosec B110
-        pass
+    except Exception as _exc:  # nosec B110
+        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
     return None
 
@@ -207,8 +208,8 @@ async def dual_stream_read(
         )
         if msgs:
             return msgs
-    except Exception:  # nosec B110
-        pass
+    except Exception as _exc:  # nosec B110
+        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
     try:
         if block and block > 0:
@@ -223,8 +224,8 @@ async def dual_stream_read(
             )
         if msgs:
             return msgs
-    except Exception:  # nosec B110
-        pass
+    except Exception as _exc:  # nosec B110
+        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
     return None
 
@@ -281,8 +282,9 @@ async def claim_pending_manual(
                 msg_data = msg[1] if isinstance(msg, tuple) and len(msg) > 1 else {}
                 claimed.append((msg_id, msg_data))
 
-    except Exception:  # nosec B110
-        pass
+    except Exception as _exc:  # nosec B110
+
+        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
     return claimed
 

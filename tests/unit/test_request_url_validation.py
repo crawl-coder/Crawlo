@@ -54,8 +54,8 @@ class TestRequestURLValidation:
         """Test that valid URL is accepted"""
         from crawlo.http import Request
         
-        request = Request(url="http://example.com")
-        assert request.url == "http://example.com"
+        request = Request(url="http://example.com/")
+        assert request.url == "http://example.com/"
     
     def test_https_url_accepted(self):
         """Test that HTTPS URL is accepted"""

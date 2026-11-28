@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
 from typing import Any
-from crawlo.core.errors import NotConfigured
+from crawlo.errors import NotConfigured
 from crawlo.logging import get_logger
 from crawlo.utils.misc import safe_get_path
 

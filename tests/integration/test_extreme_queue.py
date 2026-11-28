@@ -268,24 +268,24 @@ class TestExtremeRedisQueueScenarios:
         """测试不同序列化格式"""
         from crawlo.queue.backends.redis_priority import RedisPriorityQueue
         
-        # 测试 pickle 格式
-        queue_pickle = RedisPriorityQueue(
+        # 测试 msgpack 格式（Redis 队列不再使用 pickle）
+        queue_msgpack = RedisPriorityQueue(
             redis_url='redis://localhost:6379/0',
-            queue_name='test:pickle',
+            queue_name='test:msgpack',
             project_name='test',
             spider_name='test_spider',
-            serialization_format='pickle'
+            serialization_format='msgpack'
         )
         
         try:
-            await queue_pickle.connect()
+            await queue_msgpack.connect()
             
-            req = Request('http://example.com/pickle')
-            await queue_pickle.put(req, priority=0)
+            req = Request('http://example.com/msgpack')
+            await queue_msgpack.put(req, priority=0)
             
-            restored = await queue_pickle.get(timeout=1.0)
+            restored = await queue_msgpack.get(timeout=1.0)
             assert restored is not None
-            assert restored.url == 'http://example.com/pickle'
+            assert restored.url == 'http://example.com/msgpack'
             
         except ConnectionError:
             pytest.skip("Redis not available")

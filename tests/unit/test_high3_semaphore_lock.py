@@ -100,3 +100,24 @@ class TestDynamicSemaphoreFunctionality:
         await asyncio.gather(*tasks)
         
         assert len(acquired) == 5
+
+    @pytest.mark.asyncio
+    async def test_cancelled_waiter_does_not_leak_slot(self):
+        """等待者被取消后不得残留事件或永久占用并发槽"""
+        from crawlo.core.scheduling.task_manager import DynamicSemaphore
+        sem = DynamicSemaphore(initial_value=1)
+        await sem.acquire()
+
+        waiter = asyncio.create_task(sem.acquire())
+        while not sem._waiters:
+            await asyncio.sleep(0)
+        waiter.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiter
+
+        assert len(sem._waiters) == 0
+        assert sem.active_count == 1
+
+        sem.release()
+        assert await sem.acquire() is True
+        assert sem.active_count == 1

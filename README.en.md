@@ -132,13 +132,13 @@ Check out the [`examples/`](examples/) directory:
 
 ## 🤝 Contributing
 
-Issues and Pull Requests are welcome!
+Issues and Pull Requests are welcome! Please read the [contribution guide](CONTRIBUTING.md) (in Chinese) first, and report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
+2. Create your branch from `develop` (`git checkout -b feat/amazing-feature develop`)
+3. Commit using [Conventional Commits](https://www.conventionalcommits.org/) (`git commit -m 'feat(engine): add amazing feature'`)
+4. Push to the branch (`git push origin feat/amazing-feature`)
+5. Open a Pull Request against `develop`
 
 ---
 

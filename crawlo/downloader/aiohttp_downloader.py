@@ -52,7 +52,7 @@ def _supports_happy_eyeballs() -> bool:
 
 
 _HAPPY_EYEBALLS_SUPPORTED = _supports_happy_eyeballs()
-from crawlo.http.exceptions import DownloadError
+from crawlo.http.exceptions import DownloadError  # noqa: E402
 
 
 class AioHttpDownloader(DownloaderBase):

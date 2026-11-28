@@ -10,7 +10,10 @@ import time
 from functools import wraps
 from typing import Dict, Any
 
-import psutil
+try:
+    import psutil
+except ImportError:  # psutil 属于 monitoring extra
+    psutil = None  # type: ignore[assignment]
 
 from crawlo.utils.errors import ErrorHandler
 from crawlo.logging import get_logger
@@ -22,7 +25,7 @@ class PerformanceMonitor:
     def __init__(self, logger_name: str = __name__):
         self.logger = get_logger(logger_name)
         self.error_handler = ErrorHandler(logger_name)
-        self.process = psutil.Process()
+        self.process = psutil.Process() if psutil is not None else None
         self.start_time = time.time()
         
         # 性能指标
@@ -40,6 +43,9 @@ class PerformanceMonitor:
         Returns:
             包含各种性能指标的字典
         """
+        if psutil is None or self.process is None:
+            return {}
+
         try:
             # CPU usage rate
             cpu_percent = psutil.cpu_percent(interval=1)

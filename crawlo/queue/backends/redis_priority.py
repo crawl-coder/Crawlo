@@ -1,5 +1,5 @@
 import asyncio
-import pickle  # nosec B403
+import json
 import time
 import traceback
 from typing import Optional, List, Tuple, Any
@@ -12,11 +12,9 @@ except ImportError:
     RedisCluster = None
     REDIS_CLUSTER_AVAILABLE = False
 
-try:
-    import msgpack
-    MSGPACK_AVAILABLE = True
-except ImportError:
-    MSGPACK_AVAILABLE = False
+import msgpack
+
+from crawlo.queue.legacy_pickle import is_legacy_pickle, legacy_queue_hint
 
 from crawlo import Request
 from crawlo.logging import get_logger
@@ -79,7 +77,7 @@ class RedisPriorityQueue:
             spider_name: Optional[str] = None,
             is_cluster: bool = False,
             cluster_nodes: Optional[List[str]] = None,
-            serialization_format: str = 'pickle',  # 新增：序列化格式
+            serialization_format: str = 'msgpack',  # 安全序列化格式
             redis_shared_mode: bool = True,  # 新增：Redis连接池共享模式
     ) -> None:
         """
@@ -129,9 +127,27 @@ class RedisPriorityQueue:
         self._redis_pool: Optional[RedisConnectionPool] = None
         self._redis: Optional[Any] = None
         self._lock: asyncio.Lock = asyncio.Lock()
-        self.request_serializer: RequestSerializer = RequestSerializer(serialization_format=serialization_format)
-        self.serialization_format: str = serialization_format  # 新增：存储序列化格式
-        self._serialization_validated: bool = False  # 序列化验证标志
+        # pickle 不再作为 Redis 线的序列化格式：外部可写的 Redis 数据直接反序列化
+        # 等于远程代码执行。旧配置静默迁移到 msgpack。
+        if serialization_format not in ('json', 'msgpack'):
+            serialization_format = 'msgpack'
+        self.serialization_format: str = serialization_format
+        self.request_serializer: RequestSerializer = RequestSerializer(
+            serialization_format=serialization_format
+        )
+        self._serialization_validated: bool = False
+
+    def _serialize(self, data: Any) -> bytes:
+        """将请求字典编码为 Redis 可存储的字节串。"""
+        if self.serialization_format == 'json':
+            return json.dumps(data, ensure_ascii=False, default=str).encode('utf-8')
+        return msgpack.packb(data, default=str, use_bin_type=True)
+
+    def _deserialize(self, raw: bytes) -> Any:
+        """从 Redis 字节串还原请求字典（不执行任意对象构造）。"""
+        if self.serialization_format == 'json':
+            return json.loads(raw.decode('utf-8'))
+        return msgpack.unpackb(raw, raw=False, strict_map_key=False)
 
     async def connect(self, max_retries: int = 3, delay: int = 1) -> None:
         """
@@ -218,14 +234,9 @@ class RedisPriorityQueue:
             request_data = self.request_serializer.prepare_for_serialization(test_request)
             
             # 测试序列化格式
-            if self.serialization_format == 'msgpack' and MSGPACK_AVAILABLE:
-                serialized = msgpack.packb(request_data, default=str)
-                deserialized = msgpack.unpackb(serialized, raw=False)
-                assert isinstance(deserialized, dict), "msgpack 反序列化结果不是 dict"  # nosec B101
-            else:
-                serialized = pickle.dumps(request_data)
-                deserialized = pickle.loads(serialized)  # nosec B301
-                assert isinstance(deserialized, dict), "pickle 反序列化结果不是 dict"  # nosec B101
+            serialized = self._serialize(request_data)
+            deserialized = self._deserialize(serialized)
+            assert isinstance(deserialized, dict), "反序列化结果不是 dict"  # nosec B101
             
             logger.debug(f"Serialization format '{self.serialization_format}' validated successfully")
         except Exception as e:
@@ -292,10 +303,7 @@ class RedisPriorityQueue:
             request_data = self.request_serializer.prepare_for_serialization(request)
 
             # 根据配置的序列化格式进行序列化（移除冗余验证，已在连接时验证）
-            if self.serialization_format == 'msgpack' and MSGPACK_AVAILABLE:
-                serialized = msgpack.packb(request_data, default=str)
-            else:
-                serialized = pickle.dumps(request_data)
+            serialized = self._serialize(request_data)
 
             # 处理集群模式下的操作
             try:
@@ -398,10 +406,7 @@ class RedisPriorityQueue:
                             key = self._get_request_key(request)
                             request_data = self.request_serializer.prepare_for_serialization(request)
 
-                            if self.serialization_format == 'msgpack' and MSGPACK_AVAILABLE:
-                                serialized = msgpack.packb(request_data, default=str)
-                            else:
-                                serialized = pickle.dumps(request_data)
+                            serialized = self._serialize(request_data)
 
                             pipe.zadd(queue_name_with_tag, {key: priority})
                             pipe.hset(data_key_with_tag, key, serialized)
@@ -413,10 +418,7 @@ class RedisPriorityQueue:
                             key = self._get_request_key(request)
                             request_data = self.request_serializer.prepare_for_serialization(request)
 
-                            if self.serialization_format == 'msgpack' and MSGPACK_AVAILABLE:
-                                serialized = msgpack.packb(request_data, default=str)
-                            else:
-                                serialized = pickle.dumps(request_data)
+                            serialized = self._serialize(request_data)
 
                             pipe.zadd(self.queue_name, {key: priority})
                             pipe.hset(self.key_manager.get_requests_data_key(), key, serialized)
@@ -511,7 +513,7 @@ class RedisPriorityQueue:
                         await self._deserialize_request(None, key, data_key, queue_name=self.queue_name)
                         continue
 
-                    result = await self._deserialize_request(serialized, key, data_key)
+                    result = await self._deserialize_request(serialized, key, data_key, score=score)
                     if result:
                         return result
                     continue
@@ -534,7 +536,23 @@ class RedisPriorityQueue:
             )
             return None
 
-    async def _deserialize_request(self, serialized, key, data_key, queue_name=None):
+    def _legacy_queue_key(self) -> str:
+        """旧 pickle 数据的隔离 ZSET（与主队列同 hash tag，Cluster 下同槽）"""
+        key = f"{self.queue_name}:legacy"
+        return f"{key}{{queue}}" if self._is_cluster_mode() else key
+
+    async def _quarantine_legacy(self, key, score) -> None:
+        """隔离旧 pickle 数据：数据留在 data hash，key 移入 legacy ZSET，等待迁移。"""
+        if self._redis is None:
+            return
+        await self._redis.zadd(self._legacy_queue_key(), {key: score if score is not None else 0})
+        self._legacy_count = getattr(self, '_legacy_count', 0) + 1
+        if self._legacy_count == 1:
+            logger.error(legacy_queue_hint(self.key_manager.project_name, self.key_manager.spider_name))
+        else:
+            logger.debug(f"Quarantined legacy pickle request: {key}")
+
+    async def _deserialize_request(self, serialized, key, data_key, queue_name=None, score=None):
         """反序列化请求，含脏数据清理
         
         统一处理 get() 和 get_blocking() 的反序列化逻辑。
@@ -555,14 +573,16 @@ class RedisPriorityQueue:
                 await self._redis.zrem(queue_name, key)
             return None
         
+        if is_legacy_pickle(serialized):
+            # 旧版本写入的 pickle 数据：不解析（安全）、不删除（避免丢任务），隔离待迁移
+            try:
+                await self._quarantine_legacy(key, score)
+            except Exception as quarantine_error:
+                logger.error(f"Failed to quarantine legacy request {key}: {quarantine_error}")
+            return None
+
         try:
-            if self.serialization_format == 'msgpack' and MSGPACK_AVAILABLE:
-                data = msgpack.unpackb(serialized, raw=False)
-            else:
-                try:
-                    data = pickle.loads(serialized)  # nosec B301
-                except UnicodeDecodeError:
-                    data = pickle.loads(serialized, encoding='latin1')  # nosec B301
+            data = self._deserialize(serialized)
             
             if isinstance(data, Request):
                 return data
@@ -646,7 +666,7 @@ class RedisPriorityQueue:
                 return await self._deserialize_request(None, key, data_key, queue_name=queue_name_with_tag)
 
             # 复用现有的反序列化逻辑
-            return await self._deserialize_request(serialized, key, data_key)
+            return await self._deserialize_request(serialized, key, data_key, score=score)
 
         except Exception as e:
             # Redis < 5.0 不支持 BZPOPMIN → fallback 到轮询
@@ -712,9 +732,9 @@ class RedisPriorityQueue:
                     "reason": reason,
                     "retries": retries,
                     "failed_at": time.time(),
-                    "request_pickle": pickle.dumps(request).hex(),  # 可选：保存完整请求
+                    "request": self.request_serializer.prepare_for_serialization(request),
                 }
-                await self._redis.lpush(failed_queue, pickle.dumps(failed_data))
+                await self._redis.lpush(failed_queue, self._serialize(failed_data))
                 logger.error(f"任务彻底失败 [{retries}次] (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {request.url}")
         except Exception as e:
             error_context = ErrorContext(

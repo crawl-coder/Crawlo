@@ -5,8 +5,12 @@
 # @Author  : crawl-coder
 # @Desc    : 智能时间工具库（专为爬虫场景设计）
 """
+import logging
 import pytz
-import dateparser
+try:
+    import dateparser
+except ImportError:  # dateparser 属于 dates extra，缺失时回退到内置格式解析
+    dateparser = None  # type: ignore[assignment]
 from typing import Optional, Union, Literal, List
 from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
@@ -75,20 +79,21 @@ class TimeUtils:
             return default
 
         # 1. 优先使用 dateparser（支持多语言和相对时间）
-        try:
-            parsed = dateparser.parse(time_input.strip())
-            if parsed:
-                return parsed
-        except Exception:  # nosec B110
-            pass  # 忽略异常，尝试后备方案
+        if dateparser is not None:
+            try:
+                parsed = dateparser.parse(time_input.strip())
+                if parsed:
+                    return parsed
+            except Exception as _exc:  # nosec B110
+                logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
         # 2. 尝试使用常见格式解析
         try:
             parsed = cls._try_strptime(time_input)
             if parsed:
                 return parsed
-        except Exception:  # nosec B110
-            pass
+        except Exception as _exc:  # nosec B110
+            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
         return default
 
@@ -101,24 +106,22 @@ class TimeUtils:
         :param fmt: 输出格式
         :return: 格式化后的字符串，失败返回 None
         """
-        if isinstance(dt, str):
-            dt = cls.parse(dt)
-            if dt is None:
-                return None
+        parsed = cls.parse(dt) if isinstance(dt, str) else dt
+        if parsed is None:
+            return None
         try:
-            return dt.strftime(fmt)
+            return parsed.strftime(fmt)
         except Exception:
             return None
 
     @classmethod
     def to_timestamp(cls, dt: TimeType) -> Optional[float]:
         """转换为时间戳（秒级）"""
-        if isinstance(dt, str):
-            dt = cls.parse(dt)
-            if dt is None:
-                return None
+        parsed = cls.parse(dt) if isinstance(dt, str) else dt
+        if parsed is None:
+            return None
         try:
-            return dt.timestamp()
+            return parsed.timestamp()
         except Exception:
             return None
 
@@ -157,10 +160,10 @@ class TimeUtils:
         :param days: 加减天数
         :param months: 加减月数
         """
-        dt = cls.parse(dt)
-        if dt is None:
+        parsed = cls.parse(dt)
+        if parsed is None:
             return None
-        result = dt
+        result = parsed
         if days:
             result += timedelta(days=days)
         if months:
@@ -183,22 +186,21 @@ class TimeUtils:
     @classmethod
     def iso_format(cls, dt: TimeType) -> Optional[str]:
         """返回 ISO 8601 格式字符串"""
-        dt = cls.parse(dt)
-        if dt is None:
+        parsed = cls.parse(dt)
+        if parsed is None:
             return None
-        return dt.isoformat()
+        return parsed.isoformat()
 
     @classmethod
     def to_timezone(cls, dt: TimeType, tz: TimezoneType) -> Optional[datetime]:
         """将时间转换为指定时区"""
-        dt = cls.parse(dt)
-        if dt is None:
+        parsed = cls.parse(dt)
+        if parsed is None:
             return None
-        
+
         try:
-            if isinstance(tz, str):
-                tz = pytz_timezone(tz)
-            return dt.astimezone(tz)
+            timezone_value = pytz_timezone(tz) if isinstance(tz, str) else tz
+            return parsed.astimezone(timezone_value)
         except Exception:
             return None
 

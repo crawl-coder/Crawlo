@@ -40,6 +40,19 @@ class RequestDispatcher:
         self._running = lambda: engine.running
         self._start_requests_source = lambda: engine._start_requests_source
         self._request_available = lambda: engine._request_available
+        self._slot_available = asyncio.Event()
+
+    def _notify_slot_available(self, _task=None) -> None:
+        """后台任务结束时唤醒因在途上限而等待的派发循环。"""
+        self._slot_available.set()
+
+    def _current_max_inflight(self) -> int:
+        """按动态信号量当前值计算在途上限，避免动态加并发被固定值抵消。"""
+        task_manager = self.engine.task_manager
+        base = max(getattr(task_manager, '_concurrency_limit', 8), 1)
+        semaphore = getattr(task_manager, 'semaphore', None)
+        dynamic = getattr(semaphore, 'current_value', base)
+        return max(base + 3, int(dynamic) + 3)
 
     # ------------------------------------------------------------------
     # 主循环（对应旧 Engine._run_main_loop）
@@ -52,7 +65,6 @@ class RequestDispatcher:
         last_component_states = None
         batch_size = max(engine.task_manager._concurrency_limit, 10)
         idle_count = 0
-        max_inflight = engine.task_manager._concurrency_limit + 3
         exit_check_interval, min_ci, max_ci = 10, 5, 20
 
         while self._running():
@@ -75,7 +87,7 @@ class RequestDispatcher:
 
             if requests:
                 idle_count = 0
-                await self.dispatch_requests(requests, max_inflight)
+                await self.dispatch_requests(requests, self._current_max_inflight())
                 exit_check_interval = min(exit_check_interval + 1, max_ci)
             else:
                 idle_count += 1
@@ -122,16 +134,18 @@ class RequestDispatcher:
         engine = self.engine
         self._request_available().clear()
         for req in requests:
-            if len(engine._background_tasks) >= max_inflight:
+            while len(engine._background_tasks) >= max_inflight:
                 if not getattr(engine, '_fc_logged', False):
                     self._logger.debug(
                         f"[流控] 在途={len(engine._background_tasks)}/{max_inflight}，等待释放后派发"
                     )
                     engine._fc_logged = True
-                while len(engine._background_tasks) >= max_inflight:
-                    await asyncio.sleep(0.01)
-            else:
-                engine._fc_logged = False
+                # 先清事件再复核，避免任务完成通知落在检查与等待之间
+                self._slot_available.clear()
+                if len(engine._background_tasks) < max_inflight:
+                    break
+                await self._slot_available.wait()
+            engine._fc_logged = False
             engine._create_background_task(engine._crawl(req))
 
     # ------------------------------------------------------------------

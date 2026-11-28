@@ -7,7 +7,7 @@ _crawl 成功/错误/关键错误路径、_setup_generation 生成模式。
 
 import asyncio
 import pytest
-from unittest.mock import Mock, AsyncMock
+from unittest.mock import Mock, AsyncMock, patch
 
 from crawlo.core.engine import Engine
 from crawlo.core.errors import ErrorClassifier, Failure
@@ -82,6 +82,21 @@ class TestCloseSpider:
         engine = _make_minimal_engine()
         await engine.close_spider(reason='finished')
         engine._checkpoint.clear_checkpoint.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_finished_reason_escalates_to_existing_shutdown_reason(self):
+        engine = _make_minimal_engine()
+        engine.scheduler = Mock()
+        engine.spider = Mock()
+        engine.crawler = Mock()
+        engine.crawler.stats = Mock()
+        engine._close_reason = 'shutdown'
+
+        await engine.close_spider(reason='finished')
+
+        engine._checkpoint.save_checkpoint.assert_awaited_once()
+        engine._checkpoint.clear_checkpoint.assert_not_awaited()
+        assert engine._close_reason == 'shutdown'
 
     @pytest.mark.asyncio
     async def test_waiting_active_tasks(self):
@@ -188,6 +203,26 @@ class TestCrawl:
         engine.crawler.stats.inc_value.assert_any_call('downloader/exception_count')
 
     @pytest.mark.asyncio
+    async def test_fetch_failure_routes_to_errback_and_nack(self):
+        error = RuntimeError('empty response')
+        failure = Failure(error, request=Mock())
+
+        async def errback(received):
+            assert received is failure
+            return Mock()
+
+        engine, request = self._setup(errback=errback)
+        engine._fetch.return_value = failure
+
+        with patch('crawlo.core.engine._ack_message', new_callable=AsyncMock) as ack:
+            await engine._crawl(request)
+
+        engine._handle_errback_output.assert_awaited_once()
+        engine._handle_spider_output.assert_not_awaited()
+        ack.assert_awaited_once_with(request, engine, success=False, error=error)
+        engine.crawler.stats.inc_value.assert_any_call('downloader/exception_count')
+
+    @pytest.mark.asyncio
     async def test_critical_error_propagates(self):
         engine, request = self._setup(fetch_error=MemoryError('oom'))
         # 真实行为：crawl_task 以后台任务运行，关键错误在任务内重新抛出
@@ -211,6 +246,78 @@ class TestCrawl:
         )
         await engine._crawl(request)
         engine.logger.error.assert_called()
+
+
+class TestFetchFailure:
+    """_fetch 将下载失败包装为 Failure 的参数顺序"""
+
+    @pytest.mark.asyncio
+    async def test_missing_downloader_failure(self):
+        engine = _make_minimal_engine()
+        engine.spider = Mock()
+        engine.downloader = None
+        request = Mock(url='http://example.com')
+
+        failure = await engine._fetch(request)
+
+        assert isinstance(failure, Failure)
+        assert isinstance(failure.value, RuntimeError)
+        assert failure.request is request
+        assert 'Downloader not available' in str(failure.value)
+
+    @pytest.mark.asyncio
+    async def test_empty_response_failure(self):
+        engine = _make_minimal_engine()
+        engine.spider = Mock()
+        engine.downloader = Mock()
+        engine.downloader.fetch = AsyncMock(return_value=None)
+        request = Mock(url='http://example.com')
+
+        failure = await engine._fetch(request)
+
+        assert isinstance(failure, Failure)
+        assert isinstance(failure.value, RuntimeError)
+        assert failure.request is request
+        assert 'empty response' in str(failure.value)
+
+
+class TestStartRequestsFailure:
+    """start_requests 解析失败不得空跑退出"""
+
+    @pytest.mark.asyncio
+    async def test_parse_failure_aborts_and_keeps_checkpoint(self):
+        engine = _make_minimal_engine()
+        engine.settings = {'RUN_MODE': 'distributed'}
+        engine.crawler = Mock()
+        engine.crawler.settings = engine.settings
+        engine.crawler.extension = Mock()
+        engine.crawler._resource_manager = Mock()
+        engine.scheduler = Mock()
+        engine.scheduler.open = Mock()
+        engine.downloader = Mock()
+        engine.downloader.open = Mock()
+        engine.processor = Mock()
+        engine.processor.open = AsyncMock()
+        engine.engine_start = Mock()
+        engine._init_cluster = AsyncMock()
+        downloader_cls = Mock(return_value=engine.downloader)
+        downloader_cls.__name__ = 'MockDownloader'
+        engine._get_downloader_cls = Mock(return_value=downloader_cls)
+        engine._try_acquire_seed_lock_atomic = AsyncMock(return_value=True)
+        engine._cluster_state.redis = Mock()
+        engine.spider = Mock()
+
+        error = ValueError('bad seed generator')
+        with patch('crawlo.core.engine.Processor', return_value=engine.processor), patch(
+            'crawlo.core.engine.resolve_start_requests',
+            new_callable=AsyncMock,
+            side_effect=error,
+        ):
+            with pytest.raises(ValueError, match='bad seed generator'):
+                await engine.start_spider(engine.spider)
+
+        assert engine._close_reason == 'shutdown'
+        assert engine._seed_renewal_task is None
 
 
 class TestSetupGeneration:

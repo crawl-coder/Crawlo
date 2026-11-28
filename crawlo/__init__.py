@@ -47,7 +47,7 @@ def __getattr__(name):
     elif name == 'Spider':
         return _lazy_import('crawlo.spider', 'Spider')
     elif name == 'Failure':
-        return _lazy_import('crawlo.core.errors', 'Failure')
+        return _lazy_import('crawlo.errors', 'Failure')
     elif name in ('cleaners', 'helpers'):
         import crawlo.utils
         return crawlo.utils

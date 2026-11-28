@@ -93,12 +93,12 @@ class TestExtremeNetworkScenarios:
     async def test_dns_resolution_failure(self):
         """测试 DNS 解析失败"""
         # 使用不存在的域名
-        req = Request('http://this-domain-definitely-does-not-exist-12345.com')
+        req = Request('http://this-domain-definitely-does-not-exist-12345.com/')
         
         # 应该有重试机制或清晰错误
         # 这里只测试 Request 对象创建，实际下载需要 downloader
         assert req is not None
-        assert req.url == 'http://this-domain-definitely-does-not-exist-12345.com'
+        assert req.url == 'http://this-domain-definitely-does-not-exist-12345.com/'
     
     @pytest.mark.asyncio
     async def test_connection_refused(self):

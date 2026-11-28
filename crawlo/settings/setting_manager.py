@@ -602,11 +602,11 @@ class EnvConfigManager:
             return default
 
         try:
-            if var_type == bool:
+            if var_type is bool:
                 return value.lower() in ('1', 'true', 'yes', 'on')
-            elif var_type == int:
+            elif var_type is int:
                 return int(value)
-            elif var_type == float:
+            elif var_type is float:
                 return float(value)
             else:
                 return value

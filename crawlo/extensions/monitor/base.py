@@ -8,7 +8,7 @@ import logging
 from typing import Any, Optional, List, Tuple
 
 from crawlo.event import CrawlerEvent
-from crawlo.core.errors import NotConfigured
+from crawlo.errors import NotConfigured
 from crawlo.logging import get_logger
 from crawlo.core.resource_scope import WeakBound
 from .monitor_manager import get_monitor_manager
