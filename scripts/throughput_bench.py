@@ -1,0 +1,115 @@
+#!/usr/bin/env python
+# -*- coding: UTF-8 -*-
+"""
+吞吐量基准：本地 mock 站点 + 单机爬虫，不依赖外网
+
+在子进程中启动 aiohttp mock 站点（每页约 6KB HTML），爬虫抓取 N 个页面并用
+XPath / CSS 解析，输出 页/秒 与进程峰值内存。用于 1.8 重构前后的效率对比。
+
+用法：
+    python scripts/throughput_bench.py                       # 默认 3000 页、并发 32、默认下载器
+    python scripts/throughput_bench.py -n 5000 -c 64 -d aiohttp
+    python scripts/throughput_bench.py --matrix               # 下载器 × 并发 全组合
+
+注意：mock 站点与爬虫在同一台机器上竞争 CPU，结果用于版本间相对比较，
+不代表真实站点的绝对吞吐。
+"""
+import argparse
+import asyncio
+import multiprocessing as mp
+import resource
+import subprocess
+import sys
+import time
+
+PORT = 8765
+BODY = (
+    "<html><head><title>T{}</title></head><body>"
+    + "<div class='item'><a href='/x'>link</a><p>lorem ipsum dolor</p></div>" * 60
+    + "</body></html>"
+)
+
+
+def serve(port: int) -> None:
+    from aiohttp import web
+
+    async def page(request):
+        return web.Response(text=BODY.format(request.match_info["i"]), content_type="text/html")
+
+    app = web.Application()
+    app.router.add_get("/p/{i}", page)
+    web.run_app(app, port=port, print=None, access_log=None)
+
+
+def run_once(n: int, concurrency: int, downloader: str, port: int) -> dict:
+    from crawlo import Request, Spider
+    from crawlo.crawler import CrawlerProcess
+
+    parsed = {"count": 0}
+
+    class BenchSpider(Spider):
+        name = "throughput_bench"
+
+        def start_requests(self):
+            for i in range(n):
+                yield Request(f"http://127.0.0.1:{port}/p/{i}", callback=self.parse)
+
+        def parse(self, response):
+            response.xpath("//title/text()").get()
+            response.css("div.item a::attr(href)").getall()
+            parsed["count"] += 1
+
+    settings = {
+        "CONCURRENCY": concurrency,
+        "LOG_LEVEL": "WARNING",
+        "DOWNLOAD_DELAY": 0,
+        "RUN_MODE": "standalone",
+        "QUEUE_TYPE": "memory",
+    }
+    if downloader != "default":
+        settings["DOWNLOADER_TYPE"] = downloader
+
+    start = time.perf_counter()
+    asyncio.run(CrawlerProcess().crawl(BenchSpider, settings=settings))
+    elapsed = time.perf_counter() - start
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    peak_mb = peak / 1024 / 1024 if sys.platform == "darwin" else peak / 1024
+    return {
+        "downloader": downloader,
+        "concurrency": concurrency,
+        "pages": parsed["count"],
+        "seconds": round(elapsed, 2),
+        "pages_per_s": round(parsed["count"] / elapsed),
+        "peak_rss_mb": round(peak_mb),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("-n", type=int, default=3000, help="页面数（默认 3000）")
+    parser.add_argument("-c", "--concurrency", type=int, default=32, help="并发（默认 32）")
+    parser.add_argument("-d", "--downloader", default="default",
+                        help="default（DOWNLOADER 配置）/ httpx / aiohttp / curl_cffi")
+    parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument("--matrix", action="store_true", help="下载器 × 并发 全组合，每组独立子进程")
+    args = parser.parse_args()
+
+    if args.matrix:
+        for dl in ("default", "httpx", "aiohttp", "curl_cffi"):
+            for conc in (8, 32, 64):
+                subprocess.run([sys.executable, __file__, "-n", str(args.n), "-c", str(conc),
+                                "-d", dl, "--port", str(args.port)], check=False)
+        return
+
+    server = mp.Process(target=serve, args=(args.port,), daemon=True)
+    server.start()
+    time.sleep(1.5)
+    try:
+        result = run_once(args.n, args.concurrency, args.downloader, args.port)
+    finally:
+        server.terminate()
+    print(" ".join(f"{k}={v}" for k, v in result.items()))
+
+
+if __name__ == "__main__":
+    main()
