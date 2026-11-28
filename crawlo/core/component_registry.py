@@ -11,6 +11,7 @@ Crawlo 组件注册表（从 factories.py 迁出）
    RegistryContext.component_registry，确保与 Application 体系一致。
 """
 from __future__ import annotations
+import logging
 
 from typing import Any, Dict, List, Optional, Type
 
@@ -141,8 +142,8 @@ def _resolve_registry_context():
         from crawlo.core.application import RegistryContext
         if default_container.is_registered(RegistryContext):
             return default_container.resolve(RegistryContext)
-    except Exception:  # noqa: S110  # nosec B110
-        pass
+    except Exception as _exc:  # nosec B110
+        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     from crawlo.core.application import get_global_context
     return get_global_context().registries
 
@@ -162,8 +163,8 @@ def get_component_registry() -> ComponentRegistry:
         from crawlo.core.application import default_container
         if default_container.is_registered(ComponentRegistry):
             return default_container.resolve(ComponentRegistry)
-    except Exception:  # pragma: no cover - 容器初始化异常不应破坏调用链  # nosec B110
-        pass
+    except Exception as _exc:  # nosec B110
+        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
     # Fallback：通过 RegistryContext 写位（ApplicationContext 顶层 property 会同步到子对象）
     rctx = _resolve_registry_context()
@@ -173,6 +174,6 @@ def get_component_registry() -> ComponentRegistry:
         try:
             from crawlo.core.application import default_container as _c
             _c.register_instance(ComponentRegistry, inst)
-        except Exception:  # pragma: no cover  # nosec B110
-            pass
+        except Exception as _exc:  # nosec B110
+            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     return rctx.component_registry

@@ -8,6 +8,7 @@ Spider 注册表模块（P2-6 拆分）
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Optional, Type, TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -63,9 +64,9 @@ class _SpiderRegistryProxy:
 
             register_context_ready_callback(self._sync_to_ctx)
             object.__setattr__(self, "_callback_registered", True)
-        except Exception:  # nosec B110
+        except Exception as _exc:  # nosec B110
             # application 模块不可用（极少见），降级为纯 fallback 模式
-            pass
+            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
     def _sync_to_ctx(self, ctx: Any) -> None:
         """ctx 就绪回调：把 fallback 中累积的注册项同步到 ctx.spider_registry。

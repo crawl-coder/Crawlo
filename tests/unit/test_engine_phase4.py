@@ -14,6 +14,7 @@ Phase 4: Engine 覆盖率补全测试
 """
 
 import asyncio
+import inspect
 import pytest
 from unittest.mock import Mock, AsyncMock, MagicMock, patch, PropertyMock
 
@@ -506,3 +507,59 @@ class TestHelperFunctions:
         # 访问 queue_manager 抛异常
         type(sched).queue_manager = PropertyMock(side_effect=RuntimeError("boom"))
         assert safe_queue_size(sched) == -1
+
+
+class TestRequestDispatcherFlowControl:
+    """派发流控：动态并发上限与事件通知"""
+
+    def test_max_inflight_follows_dynamic_semaphore(self):
+        engine = _make_minimal_engine()
+        engine.task_manager = Mock()
+        engine.task_manager._concurrency_limit = 8
+        engine.task_manager.semaphore = Mock(current_value=8)
+        dispatcher = RequestDispatcher(engine)
+
+        assert dispatcher._current_max_inflight() == 11
+
+        engine.task_manager.semaphore.current_value = 24
+        assert dispatcher._current_max_inflight() == 27
+
+    def test_dispatch_requests_has_no_sleep_poll(self):
+        source = inspect.getsource(RequestDispatcher.dispatch_requests)
+        assert 'asyncio.sleep' not in source
+
+    @pytest.mark.asyncio
+    async def test_dispatch_waits_for_slot_event(self):
+        engine = _make_minimal_engine()
+        engine._background_tasks = set()
+        engine._request_available = asyncio.Event()
+        engine._crawl = AsyncMock()
+        dispatcher = RequestDispatcher(engine)
+
+        def create_task(coro):
+            task = asyncio.create_task(coro)
+            engine._background_tasks.add(task)
+            task.add_done_callback(engine._background_tasks.discard)
+            task.add_done_callback(dispatcher._notify_slot_available)
+            return task
+
+        engine._create_background_task = create_task
+
+        blocker = asyncio.Event()
+
+        async def blocking():
+            await blocker.wait()
+
+        create_task(blocking())
+        await asyncio.sleep(0)
+
+        request = Mock()
+        dispatch_task = asyncio.create_task(
+            dispatcher.dispatch_requests([request], max_inflight=1)
+        )
+        await asyncio.sleep(0)
+        assert not dispatch_task.done()
+
+        blocker.set()
+        await asyncio.wait_for(dispatch_task, timeout=1)
+        engine._crawl.assert_awaited_once_with(request)

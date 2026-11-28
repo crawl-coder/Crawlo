@@ -15,6 +15,7 @@ Engine 集群功能 Mixin
 - _try_acquire_leader_lock / _release_leader_lock: Leader 选举
 - _check_leader_shutdown_conditions: 退出条件检查
 """
+import logging
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -57,8 +58,8 @@ async def _ack_message(request, engine, success: bool, error: Optional[Exception
         if hasattr(engine.crawler, 'stats') and engine.crawler.stats is not None:
             try:
                 engine.crawler.stats.inc_value('scheduler/ack_failure_count')
-            except Exception:  # nosec B110
-                pass
+            except Exception as _exc:  # nosec B110
+                logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
 
 @dataclass
@@ -88,10 +89,10 @@ class ClusterState:
     coordinated_shutdown_enabled: bool = True
 
 
-from crawlo.cluster.coordinator_seed import ClusterSeedMixin
-from crawlo.cluster.coordinator_lifecycle import ClusterLifecycleMixin
-from crawlo.cluster.coordinator_leader import ClusterLeaderMixin
-from crawlo.cluster.coordinator_messaging import ClusterMessagingMixin
+from crawlo.cluster.coordinator_seed import ClusterSeedMixin  # noqa: E402
+from crawlo.cluster.coordinator_lifecycle import ClusterLifecycleMixin  # noqa: E402
+from crawlo.cluster.coordinator_leader import ClusterLeaderMixin  # noqa: E402
+from crawlo.cluster.coordinator_messaging import ClusterMessagingMixin  # noqa: E402
 
 
 class ClusterMixin(ClusterSeedMixin, ClusterLifecycleMixin, ClusterLeaderMixin, ClusterMessagingMixin):

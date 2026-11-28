@@ -18,7 +18,7 @@ PostgreSQL Pipeline — 异步 PostgreSQL 数据管道
 from typing import List, Dict
 
 from crawlo.utils.db.dialect import PostgreSQLDialect
-from crawlo.core.errors import PipelineInitError
+from crawlo.errors import PipelineInitError
 from crawlo.pipelines.generic_sql import GenericSQLPipeline
 
 # 尝试导入 asyncpg

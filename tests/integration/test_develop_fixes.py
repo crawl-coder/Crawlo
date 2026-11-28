@@ -81,14 +81,14 @@ def test_item_dynamic_field_values_isolated():
 # 2. pickle 默认序列化 RCE 风险修复验证
 # ============================================================================
 
-def test_default_serialization_is_json():
-    """默认序列化格式应为 json，不是 pickle"""
+def test_default_serialization_is_safe():
+    """默认序列化格式应为 msgpack，不是 pickle"""
     from crawlo.settings.default_settings import QUEUE_SERIALIZATION_FORMAT
-    assert QUEUE_SERIALIZATION_FORMAT == 'json', (
-        f"默认序列化应为 json，实际为 {QUEUE_SERIALIZATION_FORMAT}"
+    assert QUEUE_SERIALIZATION_FORMAT == 'msgpack', (
+        f"默认序列化应为 msgpack，实际为 {QUEUE_SERIALIZATION_FORMAT}"
     )
     assert QUEUE_SERIALIZATION_FORMAT != 'pickle', "默认序列化不应是 pickle（RCE 风险）"
-    print("  [OK] 默认序列化格式为 json（安全）")
+    print("  [OK] 默认序列化格式为 msgpack（安全）")
 
 
 # ============================================================================
@@ -302,7 +302,7 @@ def run_all():
     tests = [
         ("Item 动态字段无类级污染", test_item_dynamic_field_no_class_pollution),
         ("FIELDS 不会无限增长", test_item_dynamic_field_values_isolated),
-        ("默认序列化为 json", test_default_serialization_is_json),
+        ("默认序列化为 msgpack", test_default_serialization_is_safe),
         ("ACK 失败不再静默", test_ack_message_logs_on_failure),
         ("信号量对称释放", test_semaphore_released_on_invalid_dequeue),
         ("种子锁 Lua 脚本存在", test_seed_lock_lua_script_exists),

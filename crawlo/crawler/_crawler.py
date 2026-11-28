@@ -18,7 +18,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Optional, Type
 
 from crawlo.core.factories import get_component_registry
-from crawlo.core.errors import NotConfigured
+from crawlo.errors import NotConfigured
 from crawlo.event import CrawlerEvent
 from crawlo.core.application import initialize_framework, is_framework_ready
 from crawlo.settings.setting_manager import SettingManager

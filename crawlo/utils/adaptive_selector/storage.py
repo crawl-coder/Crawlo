@@ -13,6 +13,7 @@
 - 线程安全（SQLite 使用 RLock，Redis 天然线程安全）
 - SQLite 使用 WAL 模式提升并发性能
 """
+import logging
 import json
 import os
 import time
@@ -171,8 +172,8 @@ class SqliteStorage(StorageBackend):
         # 仅作为安全网；优先使用 close() 或 context manager
         try:
             self.close()
-        except Exception:  # nosec B110
-            pass  # 解释器退出时 sqlite3 可能已卸载
+        except Exception as _exc:  # nosec B110
+            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
 
 class RedisStorage(StorageBackend):

@@ -27,7 +27,7 @@ from typing import Any, Dict, Optional, Union
 from crawlo.spider import Spider
 from crawlo.event import CrawlerEvent
 from crawlo.project import common_call
-from crawlo.core.errors import Failure, ErrorClassifier
+from crawlo.errors import Failure, ErrorClassifier
 from crawlo.logging import get_logger
 from crawlo.core.scheduling.task_manager import TaskManager
 from crawlo.downloader import DownloaderBase
@@ -151,6 +151,10 @@ class Engine(RequestGenerationMixin, ClusterMixin):
         task = asyncio.create_task(coro)
         self._background_tasks.add(task)
         task.add_done_callback(self._background_tasks.discard)
+        dispatcher = getattr(self, '_dispatcher', None)
+        notify = getattr(dispatcher, '_notify_slot_available', None)
+        if callable(notify):
+            task.add_done_callback(notify)
         return task
 
     def _init_configs(self) -> None:
@@ -301,6 +305,15 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                     self.logger.error(f"解析 start_requests 失败: {e}")
                     import traceback
                     self.logger.error(traceback.format_exc())
+                    if self._seed_renewal_task and not self._seed_renewal_task.done():
+                        self._seed_renewal_task.cancel()
+                        try:
+                            await self._seed_renewal_task
+                        except asyncio.CancelledError:
+                            pass
+                    self._seed_renewal_task = None
+                    self._close_reason = 'shutdown'
+                    raise
 
         await self._open_spider()
 
@@ -364,11 +377,53 @@ class Engine(RequestGenerationMixin, ClusterMixin):
     # ======================================================================
     # 请求级处理（_crawl / _fetch）
     # ======================================================================
+    async def _handle_request_failure(
+        self,
+        request,
+        error: Exception,
+        failure: Optional[Failure] = None,
+    ) -> None:
+        """统一处理请求失败：统计、errback 与分布式 NACK。"""
+        self.logger.error(
+            f"处理请求失败: {getattr(request, 'url', 'Unknown URL')} - "
+            f"{type(error).__name__}: {error}",
+            exc_info=True
+        )
+        if hasattr(self.crawler, 'stats'):
+            self.crawler.stats.inc_value('downloader/exception_count')
+            self.crawler.stats.inc_value(f'downloader/exception_type_count/{type(error).__name__}')
+            if hasattr(request, 'url'):
+                self.crawler.stats.inc_value('downloader/failed_urls_count')
+
+        errback = getattr(request, 'errback', None)
+        if errback and callable(errback):
+            try:
+                errback_result = await common_call(
+                    errback, failure or Failure(error, request=request)
+                )
+                if errback_result is not None:
+                    await self._handle_errback_output(errback_result, request)
+            except Exception as errback_error:
+                self.logger.error(
+                    f"errback 执行失败 [{getattr(request, 'url', 'Unknown URL')}]: "
+                    f"{type(errback_error).__name__}: {errback_error}"
+                )
+
+        await _ack_message(request, self, success=False, error=error)
+
     async def _crawl(self, request):
         async def crawl_task():
             start_time = time.time()
+            handled_error = None
             try:
                 outputs = await self._fetch(request)
+                if isinstance(outputs, Failure):
+                    handled_error = outputs.value
+                    await self._handle_request_failure(request, handled_error, outputs)
+                    if ErrorClassifier.is_critical(handled_error):
+                        raise handled_error
+                    return None
+
                 response_time = time.time() - start_time
                 if self.task_manager:
                     self.task_manager.record_response_time(response_time)
@@ -377,7 +432,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 self.logger.debug(
                     f"[{page_type}] {request.url} ({response_time:.2f}s)"
                 )
-                if outputs and not isinstance(outputs, Failure):
+                if outputs:
                     await self._handle_spider_output(outputs, request)
 
                 await _ack_message(request, self, success=True)
@@ -386,30 +441,8 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 await _ack_message(request, self, success=False)
                 raise
             except Exception as e:
-                self.logger.error(
-                    f"处理请求失败: {getattr(request, 'url', 'Unknown URL')} - {type(e).__name__}: {e}",
-                    exc_info=True
-                )
-                if hasattr(self.crawler, 'stats'):
-                    self.crawler.stats.inc_value('downloader/exception_count')
-                    self.crawler.stats.inc_value(f'downloader/exception_type_count/{type(e).__name__}')
-                    if hasattr(request, 'url'):
-                        self.crawler.stats.inc_value('downloader/failed_urls_count')
-
-                errback = getattr(request, 'errback', None)
-                if errback and callable(errback):
-                    try:
-                        errback_result = await common_call(errback, Failure(e, request=request))
-                        if errback_result is not None:
-                            await self._handle_errback_output(errback_result, request)
-                    except Exception as errback_error:
-                        self.logger.error(
-                            f"errback 执行失败 [{getattr(request, 'url', 'Unknown URL')}]: "
-                            f"{type(errback_error).__name__}: {errback_error}"
-                        )
-
-                await _ack_message(request, self, success=False, error=e)
-
+                if e is not handled_error:
+                    await self._handle_request_failure(request, e)
                 if ErrorClassifier.is_critical(e):
                     self.logger.critical(f"遇到关键错误，停止爬虫: {type(e).__name__}: {e}")
                     raise
@@ -439,15 +472,15 @@ class Engine(RequestGenerationMixin, ClusterMixin):
             return None
         if self.downloader is None:
             self.logger.error("Downloader is not initialized, cannot fetch request")
-            return Failure(request, RuntimeError("Downloader not available"))
+            return Failure(RuntimeError("Downloader not available"), request=request)
         _response = await self.downloader.fetch(request)
         if _response is None:
             self.logger.warning(
-                f"Downloader returned None for {request.url}, skipping errback"
+                f"Downloader returned None for {request.url}, routing to errback"
             )
             return Failure(
-                request,
-                RuntimeError(f"Downloader returned empty response for {request.url}")
+                RuntimeError(f"Downloader returned empty response for {request.url}"),
+                request=request,
             )
         output = await process_callback_output(
             self.spider,
@@ -519,6 +552,8 @@ class Engine(RequestGenerationMixin, ClusterMixin):
             self.logger.debug("close_spider already called, skipping")
             return
         self._spider_closed = True
+        if reason == 'finished' and self._close_reason != 'finished':
+            reason = self._close_reason
         self._close_reason = reason
 
         try:

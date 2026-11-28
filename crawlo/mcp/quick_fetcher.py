@@ -10,6 +10,7 @@ MCP 场景下的轻量级抓取器：
 - basic 模式直接用 aiohttp，避免中间件链的开销
 - stealth 模式才调用 Crawlo 的反检测能力
 """
+import logging
 
 import asyncio
 import atexit
@@ -283,8 +284,8 @@ class QuickFetcher:
         if self._stealth_page:
             try:
                 self._stealth_page.quit()
-            except Exception:  # nosec B110
-                pass
+            except Exception as _exc:  # nosec B110
+                logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
             self._stealth_page = None
 
     async def _fetch_stealth(self, url: str, timeout: float, cookies: Dict[str, str], headers: Optional[Dict[str, str]]):
@@ -302,8 +303,8 @@ class QuickFetcher:
                 for k, v in cookies.items():
                     try:
                         page.set.cookie(name=k, value=v, url=url)
-                    except Exception:  # nosec B110
-                        pass
+                    except Exception as _exc:  # nosec B110
+                        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
             page.get(url, timeout=timeout)
             page.wait.doc_loaded()
@@ -363,8 +364,8 @@ class QuickFetcher:
         if self._camoufox_browser:
             try:
                 await self._camoufox_browser.__aexit__(None, None, None)
-            except Exception:  # nosec B110
-                pass
+            except Exception as _exc:  # nosec B110
+                logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
             self._camoufox_browser = None
 
     async def _fetch_max_stealth(self, url: str, timeout: float, cookies: Dict[str, str], headers: Optional[Dict[str, str]]):
@@ -382,16 +383,16 @@ class QuickFetcher:
                 try:
                     pw_cookies = [{"name": k, "value": v, "url": url} for k, v in cookies.items()]
                     await context.add_cookies(pw_cookies)
-                except Exception:  # nosec B110
-                    pass
+                except Exception as _exc:  # nosec B110
+                    logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
             page = await context.new_page()
 
             if headers:
                 try:
                     await page.set_extra_http_headers(headers)
-                except Exception:  # nosec B110
-                    pass
+                except Exception as _exc:  # nosec B110
+                    logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
             response_obj = await page.goto(url, wait_until='networkidle', timeout=timeout * 1000)
 
@@ -506,8 +507,8 @@ class QuickFetcher:
             os.makedirs(os.path.dirname(_COOKIE_FILE), exist_ok=True)
             with open(_COOKIE_FILE, 'w') as f:
                 json.dump(self._cookies, f)
-        except Exception:  # nosec B110
-            pass
+        except Exception as _exc:  # nosec B110
+            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
     def _load_cookies(self):
         """从文件加载持久化 Cookie"""
@@ -553,8 +554,8 @@ class QuickFetcher:
                     for k, v in cookies.items():
                         try:
                             page.set.cookie(name=k, value=v, url=url)
-                        except Exception:  # nosec B110
-                            pass
+                        except Exception as _exc:  # nosec B110
+                            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
                 page.get(url)
                 # DrissionPage: run_js returns the result
                 result = page.run_js(script)
@@ -608,8 +609,8 @@ def _resolve_runtime_context():
         from crawlo.core.application import RuntimeContext
         if default_container.is_registered(RuntimeContext):
             return default_container.resolve(RuntimeContext)
-    except Exception:  # noqa: S110  # nosec B110
-        pass
+    except Exception as _exc:  # nosec B110
+        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     from crawlo.core.application import get_global_context
     return get_global_context().runtime
 
@@ -625,8 +626,8 @@ def _cleanup_fetcher():
                 loop.create_task(fetcher.close())
             else:
                 loop.run_until_complete(fetcher.close())
-        except Exception:  # nosec B110
-            pass
+        except Exception as _exc:  # nosec B110
+            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
         rctx.mcp_fetcher = None
         rctx.quick_fetcher = None
 
@@ -641,8 +642,8 @@ async def get_fetcher(custom_settings: Optional[Dict[str, Any]] = None) -> Quick
         from crawlo.core.application import default_container
         if default_container.is_registered(QuickFetcher):
             return default_container.resolve(QuickFetcher)
-    except Exception:  # pragma: no cover  # nosec B110
-        pass
+    except Exception as _exc:  # nosec B110
+        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     rctx = _resolve_runtime_context()
     if rctx.quick_fetcher is None:
         inst = QuickFetcher(custom_settings)
@@ -650,8 +651,8 @@ async def get_fetcher(custom_settings: Optional[Dict[str, Any]] = None) -> Quick
         try:
             from crawlo.core.application import default_container as _c
             _c.register_instance(QuickFetcher, inst)
-        except Exception:  # pragma: no cover  # nosec B110
-            pass
+        except Exception as _exc:  # nosec B110
+            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     return rctx.quick_fetcher
 
 

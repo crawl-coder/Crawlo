@@ -6,6 +6,7 @@
 
 提供 MySQL、Redis、MongoDB 资源监控和资源泄露检测的通知模板。
 """
+import logging
 
 from typing import Dict, Optional
 from crawlo.extensions.notifications.templates.manager import get_template_manager
@@ -151,8 +152,8 @@ def _resolve_notification_context():
         from crawlo.core.application import NotificationContext
         if default_container.is_registered(NotificationContext):
             return default_container.resolve(NotificationContext)
-    except Exception:  # noqa: S110  # nosec B110
-        pass
+    except Exception as _exc:  # nosec B110
+        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     from crawlo.core.application import get_global_context
     return get_global_context().notifications
 
@@ -163,8 +164,8 @@ def get_resource_monitor_manager() -> ResourceMonitorTemplateManager:
         from crawlo.core.application import default_container
         if default_container.is_registered(ResourceMonitorTemplateManager):
             return default_container.resolve(ResourceMonitorTemplateManager)
-    except Exception:  # pragma: no cover  # nosec B110
-        pass
+    except Exception as _exc:  # nosec B110
+        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     nctx = _resolve_notification_context()
     if nctx.resource_monitor_manager is None:
         inst = ResourceMonitorTemplateManager()
@@ -172,8 +173,8 @@ def get_resource_monitor_manager() -> ResourceMonitorTemplateManager:
         try:
             from crawlo.core.application import default_container as _c
             _c.register_instance(ResourceMonitorTemplateManager, inst)
-        except Exception:  # pragma: no cover  # nosec B110
-            pass
+        except Exception as _exc:  # nosec B110
+            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     return nctx.resource_monitor_manager
 
 

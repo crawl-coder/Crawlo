@@ -152,11 +152,11 @@ def safe_get_config(settings, key, default=None, value_type=None):
         
         # 如果指定了类型，进行类型转换
         if value_type and value is not None:
-            if value_type == int:
+            if value_type is int:
                 return int(value)
-            elif value_type == float:
+            elif value_type is float:
                 return float(value)
-            elif value_type == bool:
+            elif value_type is bool:
                 # 特殊处理bool类型，支持字符串"0"/"1"和数字0/1的转换
                 if isinstance(value, str):
                     return value.lower() not in ('0', 'false', 'no', 'off', '')
@@ -317,13 +317,13 @@ class ConfigUtils:
 
             if value is not None:
                 try:
-                    if value_type == bool:
+                    if value_type is bool:
                         if isinstance(value, str):
                             return value.lower() in ('1', 'true', 'yes', 'on')
                         return bool(value)
-                    elif value_type == int:
+                    elif value_type is int:
                         return int(value)
-                    elif value_type == float:
+                    elif value_type is float:
                         return float(value)
                     else:
                         return value_type(value)

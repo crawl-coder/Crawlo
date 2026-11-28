@@ -1,6 +1,7 @@
 """
 定时任务注册表
 """
+import logging
 
 from typing import Dict, List, Optional
 from .job import ScheduledJob
@@ -41,8 +42,8 @@ def _resolve_registry_context():
         from crawlo.core.application import RegistryContext
         if default_container.is_registered(RegistryContext):
             return default_container.resolve(RegistryContext)
-    except Exception:  # noqa: S110  # nosec B110
-        pass
+    except Exception as _exc:  # nosec B110
+        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     from crawlo.core.application import get_global_context
     return get_global_context().registries
 
@@ -57,8 +58,8 @@ def get_job_registry() -> JobRegistry:
         from crawlo.core.application import default_container
         if default_container.is_registered(JobRegistry):
             return default_container.resolve(JobRegistry)
-    except Exception:  # pragma: no cover  # nosec B110
-        pass
+    except Exception as _exc:  # nosec B110
+        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
     rctx = _resolve_registry_context()
     if rctx.job_registry is None:
@@ -67,6 +68,6 @@ def get_job_registry() -> JobRegistry:
         try:
             from crawlo.core.application import default_container as _c
             _c.register_instance(JobRegistry, inst)
-        except Exception:  # pragma: no cover  # nosec B110
-            pass
+        except Exception as _exc:  # nosec B110
+            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     return rctx.job_registry

@@ -15,7 +15,7 @@ from inspect import isasyncgen, iscoroutine, isgenerator
 
 from crawlo import Request, Item
 from crawlo.event import CrawlerEvent
-from crawlo.core.errors import OutputError
+from crawlo.errors import OutputError
 from crawlo.core.engine_helpers import _as_item
 
 __all__ = ['RequestGenerationMixin']

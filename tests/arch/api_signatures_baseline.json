@@ -450,7 +450,7 @@
     "task_done": "eceaf39b74fd25dfded66bd74b56683d127fa2662894a53ffcb8fd9671d6751d"
   },
   "crawlo.queue.backends.redis_priority.RedisPriorityQueue": {
-    "__init__": "23e8b1bec035bbcc10fa1735a03b0682a64b8f917460215c12986efe216156dd",
+    "__init__": "d578af8378515d918db946c893c4f8be656d9845970feebbbb7a7fe5e3220379",
     "ack": "e6a16c4a987487337c53c52fce82bbd5ebaf7355f7776f6ac8a1fc20b0943d32",
     "close": "57595719c388c9e1859af92ca830a3a26f611820a328e6428de2fae25de39280",
     "connect": "59e3db6ad6d82659a048e5fe4a0f3e67e798fd9ece089ebe5f0a0e62dbdfa822",
@@ -463,7 +463,7 @@
     "size": "6880a6dc0ea1cfb23464576c2c04d0cf94f48a3910f90440bd2c823b0e7a6dc0"
   },
   "crawlo.queue.backends.redis_stream.RedisStreamQueue": {
-    "__init__": "6e8bd9845f7665e7aa4ecf30c0bf3cd657189944472276ced13f1fbf70fa0180",
+    "__init__": "2ab69f24bea5ad0f50bc761345e7e73a2748e896feb12def9892e578a27f571d",
     "ack": "1cb5228dc36558334b73f24d211fc3de904d6dd24c64954931cee244e74b8d62",
     "claim_pending": "d001957121f653c6e2bfd68eae19786115e80050b6f6415bee0b9fa6bfb7cdd5",
     "claim_stale_pending": "0f9b456e211201bb370daf3d52ca7768eed051a6a88d464350f0f012c28a1e51",

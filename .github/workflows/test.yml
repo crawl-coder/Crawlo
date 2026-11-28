@@ -57,7 +57,7 @@ jobs:
           #   sqlite     → aiosqlite（可选）
           # 不装 [all]：playwright/camoufox/cloakbrowser 等重型浏览器依赖在 CI 中
           # 需额外下载二进制，且核心单元测试不依赖它们。
-          pip install -e ".[monitoring,mcp,sqlite]"
+          pip install -e ".[cli,dates,monitoring,mcp,sqlite]"
           # 测试工具版本锁定在 requirements-ci.txt（可复现门禁）
           pip install -r requirements-ci.txt
 
@@ -97,7 +97,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[monitoring,mcp,sqlite]"
+          pip install -e ".[cli,dates,monitoring,mcp,sqlite]"
           pip install -r requirements-ci.txt
 
       - name: Run integration tests (no external-site dependency)
@@ -119,18 +119,20 @@ jobs:
           python-version: "3.12"
       - name: Install tools
         # lint 工具用法窄且 job 仅 20s，保持最新版即可（破坏成本低）
-        run: pip install ruff mypy bandit
-      - name: Ruff (pyflakes real-bug rules)
-        run: ruff check crawlo --select F --ignore F821
+        run: pip install ruff mypy bandit import-linter
+      - name: Ruff (pyflakes + pycodestyle error rules)
+        run: ruff check crawlo --select F,E4,E7,E9 --ignore F821
       - name: Bandit security scan
         # skip 清单（已从 13 类缩减到 2 类）：
         #   B608 参数化 SQL f-string（6 处，字符串行无法加 nosec，表/列名来自配置无注入面）
         #   B105 默认密码/密钥字面量（1 处 Lua 脚本字符串误报）
         # B110（188 处 except-pass）已全部转为 debug 日志，不再需要 skip。
         run: bandit -r crawlo -s B608,B105
-      - name: Mypy incremental (core modules)
-        # 已清零（crawlo/core + queue + cluster 0 errors），转强制守护
-        run: mypy crawlo/core crawlo/queue crawlo/cluster --ignore-missing-imports --follow-imports=skip --no-error-summary
+      - name: Mypy incremental (core + shared modules)
+        # 已清零：core / queue / cluster / time_utils / errors
+        run: mypy crawlo/core crawlo/queue crawlo/cluster crawlo/utils/time_utils.py crawlo/errors.py --ignore-missing-imports --follow-imports=skip --no-error-summary
+      - name: Import-linter (layered architecture)
+        run: lint-imports
 
   release-check:
     name: Release readiness (P0-A4)

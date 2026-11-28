@@ -60,7 +60,7 @@ def _get_selector_executor() -> ThreadPoolExecutor:
 def _shutdown_selector_executor() -> None:
     if _SELECTOR_EXECUTOR is not None:
         _SELECTOR_EXECUTOR.shutdown(wait=False)
-from crawlo.http.response_adaptive import ResponseAdaptiveMixin
+from crawlo.http.response_adaptive import ResponseAdaptiveMixin  # noqa: E402
 
 
 class Response(ResponseAdaptiveMixin):

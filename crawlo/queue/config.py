@@ -30,7 +30,7 @@ class QueueConfig:
             timeout: int = 300,
             run_mode: Optional[str] = None,
             settings=None,
-            serialization_format: str = 'pickle',
+            serialization_format: str = 'msgpack',
             backpressure_ratio: float = 0.8,
             backpressure_delay_base: float = 0.5,
             backpressure_delay_max: float = 5.0,
@@ -88,7 +88,9 @@ class QueueConfig:
         redis_db = safe_get_config(settings, 'REDIS_DB', 0, int)
         max_retries = safe_get_config(settings, 'QUEUE_MAX_RETRIES', 3, int)
         timeout = safe_get_config(settings, 'QUEUE_TIMEOUT', 300, int)
-        serialization_format = safe_get_config(settings, 'SERIALIZATION_FORMAT', 'pickle')
+        serialization_format = safe_get_config(
+            settings, 'QUEUE_SERIALIZATION_FORMAT', 'msgpack'
+        )
         
         queue_type_str = queue_type.value if isinstance(queue_type, QueueType) else str(queue_type).lower()
         

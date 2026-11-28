@@ -13,7 +13,7 @@ from functools import wraps
 from typing import Optional, Callable, Any, Dict, List
 
 from crawlo.logging import get_logger
-from crawlo.core.errors import DetailedException, ErrorContext
+from crawlo.errors import DetailedException, ErrorContext
 
 
 class ErrorHandler:

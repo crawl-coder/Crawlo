@@ -13,6 +13,7 @@ P0: 分布式 Worker 主动 XCLAIM 扫描 — 单元测试
 """
 
 import asyncio
+import inspect
 import pytest
 from unittest.mock import Mock, AsyncMock, MagicMock, patch
 
@@ -36,7 +37,7 @@ def _make_minimal_stream_queue(priority_enabled=True):
     q._consumer_idle_timeout = 60000
     q._delivery_count_limit = 3
     q._block_timeout = 5000
-    q._serialization_format = "pickle"
+    q._serialization_format = "msgpack"
     q._stream_compact = True
     q._sentinel_urls = []
     q._sentinel_service = "mymaster"
@@ -564,3 +565,52 @@ class TestXclaimSettings:
         assert safe_get_config({}, 'DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL', 15, int) == 15
         assert safe_get_config({}, 'DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE', 120, int) == 120
         assert safe_get_config({}, 'DISTRIBUTED_IDLE_XCLAIM_BATCH', 200, int) == 200
+
+
+class TestRedisQueueSafeSerialization:
+    """Redis 队列不得通过 pickle.loads 反序列化外部数据"""
+
+    def test_redis_backends_have_no_pickle_loads(self):
+        from crawlo.queue.backends.redis_priority import RedisPriorityQueue
+        for cls in (RedisPriorityQueue, RedisStreamQueue):
+            source = inspect.getsource(cls)
+            assert 'pickle.loads' not in source
+            assert 'import pickle' not in source
+
+    def test_pickle_config_is_normalized_to_msgpack(self):
+        from crawlo.queue.backends.redis_priority import RedisPriorityQueue
+
+        priority = RedisPriorityQueue(
+            redis_url='redis://localhost:6379/0',
+            serialization_format='pickle',
+        )
+        stream = RedisStreamQueue(
+            redis_url='redis://localhost:6379/0',
+            serialization_format='pickle',
+        )
+
+        assert priority.serialization_format == 'msgpack'
+        assert stream._serialization_format == 'msgpack'
+
+    def test_priority_msgpack_roundtrip(self):
+        from crawlo.queue.backends.redis_priority import RedisPriorityQueue
+
+        queue = RedisPriorityQueue.__new__(RedisPriorityQueue)
+        queue.serialization_format = 'msgpack'
+        data = {'url': 'http://example.com', 'meta': {'depth': 1}}
+
+        assert queue._deserialize(queue._serialize(data)) == data
+
+    def test_stream_msgpack_roundtrip(self):
+        from crawlo import Request
+
+        queue = RedisStreamQueue.__new__(RedisStreamQueue)
+        queue._serialization_format = 'msgpack'
+        queue._stream_compact = False
+        queue.logger = Mock()
+
+        raw = queue._serialize_request(Request('http://example.com'))
+        restored = queue._deserialize_request(raw)
+
+        assert restored is not None
+        assert restored.url == 'http://example.com'

@@ -19,7 +19,7 @@ from crawlo.middleware import BaseMiddleware
 from crawlo.project import common_call
 from crawlo.event import CrawlerEvent
 from crawlo.utils.misc import safe_get_config
-from crawlo.core.errors import MiddlewareInitError, InvalidOutputError, NotConfiguredError
+from crawlo.errors import MiddlewareInitError, InvalidOutputError, NotConfiguredError
 from crawlo.http.exceptions import RequestMethodError, IgnoreRequestError
 
 

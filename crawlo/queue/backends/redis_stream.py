@@ -18,7 +18,7 @@ Redis 版本要求：基础功能 5.0+，XAUTOCLAIM 需要 6.2+。
 低版本自动降级为 XPENDING + XCLAIM 手动 fallback。
 """
 import json
-import pickle  # nosec B403
+import msgpack
 import time
 import uuid
 from typing import Optional, Any, Dict, List, Tuple
@@ -70,7 +70,7 @@ class RedisStreamQueue:
         consumer_idle_timeout: int = 60000,
         delivery_count_limit: int = 3,
         block_timeout: int = 5000,
-        serialization_format: str = "pickle",
+        serialization_format: str = "msgpack",
         stream_compact: bool = True,
         priority_enabled: bool = True,
         sentinel_urls: Optional[List[str]] = None,
@@ -90,7 +90,7 @@ class RedisStreamQueue:
             consumer_idle_timeout: Consumer 空闲超时（ms），超时后任务可被回收
             delivery_count_limit: 最大投递次数，超过则进死信
             block_timeout: XREADGROUP 阻塞超时（ms）
-            serialization_format: 序列化格式（pickle | json | msgpack）
+            serialization_format: 序列化格式（msgpack | json；pickle 会归一化为 msgpack）
             sentinel_urls: Sentinel 地址列表（空 = 直连模式）
             sentinel_service: Sentinel 监控的 Master 名称
             cluster_enabled: 是否使用 Redis Cluster（优先于直连）
@@ -103,7 +103,9 @@ class RedisStreamQueue:
         self._consumer_idle_timeout = consumer_idle_timeout
         self._delivery_count_limit = delivery_count_limit
         self._block_timeout = block_timeout
-        self._serialization_format = serialization_format
+        self._serialization_format = (
+            serialization_format if serialization_format in ('json', 'msgpack') else 'msgpack'
+        )
         self._stream_compact = stream_compact
         self._sentinel_urls = sentinel_urls or []
         self._sentinel_service = sentinel_service
@@ -846,12 +848,14 @@ class RedisStreamQueue:
                 data = serializer.prepare_for_serialization(request)
 
             if self._serialization_format == "json":
-                return json.dumps(data, ensure_ascii=False).encode("utf-8")
-            else:
-                return pickle.dumps(data)
+                return json.dumps(data, ensure_ascii=False, default=str).encode("utf-8")
+            return msgpack.packb(data, default=str, use_bin_type=True)
         except Exception as e:
             self.logger.error(f"Serialization failed: {e}")
-            return pickle.dumps(request)  # fallback
+            fallback = self._compact_request_dict(request) if self._stream_compact else request.to_dict()
+            if self._serialization_format == "json":
+                return json.dumps(fallback, ensure_ascii=False, default=str).encode("utf-8")
+            return msgpack.packb(fallback, default=str, use_bin_type=True)
 
     def _compact_request_dict(self, request) -> dict:
         """
@@ -914,14 +918,14 @@ class RedisStreamQueue:
             if self._serialization_format == "json":
                 data = json.loads(raw.decode("utf-8"))
             else:
-                data = pickle.loads(raw)  # nosec B301
+                data = msgpack.unpackb(raw, raw=False, strict_map_key=False)
 
             if isinstance(data, dict):
                 if self._stream_compact:
                     data = self._expand_compact_dict(data)
                 from crawlo import Request
                 return Request.from_dict(data)
-            return data  # 可能是回退的 pickle Request
+            return None
         except Exception as e:
             self.logger.error(f"Deserialization failed: {e}")
             return None
