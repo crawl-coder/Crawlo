@@ -642,6 +642,11 @@ HEALTH_CHECK_INTERVAL = 60                              # 健康检查间隔（�
 # 9.2 日志
 # ---------------------------------------------------------------------------#
 
+
+# 配置校验（1.7.5 起）：按默认值推断类型校验、提示疑似拼写错误与无效配置项
+# warn（默认，只记录警告）| strict（发现问题即报错，建议 CI 中使用）| off
+SETTINGS_VALIDATION = 'warn'
+
 LOG_LEVEL = 'INFO'                                        # 日志级别：DEBUG | INFO | WARNING | ERROR
 LOG_FILE = None                                         # 日志文件路径
 LOG_FILE_WHEN = 'midnight'                              # 日志轮转周期：midnight/S/M/H/D/W0-W6（TimedRotatingFileHandler）

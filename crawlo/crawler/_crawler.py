@@ -97,7 +97,19 @@ class Crawler:
         # Ensure framework is initialized
         self._ensure_framework_ready()
 
+        # 配置校验：类型 / 疑似拼写错误 / 无效配置项（SETTINGS_VALIDATION 控制）
+        self._validate_settings()
+
         self._logger = get_logger(f'crawler.{spider_cls.__name__ if spider_cls else "unknown"}')
+
+    def _validate_settings(self) -> None:
+        from crawlo.settings.validation import (
+            format_issues, settings_validation_mode, validate_settings,
+        )
+        issues = validate_settings(self._settings)
+        if issues and settings_validation_mode(self._settings) == 'strict':
+            from crawlo.errors import ConfigValidationError
+            raise ConfigValidationError(format_issues(issues), errors=issues)
 
     def _ensure_framework_ready(self) -> None:
         """Ensure framework is ready"""

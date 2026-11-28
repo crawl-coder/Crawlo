@@ -7,8 +7,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- **配置校验**（`crawlo.settings.validation`，新配置项 `SETTINGS_VALIDATION`）：
+  启动爬虫时按默认值推断类型逐项校验（兼容环境变量注入的字符串、逗号分隔列表等
+  框架本就支持的写法），提示疑似拼写错误（如 `CONCURENCY` → `CONCURRENCY`），
+  以及设置了框架从不读取的 22 个配置项（如 `DOWNLOAD_RETRY_TIMES`，提示改用
+  `MAX_RETRY_TIMES`）。默认 `warn` 只记录警告；`strict` 时抛出
+  `ConfigValidationError`（建议在 CI 中使用）；`off` 关闭。用户自定义的业务配置键
+  不会被报告。新增架构测试保证源码读取的配置键都已登记
+
 ### Changed
 
+- **弃用政策确定**：公开符号与配置项只在主版本移除，次版本与补丁版本永不移除，
+  见 [DEPRECATION.md](docs/reference/DEPRECATION.md)
 - **默认协议下载器由 httpx 改为 aiohttp**（`HYBRID_DEFAULT_PROTOCOL_DOWNLOADER`
   默认值，及未配置 `DOWNLOADER` 时引擎的兜底下载器）。本地基准
   （`scripts/throughput_bench.py`，3000 页、并发 32）默认配置从约 508 页/秒提升到
