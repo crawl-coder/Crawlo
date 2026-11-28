@@ -7,7 +7,6 @@
 """
 import sys
 import ast
-import astor
 import re
 import time
 from pathlib import Path
@@ -20,9 +19,6 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 from rich import box
-
-from watchdog.observers import Observer
-from watchdog.events import FileSystemEventHandler
 
 from crawlo.crawler import CrawlerProcess
 from crawlo.logging import get_logger
@@ -221,7 +217,7 @@ def auto_fix_spider_file(spider_cls, file_path: Path):
             fixed = True
 
         if fixed:
-            fixed_source = astor.to_source(tree)
+            fixed_source = ast.unparse(tree)
             with open(file_path, "w", encoding="utf-8") as f:
                 f.write(fixed_source)
             return True, "文件自动修复成功。"
@@ -232,7 +228,9 @@ def auto_fix_spider_file(spider_cls, file_path: Path):
         return False, f"自动修复失败: {e}"
 
 
-class SpiderChangeHandler(FileSystemEventHandler):
+class SpiderChangeHandler:
+    """监听到爬虫文件变更时执行检查（watchdog 事件处理逻辑，见 watch_spiders）"""
+
     def __init__(self, project_root, spider_modules, show_fix=False, console=None):
         self.project_root = project_root
         self.spider_modules = spider_modules
@@ -301,8 +299,18 @@ def watch_spiders(project_root: Path, project_package: str, show_fix: bool):
         console.print(f"[bold red]Spider 目录未找到:[/bold red] {spider_path}")
         return
 
+    try:
+        from watchdog.events import FileSystemEventHandler
+        from watchdog.observers import Observer
+    except ImportError:
+        console.print("[bold red]监听模式需要 watchdog：[/bold red] pip install 'crawlo[cli]'")
+        return
+
+    class _WatchdogHandler(SpiderChangeHandler, FileSystemEventHandler):
+        pass
+
     spider_modules = [f"{project_package}.spiders"]
-    event_handler = SpiderChangeHandler(project_root, spider_modules, show_fix, console)
+    event_handler = _WatchdogHandler(project_root, spider_modules, show_fix, console)
     observer = Observer()
     observer.schedule(event_handler, str(spider_path), recursive=False)
 

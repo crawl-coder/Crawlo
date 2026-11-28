@@ -66,6 +66,16 @@
 
 ### Fixed
 
+- **`Spider.custom_settings` 此前从未生效**：CrawlerProcess 没有合并爬虫类上
+  声明的配置，被静默忽略。现按文档优先级合并：项目配置 < `custom_settings`
+  < `crawl(settings=...)`。**行为变化**：原先写了但未生效的 `custom_settings`
+  （如 `CONCURRENCY`、`DOWNLOAD_DELAY`）升级后会真正生效，请检查取值
+- **`CurlCffiDownloader` 每个请求都失败**：读取了 curl-cffi 响应不存在的
+  `.status` 字段（应为 `status_code`）
+- **默认安装下 CLI 无法使用**：`rich` 被移入 `[cli]` 可选依赖，但
+  `crawlo run / help / list / check` 均直接依赖它，`pip install crawlo` 后
+  命令行报错。`rich` 恢复为核心依赖；`crawlo check` 改用标准库
+  `ast.unparse`（移除 `astor` 依赖），监听模式所需的 `watchdog` 改为按需导入
 - **`Failure` 构造参数顺序**：下载器未就绪 / 返回空值时 `Failure` 的
   `value` 与 `request` 写反，errback 拿不到真实异常
 - **下载器返回空值统一走失败路径**（errback + 失败统计 + 分布式 NACK）；
