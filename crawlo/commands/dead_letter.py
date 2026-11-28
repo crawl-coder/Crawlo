@@ -31,6 +31,10 @@ logger = get_logger(__name__)
 
 
 def main(args):
+    # cli.py 传入的参数不含命令名本身（如 ['state', '<project>', '<spider>']），
+    # 下方按"args[0] 为命令名"的约定取下标，这里补齐，修复 action 错位一位、
+    # 子命令永远只打印用法的问题
+    args = ['_'] + list(args)
     if len(args) < 2:
         _print_usage()
         return
