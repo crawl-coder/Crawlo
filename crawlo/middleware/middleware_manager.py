@@ -22,6 +22,22 @@ from crawlo.utils.misc import safe_get_config
 from crawlo.errors import MiddlewareInitError, InvalidOutputError, NotConfiguredError
 from crawlo.http.exceptions import RequestMethodError, IgnoreRequestError
 
+# 中间件链产出新请求并已重新入队时，在原请求 meta 上打的标记。
+# 此时 download() 返回 None 属于正常结果（新请求会单独调度），
+# 引擎据此区分"已改为调度新请求"与"下载器确实没有拿到响应"。
+RESCHEDULED_META_KEY = '_crawlo_rescheduled'
+
+# 内部哨兵：沿重试递归链向上传递"已重新入队"，只在 download() 出口转换
+_RESCHEDULED = object()
+
+
+def pop_rescheduled_flag(request) -> bool:
+    """取出并清除请求的"已重新入队"标记。"""
+    meta = getattr(request, 'meta', None)
+    if not isinstance(meta, dict):
+        return False
+    return bool(meta.pop(RESCHEDULED_META_KEY, False))
+
 
 class MiddlewareManager:
     # Class-level flag to ensure middleware enabled log is printed only once
@@ -219,7 +235,23 @@ class MiddlewareManager:
             raise exp
 
     async def download(self, request) -> 'Optional[Response]':
-        """下载入口：请求处理 → 响应处理 → 重试/入队"""
+        """下载入口：请求处理 → 响应处理 → 重试/入队
+
+        返回 None 有两种含义：中间件链产出了新请求并已重新入队（此时原请求
+        meta 带 ``RESCHEDULED_META_KEY`` 标记），或确实没有拿到响应。
+        """
+        # 入口先清掉可能残留的旧标记（同一对象被重新入队后再次下载）
+        pop_rescheduled_flag(request)
+        result = await self._download(request)
+        if result is _RESCHEDULED:
+            meta = getattr(request, 'meta', None)
+            if isinstance(meta, dict):
+                meta[RESCHEDULED_META_KEY] = True
+            return None
+        return result
+
+    async def _download(self, request):
+        """download() 的实现；新请求重新入队时返回 _RESCHEDULED 哨兵。"""
         response = await self._try_fetch(request)
         if response is None:
             return None
@@ -294,11 +326,11 @@ class MiddlewareManager:
                 )
                 await asyncio.sleep(backoff_time)
             request.meta['_retry_depth'] = retry_depth + 1
-            return await self.download(request)
+            return await self._download(request)
         else:
             # 普通新请求，入队调度
             await self.crawler.engine.enqueue_request(request)
-            return None
+            return _RESCHEDULED
 
     @classmethod
     def create_instance(cls, *args, **kwargs):

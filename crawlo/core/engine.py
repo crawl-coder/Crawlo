@@ -31,6 +31,7 @@ from crawlo.errors import Failure, ErrorClassifier
 from crawlo.logging import get_logger
 from crawlo.core.scheduling.task_manager import TaskManager
 from crawlo.downloader import DownloaderBase
+from crawlo.middleware.middleware_manager import pop_rescheduled_flag
 from crawlo.core.processor import Processor
 from crawlo.core.scheduling.task_scheduler import Scheduler
 from crawlo.core.checkpoint_coordinator import CheckpointCoordinator
@@ -475,6 +476,13 @@ class Engine(RequestGenerationMixin, ClusterMixin):
             return Failure(RuntimeError("Downloader not available"), request=request)
         _response = await self.downloader.fetch(request)
         if _response is None:
+            if pop_rescheduled_flag(request):
+                # 中间件已产出新请求并重新入队（如 Cloudflare 绕过、重定向），
+                # 原请求视为正常完成：不走 errback、不 NACK，避免假失败与重复抓取
+                self.logger.debug(
+                    f"Request rescheduled by middleware, no response for {request.url}"
+                )
+                return None
             self.logger.warning(
                 f"Downloader returned None for {request.url}, routing to errback"
             )
