@@ -7,6 +7,24 @@
 
 ## [Unreleased]
 
+## [1.7.5] - 2026-11-28
+
+修复 1.7.4 发布后发现的问题（其中默认安装下命令行不可用为严重问题，**1.7.4 用户请尽快升级**），
+并将默认协议下载器切换为 aiohttp、新增配置校验。
+
+### Fixed
+
+- **`Spider.custom_settings` 此前从未生效**：CrawlerProcess 没有合并爬虫类上
+  声明的配置，被静默忽略。现按文档优先级合并：项目配置 < `custom_settings`
+  < `crawl(settings=...)`。**行为变化**：原先写了但未生效的 `custom_settings`
+  （如 `CONCURRENCY`、`DOWNLOAD_DELAY`）升级后会真正生效，请检查取值
+- **`CurlCffiDownloader` 每个请求都失败**：读取了 curl-cffi 响应不存在的
+  `.status` 字段（应为 `status_code`）
+- **默认安装下 CLI 无法使用**：`rich` 被移入 `[cli]` 可选依赖，但
+  `crawlo run / help / list / check` 均直接依赖它，`pip install crawlo` 后
+  命令行报错。`rich` 恢复为核心依赖；`crawlo check` 改用标准库
+  `ast.unparse`（移除 `astor` 依赖），监听模式所需的 `watchdog` 改为按需导入
+
 ### Added
 
 - **配置校验**（`crawlo.settings.validation`，新配置项 `SETTINGS_VALIDATION`）：
@@ -16,6 +34,8 @@
   `MAX_RETRY_TIMES`）。默认 `warn` 只记录警告；`strict` 时抛出
   `ConfigValidationError`（建议在 CI 中使用）；`off` 关闭。用户自定义的业务配置键
   不会被报告。新增架构测试保证源码读取的配置键都已登记
+- 吞吐量基准脚本 `scripts/throughput_bench.py`（本地 mock 站点，`--matrix` 对比下载器与并发）；
+  [1.8 重构计划草案](docs/roadmap/v1.8.md)
 
 ### Changed
 
@@ -89,16 +109,6 @@
 
 ### Fixed
 
-- **`Spider.custom_settings` 此前从未生效**：CrawlerProcess 没有合并爬虫类上
-  声明的配置，被静默忽略。现按文档优先级合并：项目配置 < `custom_settings`
-  < `crawl(settings=...)`。**行为变化**：原先写了但未生效的 `custom_settings`
-  （如 `CONCURRENCY`、`DOWNLOAD_DELAY`）升级后会真正生效，请检查取值
-- **`CurlCffiDownloader` 每个请求都失败**：读取了 curl-cffi 响应不存在的
-  `.status` 字段（应为 `status_code`）
-- **默认安装下 CLI 无法使用**：`rich` 被移入 `[cli]` 可选依赖，但
-  `crawlo run / help / list / check` 均直接依赖它，`pip install crawlo` 后
-  命令行报错。`rich` 恢复为核心依赖；`crawlo check` 改用标准库
-  `ast.unparse`（移除 `astor` 依赖），监听模式所需的 `watchdog` 改为按需导入
 - **`Failure` 构造参数顺序**：下载器未就绪 / 返回空值时 `Failure` 的
   `value` 与 `request` 写反，errback 拿不到真实异常
 - **下载器返回空值统一走失败路径**（errback + 失败统计 + 分布式 NACK）；
