@@ -24,6 +24,18 @@
   `crawlo run / help / list / check` 均直接依赖它，`pip install crawlo` 后
   命令行报错。`rich` 恢复为核心依赖；`crawlo check` 改用标准库
   `ast.unparse`（移除 `astor` 依赖），监听模式所需的 `watchdog` 改为按需导入
+- **`Request` 的 meta 含不可深拷贝对象时构造失败**：如锁、数据库连接，原本应降级为
+  浅拷贝，却因日志函数未导入抛 `NameError`
+- **aiohttp 下载器丢失 Cookie**：aiohttp 默认的 CookieJar 会丢弃 IP 地址站点设置的 Cookie，
+  重试用的临时会话也不共享 Cookie；默认下载器改为 aiohttp 后与 httpx / curl-cffi 行为不一致。
+  现与二者一致
+- **`crawlo stats` 永远显示"未找到统计信息"**：统计记录从未被写入。新增
+  `STATS_RECORD_DIR`，`crawlo run` 默认写到项目 `logs/stats`
+- **`crawlo run --no-stats` 不生效**：现在关闭结束时的统计输出；从未实现的 `--config`
+  参数改为明确提示"暂不支持"，并从用法说明中移除
+- `ENQUEUE_FULL_POLICY='raise'` 时抛出 `QueueFullTimeout` 本身（此前裸 `raise` 可能变成
+  `RuntimeError`）；DrissionPage 下载器清理残留进程失败时不再抛 `NameError`
+- 清理下载器中几处无效的残留表达式
 
 ### Added
 

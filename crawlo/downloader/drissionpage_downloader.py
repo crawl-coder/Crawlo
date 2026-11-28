@@ -105,7 +105,8 @@ class DrissionPageDownloader(DownloaderBase):
                             pass
         except Exception as e:
             # Log at debug level to avoid noise, but still record for troubleshooting
-            self.logger.debug(f"Cleanup orphan processes failed (silently ignored): {e}")
+            # （静态方法内没有 self，此前这里会抛 NameError）
+            get_logger(__name__).debug(f"Cleanup orphan processes failed (silently ignored): {e}")
 
     def open(self):
         """初始化浏览器"""

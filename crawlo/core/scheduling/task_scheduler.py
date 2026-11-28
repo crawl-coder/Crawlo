@@ -432,8 +432,9 @@ class Scheduler:
         - ``raise``            : 向上抛出
         """
         if policy == 'raise':
-            # 不吞错，交给上层决策
-            raise
+            # 不吞错，交给上层决策（显式抛出 error：本函数不在 except 块内，
+            # 裸 raise 依赖调用方的异常上下文，脱离后会变成 RuntimeError）
+            raise error
 
         # block / drop_with_counter：记录并丢弃
         self.logger.error(

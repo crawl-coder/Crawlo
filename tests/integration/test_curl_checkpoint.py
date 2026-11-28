@@ -176,7 +176,7 @@ def test_curl_parser_to_request():
     
     req = CurlParser.to_request('curl https://example.com -H "Accept: text/html"')
     assert isinstance(req, Request)
-    assert req.url == 'https://example.com'
+    assert req.url.rstrip('/') == 'https://example.com'  # w3lib>=2.6 会给空路径补 '/'
     assert req.headers.get('Accept') == 'text/html'
     print("✅ curl to_request 测试通过")
 
@@ -330,7 +330,7 @@ def test_checkpoint_manager_restore_request():
     req_data = {'url': 'https://example.com', 'method': 'GET'}
     request = mgr.restore_request(req_data)
     assert request is not None
-    assert request.url == 'https://example.com'
+    assert request.url.rstrip('/') == 'https://example.com'  # w3lib>=2.6 会给空路径补 '/'
     
     # 带参数请求恢复
     req_data = {
@@ -782,7 +782,7 @@ def test_checkpoint_manager_restore_request_minimal():
     req_data = {'url': 'https://example.com'}
     request = mgr.restore_request(req_data)
     assert request is not None
-    assert request.url == 'https://example.com'
+    assert request.url.rstrip('/') == 'https://example.com'  # w3lib>=2.6 会给空路径补 '/'
     assert request.method == 'GET'
     
     print("✅ CheckpointManager 恢复最简请求测试通过")

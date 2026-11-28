@@ -411,6 +411,7 @@ class Crawler:
                 self._stats.close_spider(self._spider, reason=reason)
             except Exception as e:
                 self._logger.warning(f"Stats close_spider failed: {e}")
+        self._record_stats()
         if hasattr(self._stats, 'close'):
             try:
                 close_result = self._stats.close()
@@ -418,6 +419,19 @@ class Crawler:
                     await close_result
             except Exception as e:
                 self._logger.warning(f"Stats cleanup failed: {e}")
+
+    def _record_stats(self) -> None:
+        """STATS_RECORD_DIR 已设置时把最终统计写入文件（`crawlo run` 默认写到项目 logs/stats，供 `crawlo stats` 查看）"""
+        record_dir = self._settings.get('STATS_RECORD_DIR') if self._settings is not None else None
+        if not record_dir or not hasattr(self._stats, 'get_stats'):
+            return
+        try:
+            from crawlo.stats.collector import write_stats_record
+            spider_name = getattr(self._spider, 'name', None) or 'unknown'
+            path = write_stats_record(record_dir, spider_name, self._stats.get_stats())
+            self._logger.debug(f"Stats saved to {path}")
+        except Exception as e:
+            self._logger.warning(f"Failed to save stats record: {e}")
 
     def _close_logger_handlers(self) -> None:
         try:

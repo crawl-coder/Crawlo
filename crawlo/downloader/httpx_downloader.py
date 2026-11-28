@@ -282,9 +282,6 @@ class HttpXDownloader(DownloaderBase):
                 else self._timeout_total * ABSOLUTE_TIMEOUT_MULTIPLIER_NORMAL
             )
             
-            # 记录请求详情（用于诊断）
-            "代理客户端" if is_proxy_request else "主客户端(直连)"
-            
             # 基于 httpx 源码分析优化：
             # httpx 的 Timeout 在 httpcore 层应用，但代理连接可能在更底层阻塞
             # asyncio.wait_for 可能无法中断 httpcore 的底层 socket 操作

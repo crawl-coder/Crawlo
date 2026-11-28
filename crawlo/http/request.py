@@ -320,7 +320,8 @@ class Request:
             # 重新抛出深度异常
             raise
         except Exception as e:
-            # 其他异常降级为浅拷贝
+            # 其他异常降级为浅拷贝（延迟导入，避免 http 模块与 logging 的循环依赖）
+            from crawlo.logging import get_logger
             get_logger('Request').warning(
                 f"Failed to deep copy meta: {e}, falling back to shallow copy"
             )

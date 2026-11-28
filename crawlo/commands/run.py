@@ -87,7 +87,7 @@ def main(args):
     """
     主函数：运行指定爬虫
     用法:
-        crawlo run <spider_name>|all|schedule [--json] [--no-stats] [--log-level LEVEL] [--config CONFIG] [--concurrency NUM]
+        crawlo run <spider_name>|all|schedule [--json] [--no-stats] [--log-level LEVEL] [--concurrency NUM]
     """
     # 注：v2.0 重构后 get_framework_initializer() 在 ApplicationContext 未就绪时会抛
     # RuntimeError，不能在此处（初始化前）调用。框架初始化由下方 initialize_framework() 完成。
@@ -96,7 +96,7 @@ def main(args):
 
     if len(args) < 1:
         console.print(
-            "[bold red]用法:[/bold red] [blue]crawlo run[/blue] <爬虫名称>|all|schedule [bold yellow][--json] [--no-stats] [--log-level LEVEL] [--config CONFIG] [--concurrency NUM][/bold yellow]")
+            "[bold red]用法:[/bold red] [blue]crawlo run[/blue] <爬虫名称>|all|schedule [bold yellow][--json] [--no-stats] [--log-level LEVEL] [--concurrency NUM][/bold yellow]")
         console.print("示例:")
         console.print("   [blue]crawlo run baidu[/blue]")
         console.print("   [blue]crawlo run all[/blue]")
@@ -122,7 +122,7 @@ def main(args):
             console.print(f"[bold red]调度器运行出错: {e}[/bold red]")
         return 0
     show_json = "--json" in args
-    "--no-stats" in args
+    no_stats = "--no-stats" in args
     
     # 解析日志级别参数
     log_level = None
@@ -134,14 +134,9 @@ def main(args):
         except (ValueError, IndexError):
             pass
     
-    # 解析配置文件参数
+    # --config 从未实现（settings 模块由 crawlo.cfg 指定），明确告知而不是静默忽略
     if "--config" in args:
-        try:
-            config_index = args.index("--config")
-            if config_index + 1 < len(args):
-                args[config_index + 1]
-        except (ValueError, IndexError):
-            pass
+        console.print("[yellow]--config 参数暂不支持，已忽略；settings 模块请在 crawlo.cfg 中配置。[/yellow]")
     
     # 解析并发数参数
     concurrency = None
@@ -213,8 +208,15 @@ def main(args):
             custom_settings['LOG_LEVEL'] = log_level
         if concurrency:
             custom_settings['CONCURRENCY'] = concurrency
+        if no_stats:
+            custom_settings['STATS_DUMP'] = False
         
         settings = initialize_framework(custom_settings if custom_settings else None)
+
+        # crawlo stats 读取 <项目>/logs/stats；项目未自行配置时由 crawlo run 开启记录
+        if not settings.get('STATS_RECORD_DIR'):
+            # initialize_framework 可能返回 dict 或 SettingManager，两者都支持下标赋值
+            settings['STATS_RECORD_DIR'] = os.path.join(project_root_str, 'logs', 'stats')
         
         # 清除检查点文件（--fresh/--no-resume/--clean-checkpoint 都清除检查点）
         if (fresh or no_resume or clean_checkpoint) and spider_arg.lower() != 'all':

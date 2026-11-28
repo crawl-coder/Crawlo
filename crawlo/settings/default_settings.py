@@ -659,6 +659,7 @@ LOG_FORMAT = '%(asctime)s - [%(name)s] - %(levelname)s: %(message)s'
 LOG_ENCODING = 'utf-8'
 STATS_DUMP = True                                       # 是否周期性输出统计信息
 STATS_BACKEND = 'memory'                                # 统计后端：memory（默认）| redis | file | prometheus
+STATS_RECORD_DIR = None                                 # 爬取结束时把最终统计写入该目录（crawlo run 默认为项目 logs/stats，供 crawlo stats 查看）
 STATS_PREFIX = 'crawlo'                                 # 统计键前缀
 
 # ---- Prometheus 监控（STATS_BACKEND='prometheus' 时生效） ----

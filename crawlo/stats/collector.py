@@ -8,8 +8,10 @@
 核心组件：
 - StatsCollector: 统计收集器
 """
+import json
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict
 from pprint import pformat
 
@@ -321,3 +323,15 @@ class StatsCollector:
         aggregated_stats.update(prefix_groups)
         
         return aggregated_stats
+
+
+def write_stats_record(directory, spider_name: str, stats: Dict[str, Any]) -> Path:
+    """把一次爬取的最终统计写入 ``<directory>/<spider>_<时间戳>.json``（`crawlo stats` 读取此格式）"""
+    record_dir = Path(directory)
+    record_dir.mkdir(parents=True, exist_ok=True)
+    now = datetime.now()
+    filename = record_dir / f"{spider_name}_{now.strftime('%Y%m%d_%H%M%S')}.json"
+    with open(filename, "w", encoding="utf-8") as f:
+        json.dump({"spider": spider_name, "timestamp": now.isoformat(), "stats": stats},
+                  f, ensure_ascii=False, indent=2, default=str)
+    return filename

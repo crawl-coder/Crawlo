@@ -8,6 +8,7 @@ from typing import Optional, TYPE_CHECKING, Dict, Any
 from yarl import URL
 from aiohttp import (
     ClientSession,
+    CookieJar,
     TCPConnector,
     ClientTimeout,
     ClientResponse,
@@ -167,10 +168,13 @@ class AioHttpDownloader(DownloaderBase):
         )
 
         # 创建持久化 session
+        # unsafe=True：aiohttp 默认的 CookieJar 会丢弃 IP 地址站点设置的 Cookie，
+        # 与 httpx / curl-cffi 行为不一致（按 IP 访问的内网接口、测试站登录态丢失）
         self.session = ClientSession(
             connector=connector,
             timeout=timeout,
             auto_decompress=auto_decompress,
+            cookie_jar=CookieJar(unsafe=True),
         )
 
         self.logger.info(
@@ -306,9 +310,6 @@ class AioHttpDownloader(DownloaderBase):
         Returns:
             Response: 响应对象
         """
-        "临时session(重试)" if timeout is not None else "主session(正常)"
-        timeout.total if timeout and timeout.total else (self._timeout_secs * ABSOLUTE_TIMEOUT_MULTIPLIER_EXTENDED if request.meta.get('retry_times', 0) > 0 else self._timeout_secs * ABSOLUTE_TIMEOUT_MULTIPLIER_NORMAL)
-        
         # 如果有自定义超时，需要创建临时 session
         if timeout is not None:
             # 优化连接池配置，防止连接泄漏和死锁
@@ -318,7 +319,9 @@ class AioHttpDownloader(DownloaderBase):
                 safe_get_config(self.crawler.settings, "CONNECTION_POOL_LIMIT", 100, int),
                 0,
             ))
-            async with ClientSession(connector=connector, timeout=timeout) as temp_session:
+            # 重试用的临时 session 共享主 session 的 CookieJar，避免重试请求丢失登录态
+            cookie_jar = self.session.cookie_jar if self.session is not None else CookieJar(unsafe=True)
+            async with ClientSession(connector=connector, timeout=timeout, cookie_jar=cookie_jar) as temp_session:
                 async with await self._send_request(temp_session, request) as resp:
                     return await self._process_response(request, resp)
         else:
@@ -473,8 +476,6 @@ class AioHttpDownloader(DownloaderBase):
             request: 请求对象
             error: 错误信息
         """
-        type(error).__name__
-        
         # 不在此处重试，避免与中间件重试逻辑冲突
         # 框架的 RetryMiddleware 会处理重试
         if isinstance(error, ClientError):
