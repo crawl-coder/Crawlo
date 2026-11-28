@@ -2,13 +2,15 @@ name: CI
 
 on:
   push:
-    branches: [main, master, develop, develop_distributed]
+    branches: [main, master, develop, develop_distributed, "release/**"]
   pull_request:
-    branches: [main, master, develop]
+    branches: [main, master, develop, "release/**"]
+  # 供 release.yml 在发布前复用整套门禁
+  workflow_call:
 
 # 同一分支新提交到达时取消正在跑的旧 run，避免排队浪费 runner 时间
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

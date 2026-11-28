@@ -1,0 +1,41 @@
+name: Bug 报告
+description: 报告一个可复现的问题
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: 安全漏洞请勿在此提交，请按 SECURITY.md 私下报告。
+  - type: input
+    id: version
+    attributes:
+      label: Crawlo 版本
+      description: "`python -c \"import crawlo; print(crawlo.__version__)\"`"
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 运行环境
+      placeholder: Python 3.12 / macOS 15 / standalone 或 distributed / 下载器类型
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 问题描述
+      description: 实际发生了什么，期望是什么
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      description: 最小可复现的爬虫代码与配置（请去掉凭据）
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / 异常栈
+      render: text

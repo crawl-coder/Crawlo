@@ -1,0 +1,104 @@
+name: Release
+
+# 推送版本 tag（如 v1.7.4、v1.8.0a1）时触发：
+# 校验 → 全量测试 → 构建 → 发布 PyPI（可信发布，无需 API token）→ GitHub Release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Tag must match crawlo/__version__.py
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version="$(python -c "import runpy; print(runpy.run_path('crawlo/__version__.py')['__version__'])")"
+          echo "tag=${tag} version=${version}"
+          test "${tag}" = "${version}" || { echo "::error::tag ${GITHUB_REF_NAME} 与 __version__ ${version} 不一致"; exit 1; }
+      - name: Tag must point to a commit on master
+        run: |
+          git merge-base --is-ancestor "${GITHUB_SHA}" origin/master \
+            || { echo "::error::tag 必须打在 master 上的提交"; exit 1; }
+      - name: Release readiness (CHANGELOG + release notes)
+        run: |
+          pip install -e .
+          crawlo release --dry-run
+
+  test:
+    name: Test
+    needs: verify
+    uses: ./.github/workflows/test.yml
+
+  build:
+    name: Build distributions
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build sdist and wheel
+        run: |
+          pip install build twine
+          python -m build
+          twine check --strict dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish-pypi:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/crawlo/
+    permissions:
+      id-token: write   # PyPI 可信发布（Trusted Publishing）
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    name: GitHub Release
+    needs: publish-pypi
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          flags=""
+          case "${GITHUB_REF_NAME}" in
+            *a[0-9]*|*b[0-9]*|*rc[0-9]*) flags="--prerelease" ;;
+          esac
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --verify-tag --title "${GITHUB_REF_NAME}" --notes-file "${notes}" ${flags}

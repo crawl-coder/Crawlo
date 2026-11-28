@@ -15,6 +15,11 @@
 - `crawlo dead-letter replay`：死信定时重放子命令
   （`--max-per-round` / `--interval` 循环 / `--rounds` 上限；默认单轮），
   重放回主 Stream、retry_count 归零、剥离死信元数据，不重复入队
+- 开源协作规范：`CONTRIBUTING.md`（分支模型、版本与弃用规则、提交规范、
+  发布流程）、`SECURITY.md`、`CODE_OF_CONDUCT.md`、Issue / PR 模板
+- 发布流水线 `.github/workflows/release.yml`：推送 `v*` tag 后校验 tag 与
+  `__version__` 一致且位于 master → 复用 CI 全量门禁 → 构建并 `twine check`
+  → PyPI 可信发布 → 创建 GitHub Release（预发布 tag 自动标记 prerelease）
 - 稳定性报告模板与短跑实测数据（`docs/releases/stability-report.md`）；
   基准脚本新增 `--distributed` 与 Redis ops/request 指标
   （本地冒烟基线 20.5 ops/request）
@@ -29,8 +34,31 @@
 - 新增符号语义回归测试（5 项）与 DLQ 重放集成测试（7 项）、
   代理缓存单测（7 项）
 
+### Security
+
+- **Redis 队列不再使用 pickle 反序列化**：共享 Redis 被写入恶意数据时，
+  pickle 反序列化等同远程代码执行。`QUEUE_SERIALIZATION_FORMAT` 默认改为
+  `msgpack`（可选 `json`），显式配置 `pickle` 会被归一化为 `msgpack`。
+  **升级注意**：升级前请先消费完 Redis 队列中由旧版本写入的请求，
+  旧格式数据在新版本中无法读取
+
 ### Fixed
 
+- **`Failure` 构造参数顺序**：下载器未就绪 / 返回空值时 `Failure` 的
+  `value` 与 `request` 写反，errback 拿不到真实异常
+- **下载器返回空值统一走失败路径**（errback + 失败统计 + 分布式 NACK）；
+  中间件把新请求重新入队时（如 Cloudflare 绕过）原请求按正常完成处理，
+  不产生假失败，也不在分布式模式下被重投导致重复抓取
+- **`start_requests` 解析失败不再空跑退出**：此前以 `finished` 结束并清掉
+  已有检查点，现在中止启动并保留检查点
+- **动态信号量等待中被取消不再泄漏并发槽**；派发循环的在途上限跟随
+  动态并发值，并改为事件唤醒（不再 10ms 忙轮询）
+- **`get_mysql_helper(spider=...)` 不再抛 `UnboundLocalError`**
+- **兼容 w3lib 2.6**：编码检测不再调用已废弃的 `html_to_unicode` 参数；
+  BOM 改用内置识别（保留 UTF-32），GB 系列统一按超集 `gb18030` 解码，
+  检测结果在 w3lib 2.1–2.6 间保持一致
+- 异常定义迁至顶层 `crawlo.errors`（`crawlo.core.errors` 保留为兼容别名），
+  解除下层模块对 `crawlo.core` 的依赖
 - **补接 `Spider.spider_closed()` 关闭钩子**：文档承诺"爬虫关闭时调用"，
   但引擎从未实现调用点，用户实现的钩子静默失效。现于 `close_spider`
   中在管道关闭前调用（异常仅告警不中断清理流程）
