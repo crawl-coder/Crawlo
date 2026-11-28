@@ -26,7 +26,11 @@
 
 公开 API 的范围以 [`docs/reference/api-surface.md`](docs/reference/api-surface.md) 为准；以下划线开头的名字不受兼容承诺约束。
 
-**弃用流程**：旧接口保留并发出 `DeprecationWarning`，在 [`docs/reference/DEPRECATION.md`](docs/reference/DEPRECATION.md) 登记替代方案与最早移除版本；至少保留一个次版本，且只在下一个主版本移除。
+**弃用流程**（公开符号与配置项同样适用，完整规则见 [`docs/reference/DEPRECATION.md`](docs/reference/DEPRECATION.md)）：
+
+1. 旧接口继续可用并发出 `DeprecationWarning`，在 DEPRECATION.md 登记替代方案与计划移除版本；
+2. 次版本与补丁版本永不移除公开符号或配置项，只在下一个主版本移除，且距宣布弃用至少隔一个次版本发布；
+3. 安全问题可以例外地改变默认行为，但必须提供迁移路径并在发布说明中单列。
 
 ## 开发环境
 

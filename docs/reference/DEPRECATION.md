@@ -1,12 +1,19 @@
 # Crawlo Deprecation 周期记录
 
-> 规则：任何公开符号的移除，必须满足
-> ① 已宣布 deprecation（本文档 + DeprecationWarning）；
-> ② 宣布后至少经过 **2 个 minor 版本**；
-> ③ 测试中无未预期的 DeprecationWarning。
+> **弃用政策（2026-11-28 起生效，适用于公开符号与配置项）**
 >
-> 当前版本：**1.7.3**（2026-08-10 盘点基线）。
-> 权威符号清单见 [api-surface.md](api-surface.md)。
+> 1. **先弃用**：旧接口继续可用，调用时发出 `DeprecationWarning`（`stacklevel` 指向用户代码），
+>    并在本文档登记替代方案与计划移除版本。弃用的配置项照常生效，设置时给出警告。
+> 2. **只在主版本移除**：次版本（1.x.0）与补丁版本（1.x.y）**永不**移除公开符号或配置项；
+>    移除只发生在下一个主版本（2.0、3.0……），且距宣布弃用至少隔一个次版本发布。
+> 3. **测试中无未预期的 DeprecationWarning**（`pyproject.toml` 全局 `error::DeprecationWarning`）。
+>
+> 例外：安全问题可以在次版本或补丁版本中改变默认行为（如 1.7.4 起 Redis 队列不再读取 pickle），
+> 但必须提供迁移路径，并在 CHANGELOG 与发布说明中单列。
+>
+> 此前文档中"宣布后满 2 个 minor 版本即可移除"的规则同时作废；下表"计划移除版本"已按新规则调整。
+>
+> 当前版本：**1.7.4**。权威符号清单见 [api-surface.md](api-surface.md)。
 
 ## 进行中的 deprecation（移除日期未到）
 
@@ -15,7 +22,7 @@
 | `crawlo.crawler_process` | `crawlo.crawler.CrawlerProcess` | 1.7.x | ≥ 2.0 | sys.modules 重定向 |
 | `crawlo.framework` | `crawlo.crawler.CrawloFramework` | 1.7.x | ≥ 2.0 | sys.modules 重定向 |
 | `crawlo.container` | `crawlo.core.application.ApplicationContext` | 1.7.x | ≥ 2.0 | sys.modules 重定向 |
-| `crawlo/crawler.py` 扁平模块 | `crawlo.crawler` 子包 | 1.7.x | ≥ 1.9 | re-export + DeprecationWarning |
+| `crawlo/crawler.py` 扁平模块 | `crawlo.crawler` 子包 | 1.7.x | 2.0 | 文件被同名 `crawlo/crawler/` 包遮蔽，实际已无法导入；2.0 删除文件 |
 | `RETRY_PRIORITY` 配置语义（对内部值加法） | 1.7.4 起作用于**用户优先级标度**；1.8.0 引入 `RETRY_QUEUE_MODE=requeue` 后该值被队列真实消费 | 1.7.4 | —（语义修正非移除） | 已修符号 + 注释如实声明"重试默认内存递归不重新入队"，见 `docs/reference/DEPRECATION.md` 本行与 `crawlo/middleware/retry.py` |
 
 > **2026-08-24 RETRY_PRIORITY 说明**：历史实现对已取反的内部优先级做加法，
