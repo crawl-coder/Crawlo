@@ -14,6 +14,8 @@ updates:
       - dependency-name: pytest-asyncio
       - dependency-name: pytest-cov
       - dependency-name: pytest-timeout
+      - dependency-name: fakeredis
+      - dependency-name: lupa
     open-pull-requests-limit: 3
     labels:
       - dependencies

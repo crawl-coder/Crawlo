@@ -19,6 +19,8 @@ Redis 版本要求：基础功能 5.0+，XAUTOCLAIM 需要 6.2+。
 """
 import json
 import msgpack
+
+from crawlo.queue.legacy_pickle import is_legacy_pickle, legacy_queue_hint
 import time
 import uuid
 from typing import Optional, Any, Dict, List, Tuple
@@ -130,6 +132,8 @@ class RedisStreamQueue:
         self._priority_enabled = priority_enabled
         self._high_stream = f"crawlo:{namespace}:stream:tasks:high" if priority_enabled else self._stream
         self._failed_stream = f"crawlo:{namespace}:stream:failed"
+        # 旧版 pickle 数据隔离区（等待 `crawlo migrate-queue` 迁移）
+        self._legacy_stream = f"crawlo:{namespace}:stream:legacy"
         self._group_name = f"crawlo:{namespace}:group:workers"
 
         # 兼容旧代码的别名
@@ -538,6 +542,8 @@ class RedisStreamQueue:
             msgs = await self._read(consumer, count=1, block=block)
             if not msgs:
                 return None
+            if await self._quarantine_if_legacy(msgs[0]):
+                return None
 
             return self._parse_message(msgs[0])
         except Exception as e:
@@ -557,6 +563,8 @@ class RedisStreamQueue:
         try:
             msgs = await self._read(consumer, count=1, block=block)
             if not msgs:
+                return None
+            if await self._quarantine_if_legacy(msgs[0]):
                 return None
 
             return self._parse_message(msgs[0])
@@ -580,6 +588,8 @@ class RedisStreamQueue:
         try:
             msgs = await self._read(consumer, count=1, block=block)
             if not msgs:
+                return None
+            if await self._quarantine_if_legacy(msgs[0]):
                 return None
 
             request, message_id = self._parse_message_with_id(msgs[0])
@@ -912,6 +922,44 @@ class RedisStreamQueue:
 
         return compact
 
+    @property
+    def legacy_stream(self) -> str:
+        """旧 pickle 数据隔离 Stream key"""
+        return self._legacy_stream
+
+    async def _quarantine_if_legacy(self, stream_msg) -> bool:
+        """读到旧版 pickle 消息时移入隔离 Stream 并从原 Stream 摘除。
+
+        不解析（安全）、不丢弃（等待迁移）。返回 True 表示已隔离、调用方应跳过。
+        """
+        stream, messages = stream_msg
+        if not messages:
+            return False
+        msg_id_raw, fields = messages[0]
+        if not is_legacy_pickle(fields.get(b"data")):
+            return False
+
+        stream_key = stream.decode("utf-8") if isinstance(stream, bytes) else stream
+        message_id = msg_id_raw.decode("utf-8") if isinstance(msg_id_raw, bytes) else str(msg_id_raw)
+        legacy_fields = dict(fields)
+        legacy_fields[b"source_stream"] = stream_key.encode("utf-8")
+        try:
+            await self._redis.xadd(self._legacy_stream, legacy_fields)
+            # 原子 XACK + XDEL：先写隔离区再摘除，崩溃时最多重复隔离、不会丢失
+            lua = (
+                "redis.call('XACK', KEYS[1], ARGV[1], ARGV[2]) "
+                "return redis.call('XDEL', KEYS[1], ARGV[2])"
+            )
+            await self._redis.eval(lua, 1, stream_key, self._group_name, message_id)
+        except Exception as e:
+            self.logger.error(f"Failed to quarantine legacy message {message_id}: {e}")
+            return True
+
+        self._legacy_count = getattr(self, '_legacy_count', 0) + 1
+        if self._legacy_count == 1:
+            self.logger.error(legacy_queue_hint(self.project_name, self.spider_name))
+        return True
+
     def _deserialize_request(self, raw: bytes):
         """反序列化 Request"""
         try:
@@ -984,12 +1032,12 @@ class RedisStreamQueue:
         raw_data = fields.get(b"data")
         if raw_data:
             request = self._deserialize_request(raw_data)
+            stream_key = stream.decode("utf-8") if isinstance(stream, bytes) else stream
             # 注入 message_id 到 meta，使 ACK/NACK 可用
             if request and hasattr(request, "meta"):
                 request.meta["__stream_message_id"] = message_id
                 retry_count = int(fields.get(b"retry_count", b"0"))
                 request.meta["__stream_retry_count"] = retry_count
-                stream_key = stream.decode("utf-8") if isinstance(stream, bytes) else stream
                 request.meta["__stream"] = stream_key
             # 记录 message_id → stream 映射
             if message_id:
@@ -1012,11 +1060,13 @@ class RedisStreamQueue:
         # 获取重试次数
         retry_count = int(fields.get(b"retry_count", b"0"))
 
+        stream_key = stream.decode("utf-8") if isinstance(stream, bytes) else stream
+
         # 标记重试计数到 meta
         if request and hasattr(request, "meta"):
             request.meta["__stream_message_id"] = message_id
             request.meta["__stream_retry_count"] = retry_count
-            request.meta["__stream"] = stream_key = stream.decode("utf-8") if isinstance(stream, bytes) else stream
+            request.meta["__stream"] = stream_key
 
         # 记录 message_id → stream 映射（用于 ACK/NACK 定位正确 Stream）
         self._message_stream[message_id] = stream_key

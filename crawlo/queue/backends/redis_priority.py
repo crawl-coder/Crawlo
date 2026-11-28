@@ -14,6 +14,8 @@ except ImportError:
 
 import msgpack
 
+from crawlo.queue.legacy_pickle import is_legacy_pickle, legacy_queue_hint
+
 from crawlo import Request
 from crawlo.logging import get_logger
 from crawlo.utils.errors import ErrorHandler, ErrorContext
@@ -511,7 +513,7 @@ class RedisPriorityQueue:
                         await self._deserialize_request(None, key, data_key, queue_name=self.queue_name)
                         continue
 
-                    result = await self._deserialize_request(serialized, key, data_key)
+                    result = await self._deserialize_request(serialized, key, data_key, score=score)
                     if result:
                         return result
                     continue
@@ -534,7 +536,23 @@ class RedisPriorityQueue:
             )
             return None
 
-    async def _deserialize_request(self, serialized, key, data_key, queue_name=None):
+    def _legacy_queue_key(self) -> str:
+        """旧 pickle 数据的隔离 ZSET（与主队列同 hash tag，Cluster 下同槽）"""
+        key = f"{self.queue_name}:legacy"
+        return f"{key}{{queue}}" if self._is_cluster_mode() else key
+
+    async def _quarantine_legacy(self, key, score) -> None:
+        """隔离旧 pickle 数据：数据留在 data hash，key 移入 legacy ZSET，等待迁移。"""
+        if self._redis is None:
+            return
+        await self._redis.zadd(self._legacy_queue_key(), {key: score if score is not None else 0})
+        self._legacy_count = getattr(self, '_legacy_count', 0) + 1
+        if self._legacy_count == 1:
+            logger.error(legacy_queue_hint(self.key_manager.project_name, self.key_manager.spider_name))
+        else:
+            logger.debug(f"Quarantined legacy pickle request: {key}")
+
+    async def _deserialize_request(self, serialized, key, data_key, queue_name=None, score=None):
         """反序列化请求，含脏数据清理
         
         统一处理 get() 和 get_blocking() 的反序列化逻辑。
@@ -555,6 +573,14 @@ class RedisPriorityQueue:
                 await self._redis.zrem(queue_name, key)
             return None
         
+        if is_legacy_pickle(serialized):
+            # 旧版本写入的 pickle 数据：不解析（安全）、不删除（避免丢任务），隔离待迁移
+            try:
+                await self._quarantine_legacy(key, score)
+            except Exception as quarantine_error:
+                logger.error(f"Failed to quarantine legacy request {key}: {quarantine_error}")
+            return None
+
         try:
             data = self._deserialize(serialized)
             
@@ -640,7 +666,7 @@ class RedisPriorityQueue:
                 return await self._deserialize_request(None, key, data_key, queue_name=queue_name_with_tag)
 
             # 复用现有的反序列化逻辑
-            return await self._deserialize_request(serialized, key, data_key)
+            return await self._deserialize_request(serialized, key, data_key, score=score)
 
         except Exception as e:
             # Redis < 5.0 不支持 BZPOPMIN → fallback 到轮询

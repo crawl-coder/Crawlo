@@ -9,6 +9,8 @@
 
 ### Added
 
+- `crawlo migrate-queue <project> <spider> [--dry-run] [--format msgpack|json]`：
+  把旧版 pickle 队列数据（含隔离区、失败列表、死信 Stream）迁移为新格式
 - 代理动态模式成本控制：新增 `PROXY_API_TTL`（默认 0 保持逐请求拉取）；
   >0 时缓存 API 结果并合并并发拉取（单飞防惊群），失败不缓存，
   缓存代理被拉黑仍走直连降级兜底
@@ -39,8 +41,12 @@
 - **Redis 队列不再使用 pickle 反序列化**：共享 Redis 被写入恶意数据时，
   pickle 反序列化等同远程代码执行。`QUEUE_SERIALIZATION_FORMAT` 默认改为
   `msgpack`（可选 `json`），显式配置 `pickle` 会被归一化为 `msgpack`。
-  **升级注意**：升级前请先消费完 Redis 队列中由旧版本写入的请求，
-  旧格式数据在新版本中无法读取
+  **升级注意**：旧版本写入、尚未处理的 pickle 队列数据不会被解析或删除，
+  而是隔离保留（优先级队列 `queue:requests:legacy`，Stream 队列
+  `stream:legacy`），Worker 日志会给出提示。升级后在可信环境执行
+  `crawlo migrate-queue <project> <spider>`（可先加 `--dry-run` 预览）即可
+  迁移回原队列；迁移使用受限的 Unpickler，只还原纯数据与 crawlo 自身的类，
+  含其他对象的条目保留原样并在报告中列出
 
 ### Fixed
 
@@ -59,6 +65,8 @@
   检测结果在 w3lib 2.1–2.6 间保持一致
 - 异常定义迁至顶层 `crawlo.errors`（`crawlo.core.errors` 保留为兼容别名），
   解除下层模块对 `crawlo.core` 的依赖
+- **`crawlo dead-letter` 与 `crawlo cluster` 子命令参数错位一位**：此前
+  action 被当成 project 解析，所有子命令都只打印用法
 - **补接 `Spider.spider_closed()` 关闭钩子**：文档承诺"爬虫关闭时调用"，
   但引擎从未实现调用点，用户实现的钩子静默失效。现于 `close_spider`
   中在管道关闭前调用（异常仅告警不中断清理流程）

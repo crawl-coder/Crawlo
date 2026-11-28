@@ -63,7 +63,8 @@ crawlo run myspider
 ```bash
 # 1. 滚动升级：先升级一半 Worker，观察队列健康
 # 注意：同队列中混用版本可能导致序列化不兼容
-# （QUEUE_SERIALIZATION_FORMAT 变更时务必整群升级）
+# （QUEUE_SERIALIZATION_FORMAT 变更时务必整群升级；从 1.7.3 及更早版本
+#  升级必须整群停机，见 3.3）
 
 # 2. 全部 Worker 升级后，验证：
 # - Redis 队列无积压异常（crawlo_queue_size）
@@ -71,7 +72,33 @@ crawlo run myspider
 # - 死信队列无误报
 ```
 
-### 3.3 断点续爬升级
+### 3.3 从 1.7.3 及更早版本升级分布式队列（pickle → msgpack）
+
+1.7.4 起 Redis 队列不再使用 pickle（安全原因），新旧版本 Worker 互相读不懂对方写入的数据，
+**不能滚动升级**，需整群停机升级：
+
+```bash
+# 1. 停掉所有旧版本 Worker（未处理的请求留在 Redis 中）
+# 2. 所有节点升级到新版本
+pip install --upgrade crawlo
+
+# 3. 在可信环境预览、再执行迁移（只需在一台机器上执行一次）
+crawlo migrate-queue <project> <spider> --dry-run --redis-url redis://...
+crawlo migrate-queue <project> <spider> --redis-url redis://...
+
+# 4. 启动 Worker
+```
+
+- 跳过第 3 步也不会丢任务：Worker 读到旧数据时只隔离、不解析、不删除
+  （优先级队列移入 `crawlo:<project>:<spider>:queue:requests:legacy`，Stream 队列移入
+  `crawlo:<project>:<spider>:stream:legacy`），日志会提示执行迁移；之后随时执行迁移即可放回原队列。
+- `--format` 需与 `QUEUE_SERIALIZATION_FORMAT` 一致（默认 `msgpack`）。
+- 迁移使用受限的 Unpickler，只还原纯数据与 crawlo 自身的类；含其他对象的条目保留原样并列在输出中，
+  命令以非零退出码结束。
+- Redis Cluster 部署暂不支持该命令。
+- **回滚到 1.7.3 前**，请先消费完队列：1.7.3 会把新版本写入的 msgpack 数据当作损坏数据删除。
+
+### 3.4 断点续爬升级
 
 升级前若启用检查点：
 
