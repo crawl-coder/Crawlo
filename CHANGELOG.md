@@ -5,7 +5,35 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)：
 每个版本必须包含 `## [x.y.z] - YYYY-MM-DD` 条目；未发布的变更放在 `## [Unreleased]`。
 
-## [Unreleased]（1.7.5 候选）
+## [Unreleased]
+
+## [1.7.4] - 2026-11-28
+
+1.7.x 的最后一个功能版本，此后 1.7.x 只发布 bug 与安全修复（`release/1.7`
+分支）。本版本包含两项不兼容变更（下方 Breaking Changes），属 1.7 版本线的
+历史决策；自 1.8 起严格遵循语义化版本，见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+### Breaking Changes
+
+- 移除 `crawlo.bot` 兼容存根包（含 channels/core/monitoring/templates/utils
+  子包）：旧路径 `from crawlo.bot import ...` 将抛 ModuleNotFoundError，
+  请迁移到 `crawlo.extensions.notifications.*`。属刻意提前的 breaking change
+  （原计划 v2.0 移除）。
+- Redis 队列不再读取 pickle 格式数据（见 Security）：分布式部署从 1.7.3 及
+  更早版本升级须整群停机升级，并执行 `crawlo migrate-queue` 迁移排队中的请求，
+  步骤见 [升级与回滚](docs/deployment/upgrade-rollback.md)
+
+### Security
+
+- **Redis 队列不再使用 pickle 反序列化**：共享 Redis 被写入恶意数据时，
+  pickle 反序列化等同远程代码执行。`QUEUE_SERIALIZATION_FORMAT` 默认改为
+  `msgpack`（可选 `json`），显式配置 `pickle` 会被归一化为 `msgpack`。
+  **升级注意**：旧版本写入、尚未处理的 pickle 队列数据不会被解析或删除，
+  而是隔离保留（优先级队列 `queue:requests:legacy`，Stream 队列
+  `stream:legacy`），Worker 日志会给出提示。升级后在可信环境执行
+  `crawlo migrate-queue <project> <spider>`（可先加 `--dry-run` 预览）即可
+  迁移回原队列；迁移使用受限的 Unpickler，只还原纯数据与 crawlo 自身的类，
+  含其他对象的条目保留原样并在报告中列出
 
 ### Added
 
@@ -35,18 +63,6 @@
   （见 [DEPRECATION.md](docs/reference/DEPRECATION.md)）
 - 新增符号语义回归测试（5 项）与 DLQ 重放集成测试（7 项）、
   代理缓存单测（7 项）
-
-### Security
-
-- **Redis 队列不再使用 pickle 反序列化**：共享 Redis 被写入恶意数据时，
-  pickle 反序列化等同远程代码执行。`QUEUE_SERIALIZATION_FORMAT` 默认改为
-  `msgpack`（可选 `json`），显式配置 `pickle` 会被归一化为 `msgpack`。
-  **升级注意**：旧版本写入、尚未处理的 pickle 队列数据不会被解析或删除，
-  而是隔离保留（优先级队列 `queue:requests:legacy`，Stream 队列
-  `stream:legacy`），Worker 日志会给出提示。升级后在可信环境执行
-  `crawlo migrate-queue <project> <spider>`（可先加 `--dry-run` 预览）即可
-  迁移回原队列；迁移使用受限的 Unpickler，只还原纯数据与 crawlo 自身的类，
-  含其他对象的条目保留原样并在报告中列出
 
 ### Fixed
 
@@ -84,20 +100,45 @@
 - Playwright 反检测脚本注入误用 `page.request.meta`（Playwright
   APIRequestContext 无此属性，每次注入报 WARNING）；改为接收 crawlo
   Request，`meta['playwright_stealth_level']` 按请求覆盖 stealth 级别
+- 请求去重指纹默认仅 method + 规范化 URL + body（headers/meta 不再参与）：
+  修复随机 UA、按请求变化的 Cookie 或 download_slot 不同导致同一 URL
+  去重失效（重复抓取 / 翻页死循环）；新增 `DUPEFILTER_INCLUDE_HEADERS` /
+  `DUPEFILTER_INCLUDE_META` 可显式纳入指定字段
+- Spider 回调直接 `return {...}` / `yield {...}` 统一包装为 `Item`：
+  修复 dict 输出被静默丢弃（仅 WARNING）或抛 `OutputError` 的数据丢失问题
+- `HttpXDownloader` 改用 Cookie header 合并，消除 httpx 0.28+ per-request
+  cookies 废弃警告（DeprecationWarning 全局 error 下会中断爬取）
+- `reset_global_context()` 同步重置 CoreInitializer 单例：修复 settings
+  缓存跨测试/跨项目泄漏（上一个项目的 SPIDER_MODULES 等配置被后续项目继承）
+- `CoreInitializer.initialize()` 增加防御：全局 initializer 注册表被清空
+  （如测试替换为空实例）时自动注册内置 initializer，避免阶段执行静默跳过
+  导致返回空 settings
+- 修复 redis-py 5.x 废弃 `close()` → `aclose()` 迁移（stream/priority/filter/pool/cluster/pipeline）
+- `BackpressureableQueueMixin.__init__` 正确初始化 `_stats/_name/_max_size`
+  （修复 DiskQueue 实例化报错）
+- 调度日志：`Filtered duplicate request` 降为 debug，关闭时打印汇总条数
+- Redis Stream 死信升级时不再丢失已投递消息；补回 `_SEED_LOCK_LUA`
+- `genspider` 模板修复：item_class 解析过滤导入类、parse 改为 yield Item 对象
+  （生成的爬虫可直接运行）
 
-## [1.7.4] - 2026-08-10
+### Fixed（代理中间件 ProxyMiddleware 收口）
 
-### Breaking Changes
+- **降级重试不再被去重静默吞掉**：代理失败触发降级时，重试副本携带
+  `dont_filter=True` + 防环计数——修复"代理失败自动降级/切换后重试"
+  因调度器指纹去重被静默过滤而实际不生效的问题
+- **失败代理 TTL 自动恢复**：新增 `PROXY_FAILED_TTL`（默认 300 秒），
+  拉黑代理到期自动恢复可选；修复静态池全部拉黑后永久死亡、只能重启的问题
+- **动态模式跳过已知失败代理**：API 返回拉黑中的代理时不再"warn 后照用"，
+  本轮直连并计入 `proxy/direct_downgrade` 指标
+- **失败归因收窄**：仅连接类异常（与 RetryMiddleware 可重试异常同源 +
+  OSError）及 403/407/429 响应计入代理失败；目标站故障不再误拉黑健康代理，
+  IP 被识别信号不再被当作成功清零计数
+- **日志凭据脱敏**：所有代理日志经 mask 输出（`http://***:***@host:port`），
+  不再泄漏 user:pass
+- **直连降级可观测**：写入 stats `proxy/direct_downgrade`（Prometheus 自动
+  映射 `crawlo_proxy_direct_downgrade_total`），纳入监控告警指标清单
 
-> 版本策略：1.0 前允许在 patch 版本包含刻意 breaking（即以下两条），
-> 以 CHANGELOG 记录 + 迁移指南补偿；自 1.0 起严格执行 SemVer。
-
-- 移除 `crawlo.bot` 兼容存根包（含 channels/core/monitoring/templates/utils
-  子包）：旧路径 `from crawlo.bot import ...` 将抛 ModuleNotFoundError，
-  请迁移到 `crawlo.extensions.notifications.*`。属刻意提前的 breaking change
-  （原计划 v2.0 移除）。
-
-### 工程化（P0 稳定化路线图）
+### 工程化
 
 - API 面冻结：新增 `docs/reference/api-surface.md`（454 个公共符号 100% 覆盖审计）
 - Deprecation 周期治理：`filterwarnings = error::DeprecationWarning` 全局强制；
@@ -131,46 +172,6 @@
   多机/多进程场景各 Worker 日志可区分；**默认开启并跟随运行模式**
   （切 `CrawloConfig.distributed()` 即自动生效，单机无副作用，显式设
   False 可关闭）
-
-### 修复
-
-- 请求去重指纹默认仅 method + 规范化 URL + body（headers/meta 不再参与）：
-  修复随机 UA、按请求变化的 Cookie 或 download_slot 不同导致同一 URL
-  去重失效（重复抓取 / 翻页死循环）；新增 `DUPEFILTER_INCLUDE_HEADERS` /
-  `DUPEFILTER_INCLUDE_META` 可显式纳入指定字段
-- Spider 回调直接 `return {...}` / `yield {...}` 统一包装为 `Item`：
-  修复 dict 输出被静默丢弃（仅 WARNING）或抛 `OutputError` 的数据丢失问题
-- `HttpXDownloader` 改用 Cookie header 合并，消除 httpx 0.28+ per-request
-  cookies 废弃警告（DeprecationWarning 全局 error 下会中断爬取）
-- `reset_global_context()` 同步重置 CoreInitializer 单例：修复 settings
-  缓存跨测试/跨项目泄漏（上一个项目的 SPIDER_MODULES 等配置被后续项目继承）
-- `CoreInitializer.initialize()` 增加防御：全局 initializer 注册表被清空
-  （如测试替换为空实例）时自动注册内置 initializer，避免阶段执行静默跳过
-  导致返回空 settings
-- 修复 redis-py 5.x 废弃 `close()` → `aclose()` 迁移（stream/priority/filter/pool/cluster/pipeline）
-- `BackpressureableQueueMixin.__init__` 正确初始化 `_stats/_name/_max_size`
-  （修复 DiskQueue 实例化报错）
-- 调度日志：`Filtered duplicate request` 降为 debug，关闭时打印汇总条数
-- Redis Stream 死信升级时不再丢失已投递消息；补回 `_SEED_LOCK_LUA`
-- `genspider` 模板修复：item_class 解析过滤导入类、parse 改为 yield Item 对象
-  （生成的爬虫可直接运行）
-
-### 修复（代理中间件 ProxyMiddleware 收口，dev/V1.7.4_PLAN.md M2）
-
-- **降级重试不再被去重静默吞掉**：代理失败触发降级时，重试副本携带
-  `dont_filter=True` + 防环计数——修复"代理失败自动降级/切换后重试"
-  因调度器指纹去重被静默过滤而实际不生效的问题
-- **失败代理 TTL 自动恢复**：新增 `PROXY_FAILED_TTL`（默认 300 秒），
-  拉黑代理到期自动恢复可选；修复静态池全部拉黑后永久死亡、只能重启的问题
-- **动态模式跳过已知失败代理**：API 返回拉黑中的代理时不再"warn 后照用"，
-  本轮直连并计入 `proxy/direct_downgrade` 指标
-- **失败归因收窄**：仅连接类异常（与 RetryMiddleware 可重试异常同源 +
-  OSError）及 403/407/429 响应计入代理失败；目标站故障不再误拉黑健康代理，
-  IP 被识别信号不再被当作成功清零计数
-- **日志凭据脱敏**：所有代理日志经 mask 输出（`http://***:***@host:port`），
-  不再泄漏 user:pass
-- **直连降级可观测**：写入 stats `proxy/direct_downgrade`（Prometheus 自动
-  映射 `crawlo_proxy_direct_downgrade_total`），纳入监控告警指标清单
 
 ### 文档
 
