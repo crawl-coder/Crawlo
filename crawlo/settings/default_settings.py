@@ -570,10 +570,17 @@ DB_NAME = 'crawlo'                                      # 去重数据库名
 # 7.1 请求头
 # ---------------------------------------------------------------------------#
 
+# 只有安装了 Brotli 解码库时才声明 br：否则站点返回 br 压缩内容时，aiohttp（默认协议下载器）
+# 每个请求都报 "Can not decode content-encoding: br"，httpx 则把压缩字节当正文返回。
+# 需要 br 时安装 Brotli（pip install Brotli）即可自动启用。
+import importlib.util as _importlib_util  # noqa: E402
+
+_BROTLI_AVAILABLE = bool(_importlib_util.find_spec('brotli') or _importlib_util.find_spec('brotlicffi'))
+
 DEFAULT_REQUEST_HEADERS = {
     'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
     'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-    'Accept-Encoding': 'gzip, deflate, br',
+    'Accept-Encoding': 'gzip, deflate, br' if _BROTLI_AVAILABLE else 'gzip, deflate',
 }
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "

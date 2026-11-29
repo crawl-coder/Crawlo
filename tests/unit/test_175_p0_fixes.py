@@ -182,3 +182,28 @@ def test_stats_prefixed_keys_legacy_switch():
 
     assert stats_keys() == {"item_successful_count"}
     assert stats_keys(LEGACY_STATS_PREFIXED_KEYS=True) == {"crawlo:item_successful_count"}
+
+
+def test_default_accept_encoding_matches_installed_decoders(monkeypatch):
+    """未安装 Brotli 时默认请求头不声明 br：此前站点返回 br 内容时默认下载器（aiohttp）每个请求都失败"""
+    import importlib
+    import importlib.util
+
+    from crawlo.settings import default_settings
+
+    real_find_spec = importlib.util.find_spec
+
+    def reload_with(available):
+        def fake(name, *a, **kw):
+            if name in ("brotli", "brotlicffi"):
+                return object() if available else None
+            return real_find_spec(name, *a, **kw)
+        monkeypatch.setattr(importlib.util, "find_spec", fake)
+        return importlib.reload(default_settings).DEFAULT_REQUEST_HEADERS["Accept-Encoding"]
+
+    try:
+        assert "br" not in reload_with(False)
+        assert reload_with(True) == "gzip, deflate, br"
+    finally:
+        monkeypatch.setattr(importlib.util, "find_spec", real_find_spec)
+        importlib.reload(default_settings)
