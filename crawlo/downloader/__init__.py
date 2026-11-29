@@ -99,6 +99,22 @@ class ActivateRequestManager:
         self._failed_requests = 0
 
 
+def _utf8_content_type_headers(headers: Dict[str, Any]) -> Dict[str, Any]:
+    """浏览器下载器把 page.content() 按 utf-8 编码作为 body，
+    这里同步把 Content-Type 的 charset 改写为 utf-8，避免按原 charset（如 gbk）解码出乱码。"""
+    result = {}
+    content_type = None
+    ct_key = 'Content-Type'
+    for key, value in (headers or {}).items():
+        if isinstance(key, str) and key.lower() == 'content-type':
+            ct_key, content_type = key, value
+        else:
+            result[key] = value
+    mime = str(content_type).split(';', 1)[0].strip() if content_type else ''
+    result[ct_key] = f"{mime or 'text/html'}; charset=utf-8"
+    return result
+
+
 class DownloaderBase(ABC):
     """下载器基类 — 所有下载器实现应继承此类"""
     
@@ -141,6 +157,11 @@ class DownloaderBase(ABC):
         
         try:
             self.middleware = MiddlewareManager.create_instance(self.crawler)
+            # 暴露给 Processor 以执行中间件 open/close 生命周期钩子。
+            # 只由最先 open 的下载器赋值（HybridDownloader 先于其子下载器 open，
+            # 赋值的是实际处理请求的那个 manager）。
+            if getattr(self.crawler, 'middleware_manager', None) is None:
+                self.crawler.middleware_manager = self.middleware
             self.logger.debug(f"{self.__class__.__name__} middleware initialized")
         except Exception as e:
             self.logger.error(f"Middleware initialization failed: {e}")

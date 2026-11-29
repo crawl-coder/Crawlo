@@ -276,6 +276,15 @@ class CurlCffiDownloader(DownloaderBase):
             "allow_redirects": getattr(request, 'allow_redirects', True),
         }
 
+        # Per-request auth: HTTP Basic Auth (username, password)
+        auth = getattr(request, 'auth', None)
+        if auth:
+            kwargs["auth"] = tuple(auth) if isinstance(auth, list) else auth
+
+        # Per-request SSL verification override
+        if not getattr(request, 'verify', True):
+            kwargs["verify"] = False
+
         # 处理代理（由 ProxyMiddleware 分配）
         proxy = getattr(request, 'proxy', None)
         if proxy is not None:

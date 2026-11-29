@@ -32,7 +32,7 @@ from typing import Optional, Dict, List, Set
 
 from crawlo.logging import get_logger
 from crawlo.http.response import Response
-from crawlo.downloader import DownloaderBase
+from crawlo.downloader import DownloaderBase, _utf8_content_type_headers
 from crawlo.downloader.wait_strategies import SmartWaitMixin, WaitStrategy
 from crawlo.utils.parsing import PageActionHandler, SelectorConverter
 from crawlo.constants import BROWSER_PAGE_GOTO_BLANK_TIMEOUT_MS
@@ -394,7 +394,7 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
             page_url = page.url
             # CF 绕过后，状态码改为 200（原 response 仍为 403）
             status_code = 200 if cf_bypassed else (response.status if response else 200)
-            headers = dict(response.headers) if response else {}
+            headers = _utf8_content_type_headers(dict(response.headers) if response else {})
             cookies = await self._get_cookies()
 
             # 构造响应

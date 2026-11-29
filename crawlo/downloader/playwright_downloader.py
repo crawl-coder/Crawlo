@@ -24,7 +24,7 @@ from typing import Optional, Dict, List, Set
 
 from playwright.async_api import async_playwright, Playwright, Browser, Page, BrowserContext
 
-from crawlo.downloader import DownloaderBase
+from crawlo.downloader import DownloaderBase, _utf8_content_type_headers
 from crawlo.downloader.stealth import StealthMixin
 from crawlo.downloader.playwright_context import ContextProxyMixin
 from crawlo.downloader.playwright_actions import PageActionsMixin
@@ -188,7 +188,7 @@ class PlaywrightDownloader(
 
             # 获取响应信息
             status_code = response.status if response else 200
-            headers = dict(response.headers) if response else {}
+            headers = _utf8_content_type_headers(dict(response.headers) if response else {})
 
             # 获取 Cookies
             cookies = await self._get_cookies()
