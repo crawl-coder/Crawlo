@@ -258,12 +258,12 @@ class QuickFetcher:
                 body=body,
                 status=resp.status,
             )
-            # 提取与当前 URL 相关的 Cookie（避免获取所有域名的 Cookie）
-            url_obj = URL(url)
+            # 提取与当前 URL 相关的 Cookie（避免获取所有域名的 Cookie）。
+            # 交给 CookieJar.filter_cookies 按 RFC 6265 做域匹配（带点边界：
+            # evil-example.com 不会匹配 example.com），同时处理 path/secure。
             response.cookies = {
-                c.key: c.value 
-                for c in session.cookie_jar 
-                if c.domain == url_obj.host or url_obj.host.endswith(c.domain.lstrip('.'))
+                name: morsel.value
+                for name, morsel in session.cookie_jar.filter_cookies(URL(url)).items()
             }
             return response
 

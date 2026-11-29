@@ -83,8 +83,8 @@ class RequestRecorderExtension:
         except Exception as e:
             self.logger.error(f"Error recording response: {e}")
 
-    async def spider_closed(self, spider: Any) -> None:
-        """爬虫关闭时清理资源"""
+    async def spider_closed(self, spider: Any = None, reason: Any = None, **kwargs: Any) -> None:
+        """爬虫关闭时清理资源（SPIDER_CLOSED 以 reason= 关键字参数通知）"""
         if self.current_file:
             self.current_file.close()
             self.current_file = None
@@ -103,7 +103,7 @@ class RequestRecorderExtension:
             self.current_file_size = 0
         
         # 写入记录
-        line = json.dumps(record, ensure_ascii=False) + '\n'
+        line = json.dumps(record, ensure_ascii=False, default=repr) + '\n'
         self.current_file.write(line)
         self.current_file.flush()
         self.current_file_size += len(line.encode('utf-8'))

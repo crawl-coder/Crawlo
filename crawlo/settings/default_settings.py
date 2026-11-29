@@ -9,7 +9,7 @@
 # #############################################################################
 
 try:
-    from crawlo.settings.setting_manager import EnvConfigManager
+    from crawlo.settings._env_config import EnvConfigManager
     _cfg = EnvConfigManager.get_runtime_config()
     _version = EnvConfigManager.get_version()
 except ImportError:

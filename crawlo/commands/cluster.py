@@ -94,9 +94,11 @@ async def _show_state(project, spider, redis_url):
         sys.exit(1)
 
     control_key = f"{ns}:control:state"
-    leader_key = f"{ns}:cluster:leader"
-    workers_key = f"crawlo:{ns}:registry:workers"
-    heartbeats_key = f"crawlo:{ns}:registry:heartbeats"
+    # 与运行时一致：DistributedLock 自动加 crawlo: 前缀 → crawlo:{p}:{s}:lock:leader；
+    # registry 键为 crawlo:{p}:{s}:registry:*（ns 已含 crawlo: 前缀）
+    leader_key = f"{ns}:lock:leader"
+    workers_key = f"{ns}:registry:workers"
+    heartbeats_key = f"{ns}:registry:heartbeats"
 
     # ---- 控制状态 ----
     state = await r.get(control_key)
@@ -109,7 +111,7 @@ async def _show_state(project, spider, redis_url):
     workers_cnt = await r.hlen(workers_key)
 
     stream_main = f"{ns}:stream:tasks"
-    stream_high = f"{ns}:stream:tasks_high"
+    stream_high = f"{ns}:stream:tasks:high"
     stream_failed = f"{ns}:stream:failed"
     xlen_main = await r.xlen(stream_main)
     xlen_high = await r.xlen(stream_high)
@@ -117,7 +119,7 @@ async def _show_state(project, spider, redis_url):
 
     print(f"[cluster] project={project} spider={spider} namespace={ns}")
     print(f"  control:state      = {state or '<running (no key)>'}")
-    print(f"  cluster:leader     = {leader or '<none>'}")
+    print(f"  lock:leader        = {leader or '<none>'}")
     print(f"  registry workers   = {workers_cnt} total / {alive_cnt} alive (heartbeats)")
     print(f"  stream xlen        = main:{xlen_main}  high:{xlen_high}  dead_letter:{xlen_dead}")
 
@@ -135,11 +137,11 @@ async def _show_state(project, spider, redis_url):
 
 
 async def _reset(project, spider, redis_url):
-    """B-02 方案 C 兜底：强制清理 control:state + cluster:leader 以及可选 stream:failed 清零"""
+    """B-02 方案 C 兜底：强制清理 control:state + lock:leader 以及可选 stream:failed 清零"""
     ns = f"crawlo:{project}:{spider}"
     print(f"[cluster reset] namespace={ns} 即将执行：")
     print(f"  - SET  {ns}:control:state = running   （替代 shutdown/paused 残留）")
-    print(f"  - DEL  {ns}:cluster:leader             （清孤立 Leader 锁）")
+    print(f"  - DEL  {ns}:lock:leader                （清孤立 Leader 锁）")
     print()
     resp = input("确认执行? [y/N] ").strip().lower()
     if resp not in ("y", "yes"):
@@ -155,14 +157,14 @@ async def _reset(project, spider, redis_url):
 
     try:
         control_key = f"{ns}:control:state"
-        leader_key = f"{ns}:cluster:leader"
+        leader_key = f"{ns}:lock:leader"
         await r.set(control_key, "running")
         await r.delete(leader_key)
         print("  ✓ control:state → running")
-        print("  ✓ cluster:leader deleted")
+        print("  ✓ lock:leader deleted")
 
         # 额外：如果 registry:heartbeats 全 dead（> 1 天老）也提示
-        heartbeats_key = f"crawlo:{ns}:registry:heartbeats"
+        heartbeats_key = f"{ns}:registry:heartbeats"
         hb_cnt = await r.zcard(heartbeats_key)
         if hb_cnt == 0:
             print("  ℹ registry:heartbeats = 0，确认集群当前无活跃 Worker，reset 安全。")

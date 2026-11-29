@@ -345,6 +345,7 @@ class ClusterLifecycleMixin:
             if cancelled_tasks:
                 await asyncio.gather(*cancelled_tasks, return_exceptions=True)
             await self._release_leader_lock()
+            await self._release_seed_lock()
 
             await self._drain_inflight_tasks()
 

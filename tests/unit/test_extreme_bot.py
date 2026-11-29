@@ -195,7 +195,7 @@ class TestBotNotificationExtremeScenarios:
         assert not response.success
 
     def test_email_invalid_recipients(self):
-        """测试: 邮件渠道空收件人使用默认值"""
+        """测试: 邮件渠道空收件人（且未配置 EMAIL_TO）返回失败，不再发往 default@example.com（EXT-B5）"""
         channel = EmailChannel()
         channel.smtp_host = "smtp.example.com"
         channel.smtp_port = 587
@@ -212,10 +212,10 @@ class TestBotNotificationExtremeScenarios:
             recipients=[],
         )
 
-        with patch("crawlo.extensions.notifications.channels.email.smtplib.SMTP"):
+        with patch("crawlo.extensions.notifications.channels.email.smtplib.SMTP") as smtp:
             response = channel.send(msg)
-            # 空收件人使用默认值,发送应成功(模拟SMTP)
-            assert response.success
+            assert not response.success
+            smtp.assert_not_called()
 
     def test_notification_template_injection(self):
         """测试: 通知模板注入攻击"""
