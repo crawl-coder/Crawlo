@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/crawl-coder/Crawlo/actions/workflows/test.yml">
-    <img src="https://github.com/crawl-coder/Crawlo/actions/workflows/test.yml/badge.svg" alt="CI"/>
+    <img src="https://github.com/crawl-coder/Crawlo/actions/workflows/test.yml/badge.svg?branch=master" alt="CI"/>
   </a>
   <a href="https://pypi.org/project/crawlo/">
     <img src="https://img.shields.io/pypi/v/crawlo.svg" alt="PyPI version"/>
