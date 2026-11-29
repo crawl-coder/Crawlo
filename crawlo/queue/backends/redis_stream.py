@@ -872,7 +872,7 @@ class RedisStreamQueue:
         精简序列化：只存储非默认值字段，节省 Redis 内存。
 
         核心策略：
-        - 跳过 priority/headers（已有其他机制处理）
+        - 跳过 priority（已在 Stream 消息字段中）
         - 跳过 None/空容器/空字符串
         - 跳过与 Request.from_dict() 默认值相同的字段
         - 注意：encoding 不在默认值表中，因为其默认值是 None（自动检测），
@@ -900,12 +900,8 @@ class RedisStreamQueue:
             # 跳过 priority（已在 Stream 消息的 priority 字段中）
             if key == 'priority':
                 continue
-            # 跳过 headers（由 DefaultHeaderMiddleware 在出队时注入）
-            if key == 'headers':
-                continue
-            # 跳过 cookies（由 CookiesMiddleware 在出队时注入）
-            if key == 'cookies':
-                continue
+            # headers / cookies 必须保留：中间件只补默认请求头，用户显式设置的
+            # Authorization、Referer、Cookie 等此前在精简格式中被丢弃（空容器仍由下方规则跳过）
             # 跳过值为 None 的字段（encoding=None、body=None 等）
             if value is None:
                 continue

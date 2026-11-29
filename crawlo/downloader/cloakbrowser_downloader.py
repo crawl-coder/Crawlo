@@ -257,32 +257,17 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
             raise
 
     def _kill_orphan_chromium(self):
-        """清理超时后残留的 Chromium 子进程"""
-        import subprocess  # nosec B404
-        import sys
+        """清理超时后残留的 Chromium 进程——只清理本进程启动的子孙进程。
+
+        此前执行 ``pkill -f chrome`` / ``taskkill /IM chrome.exe``，会误杀用户自己的
+        Chrome 和同机其他爬虫的浏览器。
+        """
+        from crawlo.downloader._process_cleanup import kill_descendant_browsers
 
         try:
-            if sys.platform == "win32":
-                # Windows: 通过 taskkill 强制终止 chromium/chrome 子进程
-                _ = subprocess.run(  # nosec B607, B603
-                    ["taskkill", "/F", "/IM", "chrome.exe"],
-                    capture_output=True, timeout=5,
-                )
-                _ = subprocess.run(  # nosec B607, B603
-                    ["taskkill", "/F", "/IM", "chromium.exe"],
-                    capture_output=True, timeout=5,
-                )
-            else:
-                # Linux/macOS: 通过 pkill 终止
-                for pattern in ["chrome", "chromium", "chromium-browser"]:
-                    try:
-                        _ = subprocess.run(  # nosec B607, B603
-                            ["pkill", "-f", pattern],
-                            capture_output=True, timeout=5,
-                        )
-                    except Exception as e:
-                        self.logger.debug("Suppressed exception: %s", e)
-            self.logger.warning("Cleaned up orphan Chromium processes after launch timeout")
+            killed = kill_descendant_browsers()
+            if killed:
+                self.logger.warning(f"Cleaned up {killed} orphan Chromium process(es) after launch timeout")
         except Exception as e:
             self.logger.debug(f"Failed to clean up orphan processes: {e}")
 

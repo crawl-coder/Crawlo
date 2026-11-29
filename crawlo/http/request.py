@@ -341,7 +341,9 @@ class Request:
             callback=self.callback,
             method=self.method,
             headers=self.headers.copy(),
-            body=None,  # 由 form_data/json_body/params 重新生成
+            # json_body / form_data 存在时由它们重新生成 body；否则保留原始 body
+            # （此前一律传 None，原始 body 的 POST 在重试 / 绕过副本中变成空请求）
+            body=None if (self._json_body is not None or self._form_data is not None) else self.body,
             form_data=self._form_data,
             json_body=self._json_body,
             params=self._params,

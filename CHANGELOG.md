@@ -12,8 +12,24 @@
 修复 1.7.4 发布后发现的问题（其中默认安装下命令行不可用为严重问题，**1.7.4 用户请尽快升级**），
 并将默认协议下载器切换为 aiohttp、新增配置校验。
 
+### Security
+
+- **浏览器下载器不再误杀其他进程**：CloakBrowser 启动超时时执行 `pkill -f chrome` /
+  `taskkill /IM chrome.exe`，DrissionPage 打开时向所有匹配 `drissionpage` 的进程发 SIGTERM，
+  会杀掉用户自己的 Chrome 和同机其他爬虫。现在只清理本进程启动的子孙浏览器进程
+- **日志不再输出含密码的连接串**：Redis URL、Mongo URI 中的密码在日志与连接池统计中替换为 `***`
+- **MCP 的 Cookie 不再跨站发送**：此前所有站点积累的 Cookie 会随请求发给任意 URL，并以默认权限写入
+  `~/.crawlo/mcp_cookies.json`。现按主机名（含父域）隔离，存为 `mcp_cookies_v2.json`（权限 0600）；
+  旧文件不再读取
+
 ### Fixed
 
+- **POST 重试发出空请求体**：`Request.copy()` 丢弃原始 `body`，重试、Cloudflare 绕过、代理降级生成的
+  副本都变成空请求体（`json_body` / `form_data` 不受影响）
+- **Mongo 批量写入静默丢数据**：`MONGO_USE_BATCH=True` 时每批数据在写入前被清空，item 仍计为成功
+- **分布式模式回调丢失**：队列接近空时走阻塞取请求路径，跳过回调恢复，请求被交给 `spider.parse`
+- **Redis Stream 精简格式丢失请求头与 Cookie**：默认 `STREAM_COMPACT=True` 下，显式设置的
+  Authorization、Referer、Cookie 等在分布式传递中被丢弃
 - **`Spider.custom_settings` 此前从未生效**：CrawlerProcess 没有合并爬虫类上
   声明的配置，被静默忽略。现按文档优先级合并：项目配置 < `custom_settings`
   < `crawl(settings=...)`。**行为变化**：原先写了但未生效的 `custom_settings`

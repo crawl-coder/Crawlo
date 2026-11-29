@@ -16,6 +16,7 @@ updates:
       - dependency-name: pytest-timeout
       - dependency-name: fakeredis
       - dependency-name: lupa
+      - dependency-name: pymongo
     open-pull-requests-limit: 3
     labels:
       - dependencies

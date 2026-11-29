@@ -13,6 +13,7 @@ except ImportError:
     RedisCluster = None
     REDIS_CLUSTER_AVAILABLE = False
 
+from crawlo.utils.redact import redact_url
 from crawlo.filters import BaseFilter
 from crawlo.logging import get_logger
 from crawlo.utils.misc import safe_get_config
@@ -153,7 +154,7 @@ class AioRedisFilter(BaseFilter):
             # If connection pool creation fails, check if it's a password error
             if 'AUTH' in str(e).upper() or 'PASSWORD' in str(e).upper() or 'INVALID PASSWORD' in str(e).upper():
                 instance.logger.error(f"Redis authentication failed: {e}")
-                instance.logger.error(f"Please check Redis password configuration: {redis_url}")
+                instance.logger.error(f"Please check Redis password configuration: {redact_url(redis_url)}")
                 # Still try to continue, but mark connection as failed
                 instance._connection_failed = True
             else:

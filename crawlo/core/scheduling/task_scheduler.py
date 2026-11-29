@@ -325,18 +325,22 @@ class Scheduler:
         try:
             request = await self.queue_manager.get()
             # notify 逻辑已下沉到 QueueManager.get（_notify_space_available）
-            if request:
-                try:
-                    spider = getattr(self.crawler, 'spider', None)
-                    request = self.request_serializer.restore_after_deserialization(request, spider)
-                except Exception as deser_error:
-                    self.logger.error(
-                        f"[队列] 请求反序列化失败: {deser_error} | 请求数据: {repr(request)}"
-                    )
-                    return None
-            return request
+            return self._restore_request(request)
         except Exception as e:
             self.error_handler.handle_error(e, context=ErrorContext(context="Failed to get next request"), raise_error=False)
+            return None
+
+    def _restore_request(self, request):
+        """反序列化后的请求恢复回调等运行时信息；失败时丢弃该请求并记录日志"""
+        if not request:
+            return request
+        try:
+            spider = getattr(self.crawler, 'spider', None)
+            return self.request_serializer.restore_after_deserialization(request, spider)
+        except Exception as deser_error:
+            self.logger.error(
+                f"[队列] 请求反序列化失败: {deser_error} | 请求数据: {repr(request)}"
+            )
             return None
 
     async def next_request_blocking(self, timeout: float = 30.0):
@@ -346,7 +350,9 @@ class Scheduler:
         try:
             # notify 逻辑已下沉到 QueueManager.get_blocking
             request = await self.queue_manager.get_blocking(timeout=timeout)
-            return request
+            # 与 next_request 一致地恢复回调：此前阻塞路径（分布式队列接近空时）跳过这一步，
+            # 取到的请求 callback=None，被 spider.parse 处理
+            return self._restore_request(request)
         except Exception as e:
             self.error_handler.handle_error(
                 e, context=ErrorContext(context="阻塞获取请求失败"), raise_error=False

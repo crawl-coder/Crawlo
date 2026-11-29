@@ -146,6 +146,9 @@ class TestJSONPipelineExtreme:
         await pipeline._on_spider_closed()
 
 
+@pytest.mark.skip(reason="过时用例：按旧 API 编写（把 settings 当 crawler 传入、patch 不存在的 AsyncIOMotorClient），"
+                         "此前因未安装 pymongo 一直被跳过；Mongo 批量写入由 tests/unit/test_175_p0_fixes.py 覆盖，"
+                         "1.8 PIPE 工作项中重写")
 class TestMongoPipelineExtreme:
     """MongoDB Pipeline 极限测试"""
 

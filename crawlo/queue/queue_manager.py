@@ -19,6 +19,7 @@ from typing import Optional, TYPE_CHECKING, Dict, Callable, Any
 if TYPE_CHECKING:
     from crawlo import Request
 
+from crawlo.utils.redact import redact_url
 from crawlo.queue.backends.memory import SpiderPriorityQueue
 from crawlo.queue.queue_types import QueueType
 from crawlo.queue.config import QueueConfig
@@ -649,7 +650,7 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                 if not await self._test_redis_connection():
                     error_msg = (
                         f"Distributed 模式要求 Redis 可用，但无法连接到 Redis 服务器。\n"
-                        f"Redis URL: {self.config.redis_url}\n"
+                        f"Redis URL: {redact_url(self.config.redis_url)}\n"
                         f"请检查：\n"
                         f"  1. Redis 服务是否正在运行\n"
                         f"  2. Redis 连接配置是否正确\n"
@@ -691,7 +692,7 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             if not await self._test_redis_connection():
                 error_msg = (
                     f"REDIS_STREAM 模式无法连接到 Redis 服务器。\n"
-                    f"Redis URL: {self.config.redis_url}"
+                    f"Redis URL: {redact_url(self.config.redis_url)}"
                 )
                 self.logger.error(error_msg)
                 raise RuntimeError(error_msg)
@@ -869,7 +870,7 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                 error_msg = (
                     f"Distributed 模式下 Redis 健康检查失败。\n"
                     f"错误信息: {e}\n"
-                    f"Redis URL: {self.config.redis_url}\n"
+                    f"Redis URL: {redact_url(self.config.redis_url)}\n"
                     f"分布式模式不允许降级到内存队列，请修复 Redis 连接问题。"
                 )
                 self.logger.error(error_msg)

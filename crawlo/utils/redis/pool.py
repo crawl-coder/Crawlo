@@ -24,6 +24,7 @@ except ImportError:
 if TYPE_CHECKING:
     pass
 
+from crawlo.utils.redact import redact_url
 from crawlo.logging import get_logger
 from crawlo.utils.errors import ErrorHandler, ErrorContext
 
@@ -171,7 +172,7 @@ class RedisConnectionPool:
                 except Exception as e:
                     if 'AUTH' in str(e).upper() or 'PASSWORD' in str(e).upper() or 'INVALID PASSWORD' in str(e).upper():
                         self.logger.warning(f"Redis认证失败，可能密码不正确: {e}")
-                        self.logger.warning(f"请检查Redis密码配置: {self.redis_url}")
+                        self.logger.warning(f"请检查Redis密码配置: {redact_url(self.redis_url)}")
                         raise
                     else:
                         raise
@@ -181,9 +182,9 @@ class RedisConnectionPool:
                 )
 
             if should_use_cluster and REDIS_CLUSTER_AVAILABLE:
-                self.logger.debug(f"Redis集群连接池初始化成功: {self.redis_url}")
+                self.logger.debug(f"Redis集群连接池初始化成功: {redact_url(self.redis_url)}")
             else:
-                msg = f"Redis connection pool initialized successfully: {self.redis_url}"
+                msg = f"Redis connection pool initialized successfully: {redact_url(self.redis_url)}"
                 if not RedisConnectionPool._init_logged:
                     RedisConnectionPool._init_logged = True
                     self.logger.info(msg)
@@ -207,11 +208,11 @@ class RedisConnectionPool:
                 await self._redis_client.ping()
                 self._connection_tested = True
                 if REDIS_CLUSTER_AVAILABLE and RedisCluster is not None and isinstance(self._redis_client, RedisCluster):
-                    self.logger.debug(f"Redis集群连接测试成功: {self.redis_url}")
+                    self.logger.debug(f"Redis集群连接测试成功: {redact_url(self.redis_url)}")
                 else:
-                    self.logger.debug(f"Redis连接测试成功: {self.redis_url}")
+                    self.logger.debug(f"Redis连接测试成功: {redact_url(self.redis_url)}")
             except Exception as e:
-                self.logger.error(f"Redis连接测试失败: {self.redis_url} - {e}")
+                self.logger.error(f"Redis连接测试失败: {redact_url(self.redis_url)} - {e}")
                 raise
 
     async def get_connection(self):
