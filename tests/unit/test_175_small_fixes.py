@@ -58,6 +58,7 @@ async def test_stats_record_written_when_dir_configured(tmp_path):
 
     from crawlo import Spider
     from crawlo.crawler import CrawlerProcess
+    from crawlo.settings.setting_manager import SettingManager
 
     class StatsProbe(Spider):
         name = "stats_record_probe"
@@ -65,7 +66,8 @@ async def test_stats_record_written_when_dir_configured(tmp_path):
         def start_requests(self):
             return []
 
-    await CrawlerProcess().crawl(
+    # 显式使用框架默认配置，避免 CrawlerProcess 从 examples/*/crawlo.cfg 加载 MySQLPipeline
+    await CrawlerProcess(SettingManager()).crawl(
         StatsProbe, settings={"LOG_LEVEL": "ERROR", "STATS_RECORD_DIR": str(tmp_path)}
     )
 

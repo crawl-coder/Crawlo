@@ -11,6 +11,10 @@ import pytest
 
 from crawlo import Spider
 from crawlo.crawler import CrawlerProcess
+from crawlo.settings.setting_manager import SettingManager
+
+# 显式注入框架默认配置，避免 CrawlerProcess 从 examples/*/crawlo.cfg 发现示例项目配置
+# 并启用 CI 未安装的 MySQLPipeline。
 
 
 def _make_spider(custom):
@@ -33,7 +37,7 @@ def _make_spider(custom):
 async def test_custom_settings_applied():
     spider_cls, seen = _make_spider({"PROBE_KEY": "from-spider", "DOWNLOAD_DELAY": 0})
 
-    await CrawlerProcess().crawl(spider_cls, settings={"LOG_LEVEL": "ERROR"})
+    await CrawlerProcess(SettingManager()).crawl(spider_cls, settings={"LOG_LEVEL": "ERROR"})
 
     assert seen == {"probe": "from-spider", "delay": 0}
 
@@ -42,7 +46,7 @@ async def test_custom_settings_applied():
 async def test_runtime_settings_override_custom_settings():
     spider_cls, seen = _make_spider({"PROBE_KEY": "from-spider", "DOWNLOAD_DELAY": 0})
 
-    await CrawlerProcess().crawl(
+    await CrawlerProcess(SettingManager()).crawl(
         spider_cls, settings={"LOG_LEVEL": "ERROR", "PROBE_KEY": "from-runtime"}
     )
 
@@ -54,6 +58,6 @@ def test_custom_settings_not_mutated():
     custom = {"PROBE_KEY": "from-spider"}
     spider_cls, _ = _make_spider(custom)
 
-    CrawlerProcess()._merge_settings({"PROBE_KEY": "from-runtime"}, spider_cls)
+    CrawlerProcess(SettingManager())._merge_settings({"PROBE_KEY": "from-runtime"}, spider_cls)
 
     assert custom == {"PROBE_KEY": "from-spider"}

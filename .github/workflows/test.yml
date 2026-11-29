@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 快速门禁：单元 + 架构守护（无外网依赖，确定性高），覆盖 4 个代表性 Python 版本
+  # 快速门禁：单元 + 架构守护（无外网依赖，确定性高），覆盖 5 个代表性 Python 版本
   test:
     name: Test Python ${{ matrix.python-version }} (unit + arch)
     runs-on: ubuntu-latest
@@ -32,11 +32,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 最旧支持版本 / 主流版本 / 跨版本敏感版本 / 最新版本
+        # 最旧支持版本 / 中间稳定版本 / 主流版本 / 跨版本敏感版本 / 最新版本
         # 3.13 描述符绑定行为与相邻版本不同，必须单独覆盖；3.14 已修复签名哈希与 asyncio 弃用问题
-        python-version: ["3.10", "3.12", "3.13", "3.14"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
         include:
-          # coverage 门槛与版本无关，只在 3.12 一份即可（省去 3.10/3.13/3.14 的重复采集开销）
+          # coverage 门槛与版本无关，只在 3.12 一份即可（省去 3.10/3.11/3.13/3.14 的重复采集开销）
           - python-version: "3.12"
             coverage: true
 
