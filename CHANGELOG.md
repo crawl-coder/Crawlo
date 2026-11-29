@@ -16,7 +16,8 @@
 
 - 中间件的 `open()` / `close()` 钩子与 `Spider.spider_opened()` 开始被调用（此前从未调用）
 - `CRAWLO_CONCURRENCY` / `CRAWLO_MODE` / `CRAWLO_PROJECT_NAME` 环境变量开始生效
-- 统计项在最终输出、统计记录与检查点中不再带 `crawlo:` 前缀；`STATS_BACKEND='redis'` 真正写入
+- 统计项在最终输出、统计记录与检查点中不再带 `crawlo:` 前缀（依赖旧键名的监控脚本可设
+  `LEGACY_STATS_PREFIXED_KEYS = True` 恢复，该开关计划 2.0 删除）；`STATS_BACKEND='redis'` 真正写入
 - `LOG_LEVELS` 开始生效；分布式 Worker 不再把第三方库日志写进 crawlo 日志文件
 - Redis 有序集合队列开始执行容量上限与背压（`REDIS_SCHEDULER_MAX_QUEUE_SIZE`，默认 100000）；
   出队后清理存储的请求数据

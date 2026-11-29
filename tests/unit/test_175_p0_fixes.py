@@ -169,3 +169,16 @@ async def test_mcp_cookies_scoped_per_host(tmp_path, monkeypatch):
     assert by_url["https://evil-a.example.com.attacker.test/"] == {}
     mode = stat.S_IMODE(os.stat(qf._COOKIE_FILE).st_mode)
     assert mode == 0o600
+
+
+def test_stats_prefixed_keys_legacy_switch():
+    """统计输出默认不带前缀；LEGACY_STATS_PREFIXED_KEYS=True 恢复 1.7.4 的带前缀键名"""
+    from crawlo.stats.backends import StatsBackendFactory
+
+    def stats_keys(**overrides):
+        backend = StatsBackendFactory.from_settings({"STATS_BACKEND": "memory", "STATS_PREFIX": "crawlo", **overrides})
+        backend.inc_value("item_successful_count")
+        return set(backend.get_stats())
+
+    assert stats_keys() == {"item_successful_count"}
+    assert stats_keys(LEGACY_STATS_PREFIXED_KEYS=True) == {"crawlo:item_successful_count"}

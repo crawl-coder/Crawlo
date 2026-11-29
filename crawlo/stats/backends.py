@@ -79,8 +79,10 @@ class StatsBackend(ABC):
 class MemoryStatsBackend(StatsBackend):
     """内存存储后端（默认）"""
     
-    def __init__(self, prefix: str = ""):
+    def __init__(self, prefix: str = "", prefixed_output: bool = False):
         self._prefix = prefix
+        # LEGACY_STATS_PREFIXED_KEYS=True 时 get_stats() 沿用 1.7.4 及更早的带前缀键名
+        self._prefixed_output = prefixed_output
         self._stats: Dict[str, Any] = defaultdict(int)
         self._logger = get_logger(self.__class__.__name__)
     
@@ -102,7 +104,7 @@ class MemoryStatsBackend(StatsBackend):
     
     def get_stats(self) -> Dict[str, Any]:
         # 对外返回不带前缀的键：collector 收尾、统计记录、检查点都按原始键名读取
-        if not self._prefix:
+        if not self._prefix or self._prefixed_output:
             return dict(self._stats)
         head = f"{self._prefix}:"
         return {
@@ -272,7 +274,10 @@ class StatsBackendFactory:
         backend_type = settings.get('STATS_BACKEND', 'memory')
         
         if backend_type == 'memory':
-            return MemoryStatsBackend(prefix=settings.get('STATS_PREFIX', ''))
+            return MemoryStatsBackend(
+                prefix=settings.get('STATS_PREFIX', ''),
+                prefixed_output=bool(settings.get('LEGACY_STATS_PREFIXED_KEYS', False)),
+            )
         
         elif backend_type == 'redis':
             redis_url = settings.get('REDIS_URL')
