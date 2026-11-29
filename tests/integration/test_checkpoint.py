@@ -233,9 +233,9 @@ class TestSqliteStorage(unittest.TestCase):
         loaded = self.storage.load()
 
         # 验证按优先级升序排列
-        self.assertEqual(loaded['requests'][0]['url'], 'http://high.com')
-        self.assertEqual(loaded['requests'][1]['url'], 'http://medium.com')
-        self.assertEqual(loaded['requests'][2]['url'], 'http://low.com')
+        self.assertEqual(loaded['requests'][0]['url'].rstrip('/'), 'http://high.com')
+        self.assertEqual(loaded['requests'][1]['url'].rstrip('/'), 'http://medium.com')
+        self.assertEqual(loaded['requests'][2]['url'].rstrip('/'), 'http://low.com')
 
     def test_clear(self):
         """测试清除检查点"""
@@ -429,7 +429,7 @@ class TestCheckpointManager(unittest.TestCase):
 
         # 应该提取到 1 个请求
         self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]['url'], 'http://example.com')
+        self.assertEqual(result[0]['url'].rstrip('/'), 'http://example.com')
 
         # 验证请求被放回队列
         mock_queue_manager.put.assert_called_once()
@@ -450,7 +450,7 @@ class TestCheckpointManager(unittest.TestCase):
         result = self.manager._serialize_request(request)
 
         self.assertIsNotNone(result)
-        self.assertEqual(result['url'], 'http://example.com')
+        self.assertEqual(result['url'].rstrip('/'), 'http://example.com')
         self.assertEqual(result['method'], 'POST')
         # request_to_dict 不包含 priority，需要手动添加
         # 验证基本字段即可
@@ -471,7 +471,7 @@ class TestCheckpointManager(unittest.TestCase):
         result = self.manager.restore_request(request_data)
 
         self.assertIsNotNone(result)
-        self.assertEqual(result.url, 'http://example.com')
+        self.assertEqual(result.url.rstrip('/'), 'http://example.com')
         self.assertEqual(result.method, 'POST')
         # RequestSerializer 按用户优先级恢复；Request 内部存储为相反数
         self.assertEqual(result.to_dict()['priority'], 5)

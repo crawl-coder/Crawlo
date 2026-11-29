@@ -10,4 +10,6 @@ pytest-timeout==2.4.0
 fakeredis==2.41.0
 lupa==2.8
 # Mongo 管道回归测试需要（pymongo 纯 Python 部分即可，不连数据库）
-pymongo==4.20.2
+pymongo==4.20.2; python_version >= "3.11"
+# pymongo 4.20 起不再支持 Python 3.10，CI 的 3.10 任务用 4.18 系列最后一版
+pymongo==4.18.3; python_version < "3.11"
