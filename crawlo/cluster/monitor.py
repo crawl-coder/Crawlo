@@ -150,8 +150,9 @@ class ClusterMonitor:
                     tasks.append({
                         "message_id": entry.get("message_id"),
                         "consumer": entry.get("consumer"),
-                        "idle_ms": entry.get("idle", 0),
-                        "delivery_count": entry.get("delivery_count", 0),
+                        # redis-py 的 XPENDING 明细字段：time_since_delivered / times_delivered
+                        "idle_ms": entry.get("time_since_delivered", entry.get("idle", 0)),
+                        "delivery_count": entry.get("times_delivered", entry.get("delivery_count", 0)),
                         "stream": self._stream_queue.stream,
                     })
         except Exception as e:

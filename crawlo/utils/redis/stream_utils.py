@@ -263,7 +263,9 @@ async def claim_pending_manual(
         timed_out_ids = [
             entry["message_id"]
             for entry in pending_result
-            if entry.get("idle", 0) >= min_idle_ms
+            # redis-py 的 XPENDING 明细字段名是 time_since_delivered（不是 idle），
+            # 此前读 idle 恒为 0，Redis 5.0–6.1 的手动回收路径从不回收任何消息
+            if entry.get("time_since_delivered", entry.get("idle", 0)) >= min_idle_ms
         ]
 
         if not timed_out_ids:

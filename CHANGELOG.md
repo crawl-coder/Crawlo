@@ -65,6 +65,9 @@
   - 工具与命令行：Redis 密码含 `@ / : #` 时解析错误、集群不传认证信息；不同账号共享 MySQL 连接池；
     PostgreSQL / MySQL upsert 生成非法 SQL；`crawlo.utils.BatchProcessor` 等返回 None；
     自适应选择器多元素定位与 `find_similar` 报错；`crawlo schedule` 不读项目配置；Cron 解析与匹配错误 7 处
+- **Redis 5.0–6.1 下孤儿任务从不回收**：手动 XPENDING + XCLAIM 回收路径读取了 redis-py 不返回的
+  `idle` 字段（实际为 `time_since_delivered`），恒为 0，崩溃 Worker 留下的未确认任务永远不会被重新投递；
+  集群监控中的任务空闲时长与投递次数也因此恒为 0（Redis 6.2+ 走 XAUTOCLAIM，不受影响）
 - **默认配置下遇到 Brotli 压缩的站点每个请求都失败**：默认请求头声明 `Accept-Encoding: br`，
   但 Brotli 不是依赖。站点返回 br 内容时，默认下载器 aiohttp 报 `Can not decode content-encoding: br`
   （httpx 则把压缩字节当正文返回）。现在只有安装了 Brotli 解码库时才声明 `br`；需要时 `pip install Brotli`
