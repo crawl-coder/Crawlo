@@ -35,8 +35,12 @@ class Item(MutableMapping, metaclass=ItemMeta):
 
         # Initialize fields with default values
         for field_name, field_obj in self.FIELDS.items():
-            if field_obj.default is not None:
-                self._values[field_name] = field_obj.default
+            default = field_obj.default
+            if default is not None:
+                # 可变默认值按实例拷贝，避免所有 Item 共享同一个 list/dict（MW-B8）
+                if isinstance(default, (list, dict, set)):
+                    default = deepcopy(default)
+                self._values[field_name] = default
 
         # Override defaults or set new values
         for key, value in kwargs.items():

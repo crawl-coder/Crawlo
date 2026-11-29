@@ -225,7 +225,10 @@ class CrawlerProcess:
                     except asyncio.CancelledError:
                         pass
 
-        await self._graceful_shutdown()
+        # 只有进程级关闭请求时才关闭全部爬虫；正常结束不能波及同一进程中
+        # 仍在运行的兄弟爬虫（BOOT-B5），本爬虫由 _cleanup_crawler 负责清理
+        if self._shutdown_event.is_set():
+            await self._graceful_shutdown()
         await self._cleanup_crawler(crawler, spider_cls.name)
         return crawler
 

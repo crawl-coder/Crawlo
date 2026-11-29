@@ -33,10 +33,7 @@ class CrawloFramework:
     def __init__(self, settings=None, **kwargs):
         config: Dict[str, Any] = {}
         if settings:
-            if hasattr(settings, '__dict__'):
-                config.update(settings.__dict__)
-            elif isinstance(settings, dict):
-                config.update(settings)
+            config.update(self._settings_to_dict(settings))
         config.update(kwargs)
 
         self._logger = get_logger('crawlo.framework')
@@ -136,14 +133,26 @@ class CrawloFramework:
         if not additional_settings:
             return self._settings
         from crawlo.settings.setting_manager import SettingManager
-        merged = SettingManager()
-        if self._settings:
-            merged.update_attributes(self._settings.__dict__)
-        if isinstance(additional_settings, dict):
-            merged.update_attributes(additional_settings)
-        elif hasattr(additional_settings, '__dict__'):
-            merged.update_attributes(additional_settings.__dict__)
+        # 以框架配置为基础合并；SettingManager 取配置项而非实例 __dict__（BOOT-B2）
+        if isinstance(self._settings, SettingManager):
+            merged = self._settings.copy()
+        else:
+            merged = SettingManager()
+            if self._settings:
+                merged.update_attributes(self._settings_to_dict(self._settings))
+        merged.update_attributes(self._settings_to_dict(additional_settings))
         return merged
+
+    @staticmethod
+    def _settings_to_dict(settings) -> Dict[str, Any]:
+        """把 dict / SettingManager / 其他对象统一转为配置字典"""
+        if isinstance(settings, dict):
+            return dict(settings)
+        if hasattr(settings, 'to_dict'):
+            return settings.to_dict()
+        if hasattr(settings, '__dict__'):
+            return dict(settings.__dict__)
+        return {}
 
     def get_metrics(self) -> dict:
         return self._process.get_metrics()

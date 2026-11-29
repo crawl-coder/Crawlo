@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Optional, Type
 from crawlo.core.factories import get_component_registry
 from crawlo.errors import NotConfigured
 from crawlo.event import CrawlerEvent
+from crawlo.http.response_adaptive import ResponseAdaptiveMixin
 from crawlo.core.application import initialize_framework, is_framework_ready
 from crawlo.settings.setting_manager import SettingManager
 from crawlo.utils.resource_manager import ResourceManager, ResourceType
@@ -242,6 +243,8 @@ class Crawler:
 
             self._subscriber = registry.create('subscriber')
             self._spider = self._create_spider()
+            # adaptive 选择器读取本 crawler 的 ADAPTIVE_* 设置（MW-B6b）
+            ResponseAdaptiveMixin._adaptive_settings = self._settings
 
             self._engine = registry.create('engine', crawler=self)
             if self._engine and hasattr(self._engine, 'close'):
@@ -358,6 +361,8 @@ class Crawler:
                 except Exception as e:
                     get_logger(__name__).debug("Suppressed exception: %s", e)
             self._resource_manager = None  # type: ignore[assignment]
+            if ResponseAdaptiveMixin._adaptive_settings is self._settings:
+                ResponseAdaptiveMixin._adaptive_settings = None
             self._settings = None
             # logger 最后再清，确保上面日志都可用
             self._logger = None  # type: ignore[assignment]

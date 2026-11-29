@@ -31,6 +31,10 @@ class ResponseAdaptiveMixin:
     _adaptive_initialized = False
     _cleanup_registered = False
     _adaptive_max_fingerprint_elements = 10
+    # 由 Crawler 启动时注入的 settings（未显式传 settings 时使用，MW-B6b）
+    _adaptive_settings = None
+    # configure_adaptive() 手动配置后为 True，此时不再被 settings 覆盖
+    _adaptive_manual = False
 
     # ========================================================================
     # 初始化 / 配置 / 清理
@@ -46,6 +50,12 @@ class ResponseAdaptiveMixin:
         Args:
             settings: 可选 settings 对象（dict 或 Settings 实例）
         """
+        if settings is None:
+            # configure_adaptive() 的手动配置优先，不被重新初始化覆盖
+            if cls._adaptive_manual and cls._adaptive_storage is not None:
+                return True
+            settings = cls._adaptive_settings
+
         def _get(key, default):
             if settings is None:
                 return default
@@ -55,7 +65,7 @@ class ResponseAdaptiveMixin:
 
         backend = _get('ADAPTIVE_STORAGE_BACKEND', 'sqlite')
         sqlite_path = _get('ADAPTIVE_SQLITE_PATH', 'adaptive_fingerprints.db')
-        threshold = float(_get('ADAPTIVE_SIMILARITY_THRESHOLD', 0))
+        threshold = float(_get('ADAPTIVE_SIMILARITY_THRESHOLD', 30.0))
         max_elements = int(_get('ADAPTIVE_MAX_FINGERPRINT_ELEMENTS', 10))
         redis_host = _get('REDIS_HOST', 'localhost')
         redis_port = int(_get('REDIS_PORT', 6379))
@@ -77,6 +87,7 @@ class ResponseAdaptiveMixin:
             cls._adaptive_matcher = SimilarityMatcher(threshold=threshold)
             cls._adaptive_max_fingerprint_elements = max_elements
             cls._adaptive_config_key = config_key
+            cls._adaptive_manual = False
             cls._adaptive_enabled_global = True
             cls._adaptive_initialized = True
 
@@ -101,6 +112,7 @@ class ResponseAdaptiveMixin:
 
             cls._adaptive_matcher = None
             cls._adaptive_config_key = None
+            cls._adaptive_manual = False
             cls._adaptive_max_fingerprint_elements = 10
             cls._adaptive_enabled_global = None
             cls._adaptive_initialized = False
@@ -131,6 +143,8 @@ class ResponseAdaptiveMixin:
             backend=backend, storage_file=storage_file, **kwargs
         )
         cls._adaptive_matcher = SimilarityMatcher(threshold=threshold)
+        cls._adaptive_config_key = None
+        cls._adaptive_manual = True
 
     # ========================================================================
     # 指纹保存 / 检索 / 重定位
