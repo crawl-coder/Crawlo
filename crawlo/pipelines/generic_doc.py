@@ -200,10 +200,14 @@ class GenericDocumentPipeline(ResourceManagedPipeline):
 
     async def _add_to_batch(self, item: Item, spider) -> Item:
         """添加到批量缓冲区"""
+        # _flush_batch 内部会再取 self._lock（asyncio.Lock 不可重入），
+        # 因此缓冲区满时必须先释放锁再 flush，否则持锁调用即死锁
         async with self._lock:
-            if len(self.batch_buffer) >= self.max_buffer_size:
-                self.logger.debug("Buffer full, triggering flush")
-                await self._flush_batch(spider)
+            buffer_full = len(self.batch_buffer) >= self.max_buffer_size
+        if buffer_full:
+            self.logger.debug("Buffer full, triggering flush")
+            await self._flush_batch(spider)
+        async with self._lock:
             self.batch_buffer.append(dict(item))
             should_flush = len(self.batch_buffer) >= self.batch_size
         if should_flush:

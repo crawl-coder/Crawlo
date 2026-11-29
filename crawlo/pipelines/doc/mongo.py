@@ -98,7 +98,8 @@ class MongoPipeline(GenericDocumentPipeline):
 
     async def _check_collection_exists(self):
         """检查集合是否存在"""
-        if not self.client or not self.db:
+        # pymongo/motor 的 Database 不支持真值测试，必须与 None 比较
+        if self.client is None or self.db is None:
             return
         try:
             collections = await self.db.list_collection_names()

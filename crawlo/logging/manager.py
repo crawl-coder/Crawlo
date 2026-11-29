@@ -117,6 +117,7 @@ class LogManager(metaclass=SingletonMeta):
         for logger in logging.root.manager.loggerDict.values():
             if not isinstance(logger, logging.Logger):
                 continue
+            had_file_handler = False
             for h in list(logger.handlers):
                 if isinstance(h, logging.handlers.TimedRotatingFileHandler):
                     try:
@@ -127,6 +128,11 @@ class LogManager(metaclass=SingletonMeta):
                         )
                     logger.removeHandler(h)
                     replaced += 1
+                    had_file_handler = True
+            # 只替换原本就有文件 handler 的 logger（即 crawlo 创建的 logger）；
+            # 不给 asyncio/aiohttp 等第三方 logger 新增文件 handler
+            if not had_file_handler:
+                continue
             try:
                 new_handler = _create_file_handler(self._config)
                 new_handler.setFormatter(file_format)

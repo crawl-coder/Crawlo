@@ -388,10 +388,26 @@ class CheckpointManager:
         Returns:
             Request: 恢复后的请求对象
         """
+        # 复制一份，避免下面的解析过程修改调用方传入的 dict
+        request_data = dict(request_data)
+
+        # 保存端（scheduler.request_serializer）写的是 Request.to_dict() 格式：
+        # params 单独存放、priority 为用户值、callback 记录在 meta['_callback_info']。
+        # 必须用对称的 Request.from_dict + RequestSerializer 恢复，
+        # 否则会丢 query 参数、callback 回落到 parse、优先级符号反转。
+        if not any(k in request_data for k in ('_class', '_callback', 'callback')):
+            try:
+                from crawlo.utils.request.request_serializer import RequestSerializer
+                return RequestSerializer().restore_after_deserialization(
+                    dict(request_data), spider
+                )
+            except Exception as e:
+                self.logger.debug(f"Request.from_dict failed: {e}, falling back")
+
         try:
             # 优先使用框架的 request_from_dict
             from crawlo.utils.request.request import request_from_dict
-            request = request_from_dict(request_data, spider)
+            request = request_from_dict(dict(request_data), spider)
 
             # request_from_dict 不处理的部分，手动恢复
             for attr in ('dont_filter', 'timeout', 'proxy', 'priority'):

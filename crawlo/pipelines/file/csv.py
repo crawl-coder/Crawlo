@@ -29,6 +29,8 @@ class CsvPipeline(FileBasedPipeline):
         self._use_sync_io = True
         self.csv_writer = None
         self.headers_written = False
+        # 列顺序以第一个 item 的键为准，之后每行按此顺序取值（缺失写 ''，多出的键忽略）
+        self._columns = None
 
         # CSV 配置
         self.delimiter = self.settings.get('CSV_DELIMITER', ',')
@@ -73,21 +75,23 @@ class CsvPipeline(FileBasedPipeline):
             await self._ensure_open()
 
             async with self._file_lock:
+                if self._columns is None:
+                    self._columns = list(item_dict.keys())
                 # 写入表头
                 if not self.headers_written and self.include_headers:
-                    self.csv_writer.writerow(list(item_dict.keys()))
+                    self.csv_writer.writerow(self._columns)
                     self.file_handle.flush()
                     self.headers_written = True
                     self.logger.debug("CSV headers written")
 
                 # 批量模式
                 if self.buffer_enabled:
-                    values = [str(v) if v is not None else '' for v in item_dict.values()]
+                    values = self._row_values(item_dict)
                     self.batch_buffer.append(values)
                     if len(self.batch_buffer) >= self.settings.get_int('CSV_BATCH_SIZE', 100):
                         await self._flush_buffer()
                 else:
-                    values = [str(v) if v is not None else '' for v in item_dict.values()]
+                    values = self._row_values(item_dict)
                     self.csv_writer.writerow(values)
                     self.file_handle.flush()
 
@@ -98,6 +102,14 @@ class CsvPipeline(FileBasedPipeline):
             self.crawler.stats.inc_value('csv_pipeline/items_failed')
             self.logger.error(f"CSV write failed: {e}")
             raise ItemDiscard(f"CSV Pipeline failed: {e}")
+
+    def _row_values(self, item_dict: dict) -> list:
+        """按表头列顺序取值，避免 item 键顺序/集合变化导致错列"""
+        values = []
+        for key in self._columns:
+            v = item_dict.get(key)
+            values.append(str(v) if v is not None else '')
+        return values
 
     async def _ensure_open(self):
         """确保文件句柄可用（FileBasedPipeline 可能在初始化后才打开）"""

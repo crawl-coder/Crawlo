@@ -52,7 +52,7 @@ class MySQLDedupPipeline(DedupPipeline):
         return cls(
             crawler=crawler,
             db_host=settings.get('DB_HOST', 'localhost'),
-            db_port=settings.getint('DB_PORT', 3306),
+            db_port=settings.get_int('DB_PORT', 3306),
             db_user=settings.get('DB_USER', 'root'),
             db_password=settings.get('DB_PASSWORD', ''),
             db_name=settings.get('DB_NAME', 'crawlo'),
