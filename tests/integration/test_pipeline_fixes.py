@@ -203,22 +203,21 @@ class TestMongoPipelineSettingsMethod:
     
     def test_uses_get_int_not_getint(self):
         """验证使用 get_int() 而不是 getint()"""
-        import inspect
         try:
             from crawlo.pipelines.doc.mongo import MongoPipeline
         except Exception as e:  # pymongo/OpenSSL 系统库环境不可用时跳过
             pytest.skip(f"pymongo 环境不可用: {e}")
         
-        # 获取源码
-        source = inspect.getsource(MongoPipeline.__init__)
-        
-        # 验证使用 get_int 和 get_bool
-        assert 'get_int(' in source
-        assert 'get_bool(' in source
-        
-        # 验证不使用旧方法
-        assert 'getint(' not in source
-        assert 'getbool(' not in source
+        # 行为断言（不再检查源码文本）：用不提供旧式 getint/getbool 的真实
+        # SettingManager 构造，数值与布尔配置按类型读取
+        from unittest.mock import Mock
+        from crawlo.settings.setting_manager import SettingManager
+        assert not hasattr(SettingManager, 'getint')
+        crawler = Mock()
+        crawler.settings = SettingManager({'MONGO_SOCKET_TIMEOUT_MS': '12000', 'MONGO_USE_BATCH': 'true'})
+        pipe = MongoPipeline(crawler)
+        assert pipe.socket_timeout_ms == 12000
+        assert pipe.use_batch is True
 
 
 class TestCsvDictPipelineFieldnamesParsing:

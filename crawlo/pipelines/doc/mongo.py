@@ -38,7 +38,6 @@ class MongoPipeline(GenericDocumentPipeline):
         # MongoDB 特有字段
         self.db = None
         self.collection = None
-        # 为批量刷新添加专用锁（防止并发 flush 竞争）
 
     def _init_config(self):
         """扩展配置"""
