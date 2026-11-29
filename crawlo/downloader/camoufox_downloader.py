@@ -25,7 +25,7 @@ Camoufox 特性:
 import asyncio
 from typing import Optional, Set
 
-from crawlo.downloader import DownloaderBase
+from crawlo.downloader import DownloaderBase, _utf8_content_type_headers
 from crawlo.http.response import Response
 from crawlo.logging import get_logger
 from crawlo.utils.misc import (
@@ -129,7 +129,7 @@ class CamoufoxDownloader(DownloaderBase):
             page_content = page.content()
             page_url = page.url
             status_code = response.status if response else 200
-            headers = dict(response.headers) if response else {}
+            headers = _utf8_content_type_headers(dict(response.headers) if response else {})
 
             crawlo_response = Response(
                 url=page_url,

@@ -318,7 +318,7 @@ def test_fetch_success():
     assert result is not None
     assert result.status == 200
     assert shell.request is not None
-    assert shell.request.url == "https://example.com"
+    assert shell.request.url.rstrip('/') == "https://example.com"  # w3lib>=2.6 会给空路径补 '/'
     assert shell.response is mock_response
     print("✅ fetch 成功测试通过")
 

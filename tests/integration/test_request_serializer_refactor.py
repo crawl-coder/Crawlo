@@ -41,7 +41,7 @@ class TestRequestSerializerBasic:
         # Deserialize
         request = serializer.restore_after_deserialization(data)
         
-        assert request.url == "http://example.com"
+        assert request.url.rstrip('/') == "http://example.com"  # w3lib>=2.6 会给空路径补 '/'
         assert request.method == "GET"
     
     def test_roundtrip(self):
@@ -197,7 +197,7 @@ class TestRequestSerializerEdgeCases:
         data = serializer.prepare_for_serialization(request)
         restored = serializer.restore_after_deserialization(data)
         
-        assert restored.url == "http://example.com"
+        assert restored.url.rstrip('/') == "http://example.com"  # w3lib>=2.6 会给空路径补 '/'
     
     def test_request_with_none_values(self):
         """Test request with None values"""
@@ -214,7 +214,7 @@ class TestRequestSerializerEdgeCases:
         data = serializer.prepare_for_serialization(request)
         restored = serializer.restore_after_deserialization(data)
         
-        assert restored.url == "http://example.com"
+        assert restored.url.rstrip('/') == "http://example.com"  # w3lib>=2.6 会给空路径补 '/'
     
     def test_preserves_priority(self):
         """Test that priority is preserved"""

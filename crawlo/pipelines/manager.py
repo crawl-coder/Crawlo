@@ -246,13 +246,23 @@ class PipelineManager:
                 if getattr(pipeline, '_cleaned_up', False):
                     continue
 
-                # 1. 调用 pipeline 的自定义清理逻辑
+                # 1. 调用用户的 close_spider（资源尚未释放时调用；
+                #    ResourceManagedPipeline 子类也要调用，失败不影响后续资源清理）
+                if hasattr(pipeline, 'close_spider'):
+                    try:
+                        result = pipeline.close_spider(self.crawler.spider)
+                        if hasattr(result, '__await__'):
+                            await result
+                    except Exception as e:
+                        self.logger.error(
+                            f"Error in {pipeline.__class__.__name__}.close_spider: {e}"
+                        )
+
+                # 2. 调用 pipeline 的自定义清理逻辑
                 if hasattr(pipeline, '_cleanup_resources'):
                     await pipeline._cleanup_resources()
-                elif hasattr(pipeline, 'close_spider'):
-                    await pipeline.close_spider(self.crawler.spider)
 
-                # 2. 触发 ResourceManager 清理注册的资源
+                # 3. 触发 ResourceManager 清理注册的资源
                 if hasattr(pipeline, '_resource_manager'):
                     await pipeline._resource_manager.cleanup_all()
                     if hasattr(pipeline._resource_manager, 'clear'):

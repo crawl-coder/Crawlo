@@ -30,7 +30,16 @@ import aiohttp
 from aiohttp import ClientSession, TCPConnector, ClientTimeout
 
 # Cookie 持久化文件路径
-_COOKIE_FILE = os.path.expanduser("~/.crawlo/mcp_cookies.json")
+# v2 按主机名分组存储（{host: {name: value}}），文件权限 0600。
+# 旧版 mcp_cookies.json 是不分站点的扁平字典，会把所有站点的 Cookie 发给任意 URL，已不再读取。
+_COOKIE_FILE = os.path.expanduser("~/.crawlo/mcp_cookies_v2.json")
+
+
+def _cookie_host_matches(request_host: str, cookie_host: str) -> bool:
+    """request_host 是否属于 cookie_host（同主机或其子域，按 '.' 边界匹配）"""
+    request_host = (request_host or "").lower()
+    cookie_host = (cookie_host or "").lower().lstrip(".")
+    return bool(cookie_host) and (request_host == cookie_host or request_host.endswith("." + cookie_host))
 
 
 @contextlib.contextmanager
@@ -100,7 +109,7 @@ class QuickFetcher:
     def __init__(self, custom_settings: Optional[Dict[str, Any]] = None):
         self._custom_settings = custom_settings or {}
         self._session: Optional[ClientSession] = None
-        self._cookies: Dict[str, str] = {}  # Session-level cookies
+        self._cookies: Dict[str, Dict[str, str]] = {}  # 会话 Cookie，按主机名分组
 
         # 浏览器单例池（复用实例，避免每次 3-10s 启动开销）
         self._stealth_page: Optional[Any] = None       # DrissionPage ChromiumPage
@@ -177,7 +186,7 @@ class QuickFetcher:
             return result
         
         # 合并 Cookie
-        current_cookies = self._cookies.copy() if persist_session else {}
+        current_cookies = self._cookies_for(parsed.hostname) if persist_session else {}
         if cookies:
             current_cookies.update(cookies)
 
@@ -209,7 +218,7 @@ class QuickFetcher:
                 result.success = 200 <= response.status < 400
 
                 if persist_session and result.cookies:
-                    self._cookies.update(result.cookies)
+                    self._cookies.setdefault((parsed.hostname or "").lower(), {}).update(result.cookies)
                     self._save_cookies()  # 持久化到文件
 
                 if format == 'html':
@@ -249,12 +258,12 @@ class QuickFetcher:
                 body=body,
                 status=resp.status,
             )
-            # 提取与当前 URL 相关的 Cookie（避免获取所有域名的 Cookie）
-            url_obj = URL(url)
+            # 提取与当前 URL 相关的 Cookie（避免获取所有域名的 Cookie）。
+            # 交给 CookieJar.filter_cookies 按 RFC 6265 做域匹配（带点边界：
+            # evil-example.com 不会匹配 example.com），同时处理 path/secure。
             response.cookies = {
-                c.key: c.value 
-                for c in session.cookie_jar 
-                if c.domain == url_obj.host or url_obj.host.endswith(c.domain.lstrip('.'))
+                name: morsel.value
+                for name, morsel in session.cookie_jar.filter_cookies(URL(url)).items()
             }
             return response
 
@@ -499,24 +508,37 @@ class QuickFetcher:
 
     # ---- Cookie 持久化 ----
 
+    def _cookies_for(self, host: Optional[str]) -> Dict[str, str]:
+        """只返回属于该主机（含父域）的 Cookie，避免把其他站点的会话 Cookie 发出去"""
+        merged: Dict[str, str] = {}
+        # 父域在前、精确主机在后，同名时更具体的主机覆盖
+        for cookie_host in sorted(self._cookies, key=len):
+            if _cookie_host_matches(host or "", cookie_host):
+                merged.update(self._cookies[cookie_host])
+        return merged
+
     def _save_cookies(self):
-        """持久化 Cookie 到文件"""
+        """持久化 Cookie 到文件（仅当前用户可读写）"""
         if not self._cookies:
             return
         try:
-            os.makedirs(os.path.dirname(_COOKIE_FILE), exist_ok=True)
-            with open(_COOKIE_FILE, 'w') as f:
+            os.makedirs(os.path.dirname(_COOKIE_FILE), mode=0o700, exist_ok=True)
+            fd = os.open(_COOKIE_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, 'w') as f:
                 json.dump(self._cookies, f)
+            os.chmod(_COOKIE_FILE, 0o600)
         except Exception as _exc:  # nosec B110
             logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
     def _load_cookies(self):
-        """从文件加载持久化 Cookie"""
+        """从文件加载持久化 Cookie（只接受按主机分组的格式）"""
         try:
             with open(_COOKIE_FILE) as f:
-                self._cookies = json.load(f)
-        except (FileNotFoundError, json.JSONDecodeError):
-            pass
+                data = json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError, OSError):
+            return
+        if isinstance(data, dict) and all(isinstance(v, dict) for v in data.values()):
+            self._cookies = {str(host).lower(): dict(values) for host, values in data.items()}
 
     # ---- evaluate / screenshot ----
 

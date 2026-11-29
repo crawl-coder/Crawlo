@@ -22,6 +22,7 @@ class SQLDialect:
     upsert_template: Optional[str] = None    # UPSERT 语法模板
     insert_ignore_template: Optional[str] = None  # INSERT IGNORE 语法
     replace_template: Optional[str] = None   # REPLACE 语法
+    upsert_update_expr: str = '{col} = EXCLUDED.{col}'  # UPSERT 中单列更新表达式
 
     # ── 辅助方法 ──
 
@@ -72,6 +73,11 @@ class SQLDialect:
                 return cls.build_replace(table, data)
             return cls.build_insert(table, list(data.keys())), tuple(data.values())
 
+        if not update_cols:
+            # 没有可更新的列时 "DO UPDATE SET " / "ON DUPLICATE KEY UPDATE " 是非法 SQL，
+            # 退化为冲突时忽略（PG: ON CONFLICT DO NOTHING；MySQL: INSERT IGNORE）
+            return cls.build_insert_ignore(table, data, conflict_cols)
+
         cols = list(data.keys())
         params = tuple(data.values())
         sql = cls.upsert_template.format(
@@ -80,9 +86,9 @@ class SQLDialect:
             vals=cls.build_placeholders(len(cols)),
             conflict_cols=cls.build_cols_str(list(conflict_cols)),
             updates=', '.join(
-                f'{cls.quote(c)} = EXCLUDED.{cls.quote(c)}'
+                cls.upsert_update_expr.format(col=cls.quote(c))
                 for c in update_cols
-            ) if update_cols else '',
+            ),
         )
         return sql, params
 
@@ -128,6 +134,8 @@ class MySQLDialect(SQLDialect):
         'INSERT INTO {table} ({cols}) VALUES ({vals}) '
         'ON DUPLICATE KEY UPDATE {updates}'
     )
+    # MySQL 没有 EXCLUDED 伪表，引用待插入值用 VALUES(col)
+    upsert_update_expr = '{col} = VALUES({col})'
     insert_ignore_template = 'INSERT IGNORE INTO {table} ({cols}) VALUES ({vals})'
     replace_template = 'REPLACE INTO {table} ({cols}) VALUES ({vals})'
 

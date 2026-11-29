@@ -79,8 +79,10 @@ class StatsBackend(ABC):
 class MemoryStatsBackend(StatsBackend):
     """内存存储后端（默认）"""
     
-    def __init__(self, prefix: str = ""):
+    def __init__(self, prefix: str = "", prefixed_output: bool = False):
         self._prefix = prefix
+        # LEGACY_STATS_PREFIXED_KEYS=True 时 get_stats() 沿用 1.7.4 及更早的带前缀键名
+        self._prefixed_output = prefixed_output
         self._stats: Dict[str, Any] = defaultdict(int)
         self._logger = get_logger(self.__class__.__name__)
     
@@ -101,7 +103,14 @@ class MemoryStatsBackend(StatsBackend):
         self._stats[full_key] = value
     
     def get_stats(self) -> Dict[str, Any]:
-        return dict(self._stats)
+        # 对外返回不带前缀的键：collector 收尾、统计记录、检查点都按原始键名读取
+        if not self._prefix or self._prefixed_output:
+            return dict(self._stats)
+        head = f"{self._prefix}:"
+        return {
+            (k[len(head):] if isinstance(k, str) and k.startswith(head) else k): v
+            for k, v in self._stats.items()
+        }
     
     def clear(self) -> None:
         self._stats.clear()
@@ -265,37 +274,28 @@ class StatsBackendFactory:
         backend_type = settings.get('STATS_BACKEND', 'memory')
         
         if backend_type == 'memory':
-            return MemoryStatsBackend(prefix=settings.get('STATS_PREFIX', ''))
+            return MemoryStatsBackend(
+                prefix=settings.get('STATS_PREFIX', ''),
+                prefixed_output=bool(settings.get('LEGACY_STATS_PREFIXED_KEYS', False)),
+            )
         
         elif backend_type == 'redis':
             redis_url = settings.get('REDIS_URL')
             try:
-                # 优先使用异步 Redis 客户端
-                try:
-                    import redis.asyncio as aioredis
-                    client = aioredis.from_url(redis_url) if redis_url else aioredis.Redis(
-                        host=settings.get('REDIS_HOST', 'localhost'),
-                        port=settings.get_int('REDIS_PORT', 6379),
-                        db=settings.get_int('REDIS_DB', 0),
-                        password=settings.get('REDIS_PASSWORD')
-                    )
-                except ImportError:
-                    # 回退到同步客户端
-                    import redis
-                    client = redis.from_url(redis_url) if redis_url else redis.Redis(
-                        host=settings.get('REDIS_HOST', 'localhost'),
-                        port=settings.get_int('REDIS_PORT', 6379),
-                        db=settings.get_int('REDIS_DB', 0),
-                        password=settings.get('REDIS_PASSWORD')
-                    )
-                    get_logger(cls.__name__).warning(
-                        "redis.asyncio not available, using synchronous Redis client"
-                    )
-                
+                # RedisStatsBackend 的方法是同步的，必须使用同步客户端；
+                # 传入 redis.asyncio 客户端会让写入变成从不 await 的协程而静默丢失
+                import redis
+                client = redis.from_url(redis_url) if redis_url else redis.Redis(
+                    host=settings.get('REDIS_HOST', 'localhost'),
+                    port=settings.get_int('REDIS_PORT', 6379),
+                    db=settings.get_int('REDIS_DB', 0),
+                    password=settings.get('REDIS_PASSWORD')
+                )
+
                 return RedisStatsBackend(
                     client, 
                     key=settings.get('STATS_REDIS_KEY', 'crawlo:stats'),
-                    expire=settings.get_int('STATS_REDIS_EXPIRE', None)
+                    expire=settings.get_int('STATS_REDIS_EXPIRE', 0) or None
                 )
             except ImportError:
                 get_logger(cls.__name__).warning("redis not installed, fallback to memory backend")

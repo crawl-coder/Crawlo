@@ -62,12 +62,15 @@ class SpiderResolver:
         # 2. 尝试通过spider_modules导入所有模块来触发注册
         if spider_modules:
             SpiderResolver._import_modules(spider_modules, _add_failure)
+            # get_global_spider_registry() 返回副本，导入触发的注册需重新获取（MW-B7）
+            registry = get_global_spider_registry()
             if spider_name in registry:
                 return registry[spider_name]
         
         # 3. 尝试自动发现模式
         if spider_modules:
             SpiderResolver._auto_discover_spiders(spider_modules, registry)
+            registry = get_global_spider_registry()
             if spider_name in registry:
                 return registry[spider_name]
         

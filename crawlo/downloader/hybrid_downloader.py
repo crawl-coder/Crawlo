@@ -120,7 +120,10 @@ class HybridDownloader(DownloaderBase):
         
         target = downloader_type.lower()
         if target not in downloader_map:
-            return None
+            # Fall back to the global registry: aliases such as "cffi" and
+            # names added via register_downloader()
+            from . import DOWNLOADER_MAP
+            return DOWNLOADER_MAP.get(downloader_type) or DOWNLOADER_MAP.get(target)
             
         module_path, class_name = downloader_map[target]
         

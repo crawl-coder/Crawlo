@@ -17,6 +17,17 @@ import mimetypes
 from crawlo.middleware import BaseMiddleware
 from crawlo.logging import get_logger
 from crawlo.utils.misc import safe_get_path
+from crawlo.utils.request.response_helper import get_header_value
+
+
+def _header_str(response, name: str) -> str:
+    """读取响应头为 str：下载器返回的 header 是 str，也兼容 bytes（MW-B11）"""
+    value = get_header_value(response.headers, name, '')
+    if isinstance(value, (list, tuple)):
+        value = value[0] if value else ''
+    if isinstance(value, bytes):
+        return value.decode('utf-8', errors='replace')
+    return str(value) if value is not None else ''
 
 
 class FileMiddleware(BaseMiddleware):
@@ -120,7 +131,7 @@ class FileMiddleware(BaseMiddleware):
             
             # 验证内容类型（可选）
             if self.verify_content_type:
-                content_type = response.headers.get('Content-Type', b'').decode('utf-8').lower()
+                content_type = _header_str(response, 'Content-Type').lower()
                 if content_type and not self._is_allowed_content_type(content_type, ext):
                     self.logger.warning(f"内容类型与扩展名不匹配: {content_type} vs {ext} (来自 {request.url})")
                     return None
@@ -147,7 +158,7 @@ class FileMiddleware(BaseMiddleware):
                 'filepath': filepath,
                 'size': content_length,
                 'url': request.url,
-                'content_type': response.headers.get('Content-Type', b'').decode('utf-8'),
+                'content_type': _header_str(response, 'Content-Type'),
                 'success': True
             }
         except Exception as e:
@@ -171,7 +182,7 @@ class FileMiddleware(BaseMiddleware):
             return custom_filename
         
         # 使用 Content-Disposition header 中的文件名
-        content_disposition = response.headers.get('Content-Disposition', b'').decode('utf-8')
+        content_disposition = _header_str(response, 'Content-Disposition')
         if 'filename=' in content_disposition:
             # re 已在顶部导入
             match = re.search(r'filename[^;=\n]*=(([\'\"]).*?\2|[^;\n]*)', content_disposition)
@@ -190,7 +201,7 @@ class FileMiddleware(BaseMiddleware):
         url_hash = hashlib.md5(request.url.encode()).hexdigest()[:8]  # nosec B324
         
         # 尝试从 Content-Type 推测扩展名
-        content_type = response.headers.get('Content-Type', b'').decode('utf-8')
+        content_type = _header_str(response, 'Content-Type')
         if content_type:
             ext = mimetypes.guess_extension(content_type.split(';')[0])
             if ext:

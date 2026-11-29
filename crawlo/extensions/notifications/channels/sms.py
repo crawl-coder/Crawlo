@@ -21,7 +21,7 @@ class SmsChannel(NotificationChannel):
     短信通知渠道
     
     支持发送短信通知消息。
-    注意：实际使用时需要集成具体的短信服务商API（如阿里云、腾讯云等）
+    注意：当前尚未集成任何短信服务商API（如阿里云、腾讯云等），send() 总是返回失败响应。
     """
     
     def __init__(self):
@@ -71,31 +71,10 @@ class SmsChannel(NotificationChannel):
             logger.error(f"[SMS] {error_msg}")
             return NotificationResponse.error_response(error_msg)
         
-        try:
-            # 在实际应用中，这里会调用具体的短信服务商API
-            # 以下是模拟实现
-            phone_numbers = message.recipients
-            content = f"[{message.notification_type.value.upper()}] {message.title}: {message.content}"
-            
-            # 这里应该是实际的短信发送逻辑
-            # 例如对于阿里云短信服务，会调用其SDK
-            logger.info(f"[SMS] 准备发送短信到: {phone_numbers}")
-            logger.info(f"[SMS] 短信内容: {content}")
-            
-            # 模拟发送成功（实际应用中需要替换为真实的API调用）
-            success_count = len(phone_numbers)
-            logger.info(f"[SMS] 短信发送成功: {success_count} 条")
-            
-            return NotificationResponse.success_response(
-                message="短信发送成功",
-                sent_count=success_count
-            )
-                
-        except Exception as e:
-            error_msg = f"短信发送异常: {str(e)}"
-            logger.error(f"[SMS] {error_msg}")
-            logger.exception(e)
-            return NotificationResponse.error_response(error_msg)
+        # 尚未集成任何短信服务商 API：如实返回失败，而不是假装发送成功
+        error_msg = f"短信发送未实现：尚未集成短信服务商 '{self.provider}' 的 API，消息未发送"
+        logger.error(f"[SMS] {error_msg}")
+        return NotificationResponse.error_response(error_msg)
 
 
 def _resolve_notification_context():

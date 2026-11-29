@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Optional, Type
 from crawlo.core.factories import get_component_registry
 from crawlo.errors import NotConfigured
 from crawlo.event import CrawlerEvent
+from crawlo.http.response_adaptive import ResponseAdaptiveMixin
 from crawlo.core.application import initialize_framework, is_framework_ready
 from crawlo.settings.setting_manager import SettingManager
 from crawlo.utils.resource_manager import ResourceManager, ResourceType
@@ -97,7 +98,19 @@ class Crawler:
         # Ensure framework is initialized
         self._ensure_framework_ready()
 
+        # 配置校验：类型 / 疑似拼写错误 / 无效配置项（SETTINGS_VALIDATION 控制）
+        self._validate_settings()
+
         self._logger = get_logger(f'crawler.{spider_cls.__name__ if spider_cls else "unknown"}')
+
+    def _validate_settings(self) -> None:
+        from crawlo.settings.validation import (
+            format_issues, settings_validation_mode, validate_settings,
+        )
+        issues = validate_settings(self._settings)
+        if issues and settings_validation_mode(self._settings) == 'strict':
+            from crawlo.errors import ConfigValidationError
+            raise ConfigValidationError(format_issues(issues), errors=issues)
 
     def _ensure_framework_ready(self) -> None:
         """Ensure framework is ready"""
@@ -230,6 +243,8 @@ class Crawler:
 
             self._subscriber = registry.create('subscriber')
             self._spider = self._create_spider()
+            # adaptive 选择器读取本 crawler 的 ADAPTIVE_* 设置（MW-B6b）
+            ResponseAdaptiveMixin._adaptive_settings = self._settings
 
             self._engine = registry.create('engine', crawler=self)
             if self._engine and hasattr(self._engine, 'close'):
@@ -346,6 +361,8 @@ class Crawler:
                 except Exception as e:
                     get_logger(__name__).debug("Suppressed exception: %s", e)
             self._resource_manager = None  # type: ignore[assignment]
+            if ResponseAdaptiveMixin._adaptive_settings is self._settings:
+                ResponseAdaptiveMixin._adaptive_settings = None
             self._settings = None
             # logger 最后再清，确保上面日志都可用
             self._logger = None  # type: ignore[assignment]
@@ -399,6 +416,7 @@ class Crawler:
                 self._stats.close_spider(self._spider, reason=reason)
             except Exception as e:
                 self._logger.warning(f"Stats close_spider failed: {e}")
+        self._record_stats()
         if hasattr(self._stats, 'close'):
             try:
                 close_result = self._stats.close()
@@ -406,6 +424,19 @@ class Crawler:
                     await close_result
             except Exception as e:
                 self._logger.warning(f"Stats cleanup failed: {e}")
+
+    def _record_stats(self) -> None:
+        """STATS_RECORD_DIR 已设置时把最终统计写入文件（`crawlo run` 默认写到项目 logs/stats，供 `crawlo stats` 查看）"""
+        record_dir = self._settings.get('STATS_RECORD_DIR') if self._settings is not None else None
+        if not record_dir or not hasattr(self._stats, 'get_stats'):
+            return
+        try:
+            from crawlo.stats.collector import write_stats_record
+            spider_name = getattr(self._spider, 'name', None) or 'unknown'
+            path = write_stats_record(record_dir, spider_name, self._stats.get_stats())
+            self._logger.debug(f"Stats saved to {path}")
+        except Exception as e:
+            self._logger.warning(f"Failed to save stats record: {e}")
 
     def _close_logger_handlers(self) -> None:
         try:

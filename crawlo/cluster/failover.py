@@ -94,17 +94,14 @@ class FailoverManager:
         stats = {"dead_workers": 0, "claimed_tasks": 0, "suspect_marked": 0}
 
         try:
-            # 1. 清理过期心跳记录
-            await self._cleanup_expired_heartbeats()
-
-            # 2. 检测心跳超时的 Worker
+            # 1. 检测心跳超时的 Worker（必须先于清理，否则 >2×timeout 的死节点永远检测不到）
             dead_worker_ids = await self._registry.detect_dead_workers()
-
-            if not dead_worker_ids:
-                return stats
 
             for worker_id in dead_worker_ids:
                 await self._handle_suspected_worker(worker_id, stats)
+
+            # 2. 清理过期且已无注册信息的孤儿心跳记录
+            await self._cleanup_expired_heartbeats()
 
         except Exception as e:
             self.logger.error(f"Failover check failed: {e}")
@@ -125,10 +122,14 @@ class FailoverManager:
         """清理过期的 Worker 心跳记录"""
         try:
             # 心跳超时远长于 worker_timeout，清理更旧的数据
+            # 只删除注册表 HASH 中已不存在的条目：仍注册的死节点要留给检测/回收流程
             deadline = time.time() - self._registry.worker_timeout * 2
-            await self._redis.zremrangebyscore(
-                self._registry.heartbeats_key, 0, deadline
-            )
+            heartbeats_key = self._registry.heartbeats_key
+            stale = await self._redis.zrangebyscore(heartbeats_key, 0, deadline)
+            for field in stale or []:
+                field_str = field.decode("utf-8") if isinstance(field, bytes) else str(field)
+                if not await self._redis.hexists(self._registry._workers_key, field_str):
+                    await self._redis.zrem(heartbeats_key, field_str)
         except Exception as e:
             self.logger.debug(f"Failed to clean up stale heartbeats: {e}")
 

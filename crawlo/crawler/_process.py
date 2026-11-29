@@ -178,7 +178,7 @@ class CrawlerProcess:
         spider_cls = self._resolve_spider_class(spider_cls_or_name)
         self._logger.info(f"Starting spider: {spider_cls.name}")
 
-        merged_settings = self._merge_settings(settings)
+        merged_settings = self._merge_settings(settings, spider_cls)
         crawler = Crawler(spider_cls, merged_settings)
         crawler._process = self
 
@@ -225,7 +225,10 @@ class CrawlerProcess:
                     except asyncio.CancelledError:
                         pass
 
-        await self._graceful_shutdown()
+        # 只有进程级关闭请求时才关闭全部爬虫；正常结束不能波及同一进程中
+        # 仍在运行的兄弟爬虫（BOOT-B5），本爬虫由 _cleanup_crawler 负责清理
+        if self._shutdown_event.is_set():
+            await self._graceful_shutdown()
         await self._cleanup_crawler(crawler, spider_cls.name)
         return crawler
 
@@ -250,7 +253,7 @@ class CrawlerProcess:
 
             tasks = []
             for spider_cls in spider_classes:
-                merged_settings = self._merge_settings(settings)
+                merged_settings = self._merge_settings(settings, spider_cls)
                 crawler = Crawler(spider_cls, merged_settings)
                 self._crawlers.append(crawler)
                 task = asyncio.create_task(self._run_with_semaphore(crawler))
@@ -346,8 +349,16 @@ class CrawlerProcess:
         )
 
     def _merge_settings(
-        self, additional_settings: Optional[Dict[str, Any]]
+        self,
+        additional_settings: Optional[Dict[str, Any]],
+        spider_cls: Optional[Type['Spider']] = None,
     ) -> Optional['SettingManager']:
+        """合并配置，优先级从低到高：项目配置 < Spider.custom_settings < crawl(settings=...)"""
+        spider_settings = getattr(spider_cls, 'custom_settings', None) if spider_cls else None
+        if spider_settings:
+            combined = dict(spider_settings)
+            combined.update(additional_settings or {})
+            additional_settings = combined
         return SettingsUtils.merge_settings(self._settings, additional_settings)
 
     def get_metrics(self) -> Dict[str, Any]:

@@ -328,7 +328,9 @@ class MiddlewareManager:
             request.meta['_retry_depth'] = retry_depth + 1
             return await self._download(request)
         else:
-            # 普通新请求，入队调度
+            # 普通新请求，入队调度。中间件重新调度的请求（如 CF 绕过副本）通常与
+            # 原请求指纹相同，必须跳过去重，否则会被调度器静默丢弃（MW-B2）
+            request.dont_filter = True
             await self.crawler.engine.enqueue_request(request)
             return _RESCHEDULED
 

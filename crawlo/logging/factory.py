@@ -70,13 +70,10 @@ class LoggerFactory:
         
         # 创建Logger
         logger = logging.getLogger(name)
-        logger.setLevel(logging.DEBUG)  # Logger本身设为最低级别
-        
+        logger.setLevel(_resolve_logger_level(config, name))
+
         # Clear existing handlers (avoid duplicate addition)
         logger.handlers.clear()
-        
-        # Get module level
-        config.get_module_level(name)
         
         # Create formatter
         formatter = logging.Formatter(config.get_format())
@@ -138,6 +135,33 @@ class LoggerFactory:
 def get_logger(name: str = 'crawlo') -> logging.Logger:
     """Convenience function to get Logger instance"""
     return LoggerFactory.get_logger(name)
+
+
+def _level_no(level_name, default: int = logging.INFO) -> int:
+    return getattr(logging, str(level_name).upper(), default) if level_name else default
+
+
+def _resolve_logger_level(config: 'LogConfig', name: str) -> int:
+    """计算 logger 自身的级别。
+
+    - LOG_LEVELS 中显式配置了该模块（或其父模块）时，以它为准；
+    - 否则取 LOG_LEVEL 与各启用 handler 级别中的最低者：既不会过滤掉
+      LOG_CONSOLE_LEVEL / LOG_FILE_LEVEL 单独放低的输出，又能让
+      不需要的 DEBUG 调用在 logger 层直接短路。
+    """
+    module_levels = config.module_levels or {}
+    parts = name.split('.')
+    for i in range(len(parts), 0, -1):
+        prefix = '.'.join(parts[:i])
+        if prefix in module_levels:
+            return _level_no(module_levels[prefix])
+
+    levels = [_level_no(config.level)]
+    if config.console_enabled:
+        levels.append(_level_no(config.get_console_level()))
+    if config.file_enabled and config.file_path:
+        levels.append(_level_no(config.get_file_level()))
+    return min(levels)
 
 
 def _create_file_handler(config: 'LogConfig') -> 'SafeTimedRotatingFileHandler':

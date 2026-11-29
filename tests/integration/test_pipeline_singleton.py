@@ -24,7 +24,8 @@ def make_crawler(**overrides):
     """创建标准 Mock Crawler"""
     crawler = Mock()
     crawler.settings = Mock()
-    crawler.settings.get = Mock(return_value=None)
+    # 未配置的键返回调用方给的默认值（与真实 SettingManager 一致）
+    crawler.settings.get = Mock(side_effect=lambda key, default=None: default)
     crawler.settings.get_int = Mock(return_value=100)
     crawler.settings.get_bool = Mock(return_value=False)
     crawler.settings.get_float = Mock(return_value=0.5)
@@ -709,6 +710,7 @@ class TestElasticsearchPipeline:
             from crawlo.pipelines.doc.elasticsearch import ElasticsearchPipeline
         except Exception as e:  # pymongo/OpenSSL 系统库环境不可用时跳过
             pytest.skip(f"pymongo/ES 环境不可用: {e}")
+        pytest.importorskip("elasticsearch")
         crawler = make_crawler()
         pipe = ElasticsearchPipeline.from_crawler(crawler)
         assert pipe._PREFIX == 'ELASTICSEARCH'
@@ -718,6 +720,7 @@ class TestElasticsearchPipeline:
             from crawlo.pipelines.doc.elasticsearch import ElasticsearchPipeline
         except Exception as e:  # pymongo/OpenSSL 系统库环境不可用时跳过
             pytest.skip(f"pymongo/ES 环境不可用: {e}")
+        pytest.importorskip("elasticsearch")
         crawler = make_crawler()
         pipe = ElasticsearchPipeline.from_crawler(crawler)
         assert pipe.index_name == 'test_spider'
@@ -727,6 +730,7 @@ class TestElasticsearchPipeline:
             from crawlo.pipelines.doc.elasticsearch import ElasticsearchPipeline
         except Exception as e:  # pymongo/OpenSSL 系统库环境不可用时跳过
             pytest.skip(f"pymongo/ES 环境不可用: {e}")
+        pytest.importorskip("elasticsearch")
         crawler = make_crawler()
         pipe = ElasticsearchPipeline.from_crawler(crawler)
         doc = {'key': 'value'}

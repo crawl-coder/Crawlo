@@ -119,7 +119,7 @@ class DynamicConfig:
 
         清理策略：
         - control:state  → 必须清理（残留 shutdown 会导致下次启动立即退出）
-        - cluster:leader → 清理（释放 leader 锁）
+        - lock:leader    → 清理（释放 leader 锁；DistributedLock 键为 {ns}:lock:leader）
         - 其他 key 均保留：
           - stream:tasks        → ACK+XDEL 已逐条删除，空 Stream 下次启动可直接复用
           - registry:workers/heartbeats → 保留 Worker 信息供运维查看
@@ -128,7 +128,7 @@ class DynamicConfig:
         注意：不删除 config:rate_limits 和 config:seed_urls，这些是用户配置。
         """
         keys_to_delete = [
-            f"{self._ns}:cluster:leader",
+            f"{self._ns}:lock:leader",
         ]
 
         try:

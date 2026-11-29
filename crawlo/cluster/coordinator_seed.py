@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any, Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -42,6 +43,41 @@ class ClusterSeedMixin:
         "return 1"
     )
 
+    # 仅当锁仍由自己持有时才删除（防误删他人持有的锁）
+    _SEED_UNLOCK_LUA = (
+        "if redis.call('GET', KEYS[1]) == ARGV[1] then "
+        "  return redis.call('DEL', KEYS[1]) "
+        "end "
+        "return 0"
+    )
+
+    async def _list_active_worker_ids(self, registry: Any, redis: Any) -> list:
+        """
+        读取心跳未超时的 worker id 列表（只读，不清理心跳）。
+
+        不用 registry.get_active_workers()：它带 ZREMRANGEBYSCORE 副作用，
+        会删掉死节点心跳，使 failover 无法检测并回收其任务。
+        """
+        deadline = time.time() - registry.worker_timeout
+        entries = await redis.zrangebyscore(registry.heartbeats_key, deadline, "+inf")
+        ids = []
+        for entry in entries or []:
+            s = entry.decode("utf-8") if isinstance(entry, bytes) else str(entry)
+            ids.append(s[len("worker:"):] if s.startswith("worker:") else s)
+        return ids
+
+    async def _release_seed_lock(self):
+        """释放本 worker 持有的种子锁（关闭时调用，避免重启后在 TTL 内无人生成种子）"""
+        key = getattr(self, '_seed_lock_key', None)
+        redis = self._cluster_state.redis
+        if not key or redis is None:
+            return
+        self._seed_lock_key = None
+        try:
+            await redis.eval(self._SEED_UNLOCK_LUA, 1, key, self._cluster_state.worker_id)
+        except Exception as e:
+            self.logger.debug("Failed to release seed lock: %s", e)
+
     async def _renew_seed_lock(self):
         """种子锁续期任务：每 60 秒延长锁 TTL，防止长时种子生成期间锁过期"""
         try:
@@ -69,17 +105,13 @@ class ClusterSeedMixin:
         if redis is None:
             return False
 
-        # 1. 等待自身注册可见（保证 list_workers 至少能看到自己，避免 active=[]）
+        # 1. 等待自身注册可见（保证活跃列表至少能看到自己，避免 active=[]）
         if registry is not None:
             for _ in range(20):  # 最多 2.0s
                 try:
-                    workers = await registry.list_workers() or []
+                    ids = await self._list_active_worker_ids(registry, redis)
                 except Exception:
-                    workers = []
-                ids = [
-                    w.get('worker_id') if isinstance(w, dict) else str(w)
-                    for w in workers
-                ]
+                    ids = []
                 if my_id in ids:
                     break
                 await asyncio.sleep(0.1)
@@ -93,11 +125,7 @@ class ClusterSeedMixin:
                 active_workers = []
                 if registry is not None:
                     try:
-                        workers = await registry.list_workers()
-                        active_workers = [
-                            w.get('worker_id') if isinstance(w, dict) else str(w)
-                            for w in (workers or [])
-                        ]
+                        active_workers = await self._list_active_worker_ids(registry, redis)
                         active_workers = [w for w in active_workers if w]
                     except Exception as e:
                         self.logger.debug(
@@ -125,6 +153,8 @@ class ClusterSeedMixin:
                 if registry is not None and active_workers:
                     try:
                         holder = await redis.get(seed_lock_key)
+                        if isinstance(holder, bytes):
+                            holder = holder.decode('utf-8', 'replace')
                         if holder and holder in active_workers and holder != my_id:
                             self.logger.debug(
                                 f"Seed lock held by active worker {holder}, skipping"

@@ -53,7 +53,25 @@ from crawlo.core.initialization.core import CoreInitializer
 
 
 def initialize_framework(settings=None, **kwargs):
-    """初始化框架的主要入口"""
+    """初始化框架的主要入口
+
+    ``settings`` 传 SettingManager 时作为基础配置；传普通 dict 时视为运行时覆盖项
+    （与 ``**kwargs`` 等价、优先级最高），项目 settings.py 照常加载。
+    此前 dict 被当作 SettingManager 使用，初始化失败后退回原始 dict，
+    导致 ``crawlo run --concurrency/--log-level/--no-stats`` 丢失全部项目配置。
+    """
+    if isinstance(settings, dict):
+        overrides = {**settings, **kwargs}
+        initializer = CoreInitializer()
+        if initializer.is_ready:
+            # 已初始化时 initialize() 会直接返回缓存的全局配置并忽略覆盖项；
+            # 这里在其副本上应用覆盖项，不修改全局配置
+            base = initializer.initialize()
+            if hasattr(base, 'copy') and hasattr(base, 'update_attributes'):
+                merged = base.copy()
+                merged.update_attributes(overrides)
+                return merged
+        return initializer.initialize(None, **overrides)
     return CoreInitializer().initialize(settings, **kwargs)
 
 

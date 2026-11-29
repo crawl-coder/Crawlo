@@ -106,7 +106,9 @@ class TestCrawloVsScrapy(unittest.TestCase):
         print(f"\n--- GBK 中文页面 ---")
         print(f"  Scrapy(w3lib): {scrapy_enc}")
         print(f"  Crawlo:        {crawlo_enc}")
-        self.assertEqual(crawlo_enc, scrapy_enc)
+        # w3lib>=2.6 按 WHATWG 返回 'gbk'，此前返回超集 'gb18030'；Crawlo 统一按 gb18030 解码
+        self.assertIn(scrapy_enc, ('gbk', 'gb18030'))
+        self.assertEqual(crawlo_enc, 'gb18030')
 
     def test_ofweek_gbk_decode_quality(self):
         """GBK 中文页面解码质量（重点对比 Scrapy 和 Crawlo）"""
@@ -114,7 +116,8 @@ class TestCrawloVsScrapy(unittest.TestCase):
         crawlo_enc = EncodingDetector.detect(OFWEEK_LIKE)
         crawlo_body = EncodingDetector.decode_body(OFWEEK_LIKE)
 
-        self.assertEqual(crawlo_enc, scrapy_enc)
+        # w3lib>=2.6 按 WHATWG 返回 'gbk'，此前返回超集 'gb18030'；Crawlo 统一按 gb18030 解码
+        self.assertIn(scrapy_enc, ('gbk', 'gb18030'))
         self.assertEqual(crawlo_enc, 'gb18030')
         self.assertIn('数说商业', crawlo_body)
         self.assertIn('半导体产业纵横', crawlo_body)
@@ -216,7 +219,8 @@ class TestCrawloVsScrapy(unittest.TestCase):
         crawlo_moji = _count_mojibake(crawlo_body)
         print(f"  Scrapy mojibake={scrapy_moji}, Crawlo mojibake={crawlo_moji}")
 
-        self.assertEqual(crawlo_enc, scrapy_enc)
+        # w3lib>=2.6 按 WHATWG 返回 'gbk'，此前返回超集 'gb18030'；Crawlo 统一按 gb18030 解码
+        self.assertIn(scrapy_enc, ('gbk', 'gb18030'))
         self.assertEqual(crawlo_enc, 'gb18030')
 
     def test_no_header_no_meta(self):

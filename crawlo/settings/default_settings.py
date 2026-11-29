@@ -9,7 +9,7 @@
 # #############################################################################
 
 try:
-    from crawlo.settings.setting_manager import EnvConfigManager
+    from crawlo.settings._env_config import EnvConfigManager
     _cfg = EnvConfigManager.get_runtime_config()
     _version = EnvConfigManager.get_version()
 except ImportError:
@@ -227,7 +227,7 @@ CURL_BROWSER_VERSION_MAP = {
 # ---------------------------------------------------------------------------#
 
 # 检测优先级：请求标记 > URL 模式 > 域名配置 > 文件扩展名 > 默认
-HYBRID_DEFAULT_PROTOCOL_DOWNLOADER = "httpx"            # 默认协议下载器
+HYBRID_DEFAULT_PROTOCOL_DOWNLOADER = "aiohttp"          # 默认协议下载器（1.7.5 起 aiohttp；可设 "httpx" 切回，httpx 支持 HTTP/2）
 HYBRID_DEFAULT_DYNAMIC_DOWNLOADER = "cloakbrowser"      # 默认动态下载器
 HYBRID_VERBOSE_LOGGING = False                          # 是否启用详细日志
 HYBRID_DYNAMIC_URL_PATTERNS = []                        # 需要动态加载的 URL 模式
@@ -570,10 +570,17 @@ DB_NAME = 'crawlo'                                      # 去重数据库名
 # 7.1 请求头
 # ---------------------------------------------------------------------------#
 
+# 只有安装了 Brotli 解码库时才声明 br：否则站点返回 br 压缩内容时，aiohttp（默认协议下载器）
+# 每个请求都报 "Can not decode content-encoding: br"，httpx 则把压缩字节当正文返回。
+# 需要 br 时安装 Brotli（pip install Brotli）即可自动启用。
+import importlib.util as _importlib_util  # noqa: E402
+
+_BROTLI_AVAILABLE = bool(_importlib_util.find_spec('brotli') or _importlib_util.find_spec('brotlicffi'))
+
 DEFAULT_REQUEST_HEADERS = {
     'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
     'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-    'Accept-Encoding': 'gzip, deflate, br',
+    'Accept-Encoding': 'gzip, deflate, br' if _BROTLI_AVAILABLE else 'gzip, deflate',
 }
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -642,6 +649,11 @@ HEALTH_CHECK_INTERVAL = 60                              # 健康检查间隔（�
 # 9.2 日志
 # ---------------------------------------------------------------------------#
 
+
+# 配置校验（1.7.5 起）：按默认值推断类型校验、提示疑似拼写错误与无效配置项
+# warn（默认，只记录警告）| strict（发现问题即报错，建议 CI 中使用）| off
+SETTINGS_VALIDATION = 'warn'
+
 LOG_LEVEL = 'INFO'                                        # 日志级别：DEBUG | INFO | WARNING | ERROR
 LOG_FILE = None                                         # 日志文件路径
 LOG_FILE_WHEN = 'midnight'                              # 日志轮转周期：midnight/S/M/H/D/W0-W6（TimedRotatingFileHandler）
@@ -654,6 +666,10 @@ LOG_FORMAT = '%(asctime)s - [%(name)s] - %(levelname)s: %(message)s'
 LOG_ENCODING = 'utf-8'
 STATS_DUMP = True                                       # 是否周期性输出统计信息
 STATS_BACKEND = 'memory'                                # 统计后端：memory（默认）| redis | file | prometheus
+STATS_RECORD_DIR = None                                 # 爬取结束时把最终统计写入该目录（crawlo run 默认为项目 logs/stats，供 crawlo stats 查看）
+# 1.7.5 起统计输出（结束时的统计、crawlo stats 记录、检查点）的键名不再带 STATS_PREFIX 前缀；
+# 依赖旧键名（如 'crawlo:item_successful_count'）的监控脚本可设为 True 恢复，计划 2.0 删除
+LEGACY_STATS_PREFIXED_KEYS = False
 STATS_PREFIX = 'crawlo'                                 # 统计键前缀
 
 # ---- Prometheus 监控（STATS_BACKEND='prometheus' 时生效） ----

@@ -149,9 +149,9 @@ def test_p1_5_drissionpage_exception_logging():
     # Get source code of _cleanup_orphan_processes
     source = inspect.getsource(DrissionPageDownloader._cleanup_orphan_processes)
     
-    # Should have logger.debug instead of just pass
-    assert 'logger.debug' in source, \
-        "Exception handler should have logger.debug"
+    # Should log at debug level (instance logger or module-level get_logger)
+    assert 'logger.debug' in source or 'get_logger(__name__).debug' in source, \
+        "Exception handler should log at debug level"
     assert 'pass' not in source.split('except Exception')[1].split('\n')[0:3], \
         "Exception handler should not just pass"
     

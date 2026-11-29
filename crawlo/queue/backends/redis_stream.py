@@ -37,6 +37,14 @@ from crawlo.utils.redis.stream_utils import (
 )
 
 
+def _stream_id_tuple(stream_id: Any) -> Tuple[int, int]:
+    """把 Stream 消息 ID（'ms-seq'，str 或 bytes）转为可数值比较的 (ms, seq)。"""
+    if isinstance(stream_id, bytes):
+        stream_id = stream_id.decode()
+    ms, _, seq = str(stream_id).partition('-')
+    return int(ms), int(seq or 0)
+
+
 class RedisStreamQueue:
     """
     基于 Redis Streams 的分布式队列。
@@ -815,7 +823,8 @@ class RedisStreamQueue:
                         last_delivered = g.get('last-delivered-id')
                         if last_gen and last_delivered:
                             # 比较 ID：如果 last-delivered < last-generated，还有新消息未消费
-                            if str(last_delivered) < str(last_gen):
+                            # 必须按 (ms, seq) 数值比较，字符串比较会把 '5-9' 判为大于 '5-10'（QUE-B6）
+                            if _stream_id_tuple(last_delivered) < _stream_id_tuple(last_gen):
                                 return False
                 except Exception as e:
                     self.logger.debug("Suppressed exception: %s", e)
@@ -872,7 +881,7 @@ class RedisStreamQueue:
         精简序列化：只存储非默认值字段，节省 Redis 内存。
 
         核心策略：
-        - 跳过 priority/headers（已有其他机制处理）
+        - 跳过 priority（已在 Stream 消息字段中）
         - 跳过 None/空容器/空字符串
         - 跳过与 Request.from_dict() 默认值相同的字段
         - 注意：encoding 不在默认值表中，因为其默认值是 None（自动检测），
@@ -900,12 +909,8 @@ class RedisStreamQueue:
             # 跳过 priority（已在 Stream 消息的 priority 字段中）
             if key == 'priority':
                 continue
-            # 跳过 headers（由 DefaultHeaderMiddleware 在出队时注入）
-            if key == 'headers':
-                continue
-            # 跳过 cookies（由 CookiesMiddleware 在出队时注入）
-            if key == 'cookies':
-                continue
+            # headers / cookies 必须保留：中间件只补默认请求头，用户显式设置的
+            # Authorization、Referer、Cookie 等此前在精简格式中被丢弃（空容器仍由下方规则跳过）
             # 跳过值为 None 的字段（encoding=None、body=None 等）
             if value is None:
                 continue

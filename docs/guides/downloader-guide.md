@@ -80,8 +80,8 @@ HybridDownloader 维护两类下载器：
 
 ```python
 # settings.py
-# 默认协议下载器
-HYBRID_DEFAULT_PROTOCOL_DOWNLOADER = 'httpx'
+# 默认协议下载器（默认 aiohttp；需要 HTTP/2 时用 'httpx'）
+HYBRID_DEFAULT_PROTOCOL_DOWNLOADER = 'aiohttp'
 
 # 默认动态下载器
 HYBRID_DEFAULT_DYNAMIC_DOWNLOADER = 'playwright' # 或 'camoufox' / 'cloakbrowser'

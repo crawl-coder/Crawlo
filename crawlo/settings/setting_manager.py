@@ -23,7 +23,6 @@
     }
 """
 import json
-import os
 from copy import deepcopy
 from importlib import import_module
 from collections.abc import MutableMapping
@@ -31,6 +30,9 @@ from typing import Any, Dict, List, Optional, Union, Type
 from enum import Enum
 
 from crawlo.settings import default_settings
+# EnvConfigManager 定义在无依赖的 _env_config 中（default_settings 导入时需要它，
+# 放在本模块会与 default_settings 形成循环导入），此处重新导出以保持兼容。
+from crawlo.settings._env_config import EnvConfigManager  # noqa: F401
 
 
 class ConfigFormat:
@@ -577,95 +579,3 @@ class SettingManager(MutableMapping):
         normalized[component_path] = priority
         self.attributes[component_key] = normalized
 
-
-class EnvConfigManager:
-    """环境变量配置管理器"""
-    
-    # 版本号缓存
-    _version_cache = None
-
-    @staticmethod
-    def get_env_var(var_name: str, default: Any = None, var_type: type = str) -> Any:
-        """
-        获取环境变量值
-
-        Args:
-            var_name: 环境变量名称
-            default: 默认值
-            var_type: 变量类型 (str, int, float, bool)
-
-        Returns:
-            环境变量值或默认值
-        """
-        value = os.getenv(var_name)
-        if value is None:
-            return default
-
-        try:
-            if var_type is bool:
-                return value.lower() in ('1', 'true', 'yes', 'on')
-            elif var_type is int:
-                return int(value)
-            elif var_type is float:
-                return float(value)
-            else:
-                return value
-        except (ValueError, TypeError):
-            return default
-
-    @staticmethod
-    def get_redis_config() -> dict:
-        """
-        获取 Redis 配置
-
-        Returns:
-            Redis 配置字典
-        """
-        return {
-            'REDIS_HOST': EnvConfigManager.get_env_var('CRAWLO_REDIS_HOST', '127.0.0.1', str),
-            'REDIS_PORT': EnvConfigManager.get_env_var('CRAWLO_REDIS_PORT', 6379, int),
-            'REDIS_PASSWORD': EnvConfigManager.get_env_var('CRAWLO_REDIS_PASSWORD', '', str),
-            'REDIS_DB': EnvConfigManager.get_env_var('CRAWLO_REDIS_DB', 0, int),
-        }
-
-    @staticmethod
-    def get_runtime_config() -> dict:
-        """
-        获取运行时配置
-
-        Returns:
-            运行时配置字典
-        """
-        return {
-            'CRAWLO_MODE': EnvConfigManager.get_env_var('CRAWLO_MODE', 'standalone', str),
-            'PROJECT_NAME': EnvConfigManager.get_env_var('CRAWLO_PROJECT_NAME', 'crawlo', str),
-            'CONCURRENCY': EnvConfigManager.get_env_var('CRAWLO_CONCURRENCY', 8, int),
-        }
-
-    @staticmethod
-    def get_version() -> str:
-        """
-        获取框架版本号
-        
-        直接从 crawlo.__version__ 模块导入，避免重复读取文件。
-
-        Returns:
-            框架版本号字符串
-        """
-        # 返回缓存的版本号
-        if EnvConfigManager._version_cache is not None:
-            return EnvConfigManager._version_cache
-        
-        try:
-            from crawlo.__version__ import __version__
-            EnvConfigManager._version_cache = __version__
-            return __version__
-        except ImportError:
-            # 开发模式下可能未安装，回退到元数据或默认值
-            try:
-                from importlib.metadata import version
-                EnvConfigManager._version_cache = version("crawlo")
-                return EnvConfigManager._version_cache
-            except Exception:
-                EnvConfigManager._version_cache = '1.0.0'
-                return EnvConfigManager._version_cache

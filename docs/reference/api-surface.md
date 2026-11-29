@@ -371,7 +371,7 @@ MCP 工具（`crawlo-mcp` 暴露，frozen）：
 | `crawlo.utils.errors` | `ErrorHandler` / `handle_exception` / `_get_global_error_handler` / `ErrorContext` / `DetailedException` | frozen（`_get_global_error_handler` 为 internal） |
 | `crawlo.utils._compat` | `HAS_SUBINTERPRETERS` / `InterpreterPoolExecutor` / `get_executor` / `get_task_info` / `render_template` | internal（Python 版本兼容层，不承诺） |
 
-`crawlo.settings` 模块（frozen，配置加载）：`default_settings`（默认值字典）/ `setting_manager`（`EnvConfigManager`）。
+`crawlo.settings` 模块（frozen，配置加载）：`default_settings`（默认值字典）/ `setting_manager`（`EnvConfigManager`）/ `validation`（1.7.5 起，配置校验：`validate_settings` / `collect_issues` / `settings_validation_mode` / `format_issues` / `SettingIssue` / `INEFFECTIVE_SETTINGS` / `EXTRA_KNOWN_SETTINGS`）。
 
 ## 17. 设置项（settings keys）
 

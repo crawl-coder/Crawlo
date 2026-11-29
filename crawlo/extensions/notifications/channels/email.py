@@ -41,6 +41,10 @@ class EmailChannel(NotificationChannel):
         self.smtp_user = None
         self.smtp_password = None
         self.sender_email = None
+        # 由配置加载器写入（EMAIL_TO / EMAIL_USE_TLS）
+        self._to_addrs = []
+        self._use_tls = True
+        self.timeout = 30
     
     @property
     def channel_type(self) -> ChannelType:
@@ -81,7 +85,13 @@ class EmailChannel(NotificationChannel):
         
         try:
             # 准备邮件内容
-            recipients = message.recipients if message.recipients else ['default@example.com']
+            recipients = message.recipients or self._to_addrs or []
+            if isinstance(recipients, str):
+                recipients = [recipients]
+            if not recipients:
+                error_msg = "未指定邮件收件人（请配置 EMAIL_TO 或传入 recipients）"
+                logger.error(f"[Email] {error_msg}")
+                return NotificationResponse.error_response(error_msg)
             subject = f"[{message.notification_type.value.upper()}] {message.title}"
             content = message.content
             
@@ -95,8 +105,14 @@ class EmailChannel(NotificationChannel):
             msg.attach(MIMEText(content, 'plain', 'utf-8'))
             
             # 使用上下文管理器确保连接正确关闭
-            with smtplib.SMTP(self.smtp_host, self.smtp_port) as server:
-                server.starttls()  # 启用TLS加密
+            # 465 端口为隐式 TLS（SMTPS）；其余端口按 EMAIL_USE_TLS 决定是否 STARTTLS
+            if int(self.smtp_port) == 465:
+                smtp_cm = smtplib.SMTP_SSL(self.smtp_host, self.smtp_port, timeout=self.timeout)
+            else:
+                smtp_cm = smtplib.SMTP(self.smtp_host, self.smtp_port, timeout=self.timeout)
+            with smtp_cm as server:
+                if self._use_tls and int(self.smtp_port) != 465:
+                    server.starttls()  # 启用TLS加密
                 server.login(self.smtp_user, self.smtp_password)
                 
                 text = msg.as_string()

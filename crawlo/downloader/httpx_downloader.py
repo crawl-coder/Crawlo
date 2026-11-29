@@ -163,9 +163,10 @@ class HttpXDownloader(DownloaderBase):
             if request.auth:
                 kwargs["auth"] = request.auth
 
-            # Per-request SSL verification override
-            if not request.verify:
-                kwargs["verify"] = False
+            # Per-request SSL verification override.
+            # httpx 的 verify 是 client 级参数，AsyncClient.request() 不接受它，
+            # 因此 verify=False 的请求改用一个 verify=False 的临时 client。
+            request_verify = bool(self._client_verify and request.verify)
 
             # 处理请求体
             if hasattr(request, "_json_body") and request._json_body is not None:
@@ -229,7 +230,7 @@ class HttpXDownloader(DownloaderBase):
                         temp_client = AsyncClient(
                             timeout=proxy_timeout,
                             limits=self._client_limits,      # 复用主客户端的连接池配置
-                            verify=self._client_verify,
+                            verify=request_verify,
                             http2=self._client_http2,
                             follow_redirects=True,
                             proxy=httpx_proxy_config
@@ -261,7 +262,7 @@ class HttpXDownloader(DownloaderBase):
                 temp_client = AsyncClient(
                     timeout=strict_timeout,
                     limits=self._client_limits,      # 复用主客户端的连接池配置
-                    verify=self._client_verify,
+                    verify=request_verify,
                     http2=self._client_http2,
                     follow_redirects=True
                 )
@@ -270,6 +271,17 @@ class HttpXDownloader(DownloaderBase):
                     f"Retry direct request (retry_times={retry_times}) with strict timeout "
                     f"(connect={min(5.0, self._timeout_total * 0.17):.1f}s, read={self._timeout_total * 0.33:.1f}s, write={min(3.0, self._timeout_total * 0.10):.1f}s): {request.url}"
                 )
+
+            # verify=False 且尚未创建临时 client：为本次请求创建 verify=False 的 client
+            if temp_client is None and request_verify != self._client_verify:
+                temp_client = AsyncClient(
+                    timeout=self._client_timeout,
+                    limits=self._client_limits,
+                    verify=request_verify,
+                    http2=self._client_http2,
+                    follow_redirects=True,
+                )
+                effective_client = temp_client
 
             # 发送请求（使用绝对超时保护，防止代理连接永久阻塞）
             # 判断是否为代理请求（有代理配置即为代理请求）
@@ -282,15 +294,13 @@ class HttpXDownloader(DownloaderBase):
                 else self._timeout_total * ABSOLUTE_TIMEOUT_MULTIPLIER_NORMAL
             )
             
-            # 记录请求详情（用于诊断）
-            "代理客户端" if is_proxy_request else "主客户端(直连)"
-            
             # 基于 httpx 源码分析优化：
             # httpx 的 Timeout 在 httpcore 层应用，但代理连接可能在更底层阻塞
             # asyncio.wait_for 可能无法中断 httpcore 的底层 socket 操作
             # 因此使用 asyncio.create_task + task.cancel() 强制取消
             kwargs["timeout"] = effective_client.timeout  # 显式传递超时配置
             
+            request_task = None
             try:
                 # 创建请求任务
                 request_task = asyncio.create_task(
@@ -324,14 +334,15 @@ class HttpXDownloader(DownloaderBase):
             except DownloadError:
                 raise
             except asyncio.CancelledError:
+                # 任务被取消（关停/上层超时）：取消内部请求任务并继续向上传播，
+                # 不能转成 DownloadError，否则会被 RetryMiddleware 当作网络错误重试
+                if request_task is not None and not request_task.done():
+                    request_task.cancel()
                 # 只在第一次取消时打印日志，避免重复
                 if not getattr(self, '_cancel_logged', False):
                     self.logger.warning(f"请求被取消: {request.url}")
                     self._cancel_logged = True
-                raise DownloadError(
-                    f"Request cancelled for {request.url}",
-                    url=request.url
-                )
+                raise
             except TypeError as e:
                 # httpx HTTP/2 连接池弱引用竞态：
                 # "cannot create weak reference to 'NoneType' object"

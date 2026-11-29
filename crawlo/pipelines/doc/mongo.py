@@ -18,7 +18,6 @@ Breaking Change (v2.0):
 设计文档：docs/internal/db-pipelines-design.md §3.5
 """
 
-import asyncio
 from typing import List
 
 from pymongo.errors import BulkWriteError
@@ -39,8 +38,6 @@ class MongoPipeline(GenericDocumentPipeline):
         # MongoDB 特有字段
         self.db = None
         self.collection = None
-        # 为批量刷新添加专用锁（防止并发 flush 竞争）
-        self._flush_lock = asyncio.Lock()
 
     def _init_config(self):
         """扩展配置"""
@@ -100,7 +97,8 @@ class MongoPipeline(GenericDocumentPipeline):
 
     async def _check_collection_exists(self):
         """检查集合是否存在"""
-        if not self.client or not self.db:
+        # pymongo/motor 的 Database 不支持真值测试，必须与 None 比较
+        if self.client is None or self.db is None:
             return
         try:
             collections = await self.db.list_collection_names()
@@ -171,26 +169,8 @@ class MongoPipeline(GenericDocumentPipeline):
             result = await self.collection.bulk_write(operations, ordered=False)
             return result.upserted_count + result.modified_count
 
-    # ═══════════════════════════════════════════════
-    # 批量刷新（带双重锁保护）
-    # ═══════════════════════════════════════════════
-
-    async def _flush_batch(self, spider):
-        """刷新批量缓冲区（带双重锁）"""
-        if not self.batch_buffer:
-            return
-
-        async with self._flush_lock:
-            if not self.batch_buffer:
-                return
-
-            batch = self.batch_buffer[:]
-            self.batch_buffer.clear()
-
-        if not batch:
-            return
-
-        await super()._flush_batch(spider)
+    # 批量刷新由父类 GenericDocumentPipeline._flush_batch 负责（加锁取出缓冲区后写入）。
+    # 此前这里先清空缓冲区再调用父类，父类见缓冲区为空直接返回 → 每批数据静默丢失。
 
     # ═══════════════════════════════════════════════
     # 清理

@@ -121,7 +121,7 @@ DOWNLOAD_DELAY_OVERRIDES = {
 | 参数 | 默认值 | 说明 |
 | :--- | :--- | :--- |
 | `DOWNLOADER` | `"hybrid"` | 默认启用混合下载器。 |
-| `HYBRID_DEFAULT_PROTOCOL_DOWNLOADER` | `"httpx"` | 默认使用的协议库 (`httpx`, `aiohttp`, `curl_cffi`)。 |
+| `HYBRID_DEFAULT_PROTOCOL_DOWNLOADER` | `"aiohttp"` | 默认使用的协议库 (`aiohttp`, `httpx`, `curl_cffi`)。1.7.5 起默认 aiohttp（吞吐约为 httpx 的 3 倍）；需要 HTTP/2 时设为 `httpx`。 |
 | `HYBRID_DYNAMIC_DOMAINS` | `[]` | 配置后，列表中的域名将自动使用浏览器渲染。 |
 | `HYBRID_DYNAMIC_URL_PATTERNS` | `[]` | 配置后，匹配这些正则表达式的 URL 将使用浏览器渲染。 |
 
@@ -362,3 +362,21 @@ INTERVAL = 10 # 每 10 秒输出一次监控日志
 ## 小贴士
 - **优先加载顺序**：项目中的 `settings.py` 会覆盖框架默认配置。
 - **命令行覆盖**：可以使用 `crawlo run myspider -s CONCURRENCY=20` 这种方式临时修改配置。
+- **配置优先级**（低 → 高）：框架默认配置 < 项目 `settings.py` < 爬虫类的 `custom_settings` < 运行时 `crawl(settings=...)` / 命令行。
+
+## 配置校验（1.7.5+）
+
+启动爬虫时框架会检查最终生效的配置：
+
+- **类型**：按默认值推断期望类型，例如 `CONCURRENCY = "abc"` 会被报告。框架本就支持的写法不算错误：
+  整数写成字符串 `"16"`（环境变量注入）、列表写成逗号分隔字符串、布尔写成 `"true"` / `1`。
+- **疑似拼写错误**：与已知配置名高度相似的未知键会提示，如 `CONCURENCY` → `CONCURRENCY`。
+  你自己定义的业务配置键（与框架配置名不相似）不会被报告。
+- **无效配置**：设置了框架从不读取的配置项会提示，并在有替代项时给出替代项（如 `DOWNLOAD_RETRY_TIMES` → `MAX_RETRY_TIMES`）。
+
+```python
+# settings.py
+SETTINGS_VALIDATION = 'warn'    # 默认：只记录警告
+# SETTINGS_VALIDATION = 'strict'  # 发现问题即抛出 ConfigValidationError，建议在 CI 中使用
+# SETTINGS_VALIDATION = 'off'     # 关闭
+```

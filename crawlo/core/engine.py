@@ -214,8 +214,8 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 self.logger.warning(f"无法使用下载器类型 '{self.downloader_type}': {e}，回退到默认配置")
 
         if not self.downloader_path:
-            from crawlo.downloader import HttpXDownloader
-            return HttpXDownloader
+            from crawlo.downloader import AioHttpDownloader
+            return AioHttpDownloader
 
         downloader_cls = load_object(self.downloader_path)
         if not issubclass(downloader_cls, DownloaderBase):
@@ -373,6 +373,16 @@ class Engine(RequestGenerationMixin, ClusterMixin):
 
     async def _open_spider(self):
         self._create_background_task(self.crawler.subscriber.notify(CrawlerEvent.SPIDER_OPENED))
+        # 调用用户爬虫的开启钩子（Spider.spider_opened 文档承诺"爬虫开启时调用"，
+        # 此前框架并无调用点，CORE-B7）；兼容同步/异步实现与缺失该方法
+        hook = getattr(self.spider, 'spider_opened', None) if self.spider is not None else None
+        if callable(hook):
+            try:
+                result = hook()
+                if inspect.isawaitable(result):
+                    await result
+            except Exception as e:
+                self.logger.warning(f"spider_opened hook failed: {e}")
         await self.crawl()
 
     # ======================================================================
@@ -565,7 +575,9 @@ class Engine(RequestGenerationMixin, ClusterMixin):
         self._close_reason = reason
 
         try:
-            if reason != 'finished' and self.task_manager is not None and self.task_manager.current_task:
+            # 无论关闭原因都先等在途任务：分布式 leader 协调关闭 / control shutdown
+            # 以 'finished' 进入，此时仍可能有爬取任务在跑（CORE-B5）
+            if self.task_manager is not None and self.task_manager.current_task:
                 self.logger.debug(f"Waiting for {len(self.task_manager.current_task)} active tasks to complete...")
                 try:
                     await asyncio.gather(*self.task_manager.current_task, return_exceptions=True)

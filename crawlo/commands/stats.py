@@ -7,7 +7,6 @@
 """
 import json
 from pathlib import Path
-from datetime import datetime
 from typing import Dict, Any
 
 from rich.console import Console
@@ -42,25 +41,12 @@ def get_stats_dir() -> Path:
 
 
 def record_stats(crawler):
-    """
-    【供爬虫运行时调用】记录爬虫结束后的统计信息到 JSON 文件
-    需在 Crawler 的 closed 回调中调用
-    """
+    """记录爬虫结束后的统计信息到 JSON 文件（`crawlo run` 已自动记录，见 STATS_RECORD_DIR）"""
+    from crawlo.stats.collector import write_stats_record
     spider_name = getattr(crawler.spider, "name", "unknown")
     stats = crawler.stats.get_stats() if crawler.stats else {}
-
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    stats_dir = Path(get_stats_dir())
-    stats_dir.mkdir(parents=True, exist_ok=True)
-
-    filename = stats_dir / f"{spider_name}_{timestamp}.json"
     try:
-        with open(filename, "w", encoding="utf-8") as f:
-            json.dump({
-                "spider": spider_name,
-                "timestamp": datetime.now().isoformat(),
-                "stats": stats
-            }, f, ensure_ascii=False, indent=2, default=str)
+        filename = write_stats_record(get_stats_dir(), spider_name, stats)
         logger.info(f"Stats for spider '{spider_name}' saved to {filename}")
     except Exception as e:
         logger.error(f"保存 '{spider_name}' 的统计信息失败: {e}")

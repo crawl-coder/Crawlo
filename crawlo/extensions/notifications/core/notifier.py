@@ -7,10 +7,13 @@
 负责分发通知到对应的渠道处理器。
 """
 
-from typing import Dict, Optional
+from typing import TYPE_CHECKING, Dict, Optional
 
 from crawlo.logging import get_logger
 from crawlo.extensions.notifications.core.models import NotificationMessage, NotificationResponse
+
+if TYPE_CHECKING:
+    from crawlo.extensions.notifications.channels.base import NotificationChannel
 
 
 logger = get_logger(__name__)

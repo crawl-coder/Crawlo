@@ -320,7 +320,8 @@ class Request:
             # 重新抛出深度异常
             raise
         except Exception as e:
-            # 其他异常降级为浅拷贝
+            # 其他异常降级为浅拷贝（延迟导入，避免 http 模块与 logging 的循环依赖）
+            from crawlo.logging import get_logger
             get_logger('Request').warning(
                 f"Failed to deep copy meta: {e}, falling back to shallow copy"
             )
@@ -340,7 +341,9 @@ class Request:
             callback=self.callback,
             method=self.method,
             headers=self.headers.copy(),
-            body=None,  # 由 form_data/json_body/params 重新生成
+            # json_body / form_data 存在时由它们重新生成 body；否则保留原始 body
+            # （此前一律传 None，原始 body 的 POST 在重试 / 绕过副本中变成空请求）
+            body=None if (self._json_body is not None or self._form_data is not None) else self.body,
             form_data=self._form_data,
             json_body=self._json_body,
             params=self._params,

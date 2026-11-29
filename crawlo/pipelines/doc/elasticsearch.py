@@ -18,6 +18,7 @@ Elasticsearch Pipeline — 异步 Elasticsearch 数据管道
 from typing import List
 
 from crawlo.pipelines.generic_doc import GenericDocumentPipeline
+from crawlo.utils.resource_manager import ResourceType
 
 # 尝试导入 elasticsearch
 try:
@@ -77,7 +78,7 @@ class ElasticsearchPipeline(GenericDocumentPipeline):
         self.register_resource(
             resource=self.client,
             cleanup_func=self._close_client,
-            resource_type=None,  # 使用默认类型
+            resource_type=ResourceType.OTHER,
             name='elasticsearch_client',
         )
 

@@ -15,14 +15,10 @@ DrissionPage 下载器
 """
 
 import asyncio
-import os
-import signal
-import subprocess  # nosec B404
 import time
 from typing import Optional, Dict, List
 
 from DrissionPage import ChromiumPage, ChromiumOptions
-from crawlo.constants import SUBPROCESS_RUN_TIMEOUT
 
 from crawlo.downloader import DownloaderBase
 from crawlo.utils.parsing import PageActionHandler, SelectorConverter
@@ -75,37 +71,16 @@ class DrissionPageDownloader(DownloaderBase):
 
     @staticmethod
     def _cleanup_orphan_processes():
-        """清理可能残留的浏览器进程"""
+        """清理可能残留的浏览器进程——只清理本进程启动的子孙进程。
+
+        此前向所有命令行匹配 ``drissionpage`` 的进程发 SIGTERM，会误杀同机其他爬虫。
+        """
+        from crawlo.downloader._process_cleanup import kill_descendant_browsers
+
         try:
-            if os.name == 'nt':  # Windows
-                # 查找 Chrome 或 DrissionPage 相关进程
-                result = subprocess.run(  # nosec B607, B603
-                    ['tasklist', '/FI', 'IMAGENAME eq chrome.exe', '/FO', 'CSV', '/NH'],
-                    capture_output=True,
-                    text=True,
-                    timeout=SUBPROCESS_RUN_TIMEOUT
-                )
-                if result.returncode == 0 and 'chrome.exe' in result.stdout.lower():
-                    # 不强制清理，因为用户可能在使用 Chrome
-                    pass
-            else:  # Linux/Mac
-                # 查找可能的残留进程
-                result = subprocess.run(  # nosec B607, B603
-                    ['pgrep', '-f', 'drissionpage'],
-                    capture_output=True,
-                    text=True,
-                    timeout=SUBPROCESS_RUN_TIMEOUT
-                )
-                if result.returncode == 0 and result.stdout.strip():
-                    pids = result.stdout.strip().split('\n')
-                    for pid in pids:
-                        try:
-                            os.kill(int(pid), signal.SIGTERM)
-                        except (ProcessLookupError, ValueError):
-                            pass
+            kill_descendant_browsers()
         except Exception as e:
-            # Log at debug level to avoid noise, but still record for troubleshooting
-            self.logger.debug(f"Cleanup orphan processes failed (silently ignored): {e}")
+            get_logger(__name__).debug(f"Cleanup orphan processes failed (silently ignored): {e}")
 
     def open(self):
         """初始化浏览器"""

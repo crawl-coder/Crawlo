@@ -7,6 +7,128 @@
 
 ## [Unreleased]
 
+## [1.7.5] - 2026-11-28
+
+修复 1.7.4 发布后发现的问题（其中默认安装下命令行不可用为严重问题，**1.7.4 用户请尽快升级**），
+并将默认协议下载器切换为 aiohttp、新增配置校验。
+
+### Behavior changes（1.8 审计 P1 修复带来的、用户可感知的变化）
+
+- 中间件的 `open()` / `close()` 钩子与 `Spider.spider_opened()` 开始被调用（此前从未调用）
+- `CRAWLO_CONCURRENCY` / `CRAWLO_MODE` / `CRAWLO_PROJECT_NAME` 环境变量开始生效
+- 统计项在最终输出、统计记录与检查点中不再带 `crawlo:` 前缀（依赖旧键名的监控脚本可设
+  `LEGACY_STATS_PREFIXED_KEYS = True` 恢复，该开关计划 2.0 删除）；`STATS_BACKEND='redis'` 真正写入
+- `LOG_LEVELS` 开始生效；分布式 Worker 不再把第三方库日志写进 crawlo 日志文件
+- Redis 有序集合队列开始执行容量上限与背压（`REDIS_SCHEDULER_MAX_QUEUE_SIZE`，默认 100000）；
+  出队后清理存储的请求数据
+- 协调关闭 / 正常结束时等待在途请求完成后再关闭管道与下载器
+- 资源托管型管道（SQL、文件等）上用户自定义的 `close_spider` 开始被调用
+- `CsvPipeline` 按表头顺序写行：缺失列写空、多余键丢弃
+- `Field(default=[])` / `{}` 不再在 Item 实例间共享
+- 中间件重新入队的请求（Cloudflare 绕过、代理降级副本）不再被去重丢弃
+- `ADAPTIVE_*` 配置开始生效，相似度阈值默认 30（此前实际为 0）
+- 邮件通知发给 `EMAIL_TO`（无收件人时报错，不再发往 `default@example.com`），支持
+  `EMAIL_USE_TLS=False` 与 465 端口；短信渠道未实现时报告失败而不是假装成功
+- Cron 表达式非法时在创建任务时报错（此前加载成功但永不触发）；`*/N` 在日、月字段从 1 起算；
+  星期 7 表示周日；日与星期同时限定时任一匹配即触发
+- 分布式种子锁在正常关闭时释放，Worker 重启后立即生成种子；`crawlo cluster state/reset` 使用真实的键
+
+### Security
+
+- **浏览器下载器不再误杀其他进程**：CloakBrowser 启动超时时执行 `pkill -f chrome` /
+  `taskkill /IM chrome.exe`，DrissionPage 打开时向所有匹配 `drissionpage` 的进程发 SIGTERM，
+  会杀掉用户自己的 Chrome 和同机其他爬虫。现在只清理本进程启动的子孙浏览器进程
+- **日志不再输出含密码的连接串**：Redis URL、Mongo URI 中的密码在日志与连接池统计中替换为 `***`
+- **MCP 的 Cookie 不再跨站发送**：此前所有站点积累的 Cookie 会随请求发给任意 URL，并以默认权限写入
+  `~/.crawlo/mcp_cookies.json`。现按主机名（含父域）隔离，存为 `mcp_cookies_v2.json`（权限 0600）；
+  旧文件不再读取
+
+### Fixed
+
+- **1.8 审计 P1 缺陷（48 条，详见 [docs/roadmap/v1.8.md](docs/roadmap/v1.8.md) 第 7 节）**：
+  - 队列与核心：Redis 队列长度恒为 0 导致背压失效；有序集合队列数据泄漏；Stream `empty()` 误判；
+    Redis 去重竞态与一次失败后永久停用；分布式排空 / 空闲检查漏算在途任务；
+    `close_spider` 在 `finished` 时不等在途任务；`spider_opened` 从未调用
+  - 下载器：httpx `verify=False` 必然报错、吞掉取消；curl-cffi 忽略 `auth` / `verify`；
+    Hybrid 不识别 `cffi` 等别名（每个请求返回空）；浏览器下载器按 UTF-8 重编码后仍保留原
+    charset 导致乱码；中间件 `open/close` 从未调用
+  - 中间件与启动：中间件重新入队的请求被去重丢弃；`ADAPTIVE_*` 不生效；按 `SPIDER_MODULES`
+    注册的爬虫找不到；`Field` 可变默认值共享；`FileMiddleware` 从未保存文件；
+    `create_crawler` / `CrawloFramework(SettingManager)` 丢配置；一个爬取结束会强制关闭同进程其他爬取
+  - 管道、统计与日志：Elasticsearch 管道无法初始化；`MySQLDedupPipeline` 调用不存在的方法；
+    统计键带前缀导致性能指标不计算；SQL / 文档管道缓冲满时死锁；Redis 统计写入全部丢失；
+    检查点恢复丢失查询参数、回调并翻转优先级；`LOG_LEVELS` 无效；`set_file_path` 改写第三方 logger；
+    用户 `close_spider` 不被调用；CSV 列错位；Mongo 判空错误
+  - 扩展与集群：请求记录器关闭时报错且文件未关闭；邮件忽略 `EMAIL_TO` / `EMAIL_USE_TLS`；
+    短信假成功；种子锁失效（Worker 重启后无人生成种子）；故障检测先清理再检测导致死 Worker 漏回收；
+    集群命令读写错误的键；`CRAWLO_*` 环境变量因循环导入不生效；MCP 响应 Cookie 提取报错
+  - 工具与命令行：Redis 密码含 `@ / : #` 时解析错误、集群不传认证信息；不同账号共享 MySQL 连接池；
+    PostgreSQL / MySQL upsert 生成非法 SQL；`crawlo.utils.BatchProcessor` 等返回 None；
+    自适应选择器多元素定位与 `find_similar` 报错；`crawlo schedule` 不读项目配置；Cron 解析与匹配错误 7 处
+- **Redis 5.0–6.1 下孤儿任务从不回收**：手动 XPENDING + XCLAIM 回收路径读取了 redis-py 不返回的
+  `idle` 字段（实际为 `time_since_delivered`），恒为 0，崩溃 Worker 留下的未确认任务永远不会被重新投递；
+  集群监控中的任务空闲时长与投递次数也因此恒为 0（Redis 6.2+ 走 XAUTOCLAIM，不受影响）
+- **默认配置下遇到 Brotli 压缩的站点每个请求都失败**：默认请求头声明 `Accept-Encoding: br`，
+  但 Brotli 不是依赖。站点返回 br 内容时，默认下载器 aiohttp 报 `Can not decode content-encoding: br`
+  （httpx 则把压缩字节当正文返回）。现在只有安装了 Brotli 解码库时才声明 `br`；需要时 `pip install Brotli`
+- **POST 重试发出空请求体**：`Request.copy()` 丢弃原始 `body`，重试、Cloudflare 绕过、代理降级生成的
+  副本都变成空请求体（`json_body` / `form_data` 不受影响）
+- **Mongo 批量写入静默丢数据**：`MONGO_USE_BATCH=True` 时每批数据在写入前被清空，item 仍计为成功
+- **分布式模式回调丢失**：队列接近空时走阻塞取请求路径，跳过回调恢复，请求被交给 `spider.parse`
+- **Redis Stream 精简格式丢失请求头与 Cookie**：默认 `STREAM_COMPACT=True` 下，显式设置的
+  Authorization、Referer、Cookie 等在分布式传递中被丢弃
+- **`Spider.custom_settings` 此前从未生效**：CrawlerProcess 没有合并爬虫类上
+  声明的配置，被静默忽略。现按文档优先级合并：项目配置 < `custom_settings`
+  < `crawl(settings=...)`。**行为变化**：原先写了但未生效的 `custom_settings`
+  （如 `CONCURRENCY`、`DOWNLOAD_DELAY`）升级后会真正生效，请检查取值
+- **`CurlCffiDownloader` 每个请求都失败**：读取了 curl-cffi 响应不存在的
+  `.status` 字段（应为 `status_code`）
+- **默认安装下 CLI 无法使用**：`rich` 被移入 `[cli]` 可选依赖，但
+  `crawlo run / help / list / check` 均直接依赖它，`pip install crawlo` 后
+  命令行报错。`rich` 恢复为核心依赖；`crawlo check` 改用标准库
+  `ast.unparse`（移除 `astor` 依赖），监听模式所需的 `watchdog` 改为按需导入
+- **`crawlo run --concurrency / --log-level / --no-stats` 丢失全部项目配置**：
+  `initialize_framework(dict)` 把 dict 当作 SettingManager 使用，初始化失败后
+  退回原始 dict，爬虫只带框架默认值和命令行参数运行（项目的管道、下载器、
+  队列、数据库配置全部丢失）。现在 dict 视为运行时覆盖项，项目 settings.py 照常加载
+- **`Request` 的 meta 含不可深拷贝对象时构造失败**：如锁、数据库连接，原本应降级为
+  浅拷贝，却因日志函数未导入抛 `NameError`
+- **aiohttp 下载器丢失 Cookie**：aiohttp 默认的 CookieJar 会丢弃 IP 地址站点设置的 Cookie，
+  重试用的临时会话也不共享 Cookie；默认下载器改为 aiohttp 后与 httpx / curl-cffi 行为不一致。
+  现与二者一致
+- **`crawlo stats` 永远显示"未找到统计信息"**：统计记录从未被写入。新增
+  `STATS_RECORD_DIR`，`crawlo run` 默认写到项目 `logs/stats`
+- **`crawlo run --no-stats` 不生效**：现在关闭结束时的统计输出；从未实现的 `--config`
+  参数改为明确提示"暂不支持"，并从用法说明中移除
+- `ENQUEUE_FULL_POLICY='raise'` 时抛出 `QueueFullTimeout` 本身（此前裸 `raise` 可能变成
+  `RuntimeError`）；DrissionPage 下载器清理残留进程失败时不再抛 `NameError`
+- 清理下载器中几处无效的残留表达式
+
+### Added
+
+- **配置校验**（`crawlo.settings.validation`，新配置项 `SETTINGS_VALIDATION`）：
+  启动爬虫时按默认值推断类型逐项校验（兼容环境变量注入的字符串、逗号分隔列表等
+  框架本就支持的写法），提示疑似拼写错误（如 `CONCURENCY` → `CONCURRENCY`），
+  以及设置了框架从不读取的 22 个配置项（如 `DOWNLOAD_RETRY_TIMES`，提示改用
+  `MAX_RETRY_TIMES`）。默认 `warn` 只记录警告；`strict` 时抛出
+  `ConfigValidationError`（建议在 CI 中使用）；`off` 关闭。用户自定义的业务配置键
+  不会被报告。新增架构测试保证源码读取的配置键都已登记
+- 吞吐量基准脚本 `scripts/throughput_bench.py`（本地 mock 站点，`--matrix` 对比下载器与并发）；
+  [1.8 重构计划草案](docs/roadmap/v1.8.md)
+
+### Changed
+
+- **弃用政策确定**：公开符号与配置项只在主版本移除，次版本与补丁版本永不移除，
+  见 [DEPRECATION.md](docs/reference/DEPRECATION.md)
+- **默认协议下载器由 httpx 改为 aiohttp**（`HYBRID_DEFAULT_PROTOCOL_DOWNLOADER`
+  默认值，及未配置 `DOWNLOADER` 时引擎的兜底下载器）。本地基准
+  （`scripts/throughput_bench.py`，3000 页、并发 32）默认配置从约 508 页/秒提升到
+  约 1555 页/秒；httpx 在并发升高后吞吐反而下降（连接池调度开销）。
+  **行为变化**：aiohttp 只支持 HTTP/1.1；需要 HTTP/2 或想保持原行为时设
+  `HYBRID_DEFAULT_PROTOCOL_DOWNLOADER = "httpx"`
+- aiohttp 下载器的连接器不再传入已弃用的 `verify_ssl`（改用 `ssl=False`），
+  `enable_cleanup_closed` 仅在当前 Python 需要时开启，消除 DeprecationWarning
+
 ## [1.7.4] - 2026-11-28
 
 1.7.x 的最后一个功能版本，此后 1.7.x 只发布 bug 与安全修复（`release/1.7`

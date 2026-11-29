@@ -504,11 +504,14 @@ class TestCrossModuleImportVerification(unittest.TestCase):
         self.assertIn('from crawlo.settings.setting_manager import EnvConfigManager', source)
 
     def test_default_settings_imports_from_setting_manager(self):
-        """default_settings.py 从 crawlo.settings.setting_manager 导入 EnvConfigManager"""
+        """default_settings.py 从无依赖的 crawlo.settings._env_config 导入 EnvConfigManager
+        （从 setting_manager 导入会形成循环导入，CLU-B10），且与 setting_manager 导出的是同一个类"""
         import crawlo.settings.default_settings as ds
+        from crawlo.settings import setting_manager, _env_config
         source = open(ds.__file__, encoding='utf-8').read()
         self.assertNotIn('from crawlo.utils.config_manager import EnvConfigManager', source)
-        self.assertIn('from crawlo.settings.setting_manager import EnvConfigManager', source)
+        self.assertIn('from crawlo.settings._env_config import EnvConfigManager', source)
+        self.assertIs(setting_manager.EnvConfigManager, _env_config.EnvConfigManager)
 
     def test_cli_imports_from_setting_manager(self):
         """cli.py 从 crawlo.settings.setting_manager 导入 EnvConfigManager"""

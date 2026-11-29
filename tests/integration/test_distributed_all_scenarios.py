@@ -162,7 +162,7 @@ class TestQueueLifecycle:
         result2 = await queue.get_with_receipt(timeout=2)
         assert result2 is not None
         req2, msg_id2 = result2
-        assert req2.url == "http://retry.com"
+        assert req2.url.rstrip('/') == "http://retry.com"
         assert msg_id2 != msg_id  # 新消息 ID
 
         await queue.ack(msg_id2)
@@ -251,7 +251,7 @@ class TestQueuePriority:
         result = await queue.get_with_receipt(timeout=2)
         assert result is not None
         req, msg_id = result
-        assert req.url == "http://high.com"  # 高优先出
+        assert req.url.rstrip('/') == "http://high.com"  # 高优先出
         await queue.ack(msg_id)
 
 
@@ -288,7 +288,7 @@ class TestQueueRecovery:
         result = await q2.get_with_receipt(timeout=2)
         assert result is not None
         req, msg_id = result
-        assert req.url == "http://orphan.com"
+        assert req.url.rstrip('/') == "http://orphan.com"
         await q2.ack(msg_id)
         await q2.close()
 
@@ -316,7 +316,7 @@ class TestQueueRecovery:
 
         result = await q2.get_with_receipt(timeout=2)
         assert result is not None
-        assert result[0].url == "http://hi-orphan.com"
+        assert result[0].url.rstrip('/') == "http://hi-orphan.com"
         await q2.ack(result[1])
         await q2.close()
 

@@ -45,11 +45,8 @@ def __getattr__(name):
         return RequestSerializer
     elif name in ('BatchProcessor', 'RedisBatchProcessor',
                   'batch_process', 'process_in_batches'):
-        from .batch import (
-            BatchProcessor, RedisBatchProcessor,
-            batch_process, process_in_batches
-        )
-        return globals().get(name)
+        from . import batch as _batch
+        return getattr(_batch, name)
     raise AttributeError(f"module 'crawlo.utils' has no attribute '{name}'")
 
 

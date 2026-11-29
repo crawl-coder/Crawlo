@@ -16,6 +16,7 @@ MongoDB连接池管理器
 
 import asyncio
 from typing import Dict, Any
+from crawlo.utils.redact import redact_url
 from crawlo.logging import get_logger
 
 
@@ -91,7 +92,7 @@ class MongoConnectionPoolManager:
                 }
                 cls._instances[pool_key] = instance
                 instance.logger.info(
-                    f"创建新的 MongoDB 连接池管理器: {pool_key} "
+                    f"创建新的 MongoDB 连接池管理器: {redact_url(pool_key)} "
                     f"(minPoolSize={min_pool_size}, maxPoolSize={max_pool_size})"
                 )
             
@@ -157,8 +158,8 @@ class MongoConnectionPoolManager:
         
         for pool_key, instance in cls._instances.items():
             if instance.client:
-                stats['pools'][pool_key] = {
-                    'uri': instance._config.get('mongo_uri', 'unknown'),
+                stats['pools'][redact_url(pool_key)] = {
+                    'uri': redact_url(instance._config.get('mongo_uri', 'unknown')),
                     'db_name': instance._config.get('db_name', 'unknown'),
                     'min_pool_size': instance._config.get('min_pool_size', 'unknown'),
                     'max_pool_size': instance._config.get('max_pool_size', 'unknown')

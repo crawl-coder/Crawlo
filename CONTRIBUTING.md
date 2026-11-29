@@ -26,7 +26,11 @@
 
 公开 API 的范围以 [`docs/reference/api-surface.md`](docs/reference/api-surface.md) 为准；以下划线开头的名字不受兼容承诺约束。
 
-**弃用流程**：旧接口保留并发出 `DeprecationWarning`，在 [`docs/reference/DEPRECATION.md`](docs/reference/DEPRECATION.md) 登记替代方案与最早移除版本；至少保留一个次版本，且只在下一个主版本移除。
+**弃用流程**（公开符号与配置项同样适用，完整规则见 [`docs/reference/DEPRECATION.md`](docs/reference/DEPRECATION.md)）：
+
+1. 旧接口继续可用并发出 `DeprecationWarning`，在 DEPRECATION.md 登记替代方案与计划移除版本；
+2. 次版本与补丁版本永不移除公开符号或配置项，只在下一个主版本移除，且距宣布弃用至少隔一个次版本发布；
+3. 安全问题可以例外地改变默认行为，但必须提供迁移路径并在发布说明中单列。
 
 ## 开发环境
 
@@ -67,6 +71,16 @@ crawlo release --dry-run                                      # 版本 / CHANGEL
 - `scope`：受影响的模块，如 `engine`、`queue`、`downloader`
 - 破坏性变更：`type` 后加 `!`，并在正文写 `BREAKING CHANGE: ...`
 - 不使用内部编号（如 `P0-A2`、`Phase 4`）作为唯一说明，外部贡献者需要能读懂
+
+## 架构与方法设计约定
+
+1.8 起按 [1.8 重构开发方案 3.14 节](docs/roadmap/v1.8.md) 执行，评审时逐条检查：
+
+- **分层**：只能依赖下层；同层兄弟包互不导入；`utils` 不感知配置、请求对象和爬虫领域；`http` 只放数据模型与纯计算。
+- **不做服务定位**：框架内部组件通过构造参数拿到显式依赖（配置对象、统计、入队端口、事件总线），不通过 `crawler.engine`、`crawler._*`、`engine._*` 反查（架构测试守护）。
+- **调用与事件分开**：必须发生的副作用走直接调用；事件只用于观察，订阅者出错不影响流程。
+- **方法**：IO 方法 `async`、纯计算同步；完整类型标注，可选参数 keyword-only；失败抛带类型的异常，不用 `None` 表示错误；`except Exception` 只在边界处出现且必须记录并计数；构造函数不做 IO、不启动任务；配置在构造时一次性读入。
+- **状态**：每份可变状态只有一个拥有者；组件之间不读写对方的 `_` 私有属性。
 
 ## Pull Request 要求
 
