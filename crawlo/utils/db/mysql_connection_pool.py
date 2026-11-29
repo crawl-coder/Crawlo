@@ -78,6 +78,14 @@ class MySQLConnectionPoolManager:
         self.logger = get_logger(f'MySQLPool.{pool_key}')
     
     @classmethod
+    @staticmethod
+    def _shared_pool_key(host, port, user, password, db) -> str:
+        """共享池 key：包含用户名与密码摘要，不同账号不共用连接池（密码不以明文出现在 key/日志中）"""
+        import hashlib
+        pw_digest = hashlib.sha256(str(password or '').encode('utf-8')).hexdigest()[:12]
+        return f"asyncmy:{user}@{host}:{port}:{db}:{pw_digest}"
+
+    @classmethod
     async def get_pool(
         cls, 
         host: str = 'localhost',
@@ -111,10 +119,10 @@ class MySQLConnectionPoolManager:
         """
         # 生成连接池唯一标识
         if shared:
-            pool_key = f"asyncmy:{host}:{port}:{db}"
+            pool_key = cls._shared_pool_key(host, port, user, password, db)
         else:
             import uuid
-            pool_key = f"asyncmy:{host}:{port}:{db}:{uuid.uuid4().hex[:8]}"
+            pool_key = f"asyncmy:{user}@{host}:{port}:{db}:{uuid.uuid4().hex[:8]}"
         
         if shared:
             async with cls._lock:
@@ -250,7 +258,7 @@ class MySQLConnectionPoolManager:
         """释放共享 pool 引用，引用计数归零时真正关闭 pool"""
         if not shared:
             return
-        pool_key = f"asyncmy:{host}:{port}:{db}"
+        pool_key = cls._shared_pool_key(host, port, user, password, db)
         logger = get_logger('MySQLPool')
 
         async with cls._lock:

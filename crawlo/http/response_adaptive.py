@@ -55,6 +55,10 @@ class ResponseAdaptiveMixin:
             if cls._adaptive_manual and cls._adaptive_storage is not None:
                 return True
             settings = cls._adaptive_settings
+            # 仍无 settings 且已有存储（先前按 settings 初始化）时沿用现有配置，
+            # 不再回退到默认值把存储路径/阈值覆盖掉
+            if settings is None and cls._adaptive_storage is not None:
+                return True
 
         def _get(key, default):
             if settings is None:
@@ -254,8 +258,12 @@ class ResponseAdaptiveMixin:
             base_id = identifier or query
             saved_elements = []
             for i in range(max_elems):
-                idx_id = f'{base_id}_{i}' if i > 0 else base_id
-                element_data = self._retrieve_element_fingerprint(idx_id)
+                if i == 0:
+                    # 单结果保存为 base_id，多结果保存为 base_id_0..n，两种都查
+                    element_data = (self._retrieve_element_fingerprint(base_id)
+                                    or self._retrieve_element_fingerprint(f'{base_id}_0'))
+                else:
+                    element_data = self._retrieve_element_fingerprint(f'{base_id}_{i}')
                 if not element_data:
                     if i == 0:
                         continue
@@ -308,7 +316,9 @@ class ResponseAdaptiveMixin:
         if not self._is_adaptive_enabled() or self.__class__._adaptive_storage is None:
             return SelectorList([])
 
-        element_data = self._retrieve_element_fingerprint(identifier)
+        # 多结果命中时指纹保存为 identifier_0..n，以第一个作为参照
+        element_data = (self._retrieve_element_fingerprint(identifier)
+                        or self._retrieve_element_fingerprint(f'{identifier}_0'))
         if not element_data:
             get_logger('Response').warning(
                 f"find_similar: no fingerprint found for identifier '{identifier}'"
@@ -323,7 +333,7 @@ class ResponseAdaptiveMixin:
             ignore_attributes=ignore_attributes or set(),
         )
 
-        page_root = self.selector._root if hasattr(self.selector, '_root') else self.selector.root
+        page_root = self._selector.root
         results = matcher.find_similar_elements(target_fp, page_root, threshold)
 
         if results:

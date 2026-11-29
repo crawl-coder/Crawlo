@@ -14,6 +14,7 @@ class TimeTrigger:
         self.cron = cron
         self.interval = interval
         self._cron_parts = None
+        self._cron_sets = None
 
         if cron:
             self._parse_cron(cron)
@@ -29,102 +30,121 @@ class TimeTrigger:
         if len(parts) == 5:
             parts = ['0'] + parts  # 在前面添加秒位
 
-        # 校验每个字段的格式
+        # 校验每个字段的格式与取值范围，并预先展开为允许值集合
         field_names = ['second', 'minute', 'hour', 'day', 'month', 'weekday']
         for i, part in enumerate(parts):
             self._validate_cron_field(part, field_names[i])
 
         self._cron_parts = parts  # 现在是 [秒, 分钟, 小时, 日, 月, 星期]
+        self._cron_sets = [
+            self._expand_cron_field(part, *self.CRON_FIELD_BOUNDS[name])
+            for part, name in zip(parts, field_names)
+        ]
 
     CRON_FIELD_RE = re.compile(r'^(\d+(-\d+)?(/\d+)?|\*(/\d+)?)$')
 
+    # 各字段取值范围；星期允许 7（与 0 同为周日）
+    CRON_FIELD_BOUNDS = {
+        'second': (0, 59),
+        'minute': (0, 59),
+        'hour': (0, 23),
+        'day': (1, 31),
+        'month': (1, 12),
+        'weekday': (0, 7),
+    }
+
     @classmethod
     def _validate_cron_field(cls, field: str, name: str):
-        """校验单个 cron 字段的格式是否合法"""
+        """校验单个 cron 字段的格式与取值范围是否合法"""
         # 允许 comma-separated 的复合格式
         for sub_field in field.split(','):
             if not cls.CRON_FIELD_RE.match(sub_field):
                 raise ValueError(
                     f"Invalid cron field '{name}': '{field}' - "
                     f"sub-field '{sub_field}' is not a valid pattern. "
-                    f"Expected formats: *, */N, N, N-M, N-M/N, or comma-separated combinations"
+                    f"Expected formats: *, */N, N, N-M, N-M/N, N/N, or comma-separated combinations"
                 )
+        min_val, max_val = cls.CRON_FIELD_BOUNDS.get(name, (0, 59))
+        try:
+            cls._expand_cron_field(field, min_val, max_val)
+        except ValueError as e:
+            raise ValueError(f"Invalid cron field '{name}': '{field}' - {e}") from None
+
+    @staticmethod
+    def _expand_cron_field(cron_field: str, min_val: int, max_val: int) -> set:
+        """把一个 cron 字段展开为允许值集合（支持 *, */S, N, N-M, N-M/S, N/S 及其逗号组合）
+
+        超出 [min_val, max_val] 的值、反向区间、步长 0 均抛出 ValueError。
+        星期字段（max_val == 7）中的 7 归一为 0（周日）。
+        """
+        values = set()
+        for sub in cron_field.split(','):
+            if not sub:
+                raise ValueError("empty sub-field")
+            step = 1
+            base = sub
+            if '/' in sub:
+                base, step_str = sub.split('/', 1)
+                if not step_str.isdigit():
+                    raise ValueError(f"invalid step in '{sub}'")
+                step = int(step_str)
+                if step <= 0:
+                    raise ValueError(f"step must be positive in '{sub}'")
+            if base == '*':
+                start, end = min_val, max_val
+            elif '-' in base:
+                a, b = base.split('-', 1)
+                if not (a.isdigit() and b.isdigit()):
+                    raise ValueError(f"invalid range '{sub}'")
+                start, end = int(a), int(b)
+                if start > end:
+                    raise ValueError(f"range start greater than end in '{sub}'")
+            else:
+                if not base.isdigit():
+                    raise ValueError(f"invalid value '{sub}'")
+                start = int(base)
+                # N/S 表示从 N 开始到最大值、每 S 一次
+                end = max_val if '/' in sub else start
+            if start < min_val or end > max_val:
+                raise ValueError(
+                    f"value out of range [{min_val}-{max_val}] in '{sub}'"
+                )
+            values.update(range(start, end + 1, step))
+        if max_val == 7 and 7 in values:
+            values.discard(7)
+            values.add(0)
+        return values
+
+    def _match_day(self, day_set: set, weekday_set: set, dt: datetime) -> bool:
+        """日与星期的匹配：两者都受限（都不以 * 开头）时为 OR，否则为 AND（与标准 cron 一致）"""
+        weekday_num = (dt.weekday() + 1) % 7  # cron 中周日为 0
+        day_ok = dt.day in day_set
+        weekday_ok = weekday_num in weekday_set
+        day_field, weekday_field = self._cron_parts[3], self._cron_parts[5]
+        if not day_field.startswith('*') and not weekday_field.startswith('*'):
+            return day_ok or weekday_ok
+        return day_ok and weekday_ok
 
     def _match_cron(self, dt: datetime) -> bool:
         """检查时间是否匹配cron表达式"""
         if not self._cron_parts:
             return False
 
-        second, minute, hour, day, month, weekday = self._cron_parts
-
-        # 检查秒
-        if not self._match_cron_field(second, dt.second, 0, 59):
-            return False
-
-        # 检查分钟
-        if not self._match_cron_field(minute, dt.minute, 0, 59):
-            return False
-
-        # 检查小时
-        if not self._match_cron_field(hour, dt.hour, 0, 23):
-            return False
-
-        # 检查日期
-        if not self._match_cron_field(day, dt.day, 1, 31):
-            return False
-
-        # 检查月份
-        if not self._match_cron_field(month, dt.month, 1, 12):
-            return False
-
-        # 检查星期 (0=周日, 6=周六)
-        weekday_num = dt.weekday() + 1  # Python中周一为0，周日为6，cron中周日为0
-        if weekday_num == 7:
-            weekday_num = 0
-        if not self._match_cron_field(weekday, weekday_num, 0, 6):
-            return False
-
-        return True
+        sec_set, min_set, hour_set, day_set, month_set, weekday_set = self._cron_sets
+        return (
+            dt.second in sec_set
+            and dt.minute in min_set
+            and dt.hour in hour_set
+            and dt.month in month_set
+            and self._match_day(day_set, weekday_set, dt)
+        )
 
     def _match_cron_field(self, cron_field: str, actual_value: int, min_val: int, max_val: int) -> bool:
         """检查单个cron字段是否匹配"""
-        if cron_field == '*':
-            return True
-
-        # 处理范围，如 1-5
-        if '-' in cron_field:
-            range_match = re.match(r'(\d+)-(\d+)', cron_field)
-            if range_match:
-                start, end = map(int, range_match.groups())
-                if min_val <= start <= max_val and min_val <= end <= max_val:
-                    return start <= actual_value <= end
-
-        # 处理步长，如 */2
-        if '*/' in cron_field:
-            step_match = re.match(r'\*/(\d+)', cron_field)
-            if step_match:
-                step = int(step_match.group(1))
-                return actual_value % step == 0
-
-        # 处理单个数字
         try:
-            value = int(cron_field)
-            if min_val <= value <= max_val:
-                return actual_value == value
+            return actual_value in self._expand_cron_field(cron_field, min_val, max_val)
         except ValueError:
-            pass
-
-        # 处理多个值，如 1,2,3
-        if ',' in cron_field:
-            values = cron_field.split(',')
-            for val in values:
-                try:
-                    if int(val) == actual_value:
-                        return True
-                except ValueError:
-                    continue
-
-        return False
+            return False
 
     def _calculate_next_interval_time(self, current_time: float) -> float:
         """计算基于时间间隔的下次执行时间"""
@@ -153,50 +173,38 @@ class TimeTrigger:
         if not self._cron_parts:
             return float('inf')
 
-        parts = self._cron_parts  # [second, minute, hour, day, month, weekday]
+        sec_set, min_set, hour_set, day_set, month_set, weekday_set = self._cron_sets
+        hours = sorted(hour_set)
+        minutes = sorted(min_set)
+        seconds = sorted(sec_set)
+
         dt = datetime.fromtimestamp(current_time)
         dt = dt.replace(microsecond=0)
         dt += timedelta(seconds=1)
 
-
-        for day_offset in range(367):  # 最多扫描 367 天
+        # 最多扫描 8 年（覆盖 2 月 29 日等稀疏日期，以及跨世纪非闰年）
+        for day_offset in range(366 * 8 + 1):
             target_date = dt.replace(hour=0, minute=0, second=0) + timedelta(days=day_offset)
 
-            # 检查月份
-            if not self._match_cron_field(parts[4], target_date.month, 1, 12):
+            if target_date.month not in month_set:
                 continue
-            # 检查日期
-            if not self._match_cron_field(parts[3], target_date.day, 1, 31):
-                continue
-            # 检查星期 (0=周日, 1=周一, ..., 6=周六)
-            weekday = (target_date.weekday() + 1) % 7
-            if not self._match_cron_field(parts[5], weekday, 0, 6):
+            if not self._match_day(day_set, weekday_set, target_date):
                 continue
 
             # 找到匹配的日期，在当天内查找匹配的时分秒
-            start_hour = dt.hour if day_offset == 0 else 0
-            h = start_hour
-            while h < 24:
-                if not self._match_cron_field(parts[2], h, 0, 23):
-                    h += 1
+            for h in hours:
+                if day_offset == 0 and h < dt.hour:
                     continue
-
-                start_min = dt.minute if day_offset == 0 and h == dt.hour else 0
-                m = start_min
-                while m < 60:
-                    if not self._match_cron_field(parts[1], m, 0, 59):
-                        m += 1
+                same_hour = day_offset == 0 and h == dt.hour
+                for m in minutes:
+                    if same_hour and m < dt.minute:
                         continue
-
-                    start_sec = dt.second if day_offset == 0 and h == dt.hour and m == dt.minute else 0
-                    s = start_sec
-                    while s < 60:
-                        if self._match_cron_field(parts[0], s, 0, 59):
-                            result = target_date.replace(hour=h, minute=m, second=s)
-                            return result.timestamp()
-                        s += 1
-                    m += 1
-                h += 1
+                    same_minute = same_hour and m == dt.minute
+                    for s in seconds:
+                        if same_minute and s < dt.second:
+                            continue
+                        result = target_date.replace(hour=h, minute=m, second=s)
+                        return result.timestamp()
 
         return float('inf')
 

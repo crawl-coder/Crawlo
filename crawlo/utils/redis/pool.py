@@ -98,16 +98,68 @@ class RedisConnectionPool:
             return True
         return False
 
+    _CLUSTER_SCHEMES = ('rediss-cluster://', 'redis-cluster://', 'rediss://', 'redis://')
+
+    @classmethod
+    def _split_cluster_entry(cls, entry: str):
+        """拆分单个集群地址：去掉协议、认证信息（user:pw@）、/db 路径和查询参数
+
+        Returns:
+            (hostport_part, scheme, username, password)
+        """
+        from urllib.parse import unquote
+
+        entry = entry.strip()
+        scheme = ''
+        for prefix in cls._CLUSTER_SCHEMES:
+            if entry.lower().startswith(prefix):
+                scheme = prefix
+                entry = entry[len(prefix):]
+                break
+        username = password = None
+        if '@' in entry:
+            userinfo, entry = entry.rsplit('@', 1)
+            if ':' in userinfo:
+                user, pw = userinfo.split(':', 1)
+            else:
+                user, pw = userinfo, ''
+            username = unquote(user) or None
+            password = unquote(pw) or None
+        for sep in ('/', '?', '#'):
+            if sep in entry:
+                entry = entry.split(sep, 1)[0]
+        return entry, scheme, username, password
+
+    def _parse_cluster_auth(self) -> Dict[str, Any]:
+        """从集群 URL 中提取认证与 SSL 配置（用户名、密码、rediss）"""
+        auth: Dict[str, Any] = {}
+        sources = list(self.cluster_nodes or []) or [self.redis_url or '']
+        # URL 形如 redis://:pw@h1:7000,h2:7001/0 时认证信息只出现在第一段
+        first = sources[0].split(',')[0] if sources else ''
+        _, scheme, username, password = self._split_cluster_entry(first)
+        if not (username or password) and self.redis_url and self.cluster_nodes:
+            _, scheme2, username, password = self._split_cluster_entry(self.redis_url.split(',')[0])
+            scheme = scheme or scheme2
+        if username:
+            auth['username'] = username
+        if password:
+            auth['password'] = password
+        if scheme.startswith('rediss'):
+            auth['ssl'] = True
+        return auth
+
     def _parse_cluster_nodes(self) -> List[Dict[str, Any]]:
         """解析集群节点"""
         nodes = []
         if self.cluster_nodes:
             node_list = self.cluster_nodes
         else:
-            url_part = self.redis_url.replace('redis://', '').replace('rediss://', '')
-            node_list = url_part.split(',')
+            node_list = self.redis_url.split(',')
 
-        for node in node_list:
+        for raw_node in node_list:
+            node, _, _, _ = self._split_cluster_entry(raw_node)
+            if not node:
+                continue
             if ':' in node:
                 host, port = node.rsplit(':', 1)
                 try:
@@ -116,7 +168,7 @@ class RedisConnectionPool:
                         'port': int(port.strip())
                     })
                 except ValueError:
-                    self.logger.warning(f"无效的节点格式: {node}")
+                    self.logger.warning(f"无效的节点格式: {redact_url(raw_node)}")
             else:
                 nodes.append({
                     'host': str(node.strip()),
@@ -129,6 +181,9 @@ class RedisConnectionPool:
         cluster_config = self.config.copy()
         for unsupported_key in self.CLUSTER_UNSUPPORTED_CONFIG:
             cluster_config.pop(unsupported_key, None)
+        # URL 中的认证/SSL 信息（显式传入的 kwargs 优先）
+        for key, value in self._parse_cluster_auth().items():
+            cluster_config.setdefault(key, value)
         return cluster_config
 
     def _initialize_pool(self):

@@ -7,7 +7,7 @@ Redis 配置管理器
 """
 import threading
 from typing import Dict, Any, Optional
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, quote, unquote
 
 
 class RedisConfig:
@@ -127,8 +127,8 @@ class RedisConfig:
         ssl = parsed.scheme == 'rediss'
         
         # 认证信息解析
-        username = parsed.username
-        password = parsed.password
+        username = unquote(parsed.username) if parsed.username else parsed.username
+        password = unquote(parsed.password) if parsed.password else parsed.password
         
         # 主机和端口
         host = parsed.hostname or 'localhost'
@@ -194,7 +194,11 @@ def generate_redis_url(
     Returns:
         str: 完整的 Redis URL
     """
-    # 构建认证部分
+    # 构建认证部分（用户名/密码做百分号编码，避免 @ / : # 等字符破坏 URL 结构）
+    if username:
+        username = quote(str(username), safe='')
+    if password:
+        password = quote(str(password), safe='')
     auth_part = ""
     if username and password:
         auth_part = f"{username}:{password}@"
