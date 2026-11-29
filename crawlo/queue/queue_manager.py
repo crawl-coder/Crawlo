@@ -489,6 +489,14 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                         return result
                     else:
                         return int(str(result))
+            # Redis ZSET 后端只提供 async size()（ZCARD = 待消费数），此前被忽略恒为 0，
+            # 导致硬上限/背压/生成背压失效、async_empty 恒 True（QUE-B1）。
+            # Stream 的 size() 是历史消息总数（非待消费数），不能用于容量判断，仍返回 0。
+            if self._queue_type != QueueType.REDIS_STREAM and hasattr(self._queue, 'size'):
+                result = self._queue.size()
+                if inspect.isawaitable(result):
+                    result = await result
+                return int(result or 0)
             return 0
         except Exception as e:
             self.logger.warning(f"Failed to get queue size: {e}")

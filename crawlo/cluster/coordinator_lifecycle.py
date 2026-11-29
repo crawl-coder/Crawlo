@@ -367,6 +367,11 @@ class ClusterLifecycleMixin:
         )
 
         inflight = [t for t in self._background_tasks if not t.done()]
+        # 真正的在途爬取任务在 task_manager.current_task 中（_background_tasks 里的
+        # 包装任务拿到信号量后即结束），drain 必须等它们（CORE-B4）
+        task_manager = getattr(self, 'task_manager', None)
+        if task_manager is not None:
+            inflight.extend(t for t in list(task_manager.current_task) if not t.done())
         if not inflight:
             return
 

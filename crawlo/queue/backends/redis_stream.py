@@ -37,6 +37,14 @@ from crawlo.utils.redis.stream_utils import (
 )
 
 
+def _stream_id_tuple(stream_id: Any) -> Tuple[int, int]:
+    """把 Stream 消息 ID（'ms-seq'，str 或 bytes）转为可数值比较的 (ms, seq)。"""
+    if isinstance(stream_id, bytes):
+        stream_id = stream_id.decode()
+    ms, _, seq = str(stream_id).partition('-')
+    return int(ms), int(seq or 0)
+
+
 class RedisStreamQueue:
     """
     基于 Redis Streams 的分布式队列。
@@ -815,7 +823,8 @@ class RedisStreamQueue:
                         last_delivered = g.get('last-delivered-id')
                         if last_gen and last_delivered:
                             # 比较 ID：如果 last-delivered < last-generated，还有新消息未消费
-                            if str(last_delivered) < str(last_gen):
+                            # 必须按 (ms, seq) 数值比较，字符串比较会把 '5-9' 判为大于 '5-10'（QUE-B6）
+                            if _stream_id_tuple(last_delivered) < _stream_id_tuple(last_gen):
                                 return False
                 except Exception as e:
                     self.logger.debug("Suppressed exception: %s", e)

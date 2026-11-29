@@ -1,4 +1,6 @@
 import asyncio
+import inspect
+import time
 from typing import Optional, Dict, Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -34,6 +36,9 @@ class AioRedisFilter(BaseFilter):
     - Fault tolerance and connection pool management
     - Redis cluster support
     """
+
+    # 连接失败后的重试间隔（秒）；期间请求放行不去重
+    _CONNECTION_RETRY_INTERVAL: float = 30.0
 
     def __init__(
             self,
@@ -71,6 +76,8 @@ class AioRedisFilter(BaseFilter):
         
         # Connection status flag to avoid repeated connection attempts to failed Redis
         self._connection_failed: bool = False
+        # 失败时刻（monotonic），超过 _CONNECTION_RETRY_INTERVAL 后重试连接
+        self._connection_failed_at: float = 0.0
 
     @classmethod
     def create_instance(cls, crawler: 'Crawler') -> 'BaseFilter':
@@ -169,10 +176,13 @@ class AioRedisFilter(BaseFilter):
         Returns:
             Redis client instance
         """
-        # If connection previously failed, return None directly
+        # If connection recently failed, skip until the retry interval elapses
+        # (QUE-B16: 此前一次失败后永久不再去重)
         if self._connection_failed:
-            return None
-            
+            if time.monotonic() - self._connection_failed_at < self._CONNECTION_RETRY_INTERVAL:
+                return None
+            self._connection_failed = False
+
         if self.redis is None and self._redis_pool is not None:
             try:
                 connection = await self._redis_pool.get_connection()
@@ -183,7 +193,11 @@ class AioRedisFilter(BaseFilter):
                     self.redis = connection
             except Exception as e:
                 self._connection_failed = True
-                self.logger.error(f"Redis connection failed, will use local deduplication: {e}")
+                self._connection_failed_at = time.monotonic()
+                self.logger.error(
+                    f"Redis connection failed, requests pass without dedup; "
+                    f"retrying in {self._CONNECTION_RETRY_INTERVAL:.0f}s: {e}"
+                )
                 return None
         return self.redis
 
@@ -262,28 +276,26 @@ class AioRedisFilter(BaseFilter):
             fp = str(self._get_fingerprint(request))
             self._redis_operations += 1
 
-            # 定义检查指纹是否存在的操作
-            def _check_fingerprint_operation(cluster_mode=False):
-                if cluster_mode:
-                    # Cluster mode: use hash tag to ensure key in same slot
-                    hash_tag = "{filter}"
-                    redis_key_with_tag = f"{self.redis_key}{hash_tag}"
-                    return redis_client.sismember(redis_key_with_tag, fp)
-                else:
-                    return redis_client.sismember(self.redis_key, fp)
-            
-            # Execute operation
-            exists = await self._execute_with_cluster_support(_check_fingerprint_operation)
-            
+            # 单次 SADD 原子地"检查并添加"，由其返回值决定是否重复（QUE-B14）：
+            # 此前 SISMEMBER→SADD 两步非原子，多 worker 并发遇到同一新 URL 会都放行。
+            redis_key = f"{self.redis_key}{{filter}}" if self._is_cluster_mode() else self.redis_key
+            added = redis_client.sadd(redis_key, fp)
+            if inspect.isawaitable(added):
+                added = await added
+
             self._pipeline_operations += 1
 
-            if exists:
+            if not added:
                 if self.debug:
                     self.logger.debug(f"Found duplicate request: {fp}")
-                return bool(exists)
+                return True
 
-            # If not exists, add fingerprint with TTL
-            await self._add_fingerprint_async(fp)
+            if self.ttl and self.ttl > 0:
+                expire_result = redis_client.expire(redis_key, self.ttl)
+                if inspect.isawaitable(expire_result):
+                    await expire_result
+            if self.debug:
+                self.logger.debug(f"Added new fingerprint: {fp[:20]}...")
             return False
 
         except Exception:

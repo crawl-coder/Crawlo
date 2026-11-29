@@ -585,12 +585,11 @@ class RedisPriorityQueue:
             data = self._deserialize(serialized)
             
             if isinstance(data, Request):
-                return data
-            
-            if isinstance(data, dict):
-                return Request.from_dict(data)
-            
-            raise TypeError(f"Unexpected data type after deserialization: {type(data).__name__}")
+                request = data
+            elif isinstance(data, dict):
+                request = Request.from_dict(data)
+            else:
+                raise TypeError(f"Unexpected data type after deserialization: {type(data).__name__}")
         except Exception as deserialize_error:
             error_details = {
                 'error': str(deserialize_error),
@@ -620,6 +619,14 @@ class RedisPriorityQueue:
                     f"Spider: {self.key_manager.spider_name}): {cleanup_error}"
                 )
             return None
+
+        # 成功出队：删除 data hash 中的载荷，避免 requests_data 无限增长（QUE-B3b）。
+        # 删除失败不影响本次出队（请求已在内存中），仅留下可被下次同 key 覆盖的残留。
+        try:
+            await self._redis.hdel(data_key, key)
+        except Exception as hdel_error:
+            logger.debug(f"Failed to delete consumed request data {key}: {hdel_error}")
+        return request
 
     async def get_blocking(self, timeout: float = 30.0) -> Optional['Request']:
         """

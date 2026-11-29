@@ -128,6 +128,12 @@ class ClusterLeaderMixin:
         if len(self._background_tasks) > 0:
             return False
 
+        # 真正的在途爬取任务在 task_manager.current_task 中（_background_tasks 里的
+        # 包装任务拿到信号量后即结束），必须一并检查（CORE-B4）
+        task_manager = getattr(self, 'task_manager', None)
+        if task_manager is not None and task_manager.current_task:
+            return False
+
         await asyncio.sleep(2)
 
         if self.scheduler and self.scheduler.queue_manager:
