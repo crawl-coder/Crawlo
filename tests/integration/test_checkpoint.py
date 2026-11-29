@@ -473,7 +473,8 @@ class TestCheckpointManager(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result.url, 'http://example.com')
         self.assertEqual(result.method, 'POST')
-        self.assertEqual(result.priority, 5)
+        # RequestSerializer 按用户优先级恢复；Request 内部存储为相反数
+        self.assertEqual(result.to_dict()['priority'], 5)
         self.assertTrue(result.dont_filter)
 
     def test_restore_fingerprints(self):

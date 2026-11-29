@@ -77,7 +77,6 @@ class MySQLConnectionPoolManager:
         self._config: Dict[str, Any] = {}
         self.logger = get_logger(f'MySQLPool.{pool_key}')
     
-    @classmethod
     @staticmethod
     def _shared_pool_key(host, port, user, password, db) -> str:
         """共享池 key：包含用户名与密码摘要，不同账号不共用连接池（密码不以明文出现在 key/日志中）"""
