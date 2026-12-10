@@ -121,6 +121,7 @@
 | `Request` | frozen | 请求对象（url / method / headers / body / meta / callback / priority / depth / dont_filter 等） |
 | `Response` | frozen | 响应对象（css / xpath / json / text / follow / urljoin 等） |
 | `RequestPriority` | frozen | 优先级常量 |
+| `crawlo.http.curl.CurlParser` | stable（1.8 新路径） | curl 命令解析；`crawlo.utils.parsing.CurlParser` 旧路径继续可用（懒转发到同一对象） |
 
 ### 4.3 Item（`crawlo.items`）
 
