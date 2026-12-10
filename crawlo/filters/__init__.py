@@ -65,6 +65,9 @@ class BaseFilter(ABC):
         """
         include_headers = getattr(self, '_dupe_include_headers', None)
         include_meta = getattr(self, '_dupe_include_meta', None) or []
+        if not include_headers and not include_meta and hasattr(request, 'fingerprint'):
+            # 默认指纹由 Request 按输入缓存，同一请求多次判重只计算一次（HTTP-05）
+            return request.fingerprint()
         headers = dict(request.headers) if hasattr(request, 'headers') else {}
         meta = {}
         if include_meta and hasattr(request, 'meta') and request.meta:

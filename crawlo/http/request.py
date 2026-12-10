@@ -90,6 +90,7 @@ class Request:
         '_params',
         '_original_url',  # 保存原始 URL（不含参数），用于 copy
         'use_dynamic_loader',
+        '_fp_cache',  # 默认指纹缓存：((method, url, body), fingerprint)
     )
 
     def __init__(
@@ -230,6 +231,7 @@ class Request:
                 self.body = self.body.encode(encoding or 'utf-8')
 
         self.dont_filter = dont_filter
+        self._fp_cache = None
         self._set_url(self._url)
 
     @staticmethod
@@ -675,6 +677,23 @@ class Request:
             str: URL字符串
         """
         return self._url
+
+    def fingerprint(self) -> str:
+        """默认去重指纹（method + 规范化 URL + body），结果按输入缓存（HTTP-05）。
+
+        缓存键就是这三项本身：url / method / body 任一改变（包括直接赋值），
+        下次调用都会重新计算，不会读到过期指纹。
+        """
+        from crawlo.utils.request.fingerprint import generate_request_fingerprint
+
+        body = self.body or b''
+        key = (self.method, self._url, body)
+        cached = self._fp_cache
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        fp = generate_request_fingerprint(self.method, self._url, body)
+        self._fp_cache = (key, fp)
+        return fp
 
     @property
     def meta(self) -> Dict[str, Any]:
