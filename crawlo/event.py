@@ -5,6 +5,7 @@ Crawlo 事件系统
 ==============
 定义框架中的所有事件类型，并提供发布/订阅实现。
 """
+
 import asyncio
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -30,20 +31,20 @@ class CrawlerEvent(str, Enum):
     """
 
     # 爬虫生命周期事件
-    SPIDER_OPENED = "spider_opened"      # 爬虫启动
-    SPIDER_CLOSED = "spider_closed"      # 爬虫关闭
-    SPIDER_ERROR = "spider_error"        # 爬虫错误
+    SPIDER_OPENED = "spider_opened"  # 爬虫启动
+    SPIDER_CLOSED = "spider_closed"  # 爬虫关闭
+    SPIDER_ERROR = "spider_error"  # 爬虫错误
 
     # 请求相关事件
     REQUEST_SCHEDULED = "request_scheduled"  # 请求已调度
-    IGNORE_REQUEST = "ignore_request"        # 请求被忽略
+    IGNORE_REQUEST = "ignore_request"  # 请求被忽略
 
     # 响应相关事件
     RESPONSE_RECEIVED = "response_received"  # 响应已接收
 
     # Item相关事件
     ITEM_SUCCESSFUL = "item_successful"  # Item处理成功
-    ITEM_DISCARD = "item_discard"        # Item被丢弃
+    ITEM_DISCARD = "item_discard"  # Item被丢弃
 
 
 # ──────────────────────────────────────────────
@@ -59,11 +60,13 @@ ReceiverCoroutine: TypeAlias = Callable[..., Coroutine[Any, Any, Any]]
 
 
 # 关键事件列表 - 这些事件的订阅者失败时使用 WARNING 级别日志
-CRITICAL_EVENTS = frozenset({
-    'spider_closed',
-    'spider_error',
-    'spider_opened',
-})
+CRITICAL_EVENTS = frozenset(
+    {
+        'spider_closed',
+        'spider_error',
+        'spider_opened',
+    }
+)
 
 
 @dataclass
@@ -72,6 +75,7 @@ class NotifyResult:
 
     提供比纯列表更丰富的错误信息，便于调用方判断通知执行状态。
     """
+
     results: List[Any] = field(default_factory=list)
     errors: List[Tuple[str, Exception]] = field(default_factory=list)
     event: str = ""
@@ -105,7 +109,12 @@ class Subscriber:
     - 并发控制：支持限制最大并发数
     """
 
-    def __init__(self, error_handling: str = "log", timeout: float = 5.0, max_concurrency: int = 0):
+    def __init__(
+        self,
+        error_handling: str = "log",
+        timeout: float = 5.0,
+        max_concurrency: int = 0,
+    ):
         """
         初始化订阅者
 
@@ -120,7 +129,9 @@ class Subscriber:
         # 使用弱引用字典避免内存泄漏
         self._subscribers: Dict[str, Dict[ReceiverCoroutine, int]] = defaultdict(dict)
         # 用于缓存排序后的订阅者列表，提高频繁事件的处理性能
-        self._sorted_subscribers_cache: Dict[str, List[Tuple[ReceiverCoroutine, int]]] = {}
+        self._sorted_subscribers_cache: Dict[
+            str, List[Tuple[ReceiverCoroutine, int]]
+        ] = {}
         # 配置参数
         self._error_handling = error_handling
         self._timeout = timeout
@@ -128,7 +139,9 @@ class Subscriber:
         self._last_notify_result: Optional[NotifyResult] = None
         self._logger = get_logger(self.__class__.__name__)
 
-    def subscribe(self, receiver: ReceiverCoroutine, *, event: str, priority: int = 0) -> None:
+    def subscribe(
+        self, receiver: ReceiverCoroutine, *, event: str, priority: int = 0
+    ) -> None:
         """
         订阅一个事件。
 
@@ -141,7 +154,9 @@ class Subscriber:
             ReceiverTypeError: 如果提供的 `receiver` 不是一个协程函数。
         """
         if not iscoroutinefunction(receiver):
-            raise ReceiverTypeError(f"接收者 '{receiver.__qualname__}' 必须是一个协程函数。")
+            raise ReceiverTypeError(
+                f"接收者 '{receiver.__qualname__}' 必须是一个协程函数。"
+            )
 
         # 使用弱引用避免内存泄漏
         self._subscribers[event][receiver] = priority
@@ -163,7 +178,9 @@ class Subscriber:
             # 清除缓存
             self._sorted_subscribers_cache.pop(event, None)
 
-    def _get_sorted_subscribers(self, event: str) -> List[Tuple[ReceiverCoroutine, int]]:
+    def _get_sorted_subscribers(
+        self, event: str
+    ) -> List[Tuple[ReceiverCoroutine, int]]:
         """
         获取按优先级排序的订阅者列表。
 
@@ -283,9 +300,12 @@ class Subscriber:
                     results.append(result)
             except asyncio.TimeoutError:
                 receiver_name = getattr(receiver, '__name__', str(receiver))
-                errors.append((receiver_name, asyncio.TimeoutError(
-                    f"执行超时 ({self._timeout}s)"
-                )))
+                errors.append(
+                    (
+                        receiver_name,
+                        asyncio.TimeoutError(f"执行超时 ({self._timeout}s)"),
+                    )
+                )
                 if is_critical:
                     logger.warning(
                         f"[{event}] 关键事件订阅者 {receiver_name} 执行超时 ({self._timeout}s)"
@@ -365,7 +385,9 @@ class Subscriber:
                 throttled.append(None)
 
         # 等待所有任务
-        await asyncio.gather(*[t for t in throttled if t is not None], return_exceptions=True)
+        await asyncio.gather(
+            *[t for t in throttled if t is not None], return_exceptions=True
+        )
 
 
 # 导出所有公共API

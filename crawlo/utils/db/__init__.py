@@ -7,7 +7,7 @@ from .mysql_connection_pool import (
     get_mysql_pool,
     close_all_mysql_pools,
     is_pool_active,
-    get_mysql_pool_stats
+    get_mysql_pool_stats,
 )
 from .dialect import (
     SQLDialect,

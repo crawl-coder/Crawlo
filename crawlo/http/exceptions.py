@@ -5,6 +5,7 @@
 =============
 请求/响应/下载相关异常。
 """
+
 from typing import Optional
 
 from crawlo.errors import CrawloException
@@ -48,7 +49,7 @@ class DownloadError(RequestException):
         self,
         message: str = "",
         url: Optional[str] = None,
-        status_code: Optional[int] = None
+        status_code: Optional[int] = None,
     ) -> None:
         super().__init__(message)
         self.url = url
@@ -59,10 +60,7 @@ class RetryError(RequestException):
     """重试错误。当重试次数用尽时抛出"""
 
     def __init__(
-        self,
-        message: str = "",
-        retry_times: int = 0,
-        max_retries: int = 0
+        self, message: str = "", retry_times: int = 0, max_retries: int = 0
     ) -> None:
         super().__init__(message)
         self.retry_times = retry_times

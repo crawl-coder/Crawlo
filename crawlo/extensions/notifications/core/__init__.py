@@ -17,7 +17,10 @@ from crawlo.extensions.notifications.core.models import (
     ChannelType,
     NotificationType,
 )
-from crawlo.extensions.notifications.core.notifier import NotificationDispatcher, get_notifier
+from crawlo.extensions.notifications.core.notifier import (
+    NotificationDispatcher,
+    get_notifier,
+)
 from crawlo.extensions.notifications.core.handlers import (
     CrawlerNotificationHandler,
     get_notification_handler,

@@ -10,6 +10,7 @@ Key 设计：
     crawlo:{project}:{spider}:registry:workers     HASH   Worker 注册表
     crawlo:{project}:{spider}:registry:heartbeats  ZSET   心跳时间戳（score=timestamp）
 """
+
 import json
 import time
 from typing import Optional, Dict, List, Any
@@ -104,7 +105,9 @@ class WorkerRegistry:
             "host": worker_info.get("host", socket.gethostname()),
             "pid": worker_info.get("pid", os.getpid()),
             "concurrency": worker_info.get("concurrency", 0),
-            "started_at": worker_info.get("started_at", time.strftime("%Y-%m-%dT%H:%M:%S")),
+            "started_at": worker_info.get(
+                "started_at", time.strftime("%Y-%m-%dT%H:%M:%S")
+            ),
             "status": self.STATUS_RUNNING,
             "tasks_completed": 0,
             "tasks_failed": 0,
@@ -205,14 +208,10 @@ class WorkerRegistry:
         deadline = now - self._worker_timeout
 
         # 清理过期心跳
-        await self._redis.zremrangebyscore(
-            self._heartbeats_key, 0, deadline
-        )
+        await self._redis.zremrangebyscore(self._heartbeats_key, 0, deadline)
 
         # 获取存活的心跳记录
-        alive = await self._redis.zrangebyscore(
-            self._heartbeats_key, deadline, "+inf"
-        )
+        alive = await self._redis.zrangebyscore(self._heartbeats_key, deadline, "+inf")
 
         if not alive:
             return []
@@ -262,15 +261,19 @@ class WorkerRegistry:
         deadline = now - ttl
 
         # 获取超时的心跳记录
-        dead = await self._redis.zrangebyscore(
-            self._heartbeats_key, 0, deadline
-        )
+        dead = await self._redis.zrangebyscore(self._heartbeats_key, 0, deadline)
 
         dead_ids = []
         for entry in dead:
-            entry_str = entry.decode("utf-8") if isinstance(entry, bytes) else str(entry)
+            entry_str = (
+                entry.decode("utf-8") if isinstance(entry, bytes) else str(entry)
+            )
             # 去掉 "worker:" 前缀
-            worker_id = entry_str.replace("worker:", "", 1) if entry_str.startswith("worker:") else entry_str
+            worker_id = (
+                entry_str.replace("worker:", "", 1)
+                if entry_str.startswith("worker:")
+                else entry_str
+            )
             dead_ids.append(worker_id)
 
         return dead_ids
@@ -282,6 +285,7 @@ class WorkerRegistry:
         import socket
         import os
         import uuid
+
         host = socket.gethostname()
         pid = os.getpid()
         uid = uuid.uuid4().hex[:8]

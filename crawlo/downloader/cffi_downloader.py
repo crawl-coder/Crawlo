@@ -10,7 +10,10 @@ from crawlo.downloader import DownloaderBase
 from crawlo.logging import get_logger
 from crawlo.utils.misc import safe_get_config
 from crawlo.http.exceptions import DownloadError
-from crawlo.constants import ABSOLUTE_TIMEOUT_MULTIPLIER_NORMAL, ABSOLUTE_TIMEOUT_MULTIPLIER_EXTENDED
+from crawlo.constants import (
+    ABSOLUTE_TIMEOUT_MULTIPLIER_NORMAL,
+    ABSOLUTE_TIMEOUT_MULTIPLIER_EXTENDED,
+)
 
 
 class CurlCffiDownloader(DownloaderBase):
@@ -41,21 +44,33 @@ class CurlCffiDownloader(DownloaderBase):
         super().open()
 
         # 读取配置
-        timeout_secs = safe_get_config(self.crawler.settings, "DOWNLOAD_TIMEOUT", 15, int)
+        timeout_secs = safe_get_config(
+            self.crawler.settings, "DOWNLOAD_TIMEOUT", 15, int
+        )
         verify_ssl = safe_get_config(self.crawler.settings, "VERIFY_SSL", True, bool)
-        pool_size = safe_get_config(self.crawler.settings, "CONNECTION_POOL_LIMIT", 100, int)
-        self.max_download_size = safe_get_config(self.crawler.settings, "DOWNLOAD_MAXSIZE", 10 * 1024 * 1024, int)
+        pool_size = safe_get_config(
+            self.crawler.settings, "CONNECTION_POOL_LIMIT", 100, int
+        )
+        self.max_download_size = safe_get_config(
+            self.crawler.settings, "DOWNLOAD_MAXSIZE", 10 * 1024 * 1024, int
+        )
 
         # 保存为实例变量
         self._timeout_secs = timeout_secs
 
         # 浏览器指纹模拟配置
-        user_browser_map = safe_get_config(self.crawler.settings, "CURL_BROWSER_VERSION_MAP", {}, dict)
+        user_browser_map = safe_get_config(
+            self.crawler.settings, "CURL_BROWSER_VERSION_MAP", {}, dict
+        )
         default_browser_map = self._get_default_browser_map()
         effective_browser_map = {**default_browser_map, **user_browser_map}
 
-        raw_browser_type_str = safe_get_config(self.crawler.settings, "CURL_BROWSER_TYPE", "chrome", str)
-        self.browser_type_str = effective_browser_map.get(raw_browser_type_str.lower(), raw_browser_type_str)
+        raw_browser_type_str = safe_get_config(
+            self.crawler.settings, "CURL_BROWSER_TYPE", "chrome", str
+        )
+        self.browser_type_str = effective_browser_map.get(
+            raw_browser_type_str.lower(), raw_browser_type_str
+        )
 
         # 基于 curl_cffi 源码分析创建持久化 session：
         # AsyncSession 参数说明：
@@ -63,7 +78,7 @@ class CurlCffiDownloader(DownloaderBase):
         # - verify: SSL 证书验证
         # - max_clients: 最大并发连接数（对应连接池大小）
         # - impersonate: 浏览器指纹模拟（chrome136, edge101, 等）
-        # 
+        #
         # 连接池管理：
         # - 使用 asyncio.LifoQueue 管理连接（后进先出）
         # - 连接会被复用和回收，提高性能
@@ -111,7 +126,7 @@ class CurlCffiDownloader(DownloaderBase):
         try:
             # 检查是否为重试请求
             is_retry = request.meta.get("retry_times", 0) > 0
-            
+
             # 检查是否为代理请求
             is_proxy_request = bool(getattr(request, 'proxy', None))
 
@@ -120,11 +135,12 @@ class CurlCffiDownloader(DownloaderBase):
             # 因此需要两层保护：
             # 1. curl_cffi timeout（HTTP 层超时）
             # 2. asyncio.wait_for（外层绝对超时）
-            
+
             # 所有请求都使用绝对超时保护，从 DOWNLOAD_TIMEOUT 配置派生
             # 代理请求使用 EXTENDED 系数，正常/重试请求使用 NORMAL 系数
             absolute_timeout = (
-                self._timeout_secs * ABSOLUTE_TIMEOUT_MULTIPLIER_EXTENDED if is_proxy_request
+                self._timeout_secs * ABSOLUTE_TIMEOUT_MULTIPLIER_EXTENDED
+                if is_proxy_request
                 else self._timeout_secs * ABSOLUTE_TIMEOUT_MULTIPLIER_NORMAL
             )
 
@@ -135,7 +151,9 @@ class CurlCffiDownloader(DownloaderBase):
                     download_task = asyncio.ensure_future(
                         self._download_with_timeout(request, strict_timeout)
                     )
-                    response = await asyncio.wait_for(download_task, timeout=absolute_timeout)
+                    response = await asyncio.wait_for(
+                        download_task, timeout=absolute_timeout
+                    )
                 except asyncio.TimeoutError:
                     download_task.cancel()
                     try:
@@ -148,7 +166,7 @@ class CurlCffiDownloader(DownloaderBase):
                     )
                     raise DownloadError(
                         f"Connection timeout to host {request.url} (absolute timeout {absolute_timeout:.0f}s)",
-                        url=request.url
+                        url=request.url,
                     )
             else:
                 # 正常请求也添加绝对超时保护
@@ -156,7 +174,9 @@ class CurlCffiDownloader(DownloaderBase):
                     download_task = asyncio.ensure_future(
                         self._download_with_timeout(request)
                     )
-                    response = await asyncio.wait_for(download_task, timeout=absolute_timeout)
+                    response = await asyncio.wait_for(
+                        download_task, timeout=absolute_timeout
+                    )
                 except asyncio.TimeoutError:
                     download_task.cancel()
                     try:
@@ -168,7 +188,7 @@ class CurlCffiDownloader(DownloaderBase):
                     )
                     raise DownloadError(
                         f"Connection timeout to host {request.url} (absolute timeout {absolute_timeout:.0f}s)",
-                        url=request.url
+                        url=request.url,
                     )
 
             # 记录下载统计
@@ -181,10 +201,14 @@ class CurlCffiDownloader(DownloaderBase):
         except Exception as e:
             # 网络异常：重新抛出，交由 RetryMiddleware 处理
             # 使用 DEBUG 级别，不打印堆栈
-            self.logger.debug(f"Download error for {request.url}: {type(e).__name__}: {e}")
+            self.logger.debug(
+                f"Download error for {request.url}: {type(e).__name__}: {e}"
+            )
             raise
 
-    async def _download_with_timeout(self, request, timeout: Optional[float] = None) -> Response:
+    async def _download_with_timeout(
+        self, request, timeout: Optional[float] = None
+    ) -> Response:
         """
         执行下载操作，支持自定义超时
 
@@ -203,9 +227,13 @@ class CurlCffiDownloader(DownloaderBase):
         """
         # 如果有自定义超时，需要创建临时 session
         if timeout is not None:
-            verify_ssl = safe_get_config(self.crawler.settings, "VERIFY_SSL", True, bool)
-            pool_size = safe_get_config(self.crawler.settings, "CONNECTION_POOL_LIMIT", 100, int)
-            
+            verify_ssl = safe_get_config(
+                self.crawler.settings, "VERIFY_SSL", True, bool
+            )
+            pool_size = safe_get_config(
+                self.crawler.settings, "CONNECTION_POOL_LIMIT", 100, int
+            )
+
             # 基于 curl_cffi 源码：AsyncSession(max_clients, timeout, verify, impersonate)
             async with AsyncSession(
                 timeout=timeout,
@@ -244,7 +272,9 @@ class CurlCffiDownloader(DownloaderBase):
             try:
                 cl = int(content_length)
                 if cl > self.max_download_size:
-                    raise OverflowError(f"响应过大 (Content-Length): {cl} > {self.max_download_size}")
+                    raise OverflowError(
+                        f"响应过大 (Content-Length): {cl} > {self.max_download_size}"
+                    )
             except ValueError:
                 self.logger.warning(f"无效的 Content-Length 头部: {content_length}")
 
@@ -253,7 +283,6 @@ class CurlCffiDownloader(DownloaderBase):
 
         if actual_size > self.max_download_size:
             raise OverflowError(f"响应体过大: {actual_size} > {self.max_download_size}")
-
 
         return self._structure_response(request, response, body)
 
@@ -268,7 +297,11 @@ class CurlCffiDownloader(DownloaderBase):
             Dict[str, Any]: 请求参数字典
         """
         request_headers = getattr(request, 'headers', {}) or {}
-        headers = {**self.default_headers, **request_headers} if hasattr(self, 'default_headers') else request_headers
+        headers = (
+            {**self.default_headers, **request_headers}
+            if hasattr(self, 'default_headers')
+            else request_headers
+        )
 
         kwargs = {
             "headers": headers,
@@ -300,7 +333,9 @@ class CurlCffiDownloader(DownloaderBase):
                 self.logger.error(f"不支持的 proxy 类型: {type(proxy)}，值: {proxy}")
 
         # 处理通过 meta 传递的代理认证信息
-        proxy_auth_header = request.headers.get("Proxy-Authorization") or request.meta.get("proxy_auth_header")
+        proxy_auth_header = request.headers.get(
+            "Proxy-Authorization"
+        ) or request.meta.get("proxy_auth_header")
         if proxy_auth_header:
             kwargs["headers"]["Proxy-Authorization"] = proxy_auth_header
 
@@ -344,7 +379,7 @@ class CurlCffiDownloader(DownloaderBase):
             error: 错误信息
         """
         error_type = type(error).__name__
-        
+
         # 不在此处重试，避免与中间件重试逻辑冲突
         # 框架的 RetryMiddleware 会处理重试
         if "CurlError" in error_type or "ClientError" in error_type:
@@ -354,7 +389,9 @@ class CurlCffiDownloader(DownloaderBase):
         elif isinstance(error, OverflowError):
             self.logger.error(f"Response size error for {request.url}: {error}")
         else:
-            self.logger.error(f"Unexpected error for {request.url}: {error}", exc_info=True)
+            self.logger.error(
+                f"Unexpected error for {request.url}: {error}", exc_info=True
+            )
 
     async def close(self) -> None:
         """关闭会话资源"""

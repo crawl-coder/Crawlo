@@ -18,21 +18,21 @@ from crawlo.crawler import CrawloFramework
 def test_log_format():
     """测试日志格式修改是否正常工作"""
     print("=== 测试日志格式修改 ===")
-    
+
     # 创建单机模式配置
     config = CrawloConfig.standalone(concurrency=4)
-    
+
     # 创建框架实例，这会触发日志输出
     framework = CrawloFramework(config.to_dict())
-    
+
     # 获取配置信息
     run_mode = framework.settings.get('RUN_MODE', 'not found')
     queue_type = framework.settings.get('QUEUE_TYPE', 'not found')
-    
+
     print(f"从配置中获取到的信息:")
     print(f"  RunMode: {run_mode}")
     print(f"  QueueType: {queue_type}")
-    
+
     print("\n✅ 日志格式修改测试完成")
 
 

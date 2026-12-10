@@ -5,6 +5,7 @@
 ================
 IFilter（请求去重过滤器接口）。
 """
+
 from abc import abstractmethod
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
@@ -14,6 +15,7 @@ if TYPE_CHECKING:
 
 
 # ==================== 过滤器接口 ====================
+
 
 @runtime_checkable
 class IFilter(Protocol):

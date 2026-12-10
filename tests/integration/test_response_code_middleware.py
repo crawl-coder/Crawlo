@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
@@ -25,9 +26,10 @@ from crawlo.settings.setting_manager import SettingManager
 
 class MockStats:
     """模拟统计对象"""
+
     def __init__(self):
         self.counts = {}
-        
+
     def inc_value(self, key, count=1):
         if key in self.counts:
             self.counts[key] += count
@@ -40,12 +42,13 @@ class MockStats:
 
 class MockLogger:
     """模拟日志对象"""
+
     def __init__(self):
         self.messages = []
-        
+
     def debug(self, message):
         self.messages.append(f"DEBUG: {message}")
-        
+
     def isEnabledFor(self, level):
         # 总是返回True以确保日志消息被记录
         return True
@@ -53,6 +56,7 @@ class MockLogger:
 
 class MockCrawler:
     """模拟爬虫实例"""
+
     def __init__(self, settings):
         self.settings = settings
         self.stats = MockStats()
@@ -72,10 +76,10 @@ class TestResponseCodeMiddleware(ResponseCodeMiddleware):
     def create_instance(cls, crawler):
         """
         创建中间件实例（测试版本）
-        
+
         Args:
             crawler: 爬虫实例
-            
+
         Returns:
             TestResponseCodeMiddleware: 中间件实例
         """
@@ -89,17 +93,17 @@ class TestResponseCodeMiddleware(ResponseCodeMiddleware):
 async def test_response_code_middleware():
     """测试ResponseCodeMiddleware功能"""
     print("开始测试ResponseCodeMiddleware...")
-    
+
     # 创建设置和中间件
     settings = create_test_settings()
     crawler = MockCrawler(settings)
     middleware = TestResponseCodeMiddleware.create_instance(crawler)
-    
+
     print("✓ ResponseCodeMiddleware创建成功")
-    
+
     # 创建测试请求和响应
     request = Request(url="https://example.com")
-    
+
     # 测试不同状态码的处理
     test_cases = [
         (200, "正常响应"),
@@ -108,41 +112,43 @@ async def test_response_code_middleware():
         (301, "重定向"),
         (403, "禁止访问"),
     ]
-    
+
     passed = 0
     total = len(test_cases)
-    
+
     for status_code, description in test_cases:
         try:
             response = Response(
                 url="https://example.com",
                 status_code=status_code,
-                body=b"Test response body"
+                body=b"Test response body",
             )
-            
+
             # 处理响应
             result = middleware.process_response(request, response, None)
-            
+
             # 验证结果
             if result == response:
                 # 检查统计信息是否正确更新
                 expected_key = f'response_status_code/count/{status_code}'
                 category = middleware._get_status_category(status_code)
                 category_key = f'response_status_code/category/{category}'
-                
-                if (expected_key in crawler.stats.counts and 
-                    crawler.stats.counts[expected_key] == 1 and
-                    category_key in crawler.stats.counts):
+
+                if (
+                    expected_key in crawler.stats.counts
+                    and crawler.stats.counts[expected_key] == 1
+                    and category_key in crawler.stats.counts
+                ):
                     print(f"✓ {description}: 状态码 {status_code} (统计信息正确)")
                     passed += 1
                 else:
                     print(f"✗ {description}: 状态码 {status_code} (统计信息错误)")
             else:
                 print(f"✗ {description}: 状态码 {status_code} (返回结果不正确)")
-                
+
         except Exception as e:
             print(f"✗ {description}: 状态码 {status_code} (出现异常: {e})")
-    
+
     # 输出测试结果
     print(f"\n测试结果: {passed}/{total} 通过")
     if passed == total:
@@ -156,13 +162,17 @@ async def test_response_code_middleware():
 def test_middleware_creation():
     """测试中间件创建功能"""
     print("\n测试中间件创建功能...")
-    
+
     try:
         settings = create_test_settings()
         crawler = MockCrawler(settings)
         middleware = TestResponseCodeMiddleware.create_instance(crawler)
-        
-        if middleware and hasattr(middleware, 'stats') and hasattr(middleware, 'logger'):
+
+        if (
+            middleware
+            and hasattr(middleware, 'stats')
+            and hasattr(middleware, 'logger')
+        ):
             print("✓ 中间件创建成功，属性完整")
             return True
         else:
@@ -176,12 +186,12 @@ def test_middleware_creation():
 async def test_status_category_function():
     """测试状态码分类功能"""
     print("\n测试状态码分类功能...")
-    
+
     try:
         settings = create_test_settings()
         crawler = MockCrawler(settings)
         middleware = TestResponseCodeMiddleware.create_instance(crawler)
-        
+
         # 测试分类功能
         test_cases = [
             (200, "2xx"),
@@ -192,18 +202,20 @@ async def test_status_category_function():
             (100, "other"),
             (600, "other"),
         ]
-        
+
         passed = 0
         total = len(test_cases)
-        
+
         for status_code, expected_category in test_cases:
             category = middleware._get_status_category(status_code)
             if category == expected_category:
                 print(f"✓ 状态码 {status_code} 分类为 {category}")
                 passed += 1
             else:
-                print(f"✗ 状态码 {status_code} 分类错误: 期望 {expected_category}, 实际 {category}")
-        
+                print(
+                    f"✗ 状态码 {status_code} 分类错误: 期望 {expected_category}, 实际 {category}"
+                )
+
         print(f"\n分类测试结果: {passed}/{total} 通过")
         if passed == total:
             print("✓ 状态码分类功能正常")
@@ -211,7 +223,7 @@ async def test_status_category_function():
         else:
             print("✗ 状态码分类功能存在问题")
             return False
-            
+
     except Exception as e:
         print(f"✗ 状态码分类测试时出现异常: {e}")
         return False
@@ -220,12 +232,12 @@ async def test_status_category_function():
 async def test_response_type_check_functions():
     """测试响应类型检查功能"""
     print("\n测试响应类型检查功能...")
-    
+
     try:
         settings = create_test_settings()
         crawler = MockCrawler(settings)
         middleware = TestResponseCodeMiddleware.create_instance(crawler)
-        
+
         # 测试成功响应检查
         success_codes = [200, 201, 299]
         for code in success_codes:
@@ -233,7 +245,7 @@ async def test_response_type_check_functions():
                 print(f"✓ 状态码 {code} 正确识别为成功响应")
             else:
                 print(f"✗ 状态码 {code} 未能正确识别为成功响应")
-        
+
         # 测试重定向响应检查
         redirect_codes = [301, 302, 307]
         for code in redirect_codes:
@@ -241,7 +253,7 @@ async def test_response_type_check_functions():
                 print(f"✓ 状态码 {code} 正确识别为重定向响应")
             else:
                 print(f"✗ 状态码 {code} 未能正确识别为重定向响应")
-        
+
         # 测试客户端错误检查
         client_error_codes = [400, 404, 499]
         for code in client_error_codes:
@@ -249,7 +261,7 @@ async def test_response_type_check_functions():
                 print(f"✓ 状态码 {code} 正确识别为客户端错误")
             else:
                 print(f"✗ 状态码 {code} 未能正确识别为客户端错误")
-        
+
         # 测试服务器错误检查
         server_error_codes = [500, 502, 599]
         for code in server_error_codes:
@@ -257,10 +269,10 @@ async def test_response_type_check_functions():
                 print(f"✓ 状态码 {code} 正确识别为服务器错误")
             else:
                 print(f"✗ 状态码 {code} 未能正确识别为服务器错误")
-        
+
         print("✓ 响应类型检查功能正常")
         return True
-        
+
     except Exception as e:
         print(f"✗ 响应类型检查测试时出现异常: {e}")
         return False
@@ -269,36 +281,36 @@ async def test_response_type_check_functions():
 async def test_logging_functionality():
     """测试日志功能"""
     print("\n测试日志功能...")
-    
+
     try:
         settings = create_test_settings()
         crawler = MockCrawler(settings)
         middleware = TestResponseCodeMiddleware.create_instance(crawler)
-        
+
         # 检查logger对象
         print(f"  Logger对象类型: {type(middleware.logger)}")
         print(f"  Logger是否有debug方法: {hasattr(middleware.logger, 'debug')}")
-        print(f"  Logger是否有isEnabledFor方法: {hasattr(middleware.logger, 'isEnabledFor')}")
-        
+        print(
+            f"  Logger是否有isEnabledFor方法: {hasattr(middleware.logger, 'isEnabledFor')}"
+        )
+
         # 创建测试请求和响应
         request = Request(url="https://example.com")
         response = Response(
-            url="https://example.com",
-            status_code=200,
-            body=b"Test response body"
+            url="https://example.com", status_code=200, body=b"Test response body"
         )
-        
+
         # 检查调用前的消息数量
         initial_message_count = len(crawler.logger.messages)
         print(f"  调用前消息数量: {initial_message_count}")
-        
+
         # 处理响应
         middleware.process_response(request, response, None)
-        
+
         # 检查调用后的消息数量
         final_message_count = len(crawler.logger.messages)
         print(f"  调用后消息数量: {final_message_count}")
-        
+
         # 检查是否有日志消息
         if final_message_count > initial_message_count:
             print("✓ 日志功能正常工作")
@@ -312,6 +324,7 @@ async def test_logging_functionality():
     except Exception as e:
         print(f"✗ 日志测试时出现异常: {e}")
         import traceback
+
         traceback.print_exc()
         return False
 
@@ -320,22 +333,22 @@ async def main():
     """主测试函数"""
     print("ResponseCodeMiddleware 功能测试")
     print("=" * 50)
-    
+
     # 测试正常功能
     test1_result = await test_response_code_middleware()
-    
+
     # 测试创建功能
     test2_result = test_middleware_creation()
-    
+
     # 测试状态码分类功能
     test3_result = await test_status_category_function()
-    
+
     # 测试响应类型检查功能
     test4_result = await test_response_type_check_functions()
-    
+
     # 测试日志功能
     test5_result = await test_logging_functionality()
-    
+
     # 汇总结果
     print("\n" + "=" * 50)
     print("测试结果汇总:")
@@ -344,10 +357,12 @@ async def main():
     print(f"分类功能测试: {'✓ 通过' if test3_result else '✗ 失败'}")
     print(f"类型检查测试: {'✓ 通过' if test4_result else '✗ 失败'}")
     print(f"日志测试: {'✓ 通过' if test5_result else '✗ 失败'}")
-    
-    overall_result = test1_result and test2_result and test3_result and test4_result and test5_result
+
+    overall_result = (
+        test1_result and test2_result and test3_result and test4_result and test5_result
+    )
     print(f"\n总体结果: {'✓ 所有测试通过' if overall_result else '✗ 部分测试失败'}")
-    
+
     return overall_result
 
 

@@ -138,5 +138,5 @@ AD_DOMAINS = {
     'facebook.com/tr',
     'connect.facebook.net',
     'adservice.google.com',
-    'ads.twitter.com'
+    'ads.twitter.com',
 }

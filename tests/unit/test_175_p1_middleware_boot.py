@@ -3,6 +3,7 @@
 """
 1.7.5 P1 回归（middleware_boot 组）：MW-B2 / MW-B6b / MW-B7 / MW-B8 / MW-B11 / BOOT-B2 / BOOT-B5
 """
+
 import asyncio
 import sys
 import textwrap
@@ -22,7 +23,6 @@ from crawlo.spider import Spider
 # MW-B2：中间件重新调度的请求不得被去重丢弃
 # ---------------------------------------------------------------------------
 class TestMWB2RescheduledBypassesDedup:
-
     @pytest.mark.asyncio
     async def test_rescheduled_request_is_dont_filter(self):
         from crawlo.middleware.middleware_manager import MiddlewareManager
@@ -40,7 +40,9 @@ class TestMWB2RescheduledBypassesDedup:
             return Mock(spec=Response, url=req.url, status=503, request=req)
 
         manager = MiddlewareManager(crawler, download_func=download)
-        manager.methods['process_response'].append(lambda req, resp, spider: bypass_copy)
+        manager.methods['process_response'].append(
+            lambda req, resp, spider: bypass_copy
+        )
 
         assert await manager.download(original) is None
         crawler.engine.enqueue_request.assert_awaited_once()
@@ -61,7 +63,6 @@ def clean_adaptive():
 
 
 class TestMWB6bAdaptiveSettings:
-
     def test_configure_adaptive_survives_query(self, tmp_path, clean_adaptive):
         db = str(tmp_path / 'manual.db')
         Response.configure_adaptive(storage_file=db, threshold=77)
@@ -75,16 +76,20 @@ class TestMWB6bAdaptiveSettings:
     def test_injected_settings_are_used(self, tmp_path, clean_adaptive, monkeypatch):
         monkeypatch.chdir(tmp_path)
         db = str(tmp_path / 'from_settings.db')
-        ResponseAdaptiveMixin._adaptive_settings = SettingManager({
-            'ADAPTIVE_SQLITE_PATH': db,
-            'ADAPTIVE_SIMILARITY_THRESHOLD': 55.0,
-            'ADAPTIVE_MAX_FINGERPRINT_ELEMENTS': 4,
-        })
+        ResponseAdaptiveMixin._adaptive_settings = SettingManager(
+            {
+                'ADAPTIVE_SQLITE_PATH': db,
+                'ADAPTIVE_SIMILARITY_THRESHOLD': 55.0,
+                'ADAPTIVE_MAX_FINGERPRINT_ELEMENTS': 4,
+            }
+        )
         assert Response._is_adaptive_enabled() is True
         assert Response._adaptive_config_key == ('sqlite', db, 55.0)
         assert Response._adaptive_max_fingerprint_elements == 4
 
-    def test_default_threshold_matches_default_settings(self, tmp_path, clean_adaptive, monkeypatch):
+    def test_default_threshold_matches_default_settings(
+        self, tmp_path, clean_adaptive, monkeypatch
+    ):
         monkeypatch.chdir(tmp_path)
         assert Response._is_adaptive_enabled() is True
         assert Response._adaptive_config_key[2] == 30.0
@@ -116,12 +121,14 @@ def test_mwb7_resolver_finds_spider_registered_by_module_import(tmp_path, monkey
     pkg = f'mwb7_pkg_{uuid.uuid4().hex[:8]}'
     spider_name = f'mwb7_{uuid.uuid4().hex[:8]}'
     (tmp_path / pkg).mkdir()
-    (tmp_path / pkg / '__init__.py').write_text(textwrap.dedent(f"""
+    (tmp_path / pkg / '__init__.py').write_text(
+        textwrap.dedent(f"""
         from crawlo.spider import Spider
 
         class MWB7Spider(Spider):
             name = {spider_name!r}
-    """))
+    """)
+    )
     monkeypatch.syspath_prepend(str(tmp_path))
     try:
         cls = SpiderResolver.resolve_spider_class(spider_name, spider_modules=[pkg])
@@ -152,9 +159,9 @@ def test_mwb8_mutable_field_default_not_shared():
 # MW-B11：下载器返回 str 类型 header 时附件仍能落盘
 # ---------------------------------------------------------------------------
 class TestMWB11FileMiddlewareStrHeaders:
-
     def _middleware(self, tmp_path):
         from crawlo.middleware.file_middleware import FileMiddleware
+
         crawler = Mock()
         crawler.settings = SettingManager({'ATTACHMENT_DOWNLOAD_DIR': str(tmp_path)})
         return FileMiddleware(crawler)
@@ -163,7 +170,9 @@ class TestMWB11FileMiddlewareStrHeaders:
     async def test_str_content_type_saves_file(self, tmp_path):
         mw = self._middleware(tmp_path)
         request = Request('http://example.com/download?id=1')
-        response = Mock(body=b'%PDF-1.4 data', headers={'Content-Type': 'application/pdf'})
+        response = Mock(
+            body=b'%PDF-1.4 data', headers={'Content-Type': 'application/pdf'}
+        )
 
         info = await mw.download_file(response, request)
 
@@ -177,10 +186,13 @@ class TestMWB11FileMiddlewareStrHeaders:
     async def test_str_content_disposition(self, tmp_path):
         mw = self._middleware(tmp_path)
         request = Request('http://example.com/download?id=2')
-        response = Mock(body=b'abc', headers={
-            'content-type': 'text/plain',
-            'content-disposition': 'attachment; filename="report.txt"',
-        })
+        response = Mock(
+            body=b'abc',
+            headers={
+                'content-type': 'text/plain',
+                'content-disposition': 'attachment; filename="report.txt"',
+            },
+        )
 
         info = await mw.download_file(response, request)
 
@@ -191,7 +203,6 @@ class TestMWB11FileMiddlewareStrHeaders:
 # BOOT-B2：CrawloFramework / create_crawler 的配置合并
 # ---------------------------------------------------------------------------
 class TestBOOTB2FrameworkSettings:
-
     def test_create_crawler_keeps_framework_settings(self, tmp_path, monkeypatch):
         from crawlo.crawler import CrawloFramework
 

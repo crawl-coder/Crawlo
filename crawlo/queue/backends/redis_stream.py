@@ -17,6 +17,7 @@
 Redis 版本要求：基础功能 5.0+，XAUTOCLAIM 需要 6.2+。
 低版本自动降级为 XPENDING + XCLAIM 手动 fallback。
 """
+
 import json
 import msgpack
 
@@ -114,7 +115,9 @@ class RedisStreamQueue:
         self._delivery_count_limit = delivery_count_limit
         self._block_timeout = block_timeout
         self._serialization_format = (
-            serialization_format if serialization_format in ('json', 'msgpack') else 'msgpack'
+            serialization_format
+            if serialization_format in ('json', 'msgpack')
+            else 'msgpack'
         )
         self._stream_compact = stream_compact
         self._sentinel_urls = sentinel_urls or []
@@ -138,7 +141,11 @@ class RedisStreamQueue:
         namespace = f"{project_name}:{self.spider_name}"
         self._stream = f"crawlo:{namespace}:stream:tasks"
         self._priority_enabled = priority_enabled
-        self._high_stream = f"crawlo:{namespace}:stream:tasks:high" if priority_enabled else self._stream
+        self._high_stream = (
+            f"crawlo:{namespace}:stream:tasks:high"
+            if priority_enabled
+            else self._stream
+        )
         self._failed_stream = f"crawlo:{namespace}:stream:failed"
         # 旧版 pickle 数据隔离区（等待 `crawlo migrate-queue` 迁移）
         self._legacy_stream = f"crawlo:{namespace}:stream:legacy"
@@ -209,7 +216,9 @@ class RedisStreamQueue:
             sentinel_urls: Sentinel 地址列表，如 ['redis://10.0.0.1:26379', 'redis://10.0.0.2:26379']
                           为空则使用构造函数中传入的 sentinel_urls / 直连模式
         """
-        sentinel_urls = sentinel_urls if sentinel_urls is not None else self._sentinel_urls
+        sentinel_urls = (
+            sentinel_urls if sentinel_urls is not None else self._sentinel_urls
+        )
         if self._connected:
             await self._ensure_consumer_groups()
             return
@@ -228,6 +237,7 @@ class RedisStreamQueue:
             sentinels = []
             for url in sentinel_urls:
                 from urllib.parse import urlparse
+
                 parsed = urlparse(url)
                 sentinels.append((parsed.hostname, parsed.port or 26379))
 
@@ -309,6 +319,7 @@ class RedisStreamQueue:
     def _parse_cluster_nodes_from_url(self) -> List[Tuple[str, int]]:
         """从 redis-cluster:// 或 rediss-cluster:// URL 解析节点。"""
         from urllib.parse import urlparse
+
         parsed = urlparse(self.redis_url)
         netloc = parsed.netloc
         if '@' in netloc:
@@ -366,11 +377,19 @@ class RedisStreamQueue:
         idle_threshold = getattr(self, '_orphan_idle_threshold_ms', 30000)
         for check_stream in {self._stream, self._high_stream}:
             try:
-                consumers = await self._redis.xinfo_consumers(check_stream, self._group_name)
+                consumers = await self._redis.xinfo_consumers(
+                    check_stream, self._group_name
+                )
                 if consumers:
                     active = [
-                        c for c in consumers
-                        if (c.get('idle', c.get(b'idle', 0)) if isinstance(c, dict) else 0) < idle_threshold
+                        c
+                        for c in consumers
+                        if (
+                            c.get('idle', c.get(b'idle', 0))
+                            if isinstance(c, dict)
+                            else 0
+                        )
+                        < idle_threshold
                     ]
                     if active:
                         self.logger.debug(
@@ -426,9 +445,14 @@ class RedisStreamQueue:
                     "redis.call('XADD', KEYS[1], 'MAXLEN', '~', tonumber(ARGV[6]), '*', unpack(nf)) "
                     "return {1, rc}"
                 ),
-                1, stream_key, msg_id, self._group_name,
-                str(time.time()), "true",
-                str(self._delivery_count_limit), str(self._max_length)
+                1,
+                stream_key,
+                msg_id,
+                self._group_name,
+                str(time.time()),
+                "true",
+                str(self._delivery_count_limit),
+                str(self._max_length),
             )
             if result and len(result) >= 2:
                 action = int(result[0])
@@ -440,14 +464,22 @@ class RedisStreamQueue:
                     for k in it:
                         v = next(it)
                         k_str = k.decode() if isinstance(k, bytes) else str(k)
-                        dead_fields[k_str.encode()] = v if isinstance(v, bytes) else str(v).encode()
-                    dead_fields[b'original_message_id'] = msg_id.encode() if isinstance(msg_id, str) else msg_id
+                        dead_fields[k_str.encode()] = (
+                            v if isinstance(v, bytes) else str(v).encode()
+                        )
+                    dead_fields[b'original_message_id'] = (
+                        msg_id.encode() if isinstance(msg_id, str) else msg_id
+                    )
                     dead_fields[b'dead_at'] = str(time.time()).encode()
-                    dead_fields[b'dead_reason'] = f"{reason} pending, max retries exceeded".encode()
+                    dead_fields[b'dead_reason'] = (
+                        f"{reason} pending, max retries exceeded".encode()
+                    )
                     dead_fields[b'retry_count'] = str(int(result[1])).encode()
                     await self._redis.xadd(
-                        self._failed_stream, dead_fields,
-                        maxlen=self._max_length // 10, approximate=True
+                        self._failed_stream,
+                        dead_fields,
+                        maxlen=self._max_length // 10,
+                        approximate=True,
                     )
                 return action
             return -1
@@ -458,7 +490,9 @@ class RedisStreamQueue:
     async def _recover_stream_orphans(self, stream_key: str):
         """回收单个 Stream 的孤儿 pending 消息（启动时一次性全量回收）"""
         try:
-            pending_count = await get_pending_count(self._redis, stream_key, self._group_name)
+            pending_count = await get_pending_count(
+                self._redis, stream_key, self._group_name
+            )
             if pending_count == 0:
                 return
 
@@ -479,7 +513,9 @@ class RedisStreamQueue:
                     break
 
                 for msg_id, request, retry_count in claimed_messages:
-                    action = await self._reenqueue_claimed_message(stream_key, msg_id, reason="orphan")
+                    action = await self._reenqueue_claimed_message(
+                        stream_key, msg_id, reason="orphan"
+                    )
                     if action >= 0:
                         total_recovered += 1
 
@@ -516,7 +552,11 @@ class RedisStreamQueue:
         data = self._serialize_request(request)
 
         # 选择目标 Stream（优先级关闭时一律走主 Stream）
-        target_stream = self._high_stream if (self._priority_enabled and priority < 0) else self._stream
+        target_stream = (
+            self._high_stream
+            if (self._priority_enabled and priority < 0)
+            else self._stream
+        )
 
         # 消息字段
         fields = {
@@ -528,15 +568,16 @@ class RedisStreamQueue:
 
         try:
             await self._redis.xadd(
-                target_stream, fields,
-                maxlen=self._max_length, approximate=True
+                target_stream, fields, maxlen=self._max_length, approximate=True
             )
             return True
         except Exception as e:
             self.logger.error(f"XADD failed: {e}")
             return False
 
-    async def get(self, consumer_name: Optional[str] = None, timeout: float = 0.01) -> Optional[Any]:
+    async def get(
+        self, consumer_name: Optional[str] = None, timeout: float = 0.01
+    ) -> Optional[Any]:
         """
         非阻塞出队（兼容 IQueue.get API）。
 
@@ -580,7 +621,9 @@ class RedisStreamQueue:
             self.logger.debug(f"Blocking get failed: {e}")
             return None
 
-    async def get_with_receipt(self, timeout: float = 30.0) -> Optional[Tuple[Optional[Any], Optional[str]]]:
+    async def get_with_receipt(
+        self, timeout: float = 30.0
+    ) -> Optional[Tuple[Optional[Any], Optional[str]]]:
         """
         带 ACK 语义的出队。
 
@@ -622,7 +665,9 @@ class RedisStreamQueue:
             "return tostring(acked)"
         )
         try:
-            result = await self._redis.eval(lua, 1, stream, self._group_name, message_id)
+            result = await self._redis.eval(
+                lua, 1, stream, self._group_name, message_id
+            )
             return result and int(result) > 0
         except Exception as e:
             self.logger.error(f"Atomic ACK failed for {message_id}: {e}")
@@ -679,7 +724,9 @@ class RedisStreamQueue:
             [(message_id, request, retry_count), ...]
         """
         self._ensure_connected()
-        idle_ms = min_idle_ms if min_idle_ms is not None else self._consumer_idle_timeout
+        idle_ms = (
+            min_idle_ms if min_idle_ms is not None else self._consumer_idle_timeout
+        )
         target_stream = stream or self._stream
 
         if self._has_xautoclaim:
@@ -715,7 +762,10 @@ class RedisStreamQueue:
         min_idle_ms = max(min_idle_sec * 1000, 1)
         total_recovered = 0
 
-        for stream in {self._stream, self._high_stream}:  # 去重：priority 关闭时两者相同
+        for stream in {
+            self._stream,
+            self._high_stream,
+        }:  # 去重：priority 关闭时两者相同
             try:
                 claimed_messages = await self.claim_pending(
                     min_idle_ms=min_idle_ms,
@@ -726,7 +776,9 @@ class RedisStreamQueue:
                     continue
 
                 for msg_id, request, retry_count in claimed_messages:
-                    action = await self._reenqueue_claimed_message(stream, msg_id, reason="stale")
+                    action = await self._reenqueue_claimed_message(
+                        stream, msg_id, reason="stale"
+                    )
                     if action >= 0:
                         total_recovered += 1
             except Exception as e:
@@ -737,7 +789,9 @@ class RedisStreamQueue:
             try:
                 stats = self._resolve_stats()
                 if stats is not None:
-                    stats.inc_value('queue/xclaim/recovered_total', count=total_recovered)
+                    stats.inc_value(
+                        'queue/xclaim/recovered_total', count=total_recovered
+                    )
             except Exception as e:
                 self.logger.debug("Suppressed exception: %s", e)
 
@@ -767,9 +821,7 @@ class RedisStreamQueue:
         """查询 Pending 状态"""
         self._ensure_connected()
         try:
-            count = await get_pending_count(
-                self._redis, self._stream, self._group_name
-            )
+            count = await get_pending_count(self._redis, self._stream, self._group_name)
             return {"pending": count, "total": count}
         except Exception:
             return {"pending": 0, "total": 0}
@@ -780,7 +832,7 @@ class RedisStreamQueue:
 
     async def size(self) -> int:
         """获取队列历史消息总数（用于监控，不用于 idle 判断）
-        
+
         注意：Stream 消费后消息不会自动删除，仅 maxlen 裁剪。
         因此 size() 返回的是历史消息数，不是"待消费数"。
         idle/empty 判断请使用 empty()。
@@ -824,7 +876,9 @@ class RedisStreamQueue:
                         if last_gen and last_delivered:
                             # 比较 ID：如果 last-delivered < last-generated，还有新消息未消费
                             # 必须按 (ms, seq) 数值比较，字符串比较会把 '5-9' 判为大于 '5-10'（QUE-B6）
-                            if _stream_id_tuple(last_delivered) < _stream_id_tuple(last_gen):
+                            if _stream_id_tuple(last_delivered) < _stream_id_tuple(
+                                last_gen
+                            ):
                                 return False
                 except Exception as e:
                     self.logger.debug("Suppressed exception: %s", e)
@@ -846,6 +900,7 @@ class RedisStreamQueue:
         """生成 Consumer 名称"""
         import socket
         import os
+
         host = socket.gethostname()
         pid = os.getpid()
         uid = uuid.uuid4().hex[:8]
@@ -859,7 +914,10 @@ class RedisStreamQueue:
         """序列化 Request 对象"""
         try:
             from crawlo.utils.request.request_serializer import RequestSerializer
-            serializer = RequestSerializer(serialization_format=self._serialization_format)
+
+            serializer = RequestSerializer(
+                serialization_format=self._serialization_format
+            )
 
             if self._stream_compact:
                 data = self._compact_request_dict(request)
@@ -871,9 +929,15 @@ class RedisStreamQueue:
             return msgpack.packb(data, default=str, use_bin_type=True)
         except Exception as e:
             self.logger.error(f"Serialization failed: {e}")
-            fallback = self._compact_request_dict(request) if self._stream_compact else request.to_dict()
+            fallback = (
+                self._compact_request_dict(request)
+                if self._stream_compact
+                else request.to_dict()
+            )
             if self._serialization_format == "json":
-                return json.dumps(fallback, ensure_ascii=False, default=str).encode("utf-8")
+                return json.dumps(fallback, ensure_ascii=False, default=str).encode(
+                    "utf-8"
+                )
             return msgpack.packb(fallback, default=str, use_bin_type=True)
 
     def _compact_request_dict(self, request) -> dict:
@@ -890,6 +954,7 @@ class RedisStreamQueue:
         反序列化时由 Request.from_dict() 自动补全缺失字段的默认值。
         """
         from crawlo.utils.request.request_serializer import RequestSerializer
+
         serializer = RequestSerializer(serialization_format=self._serialization_format)
         full = serializer.prepare_for_serialization(request)
 
@@ -945,7 +1010,11 @@ class RedisStreamQueue:
             return False
 
         stream_key = stream.decode("utf-8") if isinstance(stream, bytes) else stream
-        message_id = msg_id_raw.decode("utf-8") if isinstance(msg_id_raw, bytes) else str(msg_id_raw)
+        message_id = (
+            msg_id_raw.decode("utf-8")
+            if isinstance(msg_id_raw, bytes)
+            else str(msg_id_raw)
+        )
         legacy_fields = dict(fields)
         legacy_fields[b"source_stream"] = stream_key.encode("utf-8")
         try:
@@ -977,6 +1046,7 @@ class RedisStreamQueue:
                 if self._stream_compact:
                     data = self._expand_compact_dict(data)
                 from crawlo import Request
+
                 return Request.from_dict(data)
             return None
         except Exception as e:
@@ -1004,8 +1074,12 @@ class RedisStreamQueue:
         if self._priority_enabled and self._high_stream != self._stream:
             try:
                 high_msgs = await stream_read(
-                    self._redis, self._group_name, consumer,
-                    self._high_stream, count=count, block=10,
+                    self._redis,
+                    self._group_name,
+                    consumer,
+                    self._high_stream,
+                    count=count,
+                    block=10,
                     cluster_mode=self._is_cluster,
                 )
                 if high_msgs:
@@ -1014,8 +1088,12 @@ class RedisStreamQueue:
                 self.logger.debug("Suppressed exception: %s", e)
 
         return await stream_read(
-            self._redis, self._group_name, consumer,
-            self._stream, count=count, block=block,
+            self._redis,
+            self._group_name,
+            consumer,
+            self._stream,
+            count=count,
+            block=block,
             cluster_mode=self._is_cluster,
         )
 
@@ -1023,17 +1101,21 @@ class RedisStreamQueue:
         self, consumer: str, count: int = 1, block: int = 5000
     ) -> Optional[List[Tuple[bytes, Dict[bytes, bytes]]]]:
         """[兼容旧接口] 单 Stream 读取"""
-        return await self._read(consumer, count=count, block=block if block > 0 else None)
+        return await self._read(
+            consumer, count=count, block=block if block > 0 else None
+        )
 
-    def _parse_message(
-        self, stream_msg: Tuple[Any, Any]
-    ) -> Optional[Any]:
+    def _parse_message(self, stream_msg: Tuple[Any, Any]) -> Optional[Any]:
         """解析 XREADGROUP 返回的消息（返回 Request，并在 meta 中注入 message_id 用于 ACK）"""
         stream, messages = stream_msg
         if not messages:
             return None
         msg_id_raw, fields = messages[0]
-        message_id = msg_id_raw.decode("utf-8") if isinstance(msg_id_raw, bytes) else str(msg_id_raw)
+        message_id = (
+            msg_id_raw.decode("utf-8")
+            if isinstance(msg_id_raw, bytes)
+            else str(msg_id_raw)
+        )
         raw_data = fields.get(b"data")
         if raw_data:
             request = self._deserialize_request(raw_data)
@@ -1058,7 +1140,11 @@ class RedisStreamQueue:
         if not messages:
             return (None, None)
         msg_id_raw, fields = messages[0]
-        message_id = msg_id_raw.decode("utf-8") if isinstance(msg_id_raw, bytes) else str(msg_id_raw)
+        message_id = (
+            msg_id_raw.decode("utf-8")
+            if isinstance(msg_id_raw, bytes)
+            else str(msg_id_raw)
+        )
         raw_data = fields.get(b"data")
         request = self._deserialize_request(raw_data) if raw_data else None
 
@@ -1078,7 +1164,9 @@ class RedisStreamQueue:
 
         return (request, message_id)
 
-    async def _retry_message(self, message_id: str, error: Optional[str] = None) -> bool:
+    async def _retry_message(
+        self, message_id: str, error: Optional[str] = None
+    ) -> bool:
         """
         原子重试：读取原消息 → XACK+XDEL → XADD 重新入队。
         全程使用 Lua 脚本在 Redis 服务端原子执行。
@@ -1107,10 +1195,15 @@ class RedisStreamQueue:
         )
         try:
             result = await self._redis.eval(
-                lua_retry, 1, stream,
-                message_id, self._group_name,
-                (error or "unknown"), str(time.time()),
-                str(self._delivery_count_limit), str(self._max_length)
+                lua_retry,
+                1,
+                stream,
+                message_id,
+                self._group_name,
+                (error or "unknown"),
+                str(time.time()),
+                str(self._delivery_count_limit),
+                str(self._max_length),
             )
             if result:
                 action = int(result[0]) if len(result) > 0 else -1
@@ -1161,8 +1254,10 @@ class RedisStreamQueue:
                 dead_fields[b'retry_count'] = str(retry_count).encode()
 
                 await self._redis.xadd(
-                    self._failed_stream, dead_fields,
-                    maxlen=self._max_length // 10, approximate=True
+                    self._failed_stream,
+                    dead_fields,
+                    maxlen=self._max_length // 10,
+                    approximate=True,
                 )
                 self.logger.warning(
                     f"Message {message_id} escalated to dead letter (retries: {retry_count})"
@@ -1179,7 +1274,9 @@ class RedisStreamQueue:
         claimed = []
         try:
             result = await self._redis.xautoclaim(
-                stream, self._group_name, self._consumer_name,
+                stream,
+                self._group_name,
+                self._consumer_name,
                 min_idle_time=min_idle_ms,
                 count=count,
             )
@@ -1203,13 +1300,19 @@ class RedisStreamQueue:
         claimed = []
         try:
             msgs = await claim_pending_manual(
-                self._redis, stream, self._group_name,
-                self._consumer_name, min_idle_ms=min_idle_ms, batch_size=count,
+                self._redis,
+                stream,
+                self._group_name,
+                self._consumer_name,
+                min_idle_ms=min_idle_ms,
+                batch_size=count,
             )
             for msg_id, fields in msgs:
                 raw_data = fields.get(b"data", fields.get("data"))
                 request = self._deserialize_request(raw_data) if raw_data else None
-                retry_count = int(fields.get(b"retry_count", fields.get("retry_count", b"0")))
+                retry_count = int(
+                    fields.get(b"retry_count", fields.get("retry_count", b"0"))
+                )
                 claimed.append((msg_id, request, retry_count))
         except Exception as e:
             self.logger.warning(f"Manual claim failed on {stream}: {e}")

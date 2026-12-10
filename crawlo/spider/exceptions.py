@@ -5,6 +5,7 @@
 =============
 Spider 注册、实例化、解析相关异常。
 """
+
 from typing import List
 
 from crawlo.errors import CrawloException

@@ -13,6 +13,7 @@
 - 线程安全（SQLite 使用 RLock，Redis 天然线程安全）
 - SQLite 使用 WAL 模式提升并发性能
 """
+
 import logging
 import json
 import os
@@ -30,7 +31,9 @@ class StorageBackend(ABC):
     """指纹存储后端抽象基类"""
 
     @abstractmethod
-    def save(self, domain: str, identifier: str, fingerprint: ElementFingerprint) -> None:
+    def save(
+        self, domain: str, identifier: str, fingerprint: ElementFingerprint
+    ) -> None:
         """保存元素指纹
 
         Args:
@@ -71,7 +74,7 @@ class SqliteStorage(StorageBackend):
         self.storage_file = storage_file
         self.lock = RLock()
         self.logger = get_logger(self.__class__.__name__)
-        self._connection = None   # 懒初始化，首次读写时才创建文件
+        self._connection = None  # 懒初始化，首次读写时才创建文件
 
     def _ensure_connection(self):
         """懒初始化 SQLite 连接和表（DCL 线程安全，首次读写时创建）"""
@@ -89,6 +92,7 @@ class SqliteStorage(StorageBackend):
     def _create_connection(self):
         """创建 SQLite 连接"""
         from sqlite3 import connect as db_connect, OperationalError
+
         # timeout=30 + busy_timeout：多线程/多连接并发写同一文件时等待锁，
         # 避免偶发 "database is locked"。busy_timeout 必须先于 journal_mode 设置，
         # 因为 WAL 切换本身需要写锁。
@@ -123,7 +127,9 @@ class SqliteStorage(StorageBackend):
             """)
             self._connection.commit()
 
-    def save(self, domain: str, identifier: str, fingerprint: ElementFingerprint) -> None:
+    def save(
+        self, domain: str, identifier: str, fingerprint: ElementFingerprint
+    ) -> None:
         """保存元素指纹"""
         self._ensure_connection()
         data = fingerprint.to_dict()
@@ -137,7 +143,9 @@ class SqliteStorage(StorageBackend):
                 (domain, identifier, json.dumps(data, ensure_ascii=False)),
             )
             self._connection.commit()
-            self.logger.debug(f"Saved fingerprint: domain={domain}, identifier={identifier}")
+            self.logger.debug(
+                f"Saved fingerprint: domain={domain}, identifier={identifier}"
+            )
 
     def retrieve(self, domain: str, identifier: str) -> Optional[Dict]:
         """加载元素指纹数据"""
@@ -190,6 +198,7 @@ class RedisStorage(StorageBackend):
         if self._redis is None:
             try:
                 import redis
+
                 self._redis = redis.from_url(redis_url, decode_responses=True)
             except ImportError:
                 raise ImportError(
@@ -206,17 +215,24 @@ class RedisStorage(StorageBackend):
         """生成 Hash field（对长选择器做哈希缩短）"""
         return sha256(identifier.encode('utf-8')).hexdigest()[:32]
 
-    def save(self, domain: str, identifier: str, fingerprint: ElementFingerprint) -> None:
+    def save(
+        self, domain: str, identifier: str, fingerprint: ElementFingerprint
+    ) -> None:
         """保存元素指纹"""
         key = self._make_key(domain)
         field = self._make_hash_key(identifier)
         data = json.dumps(fingerprint.to_dict(), ensure_ascii=False)
         # 同时存储 identifier 映射，便于调试
-        self._redis.hset(key, mapping={
-            field: data,
-            f"{field}__selector": identifier,
-        })
-        self.logger.debug(f"Saved fingerprint: domain={domain}, identifier={identifier}")
+        self._redis.hset(
+            key,
+            mapping={
+                field: data,
+                f"{field}__selector": identifier,
+            },
+        )
+        self.logger.debug(
+            f"Saved fingerprint: domain={domain}, identifier={identifier}"
+        )
 
     def retrieve(self, domain: str, identifier: str) -> Optional[Dict]:
         """加载元素指纹数据"""
@@ -276,15 +292,20 @@ class FingerprintStorage:
                     redis_url = f'redis://{redis_host}:{redis_port}/{redis_db}'
             self._backend = RedisStorage(redis_url, redis_client)
         else:
-            raise ValueError(f"Unknown storage backend: {backend}, expected 'sqlite' or 'redis'")
+            raise ValueError(
+                f"Unknown storage backend: {backend}, expected 'sqlite' or 'redis'"
+            )
 
         # 内存 LRU 缓存层
         from collections import OrderedDict
+
         self._cache = OrderedDict()
         self._cache_size = cache_size
         self._cache_lock = RLock()
 
-        self.logger.debug(f"FingerprintStorage initialized with backend: {backend} (cache_size={cache_size})")
+        self.logger.debug(
+            f"FingerprintStorage initialized with backend: {backend} (cache_size={cache_size})"
+        )
 
     @staticmethod
     def _make_identifier(url: str, identifier: str) -> str:
@@ -293,6 +314,7 @@ class FingerprintStorage:
         例: /products 和 /search 页面的 'title' 标识符 → 不同 key
         """
         from urllib.parse import urlparse
+
         path = urlparse(url).path.rstrip('/') or '/'
         path_hash = sha256(path.encode()).hexdigest()[:8]
         return f"{identifier}@{path_hash}"

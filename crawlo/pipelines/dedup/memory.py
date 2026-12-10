@@ -28,10 +28,7 @@ class MemoryDedupPipeline(DedupPipeline):
     @classmethod
     def from_crawler(cls, crawler):
         settings = crawler.settings
-        return cls(
-            crawler=crawler,
-            log_level=settings.get('LOG_LEVEL', 'INFO')
-        )
+        return cls(crawler=crawler, log_level=settings.get('LOG_LEVEL', 'INFO'))
 
     # _initialize_resources: 无需重写，直接继承 DedupPipeline 的默认统计记录
 

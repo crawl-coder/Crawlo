@@ -20,17 +20,23 @@ class CustomLoggerExtension:
         # Use new logging system with simplified config passing
         try:
             from crawlo.logging import configure_logging
+
             # Pass settings object directly, let logging system handle it
             configure_logging(settings)
         except Exception as e:
             # If logging system configuration fails, should not prevent extension loading
             # Use basic logging to output error message
             import logging
-            logging.getLogger(__name__).warning(f"Failed to configure logging system: {e}")
+
+            logging.getLogger(__name__).warning(
+                f"Failed to configure logging system: {e}"
+            )
             # Don't raise exception, let extension continue loading
 
     @classmethod
-    def create_instance(cls, crawler: Any, *args: Any, **kwargs: Any) -> 'CustomLoggerExtension':
+    def create_instance(
+        cls, crawler: Any, *args: Any, **kwargs: Any
+    ) -> 'CustomLoggerExtension':
         """
         Factory method: compatible with ExtensionManager's creation method
         Called by ExtensionManager
@@ -41,7 +47,9 @@ class CustomLoggerExtension:
 
         # Only disable when no log file configured and custom logging not enabled
         if not log_file and not log_enable_custom:
-            raise NotConfigured("CustomLoggerExtension: LOG_FILE not set and LOG_ENABLE_CUSTOM=False")
+            raise NotConfigured(
+                "CustomLoggerExtension: LOG_FILE not set and LOG_ENABLE_CUSTOM=False"
+            )
 
         return cls(crawler.settings)
 

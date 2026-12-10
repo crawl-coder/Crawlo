@@ -24,6 +24,7 @@ from crawlo.pipelines.generic_sql import GenericSQLPipeline
 # 尝试导入 clickhouse-connect
 try:
     import clickhouse_connect
+
     CLICKHOUSE_AVAILABLE = True
 except ImportError:
     CLICKHOUSE_AVAILABLE = False
@@ -58,9 +59,7 @@ class ClickHousePipeline(GenericSQLPipeline):
         self.use_transaction = False
 
         # UPSERT 模式
-        self.upsert_mode = self.settings.get(
-            'CLICKHOUSE_UPSERT_MODE', 'replacing'
-        )
+        self.upsert_mode = self.settings.get('CLICKHOUSE_UPSERT_MODE', 'replacing')
 
     # ═══════════════════════════════════════════════
     # 连接管理
@@ -84,7 +83,7 @@ class ClickHousePipeline(GenericSQLPipeline):
                 database=database,
                 username=username,
                 password=password,
-            )
+            ),
         )
         self.logger.info(f"ClickHouse connected: {host}:{port}/{database}")
 
@@ -121,7 +120,7 @@ class ClickHousePipeline(GenericSQLPipeline):
                     "SELECT 1 FROM system.tables "
                     "WHERE database = currentDatabase() AND name = %(name)s",
                     parameters={'name': self.table_name},
-                )
+                ),
             )
             if not result.result_rows:
                 self.logger.warning(f"Table not found: {self.table_name}")
@@ -163,6 +162,6 @@ class ClickHousePipeline(GenericSQLPipeline):
                 table=self.table_name,
                 data=rows,
                 column_names=columns,
-            )
+            ),
         )
         return len(rows)

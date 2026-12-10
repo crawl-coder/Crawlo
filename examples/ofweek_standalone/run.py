@@ -17,6 +17,7 @@ def main() -> None:
     try:
         if len(sys.argv) > 1 and sys.argv[1] == '--schedule':
             from crawlo.commands.scheduler import start_scheduler
+
             project_root = os.path.dirname(os.path.abspath(__file__))
             start_scheduler(project_root)
         else:
@@ -24,6 +25,7 @@ def main() -> None:
     except Exception as e:
         print(f"❌ 运行失败: {e}")
         import traceback
+
         traceback.print_exc()
         sys.exit(1)
 

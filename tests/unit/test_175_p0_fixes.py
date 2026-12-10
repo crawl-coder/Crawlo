@@ -1,6 +1,7 @@
 #!/usr/bin/python
 # -*- coding: UTF-8 -*-
 """1.7.5：1.8 审计发现的 P0 缺陷回归测试"""
+
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -8,13 +9,16 @@ import pytest
 from crawlo import Request
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"body": b"raw-bytes"},
-    {"body": {"k": "v"}},
-    {"body": "text-body"},
-    {"json_body": {"j": 1}},
-    {"form_data": {"f": "1"}},
-])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"body": b"raw-bytes"},
+        {"body": {"k": "v"}},
+        {"body": "text-body"},
+        {"json_body": {"j": 1}},
+        {"form_data": {"f": "1"}},
+    ],
+)
 def test_request_copy_keeps_body(kwargs):
     """Request.copy() 保留请求体：重试 / Cloudflare 绕过 / 代理降级都用它生成副本，
     此前原始 body 一律被丢弃，POST 重试发出空请求"""
@@ -64,7 +68,9 @@ async def test_scheduler_restores_callback_on_both_paths(method):
 
     spider = DetailSpider()
     # 模拟经过 Redis 队列：序列化成 dict 再还原，回调只剩 meta 里的方法名
-    queued = Request.from_dict(Request("http://example.com/d", callback=spider.parse_detail).to_dict())
+    queued = Request.from_dict(
+        Request("http://example.com/d", callback=spider.parse_detail).to_dict()
+    )
     assert queued.callback is None
 
     scheduler = Scheduler.__new__(Scheduler)
@@ -83,9 +89,14 @@ def test_stream_compact_format_keeps_headers_and_cookies():
     """Stream 默认精简格式保留显式请求头与 Cookie，此前分布式请求丢失 Authorization 等"""
     from crawlo.queue.backends.redis_stream import RedisStreamQueue
 
-    queue = RedisStreamQueue(redis_url="redis://unused", project_name="p", spider_name="s")
-    request = Request("http://example.com/api", headers={"Authorization": "Bearer t", "Referer": "http://r/"},
-                      cookies={"sid": "abc"})
+    queue = RedisStreamQueue(
+        redis_url="redis://unused", project_name="p", spider_name="s"
+    )
+    request = Request(
+        "http://example.com/api",
+        headers={"Authorization": "Bearer t", "Referer": "http://r/"},
+        cookies={"sid": "abc"},
+    )
 
     restored = queue._deserialize_request(queue._serialize_request(request))
 
@@ -107,20 +118,28 @@ def test_browser_cleanup_only_kills_own_descendants(tmp_path):
     own = subprocess.Popen(sleeper + ["fake-chromium-own"])
     # 由已退出的 sh 后台启动 → 被系统接管，不是本进程的子孙
     pid_file = tmp_path / "foreign.pid"
-    subprocess.run(["sh", "-c", f'"{sys.executable}" -c "import time; time.sleep(30)" fake-chromium-foreign & echo $! > {pid_file}'],
-                   check=True)
+    subprocess.run(
+        [
+            "sh",
+            "-c",
+            f'"{sys.executable}" -c "import time; time.sleep(30)" fake-chromium-foreign & echo $! > {pid_file}',
+        ],
+        check=True,
+    )
     foreign_pid = int(pid_file.read_text().strip())
     try:
         killed = kill_descendant_browsers(patterns=("fake-chromium",))
         own.wait(timeout=5)
         time.sleep(0.2)
         assert killed == 1
-        assert own.returncode is not None            # 自己启动的被终止
+        assert own.returncode is not None  # 自己启动的被终止
         import os
-        os.kill(foreign_pid, 0)                       # 外部进程仍存活（不存在会抛异常）
+
+        os.kill(foreign_pid, 0)  # 外部进程仍存活（不存在会抛异常）
     finally:
         import os
         import signal
+
         for pid in (own.pid, foreign_pid):
             try:
                 os.kill(pid, signal.SIGKILL)
@@ -128,15 +147,22 @@ def test_browser_cleanup_only_kills_own_descendants(tmp_path):
                 pass
 
 
-@pytest.mark.parametrize("raw,expected", [
-    ("redis://:secret@h:6379/0", "redis://:***@h:6379/0"),
-    ("redis://user:p%40ss@h:6379/0", "redis://user:***@h:6379/0"),
-    ("mongodb://u:pw@a:1,b:2/db?authSource=admin", "mongodb://u:***@a:1,b:2/db?authSource=admin"),
-    ("redis://h:6379/0", "redis://h:6379/0"),
-])
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("redis://:secret@h:6379/0", "redis://:***@h:6379/0"),
+        ("redis://user:p%40ss@h:6379/0", "redis://user:***@h:6379/0"),
+        (
+            "mongodb://u:pw@a:1,b:2/db?authSource=admin",
+            "mongodb://u:***@a:1,b:2/db?authSource=admin",
+        ),
+        ("redis://h:6379/0", "redis://h:6379/0"),
+    ],
+)
 def test_redact_url(raw, expected):
     """日志中的 Redis URL / Mongo URI 不再包含密码"""
     from crawlo.utils.redact import redact_url
+
     assert redact_url(raw) == expected
 
 
@@ -159,8 +185,12 @@ async def test_mcp_cookies_scoped_per_host(tmp_path, monkeypatch):
         return response
 
     monkeypatch.setattr(fetcher, "_fetch_basic", fake_basic)
-    for url in ("https://a.example.com/login", "https://other.test/", "https://sub.a.example.com/",
-                "https://evil-a.example.com.attacker.test/"):
+    for url in (
+        "https://a.example.com/login",
+        "https://other.test/",
+        "https://sub.a.example.com/",
+        "https://evil-a.example.com.attacker.test/",
+    ):
         await fetcher.fetch(url, format="html")
 
     by_url = dict(sent)
@@ -176,12 +206,16 @@ def test_stats_prefixed_keys_legacy_switch():
     from crawlo.stats.backends import StatsBackendFactory
 
     def stats_keys(**overrides):
-        backend = StatsBackendFactory.from_settings({"STATS_BACKEND": "memory", "STATS_PREFIX": "crawlo", **overrides})
+        backend = StatsBackendFactory.from_settings(
+            {"STATS_BACKEND": "memory", "STATS_PREFIX": "crawlo", **overrides}
+        )
         backend.inc_value("item_successful_count")
         return set(backend.get_stats())
 
     assert stats_keys() == {"item_successful_count"}
-    assert stats_keys(LEGACY_STATS_PREFIXED_KEYS=True) == {"crawlo:item_successful_count"}
+    assert stats_keys(LEGACY_STATS_PREFIXED_KEYS=True) == {
+        "crawlo:item_successful_count"
+    }
 
 
 def test_default_accept_encoding_matches_installed_decoders(monkeypatch):
@@ -198,8 +232,11 @@ def test_default_accept_encoding_matches_installed_decoders(monkeypatch):
             if name in ("brotli", "brotlicffi"):
                 return object() if available else None
             return real_find_spec(name, *a, **kw)
+
         monkeypatch.setattr(importlib.util, "find_spec", fake)
-        return importlib.reload(default_settings).DEFAULT_REQUEST_HEADERS["Accept-Encoding"]
+        return importlib.reload(default_settings).DEFAULT_REQUEST_HEADERS[
+            "Accept-Encoding"
+        ]
 
     try:
         assert "br" not in reload_with(False)

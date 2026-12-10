@@ -19,6 +19,7 @@ Optimizations:
 - Same-tag pre-filtering: Improve matching performance
 - Detailed match logging: Facilitate debugging and monitoring
 """
+
 from difflib import SequenceMatcher
 from typing import Dict, List, Optional, Set
 
@@ -37,17 +38,21 @@ class SimilarityMatcher:
 
     # Default weight configuration (can be dynamically adjusted per scenario)
     DEFAULT_WEIGHTS = {
-        'tag': 1.0,           # 标签名
-        'text': 2.0,          # 文本内容（通常最稳定且唯一）
-        'attributes': 1.5,     # 属性集合
-        'important_attrs': 2.0, # 关键属性 (class, id, href, src)
-        'path': 1.0,           # DOM 路径
-        'parent': 1.0,         # 父节点信息
-        'siblings': 0.5,       # 兄弟节点信息（通常变化较多，权重较低）
+        'tag': 1.0,  # 标签名
+        'text': 2.0,  # 文本内容（通常最稳定且唯一）
+        'attributes': 1.5,  # 属性集合
+        'important_attrs': 2.0,  # 关键属性 (class, id, href, src)
+        'path': 1.0,  # DOM 路径
+        'parent': 1.0,  # 父节点信息
+        'siblings': 0.5,  # 兄弟节点信息（通常变化较多，权重较低）
     }
 
-    def __init__(self, threshold: float = 0.0, weights: Optional[Dict[str, float]] = None,
-                 ignore_attributes: Optional[Set[str]] = None):
+    def __init__(
+        self,
+        threshold: float = 0.0,
+        weights: Optional[Dict[str, float]] = None,
+        ignore_attributes: Optional[Set[str]] = None,
+    ):
         """Initialize matcher
 
         Args:
@@ -69,7 +74,9 @@ class SimilarityMatcher:
         self.ignore_attributes = ignore_attributes or set()
         self.logger = get_logger(self.__class__.__name__)
 
-    def calculate_similarity(self, original: ElementFingerprint, candidate: ElementFingerprint) -> float:
+    def calculate_similarity(
+        self, original: ElementFingerprint, candidate: ElementFingerprint
+    ) -> float:
         """Calculate similarity percentage between two fingerprints
 
         Algorithm logic:
@@ -95,18 +102,24 @@ class SimilarityMatcher:
         # 2. Text content similarity (SequenceMatcher fuzzy matching)
         if original.text:
             text_weight = self.weights.get('text', 2.0)
-            total_score += SequenceMatcher(
-                None, original.text, candidate.text or ""
-            ).ratio() * text_weight
+            total_score += (
+                SequenceMatcher(None, original.text, candidate.text or "").ratio()
+                * text_weight
+            )
             total_weight += text_weight
 
         # 3. Attributes dictionary similarity
         attr_weight = self.weights.get('attributes', 1.5)
-        total_score += self._calculate_dict_diff(original.attributes, candidate.attributes) * attr_weight
+        total_score += (
+            self._calculate_dict_diff(original.attributes, candidate.attributes)
+            * attr_weight
+        )
         total_weight += attr_weight
 
         # 4. Important attributes comparison (class, id, href, src)
-        important_attrs = [a for a in ('class', 'id', 'href', 'src') if a not in self.ignore_attributes]
+        important_attrs = [
+            a for a in ('class', 'id', 'href', 'src') if a not in self.ignore_attributes
+        ]
         if important_attrs:
             important_attrs_weight = self.weights.get('important_attrs', 2.0)
             important_checks = 0
@@ -121,12 +134,16 @@ class SimilarityMatcher:
                     important_checks += 1
 
             if important_checks > 0:
-                total_score += (important_score / important_checks) * important_attrs_weight
+                total_score += (
+                    important_score / important_checks
+                ) * important_attrs_weight
                 total_weight += important_attrs_weight
 
         # 5. DOM path similarity
         path_weight = self.weights.get('path', 1.0)
-        total_score += SequenceMatcher(None, original.path, candidate.path).ratio() * path_weight
+        total_score += (
+            SequenceMatcher(None, original.path, candidate.path).ratio() * path_weight
+        )
         total_weight += path_weight
 
         # 6. Parent node information
@@ -134,7 +151,7 @@ class SimilarityMatcher:
             parent_weight = self.weights.get('parent', 1.0)
             p_score = 0
             p_checks = 0
-            
+
             if candidate.parent_name:
                 # Parent tag name
                 p_score += SequenceMatcher(
@@ -156,7 +173,7 @@ class SimilarityMatcher:
                         candidate.parent_text or "",
                     ).ratio()
                     p_checks += 1
-            
+
             if p_checks > 0:
                 total_score += (p_score / p_checks) * parent_weight
                 total_weight += parent_weight
@@ -164,9 +181,12 @@ class SimilarityMatcher:
         # 7. Sibling nodes similarity
         if original.siblings:
             siblings_weight = self.weights.get('siblings', 0.5)
-            total_score += SequenceMatcher(
-                None, original.siblings, candidate.siblings or ()
-            ).ratio() * siblings_weight
+            total_score += (
+                SequenceMatcher(
+                    None, original.siblings, candidate.siblings or ()
+                ).ratio()
+                * siblings_weight
+            )
             total_weight += siblings_weight
 
         # Calculate percentage
@@ -316,7 +336,9 @@ class SimilarityMatcher:
             List[HtmlElement]: Structurally similar elements, excluding the reference
         """
         if not target_fp.path or len(target_fp.path) < 2:
-            self.logger.debug("find_similar_elements: path too short, cannot determine structure")
+            self.logger.debug(
+                "find_similar_elements: path too short, cannot determine structure"
+            )
             return []
 
         # Build scoped xpath using parent tag to limit search scope

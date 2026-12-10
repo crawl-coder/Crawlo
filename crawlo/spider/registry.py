@@ -6,6 +6,7 @@ Spider 注册表模块（P2-6 拆分）
 从 spider.py 拆分：全局爬虫注册表（ctx 单一数据源 + import 期 fallback）、
 名称冲突追踪与注册辅助函数。
 """
+
 from __future__ import annotations
 
 import logging
@@ -20,6 +21,7 @@ from crawlo.spider.exceptions import AmbiguousSpiderError
 # SpiderMeta 不再在 import 阶段 raise，而是后注册覆盖先注册 + warning，
 # 冲突的候选类记入此表，get_spider_by_name 解析时抛 AmbiguousSpiderError。
 _SPIDER_CONFLICTS: Dict[str, List[str]] = {}
+
 
 class _SpiderRegistryProxy:
     """``_DEFAULT_SPIDER_REGISTRY`` 的代理对象。
@@ -168,6 +170,7 @@ class _SpiderRegistryProxy:
 # import 期回退到进程级 _fallback，避免触发 ctx 创建）
 _DEFAULT_SPIDER_REGISTRY: _SpiderRegistryProxy = _SpiderRegistryProxy()
 
+
 def get_global_spider_registry() -> Dict[str, Type[Spider]]:
     """
     获取全局爬虫注册表（返回副本）。
@@ -180,6 +183,7 @@ def get_global_spider_registry() -> Dict[str, Type[Spider]]:
     返回副本以保持向后兼容（调用方修改副本不影响注册表）。
     """
     from crawlo.core.application import get_global_context
+
     ctx = get_global_context()
     # 访问 _DEFAULT_SPIDER_REGISTRY 触发 fallback → ctx 同步（如有）
     _DEFAULT_SPIDER_REGISTRY._target()  # noqa: B018  # 触发同步副作用
@@ -210,7 +214,7 @@ def get_spider_by_name(name: str) -> Optional[Type[Spider]]:
 def get_all_spider_classes() -> List[Type[Spider]]:
     """
     获取所有注册的爬虫类
-    
+
     Returns:
         List[Type[Spider]]: 爬虫类列表
     """
@@ -220,7 +224,7 @@ def get_all_spider_classes() -> List[Type[Spider]]:
 def get_spider_names() -> List[str]:
     """
     获取所有爬虫名称
-    
+
     Returns:
         List[str]: 爬虫名称列表
     """
@@ -230,10 +234,10 @@ def get_spider_names() -> List[str]:
 def is_spider_registered(name: str) -> bool:
     """
     检查爬虫是否已注册
-    
+
     Args:
         name: 爬虫名称
-        
+
     Returns:
         bool: 是否已注册
     """
@@ -284,4 +288,3 @@ def reset_spider_registry():
     """
     _DEFAULT_SPIDER_REGISTRY.clear()
     _SPIDER_CONFLICTS.clear()
-

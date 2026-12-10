@@ -12,7 +12,10 @@ def __getattr__(name):
     _lazy_map = {
         'BloomDedupPipeline': ('crawlo.pipelines.dedup.bloom', 'BloomDedupPipeline'),
         'MySQLDedupPipeline': ('crawlo.pipelines.dedup.mysql', 'MySQLDedupPipeline'),
-        'DatabaseDedupPipeline': ('crawlo.pipelines.dedup.mysql', 'DatabaseDedupPipeline'),
+        'DatabaseDedupPipeline': (
+            'crawlo.pipelines.dedup.mysql',
+            'DatabaseDedupPipeline',
+        ),
     }
     if name in _lazy_map:
         module_path, attr = _lazy_map[name]

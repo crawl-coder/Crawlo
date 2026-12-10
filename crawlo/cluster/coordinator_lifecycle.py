@@ -1,6 +1,7 @@
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
 """ClusterMixin 生命周期子 Mixin（P2-6 从 coordinator.py 拆分）"""
+
 from __future__ import annotations
 
 import asyncio
@@ -13,10 +14,20 @@ if TYPE_CHECKING:
 
 
 try:
-    from crawlo.cluster import WorkerRegistry, HeartbeatDaemon, DistributedLock, FailoverManager
-    from crawlo.cluster import ProgressAggregator, DistributedRateLimiter, ClusterMonitor
+    from crawlo.cluster import (
+        WorkerRegistry,
+        HeartbeatDaemon,
+        DistributedLock,
+        FailoverManager,
+    )
+    from crawlo.cluster import (
+        ProgressAggregator,
+        DistributedRateLimiter,
+        ClusterMonitor,
+    )
     from crawlo.cluster import DynamicConfig, ClusterMessenger
     from crawlo.queue.task_tracker import TaskTracker
+
     CLUSTER_AVAILABLE = True
 except ImportError:
     CLUSTER_AVAILABLE = False
@@ -63,7 +74,9 @@ class ClusterLifecycleMixin:
         if queue_type not in ('redis_stream', 'redis'):
             return
         if not CLUSTER_AVAILABLE:
-            self.logger.warning("Cluster module not available, distributed features disabled")
+            self.logger.warning(
+                "Cluster module not available, distributed features disabled"
+            )
             return
 
         try:
@@ -123,14 +136,16 @@ class ClusterLifecycleMixin:
             # connect() 已在上面调用过（scheduler 复用 or 新建），无需重复
 
             from crawlo.utils.redis.keys import RedisKeyManager
+
             project = safe_get_config(self.settings, 'PROJECT_NAME', 'crawlo')
             spider_name = safe_get_config(self.settings, 'SPIDER_NAME', 'default')
             key_manager = RedisKeyManager(project, spider_name)
 
             self._cluster_state.redis = redis_client
-            leader_lock_ttl = safe_get_config(
-                self.settings, 'CLUSTER_HEARTBEAT_INTERVAL', 15, int
-            ) * 2
+            leader_lock_ttl = (
+                safe_get_config(self.settings, 'CLUSTER_HEARTBEAT_INTERVAL', 15, int)
+                * 2
+            )
             self._cluster_state.leader_lock = DistributedLock(
                 redis_client,
                 f"{project}:{spider_name}:lock:leader",
@@ -139,21 +154,32 @@ class ClusterLifecycleMixin:
                 retry_delay=0.5,
             )
 
-            worker_timeout = safe_get_config(self.settings, 'CLUSTER_WORKER_TIMEOUT', 90)
-            heartbeat_interval = safe_get_config(self.settings, 'CLUSTER_HEARTBEAT_INTERVAL', 15)
-            failover_interval = safe_get_config(self.settings, 'CLUSTER_FAILOVER_CHECK_INTERVAL', 30)
+            worker_timeout = safe_get_config(
+                self.settings, 'CLUSTER_WORKER_TIMEOUT', 90
+            )
+            heartbeat_interval = safe_get_config(
+                self.settings, 'CLUSTER_HEARTBEAT_INTERVAL', 15
+            )
+            failover_interval = safe_get_config(
+                self.settings, 'CLUSTER_FAILOVER_CHECK_INTERVAL', 30
+            )
 
             # 1. WorkerRegistry
             self._cluster_state.registry = WorkerRegistry(
-                redis_client, key_manager,
+                redis_client,
+                key_manager,
                 worker_timeout=worker_timeout,
             )
             worker_info = {
                 'host': safe_get_config(self.settings, 'HOST', 'localhost'),
                 'pid': __import__('os').getpid(),
-                'concurrency': self.task_manager._concurrency_limit if self.task_manager else 0,
+                'concurrency': self.task_manager._concurrency_limit
+                if self.task_manager
+                else 0,
             }
-            self._cluster_state.worker_id = await self._cluster_state.registry.register(worker_info)
+            self._cluster_state.worker_id = await self._cluster_state.registry.register(
+                worker_info
+            )
 
             self._apply_worker_id_to_log_file()
 
@@ -163,13 +189,23 @@ class ClusterLifecycleMixin:
                 self._cluster_state.worker_id,
                 interval=heartbeat_interval,
             )
-            self._cluster_state.task_tracker = TaskTracker(self._cluster_state.worker_id)
-            self._cluster_state.heartbeat.set_stats_provider(self._cluster_state.task_tracker)
+            self._cluster_state.task_tracker = TaskTracker(
+                self._cluster_state.worker_id
+            )
+            self._cluster_state.heartbeat.set_stats_provider(
+                self._cluster_state.task_tracker
+            )
 
             # 3. DistributedLock (failover)
-            lock_timeout = safe_get_config(self.settings, 'CLUSTER_FAILOVER_LOCK_TIMEOUT', 30)
-            lock_retry = safe_get_config(self.settings, 'DISTRIBUTED_LOCK_RETRY_COUNT', 3)
-            lock_retry_delay = safe_get_config(self.settings, 'DISTRIBUTED_LOCK_RETRY_DELAY', 0.5)
+            lock_timeout = safe_get_config(
+                self.settings, 'CLUSTER_FAILOVER_LOCK_TIMEOUT', 30
+            )
+            lock_retry = safe_get_config(
+                self.settings, 'DISTRIBUTED_LOCK_RETRY_COUNT', 3
+            )
+            lock_retry_delay = safe_get_config(
+                self.settings, 'DISTRIBUTED_LOCK_RETRY_DELAY', 0.5
+            )
             self._cluster_state.lock = DistributedLock(
                 redis_client,
                 f"{project}:{spider_name}:lock:failover",
@@ -189,18 +225,28 @@ class ClusterLifecycleMixin:
             )
 
             # 5. ProgressAggregator
-            report_interval = safe_get_config(self.settings, 'PROGRESS_REPORT_INTERVAL', 10)
+            report_interval = safe_get_config(
+                self.settings, 'PROGRESS_REPORT_INTERVAL', 10
+            )
             self._cluster_state.progress = ProgressAggregator(
-                redis_client, key_manager,
+                redis_client,
+                key_manager,
                 report_interval=report_interval,
             )
 
             # 6. DistributedRateLimiter
-            rate_limit_enabled = safe_get_config(self.settings, 'DISTRIBUTED_RATE_LIMIT_ENABLED', False)
-            rate_limit_rate = safe_get_config(self.settings, 'DISTRIBUTED_RATE_LIMIT_DEFAULT_RATE', 0)
-            rate_limit_capacity = safe_get_config(self.settings, 'DISTRIBUTED_RATE_LIMIT_CAPACITY', 10)
+            rate_limit_enabled = safe_get_config(
+                self.settings, 'DISTRIBUTED_RATE_LIMIT_ENABLED', False
+            )
+            rate_limit_rate = safe_get_config(
+                self.settings, 'DISTRIBUTED_RATE_LIMIT_DEFAULT_RATE', 0
+            )
+            rate_limit_capacity = safe_get_config(
+                self.settings, 'DISTRIBUTED_RATE_LIMIT_CAPACITY', 10
+            )
             self._cluster_state.rate_limiter = DistributedRateLimiter(
-                redis_client, f"crawlo:{project}:{spider_name}",
+                redis_client,
+                f"crawlo:{project}:{spider_name}",
                 enabled=rate_limit_enabled,
                 default_rate=rate_limit_rate,
                 default_capacity=rate_limit_capacity,
@@ -220,7 +266,9 @@ class ClusterLifecycleMixin:
             )
 
             # 9. DynamicConfig
-            dynamic_config_enabled = safe_get_config(self.settings, 'DYNAMIC_CONFIG_ENABLED', False)
+            dynamic_config_enabled = safe_get_config(
+                self.settings, 'DYNAMIC_CONFIG_ENABLED', False
+            )
             self._cluster_state.dynamic_config = DynamicConfig(
                 redis_client,
                 messenger=self._cluster_state.messenger,
@@ -239,6 +287,7 @@ class ClusterLifecycleMixin:
         except Exception as e:
             self.logger.error(f"Cluster initialization failed: {e}")
             import traceback
+
             self.logger.debug(traceback.format_exc())
             # 清理已初始化的部分资源
             if self._cluster_state.redis:
@@ -259,6 +308,7 @@ class ClusterLifecycleMixin:
             if not safe_get_config(self.settings, 'LOG_FILE_WORKER_ID', True):
                 return
             from crawlo.logging.manager import LogManager
+
             log_config = LogManager().config
             if not (log_config and log_config.file_path and log_config.file_enabled):
                 return
@@ -269,9 +319,7 @@ class ClusterLifecycleMixin:
             if new_path != log_config.file_path:
                 LogManager().set_file_path(new_path)
         except Exception as exc:
-            self.logger.debug(
-                "LOG_FILE_WORKER_ID 动态更新跳过（不影响运行）: %s", exc
-            )
+            self.logger.debug("LOG_FILE_WORKER_ID 动态更新跳过（不影响运行）: %s", exc)
 
     # ========================================================================
     # 后台任务
@@ -283,18 +331,31 @@ class ClusterLifecycleMixin:
             return
 
         if self._cluster_state.heartbeat:
-            self._cluster_state.heartbeat_task = await self._cluster_state.heartbeat.start()
+            self._cluster_state.heartbeat_task = (
+                await self._cluster_state.heartbeat.start()
+            )
 
         if self._cluster_state.messenger:
             await self._cluster_state.messenger.start()
-            await self._cluster_state.messenger.subscribe("control", self._on_control_message)
-            await self._cluster_state.messenger.subscribe("config", self._on_config_message)
+            await self._cluster_state.messenger.subscribe(
+                "control", self._on_control_message
+            )
+            await self._cluster_state.messenger.subscribe(
+                "config", self._on_config_message
+            )
 
         if self._cluster_state.failover:
-            self._cluster_state.failover_task = asyncio.create_task(self._failover_loop())
+            self._cluster_state.failover_task = asyncio.create_task(
+                self._failover_loop()
+            )
 
-        if self._cluster_state.coordinated_shutdown_enabled and self._cluster_state.dynamic_config:
-            self._cluster_state.leader_shutdown_task = asyncio.create_task(self._leader_shutdown_loop())
+        if (
+            self._cluster_state.coordinated_shutdown_enabled
+            and self._cluster_state.dynamic_config
+        ):
+            self._cluster_state.leader_shutdown_task = asyncio.create_task(
+                self._leader_shutdown_loop()
+            )
 
         self.logger.debug("Cluster background tasks started")
 
@@ -322,7 +383,9 @@ class ClusterLifecycleMixin:
                     self._cluster_state.worker_id,
                     self._cluster_state.registry.STATUS_STOPPING,
                 )
-                self.logger.debug(f"Worker {self._cluster_state.worker_id} marked as stopping")
+                self.logger.debug(
+                    f"Worker {self._cluster_state.worker_id} marked as stopping"
+                )
 
             if self._cluster_state.messenger:
                 await self._cluster_state.messenger.stop()
@@ -330,15 +393,24 @@ class ClusterLifecycleMixin:
             if self._cluster_state.heartbeat:
                 await self._cluster_state.heartbeat.stop()
             cancelled_tasks = []
-            if self._cluster_state.heartbeat_task and not self._cluster_state.heartbeat_task.done():
+            if (
+                self._cluster_state.heartbeat_task
+                and not self._cluster_state.heartbeat_task.done()
+            ):
                 self._cluster_state.heartbeat_task.cancel()
                 cancelled_tasks.append(self._cluster_state.heartbeat_task)
 
-            if self._cluster_state.failover_task and not self._cluster_state.failover_task.done():
+            if (
+                self._cluster_state.failover_task
+                and not self._cluster_state.failover_task.done()
+            ):
                 self._cluster_state.failover_task.cancel()
                 cancelled_tasks.append(self._cluster_state.failover_task)
 
-            if self._cluster_state.leader_shutdown_task and not self._cluster_state.leader_shutdown_task.done():
+            if (
+                self._cluster_state.leader_shutdown_task
+                and not self._cluster_state.leader_shutdown_task.done()
+            ):
                 self._cluster_state.leader_shutdown_task.cancel()
                 cancelled_tasks.append(self._cluster_state.leader_shutdown_task)
 
@@ -350,9 +422,13 @@ class ClusterLifecycleMixin:
             await self._drain_inflight_tasks()
 
             if self._cluster_state.registry:
-                await self._cluster_state.registry.deregister(self._cluster_state.worker_id)
+                await self._cluster_state.registry.deregister(
+                    self._cluster_state.worker_id
+                )
 
-            self.logger.info(f"Cluster shutdown complete: {self._cluster_state.worker_id}")
+            self.logger.info(
+                f"Cluster shutdown complete: {self._cluster_state.worker_id}"
+            )
 
         except Exception as e:
             self.logger.debug(f"Cluster shutdown error: {e}")
@@ -391,8 +467,6 @@ class ClusterLifecycleMixin:
                     task.cancel()
                 await asyncio.gather(*pending, return_exceptions=True)
             else:
-                self.logger.info(
-                    f"All {len(done)} inflight tasks drained successfully"
-                )
+                self.logger.info(f"All {len(done)} inflight tasks drained successfully")
         except Exception as e:
             self.logger.warning(f"Drain error: {e}")

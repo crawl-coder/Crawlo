@@ -21,6 +21,7 @@
 重放语义：把死信 XADD 回主 Stream（retry_count 归零、剥离死信元数据字段）、
 再从死信 Stream 移除——与 Worker 端死信升级互为逆操作，不重复入队。
 """
+
 import asyncio
 import sys
 
@@ -47,15 +48,22 @@ def main(args):
     if action == "list":
         asyncio.run(_list_dead_letters(project, spider, args, redis_url))
     elif action == "retry":
-        asyncio.run(_retry_dead_letters(project, spider, _arg_int(args, "--count", 100), redis_url))
+        asyncio.run(
+            _retry_dead_letters(
+                project, spider, _arg_int(args, "--count", 100), redis_url
+            )
+        )
     elif action == "replay":
-        asyncio.run(_replay_dead_letters(
-            project, spider,
-            max_per_round=_arg_int(args, "--max-per-round", 100),
-            interval=_arg_float(args, "--interval", 0),
-            rounds=_arg_int(args, "--rounds", 0),
-            redis_url=redis_url,
-        ))
+        asyncio.run(
+            _replay_dead_letters(
+                project,
+                spider,
+                max_per_round=_arg_int(args, "--max-per-round", 100),
+                interval=_arg_float(args, "--interval", 0),
+                rounds=_arg_int(args, "--rounds", 0),
+                redis_url=redis_url,
+            )
+        )
     elif action == "stats":
         asyncio.run(_show_stats(project, spider, redis_url))
     else:
@@ -94,7 +102,9 @@ def _print_usage():
     print("      [--max-per-round N] [--interval S] [--rounds N]")
     print("                                                定时重放（默认单轮）")
     print("  crawlo dead-letter stats <project> <spider>   查看统计")
-    print("  [--redis-url URL]  目标 Redis（优先级：--redis-url > CRAWLO_REDIS_URL > REDIS_URL > 默认值）")
+    print(
+        "  [--redis-url URL]  目标 Redis（优先级：--redis-url > CRAWLO_REDIS_URL > REDIS_URL > 默认值）"
+    )
 
 
 def _dead_keys(project, spider):
@@ -111,9 +121,10 @@ async def _replay_round(r, project, spider, limit):
     moved = 0
     for msg_id, fields in msgs:
         new_fields = {
-            k: v for k, v in fields.items()
-            if k not in (b"retry_count", b"dead_at", b"dead_reason",
-                         b"original_message_id")
+            k: v
+            for k, v in fields.items()
+            if k
+            not in (b"retry_count", b"dead_at", b"dead_reason", b"original_message_id")
         }
         new_fields[b"retry_count"] = b"0"
         await r.xadd(stream_key, new_fields, maxlen=100000, approximate=True)
@@ -122,7 +133,9 @@ async def _replay_round(r, project, spider, limit):
     return moved
 
 
-async def _replay_dead_letters(project, spider, max_per_round=100, interval=0, rounds=0, redis_url=None):
+async def _replay_dead_letters(
+    project, spider, max_per_round=100, interval=0, rounds=0, redis_url=None
+):
     """定时重放死信。
 
     - interval<=0：单轮模式（等价旧 retry 行为，参数名更直观）；
@@ -131,6 +144,7 @@ async def _replay_dead_letters(project, spider, max_per_round=100, interval=0, r
     """
     try:
         import redis.asyncio as aioredis
+
         r = aioredis.from_url(redis_url or resolve_redis_url())
 
         total = 0
@@ -148,12 +162,16 @@ async def _replay_dead_letters(project, spider, max_per_round=100, interval=0, r
                     print(f"完成：死信已清空，累计重放 {total} 条")
                     return
                 if interval <= 0:
-                    print(f"单轮模式结束：剩余 {remaining} 条"
-                          f"（使用 --interval <秒> 开启循环重放）")
+                    print(
+                        f"单轮模式结束：剩余 {remaining} 条"
+                        f"（使用 --interval <秒> 开启循环重放）"
+                    )
                     return
                 if rounds and round_no >= rounds:
-                    print(f"达到 --rounds {rounds} 轮上限：累计重放 {total} 条，"
-                          f"剩余 {remaining} 条")
+                    print(
+                        f"达到 --rounds {rounds} 轮上限：累计重放 {total} 条，"
+                        f"剩余 {remaining} 条"
+                    )
                     return
                 await asyncio.sleep(interval)
         except (KeyboardInterrupt, asyncio.CancelledError):
@@ -174,6 +192,7 @@ async def _list_dead_letters(project, spider, args, redis_url=None):
 
     try:
         import redis.asyncio as aioredis
+
         r = aioredis.from_url(redis_url or resolve_redis_url())
 
         key = f"crawlo:{project}:{spider}:stream:failed"
@@ -194,7 +213,9 @@ async def _list_dead_letters(project, spider, args, redis_url=None):
                 k_str = k.decode() if isinstance(k, bytes) else k
                 v_str = v.decode() if isinstance(v, bytes) else v
                 if k_str == "data":
-                    v_str = v_str[:200] + (f" ... ({len(v_str)} chars)" if len(v_str) > 200 else "")
+                    v_str = v_str[:200] + (
+                        f" ... ({len(v_str)} chars)" if len(v_str) > 200 else ""
+                    )
                 if k_str in ("dead_reason", "retry_count", "dead_at"):
                     print(f"  {k_str}: {v_str}")
 
@@ -208,6 +229,7 @@ async def _retry_dead_letters(project, spider, count, redis_url=None):
     """重新入队死信"""
     try:
         import redis.asyncio as aioredis
+
         r = aioredis.from_url(redis_url or resolve_redis_url())
 
         dead_key = f"crawlo:{project}:{spider}:stream:failed"
@@ -221,9 +243,17 @@ async def _retry_dead_letters(project, spider, count, redis_url=None):
 
         retried = 0
         for msg_id, fields in msgs:
-            new_fields = {k: v for k, v in fields.items()
-                          if k not in (b"retry_count", b"dead_at", b"dead_reason",
-                                       b"original_message_id")}
+            new_fields = {
+                k: v
+                for k, v in fields.items()
+                if k
+                not in (
+                    b"retry_count",
+                    b"dead_at",
+                    b"dead_reason",
+                    b"original_message_id",
+                )
+            }
             new_fields[b"retry_count"] = b"0"
             await r.xadd(stream_key, new_fields, maxlen=100000, approximate=True)
             await r.xdel(dead_key, msg_id)
@@ -244,6 +274,7 @@ async def _show_stats(project, spider, redis_url=None):
     """显示死信统计"""
     try:
         import redis.asyncio as aioredis
+
         r = aioredis.from_url(redis_url or resolve_redis_url())
 
         dead_key = f"crawlo:{project}:{spider}:stream:failed"
@@ -251,7 +282,9 @@ async def _show_stats(project, spider, redis_url=None):
 
         dead_count = await r.xlen(dead_key)
         task_count = await r.xlen(stream_key)
-        pending = await r.xpending(stream_key, f"crawlo:{project}:{spider}:group:workers")
+        pending = await r.xpending(
+            stream_key, f"crawlo:{project}:{spider}:group:workers"
+        )
 
         print(f"项目: {project}/{spider}")
         print(f"待处理: {task_count}")

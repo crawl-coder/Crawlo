@@ -51,6 +51,7 @@ GenericSQLPipeline — 通用 SQL Pipeline 基类
                     if not await cur.fetchone():
                         self.logger.warning(f"Table not found: {self.table_name}")
 """
+
 import asyncio
 import re
 import time
@@ -109,17 +110,26 @@ class GenericSQLPipeline(ResourceManagedPipeline):
         prefix = self._PREFIX
         spider_table = None
         if hasattr(self.crawler, 'spider') and self.crawler.spider:
-            spider_table = getattr(self.crawler.spider, 'custom_settings', {}).get(f'{prefix}_TABLE')
+            spider_table = getattr(self.crawler.spider, 'custom_settings', {}).get(
+                f'{prefix}_TABLE'
+            )
             if not spider_table:
-                spider_table = getattr(self.crawler.spider, f'{prefix.lower()}_table', None)
+                spider_table = getattr(
+                    self.crawler.spider, f'{prefix.lower()}_table', None
+                )
 
-        self.table_name = spider_table or self.settings.get(f'{prefix}_TABLE') or \
-                          f"{getattr(self.crawler.spider, 'name', 'default')}_items"
+        self.table_name = (
+            spider_table
+            or self.settings.get(f'{prefix}_TABLE')
+            or f"{getattr(self.crawler.spider, 'name', 'default')}_items"
+        )
         self.table_name = self._sanitize_table_name(self.table_name)
 
         # 批量插入配置
         self.batch_size = max(1, self.settings.get_int(f'{prefix}_BATCH_SIZE', 100))
-        self.max_buffer_size = max(self.batch_size, self.settings.get_int(f'{prefix}_MAX_BUFFER_SIZE', 1000))
+        self.max_buffer_size = max(
+            self.batch_size, self.settings.get_int(f'{prefix}_MAX_BUFFER_SIZE', 1000)
+        )
         self.use_batch = self.settings.get_bool(f'{prefix}_USE_BATCH', False)
 
         # 重试配置
@@ -129,11 +139,15 @@ class GenericSQLPipeline(ResourceManagedPipeline):
         # SQL 生成行为配置
         self.auto_update = self.settings.get_bool(f'{prefix}_AUTO_UPDATE', False)
         self.insert_ignore = self.settings.get_bool(f'{prefix}_INSERT_IGNORE', False)
-        self.update_columns = self._parse_columns(self.settings.get(f'{prefix}_UPDATE_COLUMNS', ()))
+        self.update_columns = self._parse_columns(
+            self.settings.get(f'{prefix}_UPDATE_COLUMNS', ())
+        )
 
         # 事务和降级配置
         self.use_transaction = self.settings.get_bool(f'{prefix}_USE_TRANSACTION', True)
-        self.fallback_threshold = self.settings.get_int(f'{prefix}_FALLBACK_THRESHOLD', 10)
+        self.fallback_threshold = self.settings.get_int(
+            f'{prefix}_FALLBACK_THRESHOLD', 10
+        )
 
     @staticmethod
     def _sanitize_table_name(name: str) -> str:
@@ -170,7 +184,9 @@ class GenericSQLPipeline(ResourceManagedPipeline):
                 f"spider={spider.name}"
             )
         except Exception as e:
-            self.logger.error(f"{self.__class__.__name__} initialization failed on spider open: {e}")
+            self.logger.error(
+                f"{self.__class__.__name__} initialization failed on spider open: {e}"
+            )
             raise
 
     async def process_item(self, item: Item, spider, **kwargs) -> Item:
@@ -204,7 +220,7 @@ class GenericSQLPipeline(ResourceManagedPipeline):
             resource=self.pool,
             cleanup_func=self._close_pool_wrapper,
             resource_type=ResourceType.PIPELINE,
-            name=f"{self._PREFIX.lower()}_pool"
+            name=f"{self._PREFIX.lower()}_pool",
         )
 
     @abstractmethod
@@ -293,7 +309,9 @@ class GenericSQLPipeline(ResourceManagedPipeline):
                     await asyncio.sleep(self.retry_delay * (attempt + 1))
                     continue
                 self.crawler.stats.inc_value(f'{self._PREFIX.lower()}/failed')
-                raise ItemDiscard(f"Insert failed: {ErrorClassifier.get_error_description(e)}")
+                raise ItemDiscard(
+                    f"Insert failed: {ErrorClassifier.get_error_description(e)}"
+                )
         return item
 
     @abstractmethod
@@ -352,7 +370,9 @@ class GenericSQLPipeline(ResourceManagedPipeline):
                 self.logger.debug("Suppressed exception: %s", e)
 
             self.crawler.stats.inc_value(f'{self._PREFIX.lower()}/batch_success')
-            self.crawler.stats.inc_value(f'{self._PREFIX.lower()}/batch_items', batch_size)
+            self.crawler.stats.inc_value(
+                f'{self._PREFIX.lower()}/batch_items', batch_size
+            )
             self.crawler.stats.inc_value(f'{self._PREFIX.lower()}/rows', rowcount or 0)
             self.crawler.stats.inc_value(f'{self._PREFIX.lower()}/batch_time', elapsed)
             self._fallback_failures = 0
@@ -374,7 +394,9 @@ class GenericSQLPipeline(ResourceManagedPipeline):
                 f"{ErrorClassifier.get_error_description(e)}"
             )
             if self._fallback_failures >= self.fallback_threshold:
-                self.logger.error(f"[{spider_name}] Fallback threshold exceeded, aborting batch")
+                self.logger.error(
+                    f"[{spider_name}] Fallback threshold exceeded, aborting batch"
+                )
                 raise ItemDiscard(f"Too many fallback failures: {e}")
             await self._fallback_insert(batch, spider_name)
 
@@ -394,7 +416,9 @@ class GenericSQLPipeline(ResourceManagedPipeline):
 
     async def _fallback_insert(self, datas: List[Dict], spider_name: str = 'unknown'):
         """降级单条插入"""
-        self.logger.info(f"[{spider_name}] Fallback to single insert for {len(datas)} items")
+        self.logger.info(
+            f"[{spider_name}] Fallback to single insert for {len(datas)} items"
+        )
         success = 0
         failed = 0
         for data in datas:

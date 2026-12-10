@@ -3,6 +3,7 @@
 
 UTILA-B3 / UTILA-B4 / UTILA-B8 / UTILA-B11 / UTILB-A0 / UTILB-A1 / CLI-B3 / CLI-B8
 """
+
 import asyncio
 from datetime import datetime, timedelta
 
@@ -13,13 +14,15 @@ import pytest
 # UTILA-B3: Redis URL 中的用户名/密码需要百分号编码，from_url 需要解码
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.parametrize('password', ['p@ss/w:rd', 'a#b?c', 'x%y', 'simple'])
 def test_utila_b3_redis_url_password_roundtrip(password):
     from redis.asyncio import ConnectionPool
     from crawlo.utils.redis.config import RedisConfig, generate_redis_url
 
-    url = generate_redis_url(host='redis.example', port=6380, password=password,
-                             username='us@er', db=2)
+    url = generate_redis_url(
+        host='redis.example', port=6380, password=password, username='us@er', db=2
+    )
     cfg = RedisConfig.from_url(url)
     assert cfg.password == password
     assert cfg.username == 'us@er'
@@ -28,8 +31,9 @@ def test_utila_b3_redis_url_password_roundtrip(password):
     assert cfg.db == 2
 
     # redis-py 自己解析出来的也必须一致（框架通过 to_url() 建连）
-    kwargs = ConnectionPool.from_url(RedisConfig(host='redis.example', port=6380,
-                                                 password=password, db=2).to_url()).connection_kwargs
+    kwargs = ConnectionPool.from_url(
+        RedisConfig(host='redis.example', port=6380, password=password, db=2).to_url()
+    ).connection_kwargs
     assert kwargs['password'] == password
     assert kwargs['host'] == 'redis.example'
     assert kwargs['port'] == 6380
@@ -38,6 +42,7 @@ def test_utila_b3_redis_url_password_roundtrip(password):
 # ---------------------------------------------------------------------------
 # UTILA-B4: Redis 集群 URL 解析（认证、/db、redis-cluster://）与认证透传
 # ---------------------------------------------------------------------------
+
 
 class _FakeClusterNode:
     def __init__(self, host, port):
@@ -54,6 +59,7 @@ class _FakeRedisCluster:
 @pytest.fixture
 def fake_cluster(monkeypatch):
     import crawlo.utils.redis.pool as pool_mod
+
     monkeypatch.setattr(pool_mod, 'RedisCluster', _FakeRedisCluster)
     monkeypatch.setattr(pool_mod, 'ClusterNode', _FakeClusterNode)
     monkeypatch.setattr(pool_mod, 'REDIS_CLUSTER_AVAILABLE', True)
@@ -61,16 +67,30 @@ def fake_cluster(monkeypatch):
     return pool_mod
 
 
-@pytest.mark.parametrize('url, expected_nodes, expected_auth', [
-    ('redis://:s3cret@h1:7000,h2:7001,h3:7002/0',
-     [('h1', 7000), ('h2', 7001), ('h3', 7002)], {'password': 's3cret'}),
-    ('redis-cluster://user:p%40ss@h1:7000,h2:7001',
-     [('h1', 7000), ('h2', 7001)], {'username': 'user', 'password': 'p@ss'}),
-    ('rediss-cluster://:pw@h1:7000,h2:7001/0?foo=bar',
-     [('h1', 7000), ('h2', 7001)], {'password': 'pw', 'ssl': True}),
-    ('redis://h1:7000,h2:7001', [('h1', 7000), ('h2', 7001)], {}),
-])
-def test_utila_b4_cluster_url_parsing_and_auth(fake_cluster, url, expected_nodes, expected_auth):
+@pytest.mark.parametrize(
+    'url, expected_nodes, expected_auth',
+    [
+        (
+            'redis://:s3cret@h1:7000,h2:7001,h3:7002/0',
+            [('h1', 7000), ('h2', 7001), ('h3', 7002)],
+            {'password': 's3cret'},
+        ),
+        (
+            'redis-cluster://user:p%40ss@h1:7000,h2:7001',
+            [('h1', 7000), ('h2', 7001)],
+            {'username': 'user', 'password': 'p@ss'},
+        ),
+        (
+            'rediss-cluster://:pw@h1:7000,h2:7001/0?foo=bar',
+            [('h1', 7000), ('h2', 7001)],
+            {'password': 'pw', 'ssl': True},
+        ),
+        ('redis://h1:7000,h2:7001', [('h1', 7000), ('h2', 7001)], {}),
+    ],
+)
+def test_utila_b4_cluster_url_parsing_and_auth(
+    fake_cluster, url, expected_nodes, expected_auth
+):
     pool = fake_cluster.RedisConnectionPool(url, is_cluster=True)
     nodes = [(n['host'], n['port']) for n in pool._parse_cluster_nodes()]
     assert nodes == expected_nodes
@@ -92,22 +112,26 @@ def test_utila_b4_single_node_cluster_url_with_db(fake_cluster):
 
 def test_utila_b4_cluster_nodes_list_takes_auth_from_url(fake_cluster):
     pool = fake_cluster.RedisConnectionPool(
-        'redis://:pw@h1:7000', is_cluster=True, cluster_nodes=['h1:7000', 'h2:7001'])
-    assert [(n.host, n.port) for n in _FakeRedisCluster.last_kwargs['startup_nodes']] == \
-        [('h1', 7000), ('h2', 7001)]
+        'redis://:pw@h1:7000', is_cluster=True, cluster_nodes=['h1:7000', 'h2:7001']
+    )
+    assert [
+        (n.host, n.port) for n in _FakeRedisCluster.last_kwargs['startup_nodes']
+    ] == [('h1', 7000), ('h2', 7001)]
     assert _FakeRedisCluster.last_kwargs['password'] == 'pw'
     assert pool._parse_cluster_nodes()[1] == {'host': 'h2', 'port': 7001}
 
 
 def test_utila_b4_explicit_kwargs_win_over_url(fake_cluster):
-    fake_cluster.RedisConnectionPool('redis://:urlpw@h1:7000,h2:7001', is_cluster=True,
-                                     password='kwpw')
+    fake_cluster.RedisConnectionPool(
+        'redis://:urlpw@h1:7000,h2:7001', is_cluster=True, password='kwpw'
+    )
     assert _FakeRedisCluster.last_kwargs['password'] == 'kwpw'
 
 
 # ---------------------------------------------------------------------------
 # UTILA-B8: 共享 MySQL 池 key 必须区分账号
 # ---------------------------------------------------------------------------
+
 
 def test_utila_b8_mysql_shared_pool_key_includes_credentials(monkeypatch):
     from crawlo.utils.db.mysql_connection_pool import MySQLConnectionPoolManager as M
@@ -153,11 +177,13 @@ def test_utila_b8_mysql_shared_pool_key_includes_credentials(monkeypatch):
 # UTILA-B11: 无更新列时 UPSERT 不得生成非法 SQL；MySQL 不能用 EXCLUDED
 # ---------------------------------------------------------------------------
 
+
 def test_utila_b11_pg_upsert_without_update_cols_is_valid():
     from crawlo.utils.db.dialect import PostgreSQLDialect
 
     sql, params = PostgreSQLDialect.build_upsert(
-        't', {'id': 1, 'name': 'x'}, conflict_cols=('id',), update_cols=())
+        't', {'id': 1, 'name': 'x'}, conflict_cols=('id',), update_cols=()
+    )
     assert 'DO UPDATE SET' not in sql
     assert 'ON CONFLICT' in sql and sql.endswith('DO NOTHING')
     assert params == (1, 'x')
@@ -167,15 +193,20 @@ def test_utila_b11_pg_upsert_with_update_cols_unchanged():
     from crawlo.utils.db.dialect import PostgreSQLDialect
 
     sql, _ = PostgreSQLDialect.build_upsert(
-        't', {'id': 1, 'name': 'x'}, conflict_cols=('id',), update_cols=('name',))
-    assert sql == ('INSERT INTO "t" ("id", "name") VALUES ($1, $2) '
-                   'ON CONFLICT ("id") DO UPDATE SET "name" = EXCLUDED."name"')
+        't', {'id': 1, 'name': 'x'}, conflict_cols=('id',), update_cols=('name',)
+    )
+    assert sql == (
+        'INSERT INTO "t" ("id", "name") VALUES ($1, $2) '
+        'ON CONFLICT ("id") DO UPDATE SET "name" = EXCLUDED."name"'
+    )
 
 
 def test_utila_b11_mysql_upsert_uses_values_not_excluded():
     from crawlo.utils.db.dialect import MySQLDialect
 
-    sql, _ = MySQLDialect.build_upsert('t', {'id': 1, 'name': 'x'}, update_cols=('name',))
+    sql, _ = MySQLDialect.build_upsert(
+        't', {'id': 1, 'name': 'x'}, update_cols=('name',)
+    )
     assert 'EXCLUDED' not in sql
     assert sql.endswith('ON DUPLICATE KEY UPDATE `name` = VALUES(`name`)')
 
@@ -188,8 +219,11 @@ def test_utila_b11_mysql_upsert_uses_values_not_excluded():
 # UTILB-A0: crawlo.utils 懒导出的 batch 符号不能是 None
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize('name', ['BatchProcessor', 'RedisBatchProcessor',
-                                  'batch_process', 'process_in_batches'])
+
+@pytest.mark.parametrize(
+    'name',
+    ['BatchProcessor', 'RedisBatchProcessor', 'batch_process', 'process_in_batches'],
+)
 def test_utilb_a0_lazy_batch_exports(name):
     import crawlo.utils
     import crawlo.utils.batch as batch_mod
@@ -201,6 +235,7 @@ def test_utilb_a0_lazy_batch_exports(name):
 
 def test_utilb_a0_from_import_batch_processor():
     from crawlo.utils import BatchProcessor
+
     assert callable(BatchProcessor)
 
 
@@ -227,6 +262,7 @@ ADP_CHANGED = """
 @pytest.fixture
 def adaptive_env(tmp_path, monkeypatch):
     from crawlo.http.response import Response
+
     monkeypatch.chdir(tmp_path)
     Response._cleanup_adaptive()
     db = str(tmp_path / 'fp.db')
@@ -284,6 +320,7 @@ def test_utilb_a1_configure_adaptive_not_overridden(adaptive_env, tmp_path):
 # CLI-B3: crawlo schedule 必须读取项目 settings
 # ---------------------------------------------------------------------------
 
+
 def test_cli_b3_schedule_uses_project_settings(monkeypatch):
     import crawlo.project
     import crawlo.commands.scheduler as scheduler_mod
@@ -292,9 +329,13 @@ def test_cli_b3_schedule_uses_project_settings(monkeypatch):
 
     project_settings = SettingManager()
     project_settings.set('SCHEDULER_ENABLED', True)
-    monkeypatch.setattr(crawlo.project, 'get_settings', lambda *a, **k: project_settings)
+    monkeypatch.setattr(
+        crawlo.project, 'get_settings', lambda *a, **k: project_settings
+    )
     started = []
-    monkeypatch.setattr(scheduler_mod, 'start_scheduler', lambda *a, **k: started.append(1))
+    monkeypatch.setattr(
+        scheduler_mod, 'start_scheduler', lambda *a, **k: started.append(1)
+    )
 
     assert schedule.main([]) == 0
     assert started == [1]
@@ -306,9 +347,14 @@ def test_cli_b3_schedule_disabled_still_reports(monkeypatch):
     from crawlo.commands import schedule
     from crawlo.settings.setting_manager import SettingManager
 
-    monkeypatch.setattr(crawlo.project, 'get_settings', lambda *a, **k: SettingManager())
-    monkeypatch.setattr(scheduler_mod, 'start_scheduler',
-                        lambda *a, **k: pytest.fail('should not start'))
+    monkeypatch.setattr(
+        crawlo.project, 'get_settings', lambda *a, **k: SettingManager()
+    )
+    monkeypatch.setattr(
+        scheduler_mod,
+        'start_scheduler',
+        lambda *a, **k: pytest.fail('should not start'),
+    )
     assert schedule.main([]) == 1
 
 
@@ -316,8 +362,10 @@ def test_cli_b3_schedule_disabled_still_reports(monkeypatch):
 # CLI-B8: cron 解析/匹配
 # ---------------------------------------------------------------------------
 
+
 def _trigger(expr):
     from crawlo.commands.trigger import TimeTrigger
+
     return TimeTrigger(cron=expr)
 
 
@@ -356,97 +404,113 @@ def _brute_force_next(trigger, start):
     while dt < end:
         if trigger._match_cron(dt):
             return dt.timestamp()
-        dt += timedelta(seconds=1) if dt.second or trigger._cron_parts[0] != '0' else timedelta(minutes=1)
+        dt += (
+            timedelta(seconds=1)
+            if dt.second or trigger._cron_parts[0] != '0'
+            else timedelta(minutes=1)
+        )
     return float('inf')
 
 
-@pytest.mark.parametrize('expr, index, lo, hi, expected', [
-    ('1-5,10 * * * *', 1, 0, 59, {1, 2, 3, 4, 5, 10}),
-    ('1-10/2 * * * *', 1, 0, 59, {1, 3, 5, 7, 9}),
-    ('*/15,7 * * * *', 1, 0, 59, {0, 7, 15, 30, 45}),
-    ('5/10 * * * *', 1, 0, 59, {5, 15, 25, 35, 45, 55}),
-    ('0 */6 * * *', 2, 0, 23, {0, 6, 12, 18}),
-    ('0 1-23/5 * * *', 2, 0, 23, {1, 6, 11, 16, 21}),
-    ('*/20 * * * * *', 0, 0, 59, {0, 20, 40}),
-    ('0,30 * * * * *', 0, 0, 59, {0, 30}),
-    ('7-9,20-22/2,40 * * * *', 1, 0, 59, {7, 8, 9, 20, 22, 40}),
-])
+@pytest.mark.parametrize(
+    'expr, index, lo, hi, expected',
+    [
+        ('1-5,10 * * * *', 1, 0, 59, {1, 2, 3, 4, 5, 10}),
+        ('1-10/2 * * * *', 1, 0, 59, {1, 3, 5, 7, 9}),
+        ('*/15,7 * * * *', 1, 0, 59, {0, 7, 15, 30, 45}),
+        ('5/10 * * * *', 1, 0, 59, {5, 15, 25, 35, 45, 55}),
+        ('0 */6 * * *', 2, 0, 23, {0, 6, 12, 18}),
+        ('0 1-23/5 * * *', 2, 0, 23, {1, 6, 11, 16, 21}),
+        ('*/20 * * * * *', 0, 0, 59, {0, 20, 40}),
+        ('0,30 * * * * *', 0, 0, 59, {0, 30}),
+        ('7-9,20-22/2,40 * * * *', 1, 0, 59, {7, 8, 9, 20, 22, 40}),
+    ],
+)
 def test_cli_b8_time_field_values(expr, index, lo, hi, expected):
     assert _field_values(_trigger(expr), index, lo, hi) == expected
 
 
-@pytest.mark.parametrize('expr', [
-    '99 * * * *',        # 分钟越界
-    '0 24 * * *',        # 小时越界
-    '0 0 0 * *',         # 日为 0
-    '0 0 32 * *',        # 日越界
-    '0 0 * 13 *',        # 月越界
-    '0 0 * 0 *',         # 月为 0
-    '0 0 * * 8',         # 星期越界
-    '60 * * * * *',      # 秒越界
-    '10-5 * * * *',      # 反向区间
-    '*/0 * * * *',       # 步长 0
-    '1-5/0 * * * *',
-    '1-70 * * * *',
-    'a * * * *',
-    '1,,2 * * * *',
-    '* * * *',           # 字段数不对
-    '* * * * * * *',
-])
+@pytest.mark.parametrize(
+    'expr',
+    [
+        '99 * * * *',  # 分钟越界
+        '0 24 * * *',  # 小时越界
+        '0 0 0 * *',  # 日为 0
+        '0 0 32 * *',  # 日越界
+        '0 0 * 13 *',  # 月越界
+        '0 0 * 0 *',  # 月为 0
+        '0 0 * * 8',  # 星期越界
+        '60 * * * * *',  # 秒越界
+        '10-5 * * * *',  # 反向区间
+        '*/0 * * * *',  # 步长 0
+        '1-5/0 * * * *',
+        '1-70 * * * *',
+        'a * * * *',
+        '1,,2 * * * *',
+        '* * * *',  # 字段数不对
+        '* * * * * * *',
+    ],
+)
 def test_cli_b8_invalid_expressions_rejected(expr):
     with pytest.raises(ValueError):
         _trigger(expr)
 
 
-@pytest.mark.parametrize('expr, dt, expected', [
-    ('1-5,10 * * * *', datetime(2026, 3, 2, 8, 10), True),
-    ('1-5,10 * * * *', datetime(2026, 3, 2, 8, 6), False),
-    ('1-10/2 * * * *', datetime(2026, 3, 2, 8, 3), True),
-    ('1-10/2 * * * *', datetime(2026, 3, 2, 8, 4), False),
-    ('*/15,7 * * * *', datetime(2026, 3, 2, 8, 7), True),
-    ('*/15,7 * * * *', datetime(2026, 3, 2, 8, 8), False),
-    ('5/10 * * * *', datetime(2026, 3, 2, 8, 25), True),
-    ('5/10 * * * *', datetime(2026, 3, 2, 8, 20), False),
-    ('0 0 */10 * *', datetime(2026, 3, 11, 0, 0), True),   # 标准语义：1,11,21,31
-    ('0 0 */10 * *', datetime(2026, 3, 10, 0, 0), False),
-    ('0 0 1 */3 *', datetime(2026, 4, 1, 0, 0), True),     # 1,4,7,10 月
-    ('0 0 1 */3 *', datetime(2026, 3, 1, 0, 0), False),
-    ('0 0 * * 0', datetime(2026, 3, 1, 0, 0), True),       # 2026-03-01 周日
-    ('0 0 * * 7', datetime(2026, 3, 1, 0, 0), True),       # 7 也表示周日
-    ('0 0 * * 5-7', datetime(2026, 3, 1, 0, 0), True),
-    ('0 0 * * 1', datetime(2026, 3, 1, 0, 0), False),
-    ('0 0 * * 1-5', datetime(2026, 3, 2, 0, 0), True),
-    ('0 0 * * 1-5', datetime(2026, 3, 7, 0, 0), False),    # 周六
-    # 日与星期都受限：OR 语义（每月 13 日 或 每周五）
-    ('0 0 13 * 5', datetime(2026, 3, 13, 0, 0), True),     # 13 日（周五）
-    ('0 0 13 * 5', datetime(2026, 4, 13, 0, 0), True),     # 13 日（周一）
-    ('0 0 13 * 5', datetime(2026, 4, 17, 0, 0), True),     # 周五（17 日）
-    ('0 0 13 * 5', datetime(2026, 4, 14, 0, 0), False),
-    # 其中一个以 * 开头：AND 语义
-    ('0 0 * * 5', datetime(2026, 4, 14, 0, 0), False),
-    ('0 0 13 * *', datetime(2026, 4, 14, 0, 0), False),
-    ('0 0 */2 * 1', datetime(2026, 4, 13, 0, 0), True),    # 奇数日且周一
-    ('0 0 */2 * 1', datetime(2026, 4, 20, 0, 0), False),   # 周一但为偶数日
-    ('0 0 * 2 *', datetime(2026, 3, 2, 0, 0), False),
-])
+@pytest.mark.parametrize(
+    'expr, dt, expected',
+    [
+        ('1-5,10 * * * *', datetime(2026, 3, 2, 8, 10), True),
+        ('1-5,10 * * * *', datetime(2026, 3, 2, 8, 6), False),
+        ('1-10/2 * * * *', datetime(2026, 3, 2, 8, 3), True),
+        ('1-10/2 * * * *', datetime(2026, 3, 2, 8, 4), False),
+        ('*/15,7 * * * *', datetime(2026, 3, 2, 8, 7), True),
+        ('*/15,7 * * * *', datetime(2026, 3, 2, 8, 8), False),
+        ('5/10 * * * *', datetime(2026, 3, 2, 8, 25), True),
+        ('5/10 * * * *', datetime(2026, 3, 2, 8, 20), False),
+        ('0 0 */10 * *', datetime(2026, 3, 11, 0, 0), True),  # 标准语义：1,11,21,31
+        ('0 0 */10 * *', datetime(2026, 3, 10, 0, 0), False),
+        ('0 0 1 */3 *', datetime(2026, 4, 1, 0, 0), True),  # 1,4,7,10 月
+        ('0 0 1 */3 *', datetime(2026, 3, 1, 0, 0), False),
+        ('0 0 * * 0', datetime(2026, 3, 1, 0, 0), True),  # 2026-03-01 周日
+        ('0 0 * * 7', datetime(2026, 3, 1, 0, 0), True),  # 7 也表示周日
+        ('0 0 * * 5-7', datetime(2026, 3, 1, 0, 0), True),
+        ('0 0 * * 1', datetime(2026, 3, 1, 0, 0), False),
+        ('0 0 * * 1-5', datetime(2026, 3, 2, 0, 0), True),
+        ('0 0 * * 1-5', datetime(2026, 3, 7, 0, 0), False),  # 周六
+        # 日与星期都受限：OR 语义（每月 13 日 或 每周五）
+        ('0 0 13 * 5', datetime(2026, 3, 13, 0, 0), True),  # 13 日（周五）
+        ('0 0 13 * 5', datetime(2026, 4, 13, 0, 0), True),  # 13 日（周一）
+        ('0 0 13 * 5', datetime(2026, 4, 17, 0, 0), True),  # 周五（17 日）
+        ('0 0 13 * 5', datetime(2026, 4, 14, 0, 0), False),
+        # 其中一个以 * 开头：AND 语义
+        ('0 0 * * 5', datetime(2026, 4, 14, 0, 0), False),
+        ('0 0 13 * *', datetime(2026, 4, 14, 0, 0), False),
+        ('0 0 */2 * 1', datetime(2026, 4, 13, 0, 0), True),  # 奇数日且周一
+        ('0 0 */2 * 1', datetime(2026, 4, 20, 0, 0), False),  # 周一但为偶数日
+        ('0 0 * 2 *', datetime(2026, 3, 2, 0, 0), False),
+    ],
+)
 def test_cli_b8_match(expr, dt, expected):
     assert _trigger(expr)._match_cron(dt) is expected
 
 
-@pytest.mark.parametrize('expr', [
-    '1-5,10 * * * *',
-    '1-10/2 9-17 * * 1-5',
-    '*/15,7 * * * *',
-    '5/10 * * * *',
-    '0 0 13 * 5',
-    '30 4 1,15 * 5',
-    '0 12 * * 7',
-    '0 0 31 * *',
-    '0 0 1 */3 *',
-    '15 3 * * 6,0',
-    '*/20 * * * * *',
-    '45 59 23 * * *',
-])
+@pytest.mark.parametrize(
+    'expr',
+    [
+        '1-5,10 * * * *',
+        '1-10/2 9-17 * * 1-5',
+        '*/15,7 * * * *',
+        '5/10 * * * *',
+        '0 0 13 * 5',
+        '30 4 1,15 * 5',
+        '0 12 * * 7',
+        '0 0 31 * *',
+        '0 0 1 */3 *',
+        '15 3 * * 6,0',
+        '*/20 * * * * *',
+        '45 59 23 * * *',
+    ],
+)
 def test_cli_b8_next_time_matches_brute_force(expr):
     trigger = _trigger(expr)
     start = datetime(2026, 1, 30, 22, 47, 13).timestamp()

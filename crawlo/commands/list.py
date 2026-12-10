@@ -26,14 +26,18 @@ def main(args):
     用法: crawlo list [--json]
     """
     show_json = "--json" in args
-    
+
     # 过滤掉参数后检查是否有额外参数
     filtered_args = [arg for arg in args if not arg.startswith('--')]
     if filtered_args:
         if show_json:
-            console.print_json(data={"success": False, "error": "用法: crawlo list [--json]"})
+            console.print_json(
+                data={"success": False, "error": "用法: crawlo list [--json]"}
+            )
         else:
-            console.print("[bold red]错误:[/bold red] 用法: [blue]crawlo list[/blue] [--json]")
+            console.print(
+                "[bold red]错误:[/bold red] 用法: [blue]crawlo list[/blue] [--json]"
+            )
         return 1
 
     try:
@@ -54,24 +58,24 @@ def main(args):
         spider_names = process.get_spider_names()
         if not spider_names:
             if show_json:
-                console.print_json(data={
-                    "success": True, 
-                    "spiders": [],
-                    "message": "项目中未找到爬虫"
-                })
+                console.print_json(
+                    data={"success": True, "spiders": [], "message": "项目中未找到爬虫"}
+                )
             else:
-                console.print(Panel(
-                    Text.from_markup(
-                        "[bold]未找到爬虫[/bold] 于 '[cyan]spiders/[/cyan]' 目录。\n\n"
-                        "[bold]确保:[/bold]\n"
-                        "  • 爬虫类继承自 [blue]`crawlo.spider.Spider`[/blue]\n"
-                        "  • 每个爬虫都有 [green]`name`[/green] 属性\n"
-                        "  • 爬虫已在 [cyan]`spiders/__init__.py`[/cyan] 中导入 (如果使用包)"
-                    ),
-                    title="未找到爬虫",
-                    border_style="yellow",
-                    padding=(1, 2)
-                ))
+                console.print(
+                    Panel(
+                        Text.from_markup(
+                            "[bold]未找到爬虫[/bold] 于 '[cyan]spiders/[/cyan]' 目录。\n\n"
+                            "[bold]确保:[/bold]\n"
+                            "  • 爬虫类继承自 [blue]`crawlo.spider.Spider`[/blue]\n"
+                            "  • 每个爬虫都有 [green]`name`[/green] 属性\n"
+                            "  • 爬虫已在 [cyan]`spiders/__init__.py`[/cyan] 中导入 (如果使用包)"
+                        ),
+                        title="未找到爬虫",
+                        border_style="yellow",
+                        padding=(1, 2),
+                    )
+                )
             return 0
 
         # 准备爬虫信息
@@ -79,28 +83,32 @@ def main(args):
         for name in sorted(spider_names):
             spider_cls = process.get_spider_class(name)
             module_name = spider_cls.__module__.replace(f"{project_package}.", "")
-            
+
             # 获取额外信息
             start_urls_count = len(getattr(spider_cls, 'start_urls', []))
             allowed_domains = getattr(spider_cls, 'allowed_domains', [])
             custom_settings = getattr(spider_cls, 'custom_settings', {})
-            
-            spider_info.append({
-                "name": name,
-                "class": spider_cls.__name__,
-                "module": module_name,
-                "start_urls_count": start_urls_count,
-                "allowed_domains": allowed_domains,
-                "has_custom_settings": bool(custom_settings)
-            })
+
+            spider_info.append(
+                {
+                    "name": name,
+                    "class": spider_cls.__name__,
+                    "module": module_name,
+                    "start_urls_count": start_urls_count,
+                    "allowed_domains": allowed_domains,
+                    "has_custom_settings": bool(custom_settings),
+                }
+            )
 
         # JSON 输出
         if show_json:
-            console.print_json(data={
-                "success": True,
-                "count": len(spider_info),
-                "spiders": spider_info
-            })
+            console.print_json(
+                data={
+                    "success": True,
+                    "count": len(spider_info),
+                    "spiders": spider_info,
+                }
+            )
             return 0
 
         # 表格输出
@@ -109,7 +117,7 @@ def main(args):
             box=box.ROUNDED,
             show_header=True,
             header_style="bold magenta",
-            title_style="bold green"
+            title_style="bold green",
         )
         table.add_column("名称", style="cyan", no_wrap=True)
         table.add_column("类名", style="green")
@@ -121,27 +129,27 @@ def main(args):
         for info in spider_info:
             domains_display = ", ".join(info["allowed_domains"][:2])  # 显示前2个域名
             if len(info["allowed_domains"]) > 2:
-                domains_display += f" (+{len(info['allowed_domains'])-2})"
+                domains_display += f" (+{len(info['allowed_domains']) - 2})"
             elif not domains_display:
                 domains_display = "-"
-                
+
             table.add_row(
                 info["name"],
                 info["class"],
                 info["module"],
                 str(info["start_urls_count"]),
                 domains_display,
-                "✓" if info["has_custom_settings"] else "-"
+                "✓" if info["has_custom_settings"] else "-",
             )
 
         console.print(table)
-        
+
         # 显示使用提示
         console.print("\n[bold]下一步操作:[/bold]")
         console.print("  [blue]crawlo run[/blue] <爬虫名称>    # 运行指定爬虫")
         console.print("  [blue]crawlo run[/blue] all             # 运行所有爬虫")
         console.print("  [blue]crawlo check[/blue] <爬虫名称>  # 检查爬虫有效性")
-        
+
         return 0
 
     except Exception as e:

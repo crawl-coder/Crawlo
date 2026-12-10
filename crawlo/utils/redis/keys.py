@@ -5,6 +5,7 @@ Redis Key 管理
 ================
 提供 Redis Key 管理器、Key 验证器和相关便利函数
 """
+
 from typing import Optional, Any, List, Tuple
 
 from crawlo.logging import get_logger
@@ -28,7 +29,9 @@ def validate_redis_key_naming(key: str, project_name: Optional[str] = None) -> b
 class RedisKeyManager:
     """Redis Key 管理器"""
 
-    def __init__(self, project_name: str = "default", spider_name: Optional[str] = None):
+    def __init__(
+        self, project_name: str = "default", spider_name: Optional[str] = None
+    ):
         """
         初始化 Redis Key 管理器
 
@@ -147,7 +150,9 @@ class RedisKeyManager:
 
 
 # 便利函数
-def create_redis_key_manager(project_name: str = "default", spider_name: Optional[str] = None) -> RedisKeyManager:
+def create_redis_key_manager(
+    project_name: str = "default", spider_name: Optional[str] = None
+) -> RedisKeyManager:
     """创建 Redis Key 管理器实例"""
     return RedisKeyManager(project_name, spider_name)
 
@@ -234,7 +239,9 @@ class RedisKeyValidator:
 
         return True
 
-    def validate_multiple_keys(self, keys: List[str], project_name: Optional[str] = None) -> Tuple[bool, List[str]]:
+    def validate_multiple_keys(
+        self, keys: List[str], project_name: Optional[str] = None
+    ) -> Tuple[bool, List[str]]:
         """验证多个Redis Key"""
         invalid_keys = []
         for key in keys:
@@ -246,16 +253,10 @@ class RedisKeyValidator:
     def get_key_info(self, key: str) -> dict:
         """获取Redis Key的信息"""
         if not self.validate_key_naming(key):
-            return {
-                'valid': False,
-                'error': 'Key不符合命名规范'
-            }
+            return {'valid': False, 'error': 'Key不符合命名规范'}
 
         parts = key.split(':')
-        info = {
-            'valid': True,
-            'framework': parts[0]
-        }
+        info = {'valid': True, 'framework': parts[0]}
 
         if len(parts) >= 4 and parts[3] in ['filter', 'queue', 'item', 'dedup']:
             info['project'] = parts[1]
@@ -272,7 +273,9 @@ class RedisKeyValidator:
         return info
 
 
-def validate_multiple_redis_keys(keys: List[str], project_name: Optional[str] = None) -> Tuple[bool, List[str]]:
+def validate_multiple_redis_keys(
+    keys: List[str], project_name: Optional[str] = None
+) -> Tuple[bool, List[str]]:
     """验证多个Redis Key"""
     validator = RedisKeyValidator()
     return validator.validate_multiple_keys(keys, project_name)

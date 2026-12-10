@@ -15,6 +15,7 @@
 9. find_similar_elements 自排除边界：非 100% 自匹配不跳过
 10. LRU 缓存淘汰行为
 """
+
 import os
 import sqlite3
 import tempfile
@@ -25,23 +26,32 @@ from threading import Thread, Barrier
 from lxml.html import fromstring as parse_html
 
 from crawlo.utils.adaptive_selector import (
-    ElementFingerprint, SimilarityMatcher, FingerprintStorage,
+    ElementFingerprint,
+    SimilarityMatcher,
+    FingerprintStorage,
     SqliteStorage,
 )
 from crawlo.utils.adaptive_selector.element_fingerprint import (
-    _clean_attributes, extract_domain_from_url,
+    _clean_attributes,
+    extract_domain_from_url,
 )
 from crawlo.utils.adaptive_selector.similarity_matcher import SimilarityMatcher
 
 # ---------- 辅助 ----------
 
+
 def make_fp(**kw):
     """快速构造指纹，填充默认值"""
     defaults = {
-        'tag': 'div', 'text': '',
-        'attributes': {}, 'path': ('html', 'body', 'div'),
-        'parent_name': 'body', 'parent_attribs': {},
-        'parent_text': '', 'siblings': (), 'children': (),
+        'tag': 'div',
+        'text': '',
+        'attributes': {},
+        'path': ('html', 'body', 'div'),
+        'parent_name': 'body',
+        'parent_attribs': {},
+        'parent_text': '',
+        'siblings': (),
+        'children': (),
     }
     defaults.update(kw)
     return ElementFingerprint(**defaults)
@@ -109,11 +119,13 @@ class TestMaxFingerprintElements(unittest.TestCase):
     def test_class_attribute_default(self):
         """默认 _adaptive_max_fingerprint_elements = 10"""
         from crawlo.http.response_adaptive import ResponseAdaptiveMixin
+
         self.assertEqual(ResponseAdaptiveMixin._adaptive_max_fingerprint_elements, 10)
 
     def test_settings_parses_max_elements(self):
         """_is_adaptive_enabled 应从 settings 解析 max_elements"""
         from crawlo.http.response_adaptive import ResponseAdaptiveMixin
+
         settings = {
             'ADAPTIVE_STORAGE_BACKEND': 'sqlite',
             'ADAPTIVE_SQLITE_PATH': ':memory:',
@@ -141,11 +153,10 @@ class TestMaxFingerprintElements(unittest.TestCase):
     def test_cleanup_resets_max_elements(self):
         """_cleanup_adaptive 应重置 max_elements 为 10"""
         from crawlo.http.response_adaptive import ResponseAdaptiveMixin
+
         ResponseAdaptiveMixin._adaptive_max_fingerprint_elements = 5
         ResponseAdaptiveMixin._cleanup_adaptive()
-        self.assertEqual(
-            ResponseAdaptiveMixin._adaptive_max_fingerprint_elements, 10
-        )
+        self.assertEqual(ResponseAdaptiveMixin._adaptive_max_fingerprint_elements, 10)
 
 
 class TestDoubleThresholdBehavior(unittest.TestCase):
@@ -196,16 +207,12 @@ class TestDictDiffEdgeCases(unittest.TestCase):
 
     def test_one_empty_dict(self):
         """一个空字典 vs 非空字典 → 0"""
-        score = SimilarityMatcher._calculate_dict_diff(
-            {'class': 'a', 'id': 'b'}, {}
-        )
+        score = SimilarityMatcher._calculate_dict_diff({'class': 'a', 'id': 'b'}, {})
         self.assertEqual(score, 0.0)
 
     def test_reverse_empty(self):
         """非空 vs 空 → 0"""
-        score = SimilarityMatcher._calculate_dict_diff(
-            {}, {'class': 'a', 'id': 'b'}
-        )
+        score = SimilarityMatcher._calculate_dict_diff({}, {'class': 'a', 'id': 'b'})
         self.assertEqual(score, 0.0)
 
     def test_different_sizes(self):
@@ -277,9 +284,9 @@ class TestFingerprintLockRobustness(unittest.TestCase):
 
         class MockSelector:
             def __init__(self, tag, text):
-                self.root = parse_html(
-                    f'<{tag} class="x">{text}</{tag}>'
-                ).xpath(f'//{tag}')[0]
+                self.root = parse_html(f'<{tag} class="x">{text}</{tag}>').xpath(
+                    f'//{tag}'
+                )[0]
 
         # 必须先初始化好 storage
         MockResponse._adaptive_storage = self.storage
@@ -288,16 +295,12 @@ class TestFingerprintLockRobustness(unittest.TestCase):
         selector = MockSelector('span', '$99')
 
         # 第一次保存
-        with patch.object(
-            MockResponse, '_is_adaptive_enabled', return_value=True
-        ):
+        with patch.object(MockResponse, '_is_adaptive_enabled', return_value=True):
             mock._save_element_fingerprint(selector, 'price')
 
         # 第二次保存不同文本
         selector2 = MockSelector('span', '$999')
-        with patch.object(
-            MockResponse, '_is_adaptive_enabled', return_value=True
-        ):
+        with patch.object(MockResponse, '_is_adaptive_enabled', return_value=True):
             mock._save_element_fingerprint(selector2, 'price')
 
         # 验证：指纹应该是 $99（锁住了），而不是 $999
@@ -347,7 +350,8 @@ class TestElementFingerprintFromDict(unittest.TestCase):
     def test_none_attributes(self):
         """attributes 为 None 的情况"""
         data = {
-            'tag': 'a', 'text': 'x',
+            'tag': 'a',
+            'text': 'x',
             'attributes': None,
             'path': ('html', 'a'),
             'parent_name': 'html',
@@ -421,10 +425,16 @@ class TestSimilarityMatcherTextWeight(unittest.TestCase):
 
     def test_random_text_low_score(self):
         """随机文本（如 token）导致分数急剧下降"""
-        fp1 = make_fp(tag='span', text='csrf-token-abc123',
-                      attributes={'class': 'token', 'name': 'csrf'})
-        fp2 = make_fp(tag='span', text='csrf-token-xyz789',
-                      attributes={'class': 'token', 'name': 'csrf'})
+        fp1 = make_fp(
+            tag='span',
+            text='csrf-token-abc123',
+            attributes={'class': 'token', 'name': 'csrf'},
+        )
+        fp2 = make_fp(
+            tag='span',
+            text='csrf-token-xyz789',
+            attributes={'class': 'token', 'name': 'csrf'},
+        )
 
         matcher = SimilarityMatcher(threshold=30)
         score = matcher.calculate_similarity(fp1, fp2)
@@ -436,6 +446,7 @@ class TestSimilarityMatcherTextWeight(unittest.TestCase):
     def test_empty_text_versus_none(self):
         """空字符串 vs None 的文本不应异常"""
         import difflib
+
         fp1 = make_fp(tag='img', text='', attributes={'src': '/a.jpg'})
         fp2 = make_fp(tag='img', text=None, attributes={'src': '/a.jpg'})
 
@@ -452,6 +463,7 @@ class TestElementFingerprintCleanAttributes(unittest.TestCase):
     def test_no_attributes(self):
         """无属性的元素"""
         from lxml.html import fromstring
+
         el = fromstring('<span>text</span>')
         result = _clean_attributes(el)
         self.assertEqual(result, {})
@@ -460,6 +472,7 @@ class TestElementFingerprintCleanAttributes(unittest.TestCase):
         """仅有禁用属性的元素"""
         from lxml.html import fromstring
         from crawlo.utils.adaptive_selector.element_fingerprint import _FORBIDDEN_ATTRS
+
         el = fromstring('<div data-reactid="abc"></div>')
         result = _clean_attributes(el, _FORBIDDEN_ATTRS)
         self.assertEqual(result, {})
@@ -467,6 +480,7 @@ class TestElementFingerprintCleanAttributes(unittest.TestCase):
     def test_class_and_whitespace_only(self):
         """class 属性只有空格"""
         from lxml.html import fromstring
+
         el = fromstring('<div class="   "></div>')
         result = _clean_attributes(el)
         # class 值仅含空白 → 应被过滤
@@ -478,11 +492,15 @@ class TestExtractDomainEdgeCases(unittest.TestCase):
 
     def test_strip_www(self):
         """应移除 www. 前缀"""
-        self.assertEqual(extract_domain_from_url('https://www.example.com'), 'example.com')
+        self.assertEqual(
+            extract_domain_from_url('https://www.example.com'), 'example.com'
+        )
 
     def test_preserve_subdomain(self):
         """应保留子域名"""
-        self.assertEqual(extract_domain_from_url('https://blog.example.com'), 'blog.example.com')
+        self.assertEqual(
+            extract_domain_from_url('https://blog.example.com'), 'blog.example.com'
+        )
 
     def test_with_port(self):
         """带端口的 URL 不应包含端口"""
@@ -528,9 +546,7 @@ class TestStorageLruEviction(unittest.TestCase):
 
     def test_cache_hit(self):
         """相同 key 连续读取应命中缓存"""
-        storage = FingerprintStorage(
-            backend='sqlite', storage_file=self.tmp
-        )
+        storage = FingerprintStorage(backend='sqlite', storage_file=self.tmp)
         url = 'https://ex.com/p'
         storage.save(url, 'hit', make_fp(tag='a', text='cached'))
         data1 = storage.retrieve(url, 'hit')
@@ -552,8 +568,13 @@ class TestSimilarityMatcherDefaults(unittest.TestCase):
         """所有 7 个维度权重都应有值"""
         matcher = SimilarityMatcher()
         expected_keys = {
-            'tag', 'text', 'attributes', 'important_attrs',
-            'path', 'parent', 'siblings',
+            'tag',
+            'text',
+            'attributes',
+            'important_attrs',
+            'path',
+            'parent',
+            'siblings',
         }
         self.assertEqual(set(matcher.weights.keys()), expected_keys)
 

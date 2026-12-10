@@ -9,6 +9,7 @@ Engine 请求生成 Mixin — 从 engine.py 拆分
 Components:
 - RequestGenerationMixin: 请求生成 Mixin（传统/受控两种流式生成模式 + spider 输出处理）
 """
+
 import asyncio
 from typing import Any
 from inspect import isasyncgen, iscoroutine, isgenerator
@@ -66,7 +67,10 @@ class RequestGenerationMixin:
                             )
                             self._generation_stats.increment_backpressure()
                             # 等待队列降到低水位
-                            while self.running and await self.scheduler.async_size() > backpressure_low:
+                            while (
+                                self.running
+                                and await self.scheduler.async_size() > backpressure_low
+                            ):
                                 await asyncio.sleep(0.1)
                             queue_size = await self.scheduler.async_size()
                             self.logger.debug(f"背压恢复生成: 队列降至 {queue_size}")
@@ -85,17 +89,23 @@ class RequestGenerationMixin:
                 except Exception as exp:
                     self.logger.error(f"处理请求时发生异常: {exp}")
                     import traceback
+
                     self.logger.error(traceback.format_exc())
                     if not await self._exit():
                         continue
                     self.running = False
                     if self._start_requests_source is not None:
-                        self.logger.error(f"Error occurred while starting request: {str(exp)}")
+                        self.logger.error(
+                            f"Error occurred while starting request: {str(exp)}"
+                        )
                 # 短暂让出控制权
                 await asyncio.sleep(0.00001)
         finally:
             # 确保异步生成器被正确关闭，避免资源泄露
-            if self._start_requests_is_async and self._start_requests_source is not None:
+            if (
+                self._start_requests_is_async
+                and self._start_requests_source is not None
+            ):
                 try:
                     await self._start_requests_source.aclose()
                 except Exception as e:
@@ -143,7 +153,10 @@ class RequestGenerationMixin:
 
         finally:
             # 确保异步生成器被正确关闭，避免资源泄露
-            if self._start_requests_is_async and self._start_requests_source is not None:
+            if (
+                self._start_requests_is_async
+                and self._start_requests_source is not None
+            ):
                 try:
                     await self._start_requests_source.aclose()
                 except Exception as e:
@@ -192,7 +205,9 @@ class RequestGenerationMixin:
                     await asyncio.sleep(0.005)  # 减少等待间隔
                     wait_count += 1
                     if wait_count > 200:  # 最多等待1秒
-                        self.logger.warning("Queue full timeout, skipping remaining requests")
+                        self.logger.warning(
+                            "Queue full timeout, skipping remaining requests"
+                        )
                         break
 
                 if self.running:
@@ -227,10 +242,7 @@ class RequestGenerationMixin:
     async def _should_pause_generation(self) -> bool:
         """Determine whether generation should be paused"""
         # 使用背压控制器检查
-        return self._backpressure_ctrl.should_pause(
-            self.scheduler,
-            self.task_manager
-        )
+        return self._backpressure_ctrl.should_pause(self.scheduler, self.task_manager)
 
     async def _is_queue_full(self) -> bool:
         """Check if queue is full"""
@@ -241,9 +253,7 @@ class RequestGenerationMixin:
         self._generation_stats.increment_backpressure()
         self.logger.debug("Backpressure triggered, pausing request generation")
         await self._backpressure_ctrl.wait_for_capacity(
-            self.scheduler,
-            self.task_manager,
-            running_check=lambda: self.running
+            self.scheduler, self.task_manager, running_check=lambda: self.running
         )
 
     # ========================================================================
@@ -281,11 +291,15 @@ class RequestGenerationMixin:
             elif isinstance(spider_output, Exception):
                 if self.crawler is not None and self.spider is not None:
                     self._create_background_task(
-                        self.crawler.subscriber.notify(CrawlerEvent.SPIDER_ERROR, spider_output, self.spider)
+                        self.crawler.subscriber.notify(
+                            CrawlerEvent.SPIDER_ERROR, spider_output, self.spider
+                        )
                     )
                 raise spider_output
             else:
-                raise OutputError(f'{type(self.spider)} must return `Request` or `Item`.')
+                raise OutputError(
+                    f'{type(self.spider)} must return `Request` or `Item`.'
+                )
 
     async def _handle_errback_output(self, result, parent_request=None):
         """
@@ -299,29 +313,36 @@ class RequestGenerationMixin:
         - 协程
         """
         if isinstance(result, (Request, Item)):
+
             async def _gen():
                 yield result
+
             await self._handle_spider_output(_gen(), parent_request)
         elif isinstance(result, dict):
             # 兼容 errback 返回 dict：包装为 Item 后交由引擎处理
             async def _gen():
                 yield _as_item(result)
+
             await self._handle_spider_output(_gen(), parent_request)
         elif isinstance(result, (list, tuple)):
+
             async def _gen():
                 for item in result:
                     item = _as_item(item)
                     if isinstance(item, (Request, Item)):
                         yield item
+
             await self._handle_spider_output(_gen(), parent_request)
         elif isasyncgen(result):
             await self._handle_spider_output(result, parent_request)
         elif isgenerator(result):
+
             async def _wrap_sync_gen():
                 for item in result:
                     item = _as_item(item)
                     if isinstance(item, (Request, Item)):
                         yield item
+
             await self._handle_spider_output(_wrap_sync_gen(), parent_request)
         elif iscoroutine(result):
             awaited = await result

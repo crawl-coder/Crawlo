@@ -13,7 +13,9 @@
 - 迁移：由运维在可信环境显式执行 ``crawlo migrate-queue``，用受限的
   Unpickler 解析旧数据并改写为新格式，放回原队列。
 """
+
 import io
+
 # pickle 仅用于受限的 RestrictedUnpickler（只在运维显式迁移时调用）
 import pickle  # nosec B403
 from typing import Any
@@ -123,6 +125,7 @@ def convert_legacy_payload(raw: bytes, serialization_format: str = 'msgpack') ->
     data = _to_plain(_restricted_loads(bytes(raw)))
     if serialization_format == 'json':
         import json
+
         return json.dumps(data, ensure_ascii=False, default=str).encode('utf-8')
     return msgpack.packb(data, default=str, use_bin_type=True)
 

@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 # -*- coding: utf-8 -*-
 """
@@ -33,13 +34,13 @@ class MockSettings:
             'MYSQL_PASSWORD': 'crawlo123',
             'MYSQL_DB': 'crawlo_deployer',
             'MYSQL_TABLE': 'test_table',
-            'LOG_LEVEL': 'INFO'
+            'LOG_LEVEL': 'INFO',
         }
         return settings_map.get(key, default)
-    
+
     def get_int(self, key, default=0):
         return int(self.get(key, default))
-    
+
     def get_bool(self, key, default=False):
         return bool(self.get(key, default))
 
@@ -62,26 +63,28 @@ class MockCrawler:
 def test_pipeline_init_logs():
     """测试管道初始化日志"""
     print("=== Testing MySQL Pipeline Initialization Logs ===")
-    
+
     # 创建模拟的爬虫
     crawler = MockCrawler()
-    
+
     print("1. Testing MySQLPipeline initialization...")
     try:
         asyncmy_pipeline = MySQLPipeline.from_crawler(crawler)
         print("   ✓ MySQLPipeline initialized successfully")
     except Exception as e:
         print(f"   ✗ MySQLPipeline initialization failed: {e}")
-    
+
     print("\n2. Testing MySQLPipeline initialization...")
     try:
         aiomysql_pipeline = MySQLPipeline.from_crawler(crawler)
         print("   ✓ MySQLPipeline initialized successfully")
     except Exception as e:
         print(f"   ✗ MySQLPipeline initialization failed: {e}")
-    
+
     print("\n=== Test completed ===")
-    print("Note: Actual log output can be seen when running in a full crawler environment")
+    print(
+        "Note: Actual log output can be seen when running in a full crawler environment"
+    )
 
 
 if __name__ == "__main__":

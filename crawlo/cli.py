@@ -1,4 +1,5 @@
 import logging
+
 # crawlo/cli.py
 # !/usr/bin/python
 # -*- coding: UTF-8 -*-
@@ -19,14 +20,16 @@ def main():
     parser = argparse.ArgumentParser(
         description="Crawlo: A lightweight web crawler framework.",
         usage="crawlo <command> [options]",
-        add_help=False  # 禁用默认帮助，我们自己处理
+        add_help=False,  # 禁用默认帮助，我们自己处理
     )
-    
+
     # 添加帮助参数
     parser.add_argument('-h', '--help', action='store_true', help='显示帮助信息')
     parser.add_argument('-v', '--version', action='store_true', help='显示版本信息')
-    parser.add_argument('command', nargs='?', help='可用命令: ' + ', '.join(commands.keys()))
-    
+    parser.add_argument(
+        'command', nargs='?', help='可用命令: ' + ', '.join(commands.keys())
+    )
+
     # 解析已知参数
     args, unknown = parser.parse_known_args()
 

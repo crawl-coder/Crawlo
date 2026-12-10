@@ -41,7 +41,9 @@ async def list_handler(request):
 
 
 async def detail_handler(request):
-    return web.Response(text=_detail_page(int(request.match_info["id"])), content_type="text/html")
+    return web.Response(
+        text=_detail_page(int(request.match_info["id"])), content_type="text/html"
+    )
 
 
 @pytest.fixture(scope="module")
@@ -82,6 +84,7 @@ def mock_site():
 def test_simple_quickstart_runs(mock_site, monkeypatch):
     """23 行爬虫在 ofweek 结构站点上跑通并产出 3 条 item。"""
     from crawlo.core.initialization.core import CoreInitializer
+
     CoreInitializer().reset()
 
     monkeypatch.syspath_prepend(str(ROOT / "examples" / "simple_quickstart"))
@@ -101,5 +104,6 @@ def test_simple_quickstart_runs(mock_site, monkeypatch):
     lines = out.read_text(encoding="utf-8").strip().splitlines()
     assert len(lines) == 3, f"期望 3 条 item，实际 {len(lines)}"
     import json as _json
+
     first = _json.loads(lines[0])
     assert first["title"] and first["url"].startswith("http://127.0.0.1:")

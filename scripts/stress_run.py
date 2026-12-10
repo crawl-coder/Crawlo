@@ -37,6 +37,7 @@ EXAMPLE_DIR = ROOT / "examples" / "real_world_catalog"
 def _rss_mb() -> float:
     try:
         import psutil
+
         return psutil.Process().memory_info().rss / 1024.0 / 1024.0
     except ImportError:
         ru = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
@@ -50,6 +51,7 @@ def _fd_count() -> int:
 def _redis_conns() -> int:
     try:
         import redis
+
         r = redis.Redis(host="127.0.0.1", port=6379, socket_connect_timeout=2)
         return int(r.info("clients").get("connected_clients", -1))
     except Exception:
@@ -64,6 +66,7 @@ async def _run_round(round_no: int, base_url: str) -> dict:
     os.chdir(EXAMPLE_DIR)
 
     from crawlo.core.initialization.core import CoreInitializer
+
     CoreInitializer().reset()
     from crawlo.crawler import CrawlerProcess
 
@@ -85,7 +88,11 @@ async def _eventloop_lag_estimate() -> dict:
     await _probe()
     delays.sort()
     p = lambda q: delays[min(int(q * len(delays)), len(delays) - 1)]
-    return {"p50_ms": round(p(0.5), 3), "p95_ms": round(p(0.95), 3), "p99_ms": round(p(0.99), 3)}
+    return {
+        "p50_ms": round(p(0.5), 3),
+        "p95_ms": round(p(0.95), 3),
+        "p99_ms": round(p(0.99), 3),
+    }
 
 
 async def main():
@@ -103,8 +110,11 @@ async def main():
         mode="scheduler",
         name="stress-24h",
         watch_types={
-            "Crawler", "CrawlerProcess", "PipelineManager",
-            "AioHttpDownloader", "AioRedisFilter",
+            "Crawler",
+            "CrawlerProcess",
+            "PipelineManager",
+            "AioHttpDownloader",
+            "AioRedisFilter",
         },
         iteration_warn_slope={"Crawler": 0.05},
     )
@@ -130,14 +140,16 @@ async def main():
         round_info = await _run_round(i, args.base_url)
         gc.collect()
         delta = scope.counter.delta()
-        report["snapshots"].append({
-            "round": i,
-            "rss_mb": round(_rss_mb(), 1),
-            "fd_count": _fd_count(),
-            "redis_clients": _redis_conns(),
-            "object_delta": delta,
-            **round_info,
-        })
+        report["snapshots"].append(
+            {
+                "round": i,
+                "rss_mb": round(_rss_mb(), 1),
+                "fd_count": _fd_count(),
+                "redis_clients": _redis_conns(),
+                "object_delta": delta,
+                **round_info,
+            }
+        )
         await scope.on_iteration_end(f"R{i}")
         print(
             f"[R{i:>4}] rss={report['snapshots'][-1]['rss_mb']:.1f}MB "
@@ -154,7 +166,9 @@ async def main():
     report["eventloop_lag"] = await _eventloop_lag_estimate()
 
     Path(args.report).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.report).write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    Path(args.report).write_text(
+        json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
     print(f"\n报告已写入: {args.report}")
     print(f"RSS 增长: {report['rss_growth_mb']} MB")
     print(f"泄漏斜率: {report['leak_slopes']}")

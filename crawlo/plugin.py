@@ -26,8 +26,10 @@ def _get_logger():
     global _logger
     if _logger is None:
         from crawlo.logging import get_logger
+
         _logger = get_logger(__name__)
     return _logger
+
 
 # 类型前缀常量（配置中可用 ``middleware:name`` 形式显式指定类型）
 PREFIX_MIDDLEWARE = "middleware"

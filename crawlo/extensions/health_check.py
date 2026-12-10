@@ -4,6 +4,7 @@
 Health Check Extension
 Monitor crawler health status including response time, error rates etc.
 """
+
 import asyncio
 from collections import deque
 from datetime import datetime
@@ -99,6 +100,7 @@ class HealthCheckExtension(BaseMonitorExtension):
                 pass
             except Exception as e:
                 self.logger.debug("Suppressed exception: %s", e)
+
         self._track_task(_log())
 
     # ---- 事件回调 ----
@@ -115,6 +117,7 @@ class HealthCheckExtension(BaseMonitorExtension):
     async def _dedup_rps_loop(self) -> None:
         """每秒拍一张 dedup 计数快照并写入 filter/duplicate_rps gauge。"""
         import time as _time
+
         while True:
             try:
                 await asyncio.sleep(1.0)
@@ -127,9 +130,9 @@ class HealthCheckExtension(BaseMonitorExtension):
                 # dedup/duplicate_count：某些后端会写入重复请求计数；若存在则作为补充。
                 ordered_candidates = [
                     'AioRedisFilter/filtered_count',  # 优先：Redis 持久化去重过滤的请求数
-                    'MemoryFilter/filtered_count',    # 其次：内存去重过滤的请求数
-                    'dedup/duplicate_count',          # 次选：通用重复请求计数
-                    'dedup/new_count',                # 兜底：新 item 接受数
+                    'MemoryFilter/filtered_count',  # 其次：内存去重过滤的请求数
+                    'dedup/duplicate_count',  # 次选：通用重复请求计数
+                    'dedup/new_count',  # 兜底：新 item 接受数
                 ]
                 cur = 0
                 for key in ordered_candidates:
@@ -191,12 +194,17 @@ class HealthCheckExtension(BaseMonitorExtension):
             now_time = datetime.now()
             self.stats['last_check_time'] = now_time
 
-            runtime = (now_time - self.stats['start_time']).total_seconds() if self.stats['start_time'] else 0
+            runtime = (
+                (now_time - self.stats['start_time']).total_seconds()
+                if self.stats['start_time']
+                else 0
+            )
             req_per_sec = self.stats['total_requests'] / runtime if runtime > 0 else 0
             resp_per_sec = self.stats['total_responses'] / runtime if runtime > 0 else 0
             error_rate = (
                 self.stats['error_responses'] / self.stats['total_responses']
-                if self.stats['total_responses'] > 0 else 0
+                if self.stats['total_responses'] > 0
+                else 0
             )
 
             report = {

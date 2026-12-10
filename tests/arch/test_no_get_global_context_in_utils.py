@@ -108,7 +108,10 @@ def _has_top_level_ctx_access(source: str) -> list[str]:
 
 
 def _imports_get_global_context(source: str) -> bool:
-    return "import get_global_context" in source or "application import get_global_context" in source
+    return (
+        "import get_global_context" in source
+        or "application import get_global_context" in source
+    )
 
 
 def _uses_allowed_child_context_only(source: str) -> list[str]:
@@ -125,13 +128,15 @@ def _uses_allowed_child_context_only(source: str) -> list[str]:
             continue
         # 找 get_global_context() 后的第一个非空 .attr
         idx = stripped.find("get_global_context()")
-        tail = stripped[idx + len("get_global_context()"):]
+        tail = stripped[idx + len("get_global_context()") :]
         tail = tail.lstrip()
         if not tail.startswith("."):
             # 不是链式访问（如 if ctx is None: ctx = get_global_context()），放行
             continue
         attr_end = 1
-        while attr_end < len(tail) and (tail[attr_end].isalnum() or tail[attr_end] == "_"):
+        while attr_end < len(tail) and (
+            tail[attr_end].isalnum() or tail[attr_end] == "_"
+        ):
             attr_end += 1
         first_attr = tail[1:attr_end]
         if first_attr and first_attr not in ALLOWED_FIRST_DOT_AFTER_CTX:
@@ -141,7 +146,11 @@ def _uses_allowed_child_context_only(source: str) -> list[str]:
     return violations
 
 
-@pytest.mark.parametrize("py_file", list(_iter_guarded_files()), ids=lambda p: str(p.relative_to(CRAWLO_ROOT)))
+@pytest.mark.parametrize(
+    "py_file",
+    list(_iter_guarded_files()),
+    ids=lambda p: str(p.relative_to(CRAWLO_ROOT)),
+)
 def test_no_top_level_ctx_attr_access_in_guarded_packages(py_file: Path):
     source = py_file.read_text(encoding="utf-8")
     violations = _has_top_level_ctx_access(source)
@@ -152,7 +161,11 @@ def test_no_top_level_ctx_attr_access_in_guarded_packages(py_file: Path):
         )
 
 
-@pytest.mark.parametrize("py_file", list(_iter_guarded_files()), ids=lambda p: str(p.relative_to(CRAWLO_ROOT)))
+@pytest.mark.parametrize(
+    "py_file",
+    list(_iter_guarded_files()),
+    ids=lambda p: str(p.relative_to(CRAWLO_ROOT)),
+)
 def test_get_global_context_call_always_chains_child_context(py_file: Path):
     source = py_file.read_text(encoding="utf-8")
     if not _imports_get_global_context(source):

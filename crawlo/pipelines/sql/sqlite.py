@@ -35,9 +35,10 @@ class SQLitePipeline(GenericSQLPipeline):
     def _init_config(self):
         """扩展配置 — SQLite 特有：路径 + 文件"""
         super()._init_config()
-        self.db_path = Path(
-            safe_get_path(self.settings, 'SQLITE_PATH', 'data')
-        ) / f"{safe_get_path(self.settings, 'SQLITE_DB', 'crawlo')}.db"
+        self.db_path = (
+            Path(safe_get_path(self.settings, 'SQLITE_PATH', 'data'))
+            / f"{safe_get_path(self.settings, 'SQLITE_DB', 'crawlo')}.db"
+        )
         # SQLite 默认关闭事务（单写锁限制）
         self.use_transaction = self.settings.get_bool('SQLITE_USE_TRANSACTION', False)
 
@@ -80,7 +81,7 @@ class SQLitePipeline(GenericSQLPipeline):
         try:
             cursor = await self.pool.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-                (self.table_name,)
+                (self.table_name,),
             )
             row = await cursor.fetchone()
             if not row:
@@ -119,13 +120,9 @@ class SQLitePipeline(GenericSQLPipeline):
         cols = list(batch[0].keys())
 
         if self.auto_update:
-            sql, _ = SQLiteDialect.build_replace(
-                self.table_name, batch[0]
-            )
+            sql, _ = SQLiteDialect.build_replace(self.table_name, batch[0])
         elif self.insert_ignore:
-            sql, _ = SQLiteDialect.build_insert_ignore(
-                self.table_name, batch[0]
-            )
+            sql, _ = SQLiteDialect.build_insert_ignore(self.table_name, batch[0])
         else:
             sql = SQLiteDialect.build_insert(self.table_name, cols)
 
@@ -150,20 +147,13 @@ class SQLitePipeline(GenericSQLPipeline):
         cols = list(batch[0].keys())
 
         if self.auto_update:
-            sql, _ = SQLiteDialect.build_replace(
-                self.table_name, batch[0]
-            )
+            sql, _ = SQLiteDialect.build_replace(self.table_name, batch[0])
         elif self.insert_ignore:
-            sql, _ = SQLiteDialect.build_insert_ignore(
-                self.table_name, batch[0]
-            )
+            sql, _ = SQLiteDialect.build_insert_ignore(self.table_name, batch[0])
         else:
             sql = SQLiteDialect.build_insert(self.table_name, cols)
 
-        params_list = [
-            tuple(row.get(col, '') for col in cols)
-            for row in batch
-        ]
+        params_list = [tuple(row.get(col, '') for col in cols) for row in batch]
         cursor = await self.pool.executemany(sql, params_list)
         await self.pool.commit()
         return cursor.rowcount

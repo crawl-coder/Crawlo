@@ -24,6 +24,7 @@ from crawlo.utils.resource_manager import ResourceType
 try:
     from elasticsearch import AsyncElasticsearch
     from elasticsearch.helpers import async_bulk
+
     ES_AVAILABLE = True
 except ImportError:
     ES_AVAILABLE = False
@@ -70,9 +71,7 @@ class ElasticsearchPipeline(GenericDocumentPipeline):
             retry_on_timeout=True,
         )
 
-        self.logger.info(
-            f"Elasticsearch client created: {self.es_hosts}"
-        )
+        self.logger.info(f"Elasticsearch client created: {self.es_hosts}")
 
         # 注册客户端到资源管理器
         self.register_resource(

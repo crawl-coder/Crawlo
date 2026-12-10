@@ -25,6 +25,7 @@ from crawlo.extensions.log_interval import LogIntervalExtension
 # 辅助：构造最小 Mock crawler
 # ========================================================================
 
+
 def _make_mock_crawler(interval_sec: int = 60, health_interval: int = 60):
     """
     构造最小可用 crawler Mock：
@@ -85,7 +86,9 @@ def _make_mock_crawler(interval_sec: int = 60, health_interval: int = 60):
     # 通过 Mock 的 side_effect 绑定，不需要考虑 self
     mock_stats.get_value.side_effect = lambda k, d=None: _storage.get(k, d)
     mock_stats.set_value.side_effect = lambda k, v: _storage.__setitem__(k, v)
-    mock_stats.inc_value.side_effect = lambda k, n=1: _storage.__setitem__(k, _storage.get(k, 0) + n)
+    mock_stats.inc_value.side_effect = lambda k, n=1: _storage.__setitem__(
+        k, _storage.get(k, 0) + n
+    )
     # __setitem__ / __getitem__ 用 MagicMock 的默认行为 + side_effect
     mock_stats.__setitem__.side_effect = lambda k, v: _storage.__setitem__(k, v)
     mock_stats.__getitem__.side_effect = lambda k: _storage[k]
@@ -101,6 +104,7 @@ def _make_mock_crawler(interval_sec: int = 60, health_interval: int = 60):
 # ========================================================================
 # Tests 1-3: HealthCheckExtension
 # ========================================================================
+
 
 class TestHealthCheckExtensionPhase4:
     """HealthCheckExtension 3 个核心测试"""
@@ -161,7 +165,9 @@ class TestHealthCheckExtensionPhase4:
 
             # 调用 spider_opened
             # 因为 spider_opened 里会 create_task(_monitor_loop)，这里我们 patch
-            with patch('crawlo.extensions.monitor.base.asyncio.create_task') as mock_create:
+            with patch(
+                'crawlo.extensions.monitor.base.asyncio.create_task'
+            ) as mock_create:
                 await ext.spider_opened()
 
         # start_time 被设置为 datetime
@@ -175,6 +181,7 @@ class TestHealthCheckExtensionPhase4:
 # Tests 4-5: LogStats + LogIntervalExtension
 # ========================================================================
 
+
 class TestLogStatsAndIntervalPhase4:
     """LogStats + LogIntervalExtension 构造测试"""
 
@@ -186,8 +193,10 @@ class TestLogStatsAndIntervalPhase4:
 
         # now() 和 time_diff() 在 log_stats.__init__ / spider_closed 中调用，
         # __init__ 时会设置 start_time → 所以需要 patch。
-        with patch('crawlo.extensions.log_stats.now') as mock_now, \
-             patch('crawlo.extensions.log_stats.time_diff') as mock_td:
+        with (
+            patch('crawlo.extensions.log_stats.now') as mock_now,
+            patch('crawlo.extensions.log_stats.time_diff') as mock_td,
+        ):
             mock_now.return_value = '2025-01-01 12:00:00'
             mock_td.return_value = 100.0
 

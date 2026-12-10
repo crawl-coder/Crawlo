@@ -15,6 +15,7 @@ Crawlo MCP Server 测试
 9. setup.cfg 依赖版本约束（mcp>=1.0,<2.0）
 10. 缺失 mcp 包时的优雅降级（import 容错）
 """
+
 import io
 import os
 import re
@@ -28,11 +29,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # 测试目标模块（延迟导入，便于 mock 全局上下文）
 # ================================================================
 
+
 class TestMCPToolRegistration(unittest.TestCase):
     """工具注册验证：6 个 MCP 工具必须全部注册"""
 
     def setUp(self):
         from crawlo.mcp import server as srv
+
         self.server = srv
 
     def test_tools_registered(self):
@@ -54,6 +57,7 @@ class TestFetchModeRouting(unittest.TestCase):
 
     def _build_result(self, error_code=None, error=None, url="https://example.com"):
         from crawlo.mcp.quick_fetcher import FetchResult
+
         return FetchResult(
             url=url,
             status_code=403 if error_code else 200,
@@ -78,6 +82,7 @@ class TestFetchModeRouting(unittest.TestCase):
 
     def test_basic_mode_routes_correctly(self):
         from crawlo.mcp import server as srv
+
         fetcher = self._patch_fetcher(self._build_result())
         asyncio_run(srv.fetch("https://example.com", mode="basic"))
         fetcher.fetch.assert_called_once()
@@ -86,25 +91,30 @@ class TestFetchModeRouting(unittest.TestCase):
 
     def test_stealth_mode_routes_correctly(self):
         from crawlo.mcp import server as srv
+
         fetcher = self._patch_fetcher(self._build_result())
         asyncio_run(srv.fetch("https://example.com", mode="stealth"))
         self.assertEqual(fetcher.fetch.call_args[1]["mode"], "stealth")
 
     def test_max_stealth_mode_routes_correctly(self):
         from crawlo.mcp import server as srv
+
         fetcher = self._patch_fetcher(self._build_result())
         asyncio_run(srv.fetch("https://example.com", mode="max-stealth"))
         self.assertEqual(fetcher.fetch.call_args[1]["mode"], "max-stealth")
 
     def test_cookies_and_persist_passed(self):
         from crawlo.mcp import server as srv
+
         fetcher = self._patch_fetcher(self._build_result())
-        asyncio_run(srv.fetch(
-            "https://example.com",
-            mode="basic",
-            cookies={"session": "abc"},
-            persist_session=False,
-        ))
+        asyncio_run(
+            srv.fetch(
+                "https://example.com",
+                mode="basic",
+                cookies={"session": "abc"},
+                persist_session=False,
+            )
+        )
         kwargs = fetcher.fetch.call_args[1]
         self.assertEqual(kwargs["cookies"], {"session": "abc"})
         self.assertFalse(kwargs["persist_session"])
@@ -115,6 +125,7 @@ class TestErrorCodeFormatting(unittest.TestCase):
 
     def _make_result(self, error_code, error):
         from crawlo.mcp.quick_fetcher import FetchResult
+
         return FetchResult(
             url="https://example.com",
             status_code=0,
@@ -127,6 +138,7 @@ class TestErrorCodeFormatting(unittest.TestCase):
 
     def test_timeout_error_includes_hint(self):
         from crawlo.mcp import server as srv
+
         result = self._make_result("TIMEOUT", "Request timed out")
         text = srv._format_result(result)
         self.assertIn("ERROR [TIMEOUT]", text)
@@ -134,24 +146,28 @@ class TestErrorCodeFormatting(unittest.TestCase):
 
     def test_stealth_unavailable_includes_hint(self):
         from crawlo.mcp import server as srv
+
         result = self._make_result("STEALTH_UNAVAILABLE", "DrissionPage missing")
         text = srv._format_result(result)
         self.assertIn("Suggest: pip install DrissionPage.", text)
 
     def test_max_stealth_unavailable_includes_hint(self):
         from crawlo.mcp import server as srv
+
         result = self._make_result("MAX_STEALTH_UNAVAILABLE", "camoufox missing")
         text = srv._format_result(result)
         self.assertIn("Suggest: pip install camoufox.", text)
 
     def test_invalid_mode_hint(self):
         from crawlo.mcp import server as srv
+
         result = self._make_result("INVALID_MODE", "bad mode")
         text = srv._format_result(result)
         self.assertIn("Use basic, stealth, or max-stealth.", text)
 
     def test_unknown_code_no_hint(self):
         from crawlo.mcp import server as srv
+
         result = self._make_result("UNKNOWN", "something")
         text = srv._format_result(result)
         # 不应有 HINT 行
@@ -160,10 +176,18 @@ class TestErrorCodeFormatting(unittest.TestCase):
     def test_error_hint_mapping_complete(self):
         """所有错误码都有建议提示"""
         from crawlo.mcp import server as srv
+
         # 只要求这些关键错误码有提示
-        for code in ["TIMEOUT", "CONNECTION_ERROR", "STEALTH_UNAVAILABLE",
-                     "MAX_STEALTH_UNAVAILABLE", "INVALID_URL", "INVALID_SCHEME",
-                     "EMPTY_RESPONSE", "INVALID_MODE"]:
+        for code in [
+            "TIMEOUT",
+            "CONNECTION_ERROR",
+            "STEALTH_UNAVAILABLE",
+            "MAX_STEALTH_UNAVAILABLE",
+            "INVALID_URL",
+            "INVALID_SCHEME",
+            "EMPTY_RESPONSE",
+            "INVALID_MODE",
+        ]:
             self.assertTrue(srv._error_hint(code), f"missing hint for {code}")
 
 
@@ -172,10 +196,12 @@ class TestFormatResult(unittest.TestCase):
 
     def setUp(self):
         from crawlo.mcp import server as srv
+
         self.srv = srv
 
     def _result(self, **kw):
         from crawlo.mcp.quick_fetcher import FetchResult
+
         defaults = dict(
             url="https://example.com",
             status_code=200,
@@ -217,6 +243,7 @@ class TestExtractTool(unittest.TestCase):
 
     def _patch_fetcher(self, content):
         from crawlo.mcp.quick_fetcher import FetchResult
+
         result = FetchResult(
             url="https://example.com",
             status_code=200,
@@ -236,29 +263,33 @@ class TestExtractTool(unittest.TestCase):
 
     def test_extract_finds_matches(self):
         from crawlo.mcp import server as srv
+
         content = "Price: 100 USD\nPrice: 200 USD"
         self._patch_fetcher(content)
-        out = asyncio_run(srv.extract(
-            "https://example.com", pattern=r"Price: (\d+) USD"
-        ))
+        out = asyncio_run(
+            srv.extract("https://example.com", pattern=r"Price: (\d+) USD")
+        )
         self.assertIn("Found 2 match(es)", out)
         self.assertIn("100", out)
         self.assertIn("200", out)
 
     def test_extract_no_matches(self):
         from crawlo.mcp import server as srv
+
         self._patch_fetcher("nothing here")
-        out = asyncio_run(srv.extract(
-            "https://example.com", pattern=r"\d+"
-        ))
+        out = asyncio_run(srv.extract("https://example.com", pattern=r"\d+"))
         self.assertIn("No matches found.", out)
 
     def test_extract_error_propagates(self):
         from crawlo.mcp import server as srv
         from crawlo.mcp.quick_fetcher import FetchResult
+
         result = FetchResult(
-            url="https://example.com", status_code=0, content="",
-            error="timeout", error_code="TIMEOUT",
+            url="https://example.com",
+            status_code=0,
+            content="",
+            error="timeout",
+            error_code="TIMEOUT",
         )
         fetcher = MagicMock()
         fetcher.fetch = AsyncMock(return_value=result)
@@ -268,9 +299,7 @@ class TestExtractTool(unittest.TestCase):
         )
         patcher.start()
         self.addCleanup(patcher.stop)
-        out = asyncio_run(srv.extract(
-            "https://example.com", pattern=r"\d+"
-        ))
+        out = asyncio_run(srv.extract("https://example.com", pattern=r"\d+"))
         self.assertIn("Error [TIMEOUT]", out)
 
 
@@ -279,6 +308,7 @@ class TestStatusTool(unittest.TestCase):
 
     def test_status_contains_sections(self):
         from crawlo.mcp import server as srv
+
         out = asyncio_run(srv.status())
         self.assertIn("Crawlo MCP Server Status", out)
         self.assertIn("Python:", out)
@@ -291,6 +321,7 @@ class TestStdioProtection(unittest.TestCase):
 
     def test_stdout_restored_after_context(self):
         from crawlo.mcp.quick_fetcher import _redirect_browser_stdout
+
         real_stdout = sys.stdout
         with _redirect_browser_stdout():
             # 上下文内 sys.stdout 被替换
@@ -302,13 +333,17 @@ class TestStdioProtection(unittest.TestCase):
     def test_output_captured_and_written_to_log(self):
         from crawlo.mcp.quick_fetcher import _redirect_browser_stdout
         import tempfile
+
         log_path = os.path.join(tempfile.gettempdir(), "_crawlo_test_camoufox.log")
         if os.path.exists(log_path):
             os.remove(log_path)
-        with patch(
-            "crawlo.mcp.quick_fetcher._COOKIE_FILE",  # 无关，仅确认模块可改
-        ), patch("crawlo.mcp.quick_fetcher.os.path.expanduser", return_value=log_path), \
-             patch("crawlo.mcp.quick_fetcher.os.makedirs", return_value=None):
+        with (
+            patch(
+                "crawlo.mcp.quick_fetcher._COOKIE_FILE",  # 无关，仅确认模块可改
+            ),
+            patch("crawlo.mcp.quick_fetcher.os.path.expanduser", return_value=log_path),
+            patch("crawlo.mcp.quick_fetcher.os.makedirs", return_value=None),
+        ):
             with _redirect_browser_stdout():
                 print("fake tqdm bar")
         # 日志文件应包含被捕获的输出
@@ -322,6 +357,7 @@ class TestStdioProtection(unittest.TestCase):
 
     def test_no_error_when_stdout_none(self):
         from crawlo.mcp.quick_fetcher import _redirect_browser_stdout
+
         with patch("crawlo.mcp.quick_fetcher.sys.stdout", None):
             with _redirect_browser_stdout():
                 pass  # 不应抛异常
@@ -333,7 +369,9 @@ class TestDependencyConstraints(unittest.TestCase):
     def test_mcp_version_locked_upper_bound(self):
         """setup.cfg 中 mcp 必须有 <2.0 上限"""
         setup_cfg = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+            os.path.dirname(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            ),
             "setup.cfg",
         )
         with open(setup_cfg) as f:
@@ -351,6 +389,7 @@ class TestDependencyConstraints(unittest.TestCase):
 def asyncio_run(coro):
     """同步运行一个协程（关闭 event loop 避免 ResourceWarning）"""
     import asyncio
+
     loop = asyncio.new_event_loop()
     try:
         return loop.run_until_complete(coro)

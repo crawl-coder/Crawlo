@@ -9,6 +9,7 @@ DynamicRenderMiddleware 路由标记单元测试
 - 零配置时不打标（交由 HybridDownloader 按 HYBRID_* 规则/默认协议路由），
   回归：修复前零配置会无条件打 use_protocol_loader，短路 HYBRID 规则。
 """
+
 from unittest.mock import Mock
 
 import pytest
@@ -34,7 +35,9 @@ def _make_middleware(
         "DYNAMIC_RENDER_STATIC_DOMAINS": static_domains or [],
     }
     crawler.settings.get_bool.side_effect = lambda k, d=False: settings.get(k, d)
-    crawler.settings.get_list.side_effect = lambda k, d=None: settings.get(k, d if d is not None else [])
+    crawler.settings.get_list.side_effect = lambda k, d=None: settings.get(
+        k, d if d is not None else []
+    )
     return DynamicRenderMiddleware.create_instance(crawler)
 
 
@@ -87,7 +90,9 @@ async def test_dynamic_domain_stamps_dynamic():
 async def test_user_explicit_meta_not_overridden():
     """用户已在请求上显式指定 -> 中间件不覆盖"""
     mw = _make_middleware(dynamic_patterns=[r"/d-"])
-    request = _make_request("http://x.com/d-detail/1", meta={'use_protocol_loader': True})
+    request = _make_request(
+        "http://x.com/d-detail/1", meta={'use_protocol_loader': True}
+    )
     await mw.process_request(request, spider=Mock())
     # 用户显式的 protocol 标记保持原样，未被动态模式改写
     assert request.meta['use_protocol_loader'] is True
@@ -115,7 +120,7 @@ async def test_default_dynamic_true_stamps_dynamic():
 
 @pytest.mark.asyncio
 async def test_cache_holds_explicit_results_only():
-    """"缓存只存显式命中的结果；缓存命中视为显式知识照常打标"""
+    """ "缓存只存显式命中的结果；缓存命中视为显式知识照常打标"""
     mw = _make_middleware(dynamic_patterns=[r"/d-"])
     first = _make_request("http://x.com/d-a")
     await mw.process_request(first, spider=Mock())

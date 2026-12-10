@@ -92,9 +92,7 @@ def _module_public_symbols(module_name):
     if all_ is not None:
         symbols = set(all_)
     else:
-        symbols = {
-            name for name in vars(mod) if not name.startswith("_")
-        }
+        symbols = {name for name in vars(mod) if not name.startswith("_")}
     return symbols, None
 
 
@@ -159,9 +157,9 @@ def test_documented_symbols_exist():
 
     text = SURFACE_DOC.read_text(encoding="utf-8")
     # 形如 crawlo.xxx.yyy 的模块路径（排除文档中形如 `crawlo/crawler.py` 的文件引用）
-    paths = set(
-        re.findall(r"`(crawlo(?:\.[a-z_][a-z0-9_]*)+)`", text)
-    ) - {"crawlo.crawler.py"}
+    paths = set(re.findall(r"`(crawlo(?:\.[a-z_][a-z0-9_]*)+)`", text)) - {
+        "crawlo.crawler.py"
+    }
     missing = []
     for path in sorted(paths):
         try:

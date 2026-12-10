@@ -21,10 +21,10 @@ from crawlo.logging import get_logger
 
 def is_pool_active(pool) -> bool:
     """统一检查连接池是否活跃
-    
+
     Args:
         pool: 数据库连接池对象
-        
+
     Returns:
         bool: 连接池是否活跃
     """
@@ -39,6 +39,7 @@ def is_pool_active(pool) -> bool:
 # MySQL 相关导入
 try:
     from asyncmy import create_pool as asyncmy_create_pool
+
     MYSQL_AVAILABLE = True
 except ImportError:
     asyncmy_create_pool = None
@@ -60,11 +61,11 @@ class MySQLConnectionPoolManager:
     _instances: Dict[str, 'MySQLConnectionPoolManager'] = {}
     _ref_counts: Dict[str, int] = {}
     _lock = asyncio.Lock()
-    
+
     def __init__(self, pool_key: str, shared: bool = True):
         """
         初始化连接池管理器
-        
+
         Args:
             pool_key: 连接池唯一标识
             shared: 是否使用共享模式（单例），True 为单例模式，False 为独立模式
@@ -76,17 +77,18 @@ class MySQLConnectionPoolManager:
         self._pool_initialized = False
         self._config: Dict[str, Any] = {}
         self.logger = get_logger(f'MySQLPool.{pool_key}')
-    
+
     @staticmethod
     def _shared_pool_key(host, port, user, password, db) -> str:
         """共享池 key：包含用户名与密码摘要，不同账号不共用连接池（密码不以明文出现在 key/日志中）"""
         import hashlib
+
         pw_digest = hashlib.sha256(str(password or '').encode('utf-8')).hexdigest()[:12]
         return f"asyncmy:{user}@{host}:{port}:{db}:{pw_digest}"
 
     @classmethod
     async def get_pool(
-        cls, 
+        cls,
         host: str = 'localhost',
         port: int = 3306,
         user: str = 'root',
@@ -96,11 +98,11 @@ class MySQLConnectionPoolManager:
         maxsize: int = 10,
         echo: bool = False,
         shared: bool = True,
-        **kwargs
+        **kwargs,
     ):
         """
         获取 MySQL 连接池实例
-        
+
         Args:
             host: 数据库主机
             port: 数据库端口
@@ -112,7 +114,7 @@ class MySQLConnectionPoolManager:
             echo: 是否打印 SQL 日志
             shared: 是否使用共享模式（True=单例模式，False=独立模式）
             **kwargs: 其他连接参数
-            
+
         Returns:
             连接池实例
         """
@@ -121,8 +123,9 @@ class MySQLConnectionPoolManager:
             pool_key = cls._shared_pool_key(host, port, user, password, db)
         else:
             import uuid
+
             pool_key = f"asyncmy:{user}@{host}:{port}:{db}:{uuid.uuid4().hex[:8]}"
-        
+
         if shared:
             async with cls._lock:
                 if pool_key not in cls._instances:
@@ -136,7 +139,7 @@ class MySQLConnectionPoolManager:
                         'minsize': minsize,
                         'maxsize': maxsize,
                         'echo': echo,
-                        **kwargs
+                        **kwargs,
                     }
                     cls._instances[pool_key] = instance
                     instance.logger.debug(
@@ -163,7 +166,7 @@ class MySQLConnectionPoolManager:
                 'minsize': minsize,
                 'maxsize': maxsize,
                 'echo': echo,
-                **kwargs
+                **kwargs,
             }
             instance.logger.debug(
                 f"创建独立的 MySQL 连接池：{pool_key} "
@@ -171,7 +174,7 @@ class MySQLConnectionPoolManager:
             )
             await instance._ensure_pool()
             return instance.pool, instance
-    
+
     async def _ensure_pool(self):
         """确保连接池已初始化（线程安全）
 
@@ -187,7 +190,9 @@ class MySQLConnectionPoolManager:
 
         async with self._pool_lock:
             # 内层二次检查（DCL）：同时考虑「未初始化」和「已初始化但 pool 失效」两种情况
-            need_recreate = (not self._pool_initialized) or (not is_pool_active(self.pool))
+            need_recreate = (not self._pool_initialized) or (
+                not is_pool_active(self.pool)
+            )
             if need_recreate:
                 try:
                     # 先清理旧 pool 残留（如果有），避免端口/连接泄漏
@@ -210,7 +215,7 @@ class MySQLConnectionPoolManager:
                     self._pool_initialized = False
                     self.pool = None
                     raise
-    
+
     async def _create_pool(self):
         """创建 MySQL 连接池"""
         if asyncmy_create_pool is None:
@@ -223,9 +228,9 @@ class MySQLConnectionPoolManager:
             db=self._config['db'],
             minsize=self._config['minsize'],
             maxsize=self._config['maxsize'],
-            echo=self._config.get('echo', False)
+            echo=self._config.get('echo', False),
         )
-    
+
     async def close_pool(self):
         """关闭当前实例的连接池"""
         if self.pool:
@@ -239,7 +244,7 @@ class MySQLConnectionPoolManager:
             finally:
                 self.pool = None
                 self._pool_initialized = False
-    
+
     @classmethod
     async def release_pool(
         cls,
@@ -252,7 +257,7 @@ class MySQLConnectionPoolManager:
         maxsize: int = 10,
         echo: bool = False,
         shared: bool = True,
-        **kwargs
+        **kwargs,
     ) -> None:
         """释放共享 pool 引用，引用计数归零时真正关闭 pool"""
         if not shared:
@@ -265,7 +270,9 @@ class MySQLConnectionPoolManager:
                 return
 
             cls._ref_counts[pool_key] = cls._ref_counts.get(pool_key, 1) - 1
-            logger.debug(f"Release pool [{pool_key}] ref_count={cls._ref_counts[pool_key]}")
+            logger.debug(
+                f"Release pool [{pool_key}] ref_count={cls._ref_counts[pool_key]}"
+            )
 
             if cls._ref_counts[pool_key] <= 0:
                 instance = cls._instances.pop(pool_key, None)
@@ -305,10 +312,7 @@ class MySQLConnectionPoolManager:
     @classmethod
     def get_pool_stats(cls) -> Dict[str, Any]:
         """获取所有 MySQL 连接池的统计信息（含 ref_count）"""
-        stats = {
-            'total_pools': len(cls._instances),
-            'pools': {}
-        }
+        stats = {'total_pools': len(cls._instances), 'pools': {}}
 
         for pool_key, instance in cls._instances.items():
             info: Dict[str, Any] = {
@@ -321,17 +325,21 @@ class MySQLConnectionPoolManager:
                 maxsize = getattr(pool, 'maxsize', 0)
                 minsize = getattr(pool, 'minsize', 0)
 
-                info.update({
-                    'driver': 'asyncmy',
-                    'size': size,
-                    'freesize': freesize,
-                    'used': size - freesize,
-                    'minsize': minsize,
-                    'maxsize': maxsize,
-                    'usage_percent': (size - freesize) / maxsize * 100 if maxsize > 0 else 0,
-                    'host': instance._config.get('host', 'unknown'),
-                    'db': instance._config.get('db', 'unknown')
-                })
+                info.update(
+                    {
+                        'driver': 'asyncmy',
+                        'size': size,
+                        'freesize': freesize,
+                        'used': size - freesize,
+                        'minsize': minsize,
+                        'maxsize': maxsize,
+                        'usage_percent': (size - freesize) / maxsize * 100
+                        if maxsize > 0
+                        else 0,
+                        'host': instance._config.get('host', 'unknown'),
+                        'db': instance._config.get('db', 'unknown'),
+                    }
+                )
             stats['pools'][pool_key] = info
 
         return stats
@@ -348,11 +356,11 @@ async def get_mysql_pool(
     maxsize: int = 10,
     echo: bool = False,
     shared: bool = True,
-    **kwargs
+    **kwargs,
 ):
     """
     获取 MySQL 连接池实例（便捷函数）
-    
+
     Args:
         host: 数据库主机
         port: 数据库端口
@@ -364,13 +372,13 @@ async def get_mysql_pool(
         echo: 是否打印 SQL 日志
         shared: 是否使用共享模式
         **kwargs: 其他连接参数
-        
+
     Returns:
         连接池实例
     """
     if asyncmy_create_pool is None:
         raise RuntimeError("asyncmy 不可用，请安装 asyncmy")
-    
+
     result = await MySQLConnectionPoolManager.get_pool(
         host=host,
         port=port,
@@ -381,9 +389,9 @@ async def get_mysql_pool(
         maxsize=maxsize,
         echo=echo,
         shared=shared,
-        **kwargs
+        **kwargs,
     )
-    
+
     if shared:
         return result
     else:
@@ -394,9 +402,9 @@ async def close_all_mysql_pools():
     """关闭所有共享 MySQL 连接池"""
     logger = get_logger('MySQLPools')
     logger.debug("开始关闭所有 MySQL 连接池")
-    
+
     await MySQLConnectionPoolManager.close_all_pools()
-    
+
     logger.debug("所有 MySQL 连接池已关闭")
 
 

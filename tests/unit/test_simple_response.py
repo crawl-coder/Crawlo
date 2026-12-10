@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
@@ -20,7 +21,7 @@ from crawlo.http.response import Response
 def test_basic_functionality():
     """测试基本功能"""
     print("测试基本功能...")
-    
+
     # 创建一个简单的HTML响应
     html_content = """
     <html>
@@ -35,13 +36,13 @@ def test_basic_functionality():
     </body>
     </html>
     """
-    
+
     response = Response(
         url="https://example.com/test",
         body=html_content.encode('utf-8'),
-        headers={"content-type": "text/html; charset=utf-8"}
+        headers={"content-type": "text/html; charset=utf-8"},
     )
-    
+
     # 测试基本属性
     print(f"URL: {response.url}")
     print(f"状态码: {response.status}")
@@ -59,7 +60,7 @@ def test_basic_functionality():
     # 测试XPath（使用新方法）
     title_xpath = response.get('//title')
     print(f"XPath标题: {title_xpath}")
-    
+
     print("基本功能测试完成")
 
 

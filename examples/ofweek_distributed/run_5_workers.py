@@ -7,6 +7,7 @@
     cd examples/ofweek_distributed
     python run_5_workers.py
 """
+
 import os
 import sys
 import subprocess
@@ -35,7 +36,7 @@ def main():
     env['PYTHONPATH'] = crawlo_root
 
     for i in range(WORKER_COUNT):
-        log_file = open(f'worker_{i+1}.log', 'w', encoding='utf-8')
+        log_file = open(f'worker_{i + 1}.log', 'w', encoding='utf-8')
         p = subprocess.Popen(
             [sys.executable, RUN_SCRIPT],
             env=env,
@@ -43,7 +44,7 @@ def main():
             stderr=subprocess.STDOUT,
         )
         processes.append((p, log_file))
-        print(f"  Worker {i+1} started (PID={p.pid})")
+        print(f"  Worker {i + 1} started (PID={p.pid})")
         print(f"  Waiting 5s before next worker...")
         time.sleep(5)
 
@@ -56,7 +57,7 @@ def main():
         for i, (p, log_file) in enumerate(processes):
             p.wait()
             log_file.close()
-            print(f"  Worker {i+1} (PID={p.pid}) exited with code {p.returncode}")
+            print(f"  Worker {i + 1} (PID={p.pid}) exited with code {p.returncode}")
     except KeyboardInterrupt:
         print("\n  Interrupted, terminating all workers...")
         for p, log_file in processes:

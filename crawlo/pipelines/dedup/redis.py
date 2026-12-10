@@ -17,17 +17,17 @@ class RedisDedupPipeline(DedupPipeline):
     """基于 Redis 的数据项去重管道"""
 
     def __init__(
-            self,
-            crawler,
-            redis_host: str = 'localhost',
-            redis_port: int = 6379,
-            redis_db: int = 0,
-            redis_password: Optional[str] = None,
-            redis_user: Optional[str] = None,
-            redis_key: str = 'crawlo:item_fingerprints'
+        self,
+        crawler,
+        redis_host: str = 'localhost',
+        redis_port: int = 6379,
+        redis_db: int = 0,
+        redis_password: Optional[str] = None,
+        redis_user: Optional[str] = None,
+        redis_key: str = 'crawlo:item_fingerprints',
     ):
         super().__init__(crawler)
-        
+
         self.redis_host = redis_host
         self.redis_port = redis_port
         self.redis_db = redis_db
@@ -45,7 +45,7 @@ class RedisDedupPipeline(DedupPipeline):
             if spider_name:
                 key_manager.set_spider_name(spider_name)
         redis_key = key_manager.get_item_fingerprint_key()
-        
+
         return cls(
             crawler=crawler,
             redis_host=settings.get('REDIS_HOST', 'localhost'),
@@ -53,7 +53,7 @@ class RedisDedupPipeline(DedupPipeline):
             redis_db=settings.get_int('REDIS_DB', 0),
             redis_password=settings.get('REDIS_PASSWORD') or None,
             redis_user=settings.get('REDIS_USER') or None,
-            redis_key=redis_key
+            redis_key=redis_key,
         )
 
     async def _ensure_redis_connection(self):
@@ -65,7 +65,7 @@ class RedisDedupPipeline(DedupPipeline):
                     port=self.redis_port,
                     password=self.redis_password,
                     username=self.redis_user,
-                    db=self.redis_db
+                    db=self.redis_db,
                 )
                 redis_url = redis_config.to_url()
                 redis_pool = get_redis_pool(
@@ -73,7 +73,7 @@ class RedisDedupPipeline(DedupPipeline):
                     decode_responses=True,
                     socket_connect_timeout=5,
                     socket_timeout=5,
-                    shared=True  # 复用框架已有的连接池，避免重复创建
+                    shared=True,  # 复用框架已有的连接池，避免重复创建
                 )
                 self.redis_client = await redis_pool.get_connection()
                 await self.redis_client.ping()
@@ -88,7 +88,7 @@ class RedisDedupPipeline(DedupPipeline):
             self.register_resource(
                 resource=self.redis_client,
                 cleanup_func=self._close_redis_client,
-                name="redis_client"
+                name="redis_client",
             )
         await super()._initialize_resources()
 

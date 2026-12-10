@@ -20,6 +20,7 @@ Phase 2:
   - 6.2: extras_require 依赖拆分
   - 2.1: Engine Event 驱动主循环
 """
+
 import asyncio
 import logging
 import configparser
@@ -39,6 +40,7 @@ class TestOptimization_4_2_GetMethodClassName:
     def test_method_exists(self):
         """_get_method_class_name 方法存在"""
         from crawlo.middleware.middleware_manager import MiddlewareManager
+
         assert hasattr(MiddlewareManager, '_get_method_class_name')
 
     def test_bound_method_returns_class_name(self):
@@ -49,7 +51,11 @@ class TestOptimization_4_2_GetMethodClassName:
             def process_request(self, request, spider):
                 return None
 
-        mm = type('MM', (), {'_get_method_class_name': MiddlewareManager._get_method_class_name})()
+        mm = type(
+            'MM',
+            (),
+            {'_get_method_class_name': MiddlewareManager._get_method_class_name},
+        )()
         name = mm._get_method_class_name(FakeMiddleware().process_request)
         assert name == 'FakeMiddleware'
 
@@ -57,8 +63,15 @@ class TestOptimization_4_2_GetMethodClassName:
         """对普通函数返回 str()"""
         from crawlo.middleware.middleware_manager import MiddlewareManager
 
-        mm = type('MM', (), {'_get_method_class_name': MiddlewareManager._get_method_class_name})()
-        def my_func(): pass
+        mm = type(
+            'MM',
+            (),
+            {'_get_method_class_name': MiddlewareManager._get_method_class_name},
+        )()
+
+        def my_func():
+            pass
+
         name = mm._get_method_class_name(my_func)
         assert name == str(my_func)
 
@@ -66,15 +79,19 @@ class TestOptimization_4_2_GetMethodClassName:
         """_process_exception 中不应有重复的 hasattr(method, '__self__') 模式"""
         import inspect
         from crawlo.middleware.middleware_manager import MiddlewareManager
+
         source = inspect.getsource(MiddlewareManager._process_exception)
         # 统计 hasattr(method, '__self__') 出现次数
         count = source.count("hasattr(method, '__self__')")
-        assert count == 0, f"_process_exception 仍有 {count} 处 hasattr(method, '__self__')，应使用 _get_method_class_name"
+        assert count == 0, (
+            f"_process_exception 仍有 {count} 处 hasattr(method, '__self__')，应使用 _get_method_class_name"
+        )
 
     def test_uses_method_in_process_request(self):
         """_process_request 中应使用 _get_method_class_name"""
         import inspect
         from crawlo.middleware.middleware_manager import MiddlewareManager
+
         source = inspect.getsource(MiddlewareManager._process_request)
         assert '_get_method_class_name' in source
 
@@ -89,8 +106,11 @@ class TestOptimization_4_3_LifecycleManagerFlag:
         """crawler.py 不应导入 sys（因为 sys.exc_info() 已被移除）"""
         import inspect
         from crawlo.crawler import Crawler
+
         source = inspect.getsource(Crawler)
-        assert 'sys.exc_info' not in source, "crawler.py 仍使用 sys.exc_info()，应改用 cleaned_up 标志"
+        assert 'sys.exc_info' not in source, (
+            "crawler.py 仍使用 sys.exc_info()，应改用 cleaned_up 标志"
+        )
 
     @pytest.mark.asyncio
     async def test_normal_exit_calls_cleanup_once(self):
@@ -110,13 +130,16 @@ class TestOptimization_4_3_LifecycleManagerFlag:
         crawler._state_lock = asyncio.Lock()
         crawler._metrics = type('M', (), {'start_time': None, 'end_time': None})()
         crawler._resource_manager = AsyncMock()
-        crawler._resource_manager.cleanup_all = AsyncMock(return_value={'success': 1, 'errors': 0, 'duration': 0.1})
+        crawler._resource_manager.cleanup_all = AsyncMock(
+            return_value={'success': 1, 'errors': 0, 'duration': 0.1}
+        )
         crawler._stats = None
         crawler._subscriber = AsyncMock()
         crawler._extension = None
         crawler._logger = get_test_logger()
 
         cleanup_calls = 0
+
         async def mock_cleanup(reason='finished'):
             nonlocal cleanup_calls
             cleanup_calls += 1
@@ -127,7 +150,9 @@ class TestOptimization_4_3_LifecycleManagerFlag:
         async with crawler._lifecycle_manager():
             pass
 
-        assert cleanup_calls == 1, f"正常退出时 cleanup 应调用 1 次，实际 {cleanup_calls} 次"
+        assert cleanup_calls == 1, (
+            f"正常退出时 cleanup 应调用 1 次，实际 {cleanup_calls} 次"
+        )
 
     @pytest.mark.asyncio
     async def test_cancelled_error_calls_cleanup_once(self):
@@ -147,13 +172,16 @@ class TestOptimization_4_3_LifecycleManagerFlag:
         crawler._state_lock = asyncio.Lock()
         crawler._metrics = type('M', (), {'start_time': None, 'end_time': None})()
         crawler._resource_manager = AsyncMock()
-        crawler._resource_manager.cleanup_all = AsyncMock(return_value={'success': 1, 'errors': 0, 'duration': 0.1})
+        crawler._resource_manager.cleanup_all = AsyncMock(
+            return_value={'success': 1, 'errors': 0, 'duration': 0.1}
+        )
         crawler._stats = None
         crawler._subscriber = AsyncMock()
         crawler._extension = None
         crawler._logger = get_test_logger()
 
         cleanup_calls = 0
+
         async def mock_cleanup(reason='finished'):
             nonlocal cleanup_calls
             cleanup_calls += 1
@@ -164,7 +192,9 @@ class TestOptimization_4_3_LifecycleManagerFlag:
             async with crawler._lifecycle_manager():
                 raise asyncio.CancelledError()
 
-        assert cleanup_calls == 1, f"CancelledError 时 cleanup 应调用 1 次，实际 {cleanup_calls} 次"
+        assert cleanup_calls == 1, (
+            f"CancelledError 时 cleanup 应调用 1 次，实际 {cleanup_calls} 次"
+        )
 
     @pytest.mark.asyncio
     async def test_generic_exception_calls_cleanup_once(self):
@@ -184,13 +214,16 @@ class TestOptimization_4_3_LifecycleManagerFlag:
         crawler._state_lock = asyncio.Lock()
         crawler._metrics = type('M', (), {'start_time': None, 'end_time': None})()
         crawler._resource_manager = AsyncMock()
-        crawler._resource_manager.cleanup_all = AsyncMock(return_value={'success': 1, 'errors': 0, 'duration': 0.1})
+        crawler._resource_manager.cleanup_all = AsyncMock(
+            return_value={'success': 1, 'errors': 0, 'duration': 0.1}
+        )
         crawler._stats = None
         crawler._subscriber = AsyncMock()
         crawler._extension = None
         crawler._logger = get_test_logger()
 
         cleanup_calls = 0
+
         async def mock_cleanup(reason='finished'):
             nonlocal cleanup_calls
             cleanup_calls += 1
@@ -202,7 +235,9 @@ class TestOptimization_4_3_LifecycleManagerFlag:
             async with crawler._lifecycle_manager():
                 raise RuntimeError("test error")
 
-        assert cleanup_calls == 1, f"普通异常时 cleanup 应调用 1 次，实际 {cleanup_calls} 次"
+        assert cleanup_calls == 1, (
+            f"普通异常时 cleanup 应调用 1 次，实际 {cleanup_calls} 次"
+        )
 
 
 # ============================================================
@@ -215,9 +250,11 @@ class TestOptimization_5_1_CloseSpiderIdempotency:
         """close_spider 源码中应有 self._spider_closed = False 在 except 块"""
         import inspect
         from crawlo.core.engine import Engine
+
         source = inspect.getsource(Engine.close_spider)
-        assert 'self._spider_closed = False' in source, \
+        assert 'self._spider_closed = False' in source, (
             "close_spider 的 except 块中应包含 self._spider_closed = False 以允许重试"
+        )
 
     @pytest.mark.asyncio
     async def test_close_spider_resets_flag_on_exception(self):
@@ -252,13 +289,16 @@ class TestOptimization_5_1_CloseSpiderIdempotency:
         # _init_configs 已初始化 _checkpoint，此处覆盖一个能穿透 close_spider try 块的 mock
         # clear_checkpoint 内部有 try/except 不会穿透，故 mock save_checkpoint 抛异常
         engine._checkpoint = Mock()
-        engine._checkpoint.clear_checkpoint = AsyncMock(side_effect=RuntimeError("cleanup failed"))
+        engine._checkpoint.clear_checkpoint = AsyncMock(
+            side_effect=RuntimeError("cleanup failed")
+        )
 
         with pytest.raises(RuntimeError):
             await engine.close_spider()
 
-        assert engine._spider_closed is False, \
+        assert engine._spider_closed is False, (
             "close_spider 异常后 _spider_closed 应被重置为 False"
+        )
 
     @pytest.mark.asyncio
     async def test_close_spider_idempotent_on_success(self):
@@ -308,17 +348,21 @@ class TestOptimization_5_7_BackgroundTaskTracking:
     def test_engine_has_background_tasks_and_method(self):
         """Engine 应有 _background_tasks set 和 _create_background_task 方法"""
         from crawlo.core.engine import Engine
+
         assert hasattr(Engine, '_create_background_task')
         # _background_tasks 是实例属性，通过检查 __init__ 源码确认
         import inspect
+
         source = inspect.getsource(Engine.__init__)
         assert '_background_tasks' in source
 
     def test_middleware_manager_has_background_tasks_and_method(self):
         """MiddlewareManager 应有 _background_tasks set 和 _create_background_task 方法"""
         from crawlo.middleware.middleware_manager import MiddlewareManager
+
         assert hasattr(MiddlewareManager, '_create_background_task')
         import inspect
+
         source = inspect.getsource(MiddlewareManager.__init__)
         assert '_background_tasks' in source
 
@@ -357,7 +401,9 @@ class TestOptimization_5_7_BackgroundTaskTracking:
 
         await task
         # done_callback 应自动移除
-        assert task not in engine._background_tasks, "任务完成后应从 _background_tasks 自动移除"
+        assert task not in engine._background_tasks, (
+            "任务完成后应从 _background_tasks 自动移除"
+        )
 
     @pytest.mark.asyncio
     async def test_failed_task_removed_from_set(self):
@@ -445,6 +491,7 @@ class TestOptimization_3_1_LogGuard:
         """不应有无守卫的 self.logger.debug(f"...")"""
         import inspect
         from crawlo.middleware.middleware_manager import MiddlewareManager
+
         source = inspect.getsource(MiddlewareManager._process_request)
         # 找出不在 isEnabledFor 守卫内的 self.logger.debug 调用
         lines = source.split('\n')
@@ -452,7 +499,7 @@ class TestOptimization_3_1_LogGuard:
             stripped = line.strip()
             if 'self.logger.debug' in stripped and not stripped.startswith('#'):
                 # 检查上一行是否有 isEnabledFor 守卫
-                if i > 0 and 'isEnabledFor' not in lines[i-1]:
+                if i > 0 and 'isEnabledFor' not in lines[i - 1]:
                     # 允许非 f-string 的 debug（不涉及格式化开销）
                     if 'f"' in stripped or "f'" in stripped:
                         pytest.fail(
@@ -470,21 +517,25 @@ class TestOptimization_5_9_ProcessorQueueEmpty:
         """process_once 应使用 try/except asyncio.QueueEmpty 模式"""
         import inspect
         from crawlo.core.processor import Processor
+
         source = inspect.getsource(Processor.process_once)
         assert 'QueueEmpty' in source, "process_once 应捕获 asyncio.QueueEmpty"
         assert 'get_nowait' in source, "process_once 应使用 get_nowait()"
         # 不应有 while not self.queue.empty():
-        assert 'while not self.queue.empty()' not in source, \
+        assert 'while not self.queue.empty()' not in source, (
             "process_once 不应使用 queue.empty() 检查，存在竞态窗口"
+        )
 
     def test_drain_queue_uses_try_except_queue_empty(self):
         """_drain_queue 应使用 try/except asyncio.QueueEmpty 模式"""
         import inspect
         from crawlo.core.processor import Processor
+
         source = inspect.getsource(Processor._drain_queue)
         assert 'QueueEmpty' in source, "_drain_queue 应捕获 asyncio.QueueEmpty"
-        assert 'while not self.queue.empty()' not in source, \
+        assert 'while not self.queue.empty()' not in source, (
             "_drain_queue 不应使用 queue.empty() 检查"
+        )
 
     @pytest.mark.asyncio
     async def test_process_once_on_empty_queue(self):
@@ -555,6 +606,7 @@ class TestOptimization_5_9_ProcessorQueueEmpty:
         # Mock _handle_result
         async def mock_handle(result):
             processed.append(result)
+
         processor._handle_result = mock_handle
 
         # 添加 3 个 Item
@@ -577,11 +629,13 @@ class TestOptimization_4_1_SchedulerHelperMethods:
     def test_has_get_setting_method(self):
         """Scheduler 应有 _get_setting 方法"""
         from crawlo.core.scheduling.task_scheduler import Scheduler
+
         assert hasattr(Scheduler, '_get_setting')
 
     def test_has_set_setting_method(self):
         """Scheduler 应有 _set_setting 方法"""
         from crawlo.core.scheduling.task_scheduler import Scheduler
+
         assert hasattr(Scheduler, '_set_setting')
 
     @pytest.mark.asyncio
@@ -674,31 +728,40 @@ class TestOptimization_3_2_SchedulerConditionWait:
     def test_has_queue_not_full_condition(self):
         """QueueManager 应有 _queue_not_full = asyncio.Condition()（Phase 2 下沉）"""
         from crawlo.queue.queue_manager import QueueManager
+
         # 检查 __init__ 中是否有 _queue_not_full
         import inspect
+
         source = inspect.getsource(QueueManager.__init__)
-        assert '_queue_not_full' in source, "QueueManager.__init__ 应包含 _queue_not_full"
+        assert '_queue_not_full' in source, (
+            "QueueManager.__init__ 应包含 _queue_not_full"
+        )
         assert 'Condition' in source, "QueueManager 应使用 asyncio.Condition"
 
     def test_put_uses_condition_wait(self):
         """QueueManager.put 应使用 Condition 等待而非 sleep"""
         import inspect
         from crawlo.queue.queue_manager import QueueManager
+
         source = inspect.getsource(QueueManager.put)
         assert '_wait_for_space' in source, "QueueManager.put 应调用 _wait_for_space"
         # Phase 2：Scheduler.enqueue_request 不再含 retry 循环
         from crawlo.core.scheduling.task_scheduler import Scheduler
+
         sched_source = inspect.getsource(Scheduler.enqueue_request)
-        assert '_queue_not_full' not in sched_source, \
+        assert '_queue_not_full' not in sched_source, (
             "Phase 2：Scheduler.enqueue_request 不应再含 _queue_not_full（已下沉）"
+        )
 
     def test_get_notifies(self):
         """QueueManager.get 应在出队后 notify_all（Phase 2 下沉）"""
         import inspect
         from crawlo.queue.queue_manager import QueueManager
+
         source = inspect.getsource(QueueManager.get)
-        assert 'notify_all' in source or '_notify_space_available' in source, \
+        assert 'notify_all' in source or '_notify_space_available' in source, (
             "QueueManager.get 应调用 _notify_space_available 通知等待的入队协程"
+        )
 
 
 # ============================================================
@@ -711,6 +774,7 @@ class TestOptimization_5_10_RedisFilterConservativeError:
         """requested_async 网络错误时应返回 False（放行请求，避免数据丢失）"""
         import inspect
         from crawlo.filters.aioredis_filter import AioRedisFilter
+
         source = inspect.getsource(AioRedisFilter.requested_async)
 
         # 检查 except 块中 return False
@@ -721,20 +785,26 @@ class TestOptimization_5_10_RedisFilterConservativeError:
             stripped = line.strip()
             if 'except Exception' in stripped:
                 in_except = True
-            if in_except and 'return False' in stripped and 'return False  # 宁可重复' in stripped:
+            if (
+                in_except
+                and 'return False' in stripped
+                and 'return False  # 宁可重复' in stripped
+            ):
                 return_found = True
                 break
             if in_except and 'return False' in stripped:
                 return_found = True
                 break
 
-        assert return_found, \
+        assert return_found, (
             "AioRedisFilter.requested_async 的 except 块应返回 False（宁可重复，不可丢失）"
+        )
 
     def test_contains_async_returns_false_on_exception(self):
         """contains_async 网络错误时应返回 False（放行请求，避免数据丢失）"""
         import inspect
         from crawlo.filters.aioredis_filter import AioRedisFilter
+
         source = inspect.getsource(AioRedisFilter.contains_async)
 
         lines = source.split('\n')
@@ -745,7 +815,9 @@ class TestOptimization_5_10_RedisFilterConservativeError:
                 in_except = True
             if in_except and 'return False' in stripped:
                 return
-        pytest.fail("AioRedisFilter.contains_async 的 except 块应返回 False（宁可重复，不可丢失）")
+        pytest.fail(
+            "AioRedisFilter.contains_async 的 except 块应返回 False（宁可重复，不可丢失）"
+        )
 
     @pytest.mark.asyncio
     async def test_requested_async_with_connection_failed(self):
@@ -780,11 +852,15 @@ class TestOptimization_5_10_RedisFilterConservativeError:
 
         # Mock redis client that throws error
         mock_redis = Mock()
-        mock_redis.sismember = Mock(side_effect=ConnectionError("Redis connection lost"))
+        mock_redis.sismember = Mock(
+            side_effect=ConnectionError("Redis connection lost")
+        )
 
         filter_obj = AioRedisFilter(redis_key='test:filter', client=mock_redis)
         result = await filter_obj.contains_async('test_fingerprint')
-        assert result is False, "Redis 网络错误时 contains_async 应返回 False（宁可重复，不可丢失）"
+        assert result is False, (
+            "Redis 网络错误时 contains_async 应返回 False（宁可重复，不可丢失）"
+        )
 
 
 # ============================================================
@@ -797,28 +873,36 @@ class TestOptimization_6_2_ExtrasRequire:
         """setup.cfg 应有 [options.extras_require] 下的 database 分组"""
         cfg = configparser.ConfigParser()
         cfg.read('setup.cfg', encoding='utf-8')
-        assert cfg.has_section('options.extras_require'), "缺少 [options.extras_require]"
+        assert cfg.has_section('options.extras_require'), (
+            "缺少 [options.extras_require]"
+        )
 
     def test_asyncmy_not_in_install_requires(self):
         """asyncmy 不应在 install_requires 中"""
         cfg = configparser.ConfigParser()
         cfg.read('setup.cfg', encoding='utf-8')
         install_requires = cfg.get('options', 'install_requires')
-        assert 'asyncmy' not in install_requires, "asyncmy 应在 extras_require 中，而非 install_requires"
+        assert 'asyncmy' not in install_requires, (
+            "asyncmy 应在 extras_require 中，而非 install_requires"
+        )
 
     def test_motor_not_in_install_requires(self):
         """motor 不应在 install_requires 中"""
         cfg = configparser.ConfigParser()
         cfg.read('setup.cfg', encoding='utf-8')
         install_requires = cfg.get('options', 'install_requires')
-        assert 'motor' not in install_requires, "motor 应在 extras_require 中，而非 install_requires"
+        assert 'motor' not in install_requires, (
+            "motor 应在 extras_require 中，而非 install_requires"
+        )
 
     def test_pymongo_not_in_install_requires(self):
         """pymongo 不应在 install_requires 中"""
         cfg = configparser.ConfigParser()
         cfg.read('setup.cfg', encoding='utf-8')
         install_requires = cfg.get('options', 'install_requires')
-        assert 'pymongo' not in install_requires, "pymongo 应在 extras_require 中，而非 install_requires"
+        assert 'pymongo' not in install_requires, (
+            "pymongo 应在 extras_require 中，而非 install_requires"
+        )
 
     def test_database_extras_has_asyncmy(self):
         """database extras 应包含 asyncmy"""
@@ -848,8 +932,12 @@ class TestOptimization_6_2_ExtrasRequire:
         # configparser 自动展开 %(database)s 引用，检查展开后的内容
         all_extras = cfg.get('options.extras_require', 'all', fallback='')
         # 展开后应包含 database 组的内容
-        assert 'asyncmy' in all_extras, "all extras 展开后应包含 asyncmy（来自 database 组）"
-        assert 'motor' in all_extras, "all extras 展开后应包含 motor（来自 database 组）"
+        assert 'asyncmy' in all_extras, (
+            "all extras 展开后应包含 asyncmy（来自 database 组）"
+        )
+        assert 'motor' in all_extras, (
+            "all extras 展开后应包含 motor（来自 database 组）"
+        )
 
     def test_raw_config_has_database_reference(self):
         """原始 setup.cfg 文件中 all 应有 %(database)s 引用"""
@@ -870,12 +958,20 @@ class TestOptimization_6_2_ExtrasRequire:
                 continue
             if in_all and '%(database)s' in stripped:
                 return  # 找到了
-            if in_all and stripped and not stripped.startswith(('bitarray', 'PyExecJS', 'pymongo', 'redis-py', '%(render', '%(mcp')):
+            if (
+                in_all
+                and stripped
+                and not stripped.startswith(
+                    ('bitarray', 'PyExecJS', 'pymongo', 'redis-py', '%(render', '%(mcp')
+                )
+            ):
                 # 跳过已知行，如果在所有行之后还没找到就失败
                 pass
         # 直接检查原始内容
-        assert '%(database)s' in content.split('[options.extras_require]')[1].split('[options')[0], \
-            "all extras 应在原始 setup.cfg 中引用 %(database)s"
+        assert (
+            '%(database)s'
+            in content.split('[options.extras_require]')[1].split('[options')[0]
+        ), "all extras 应在原始 setup.cfg 中引用 %(database)s"
 
 
 # ============================================================
@@ -888,33 +984,42 @@ class TestOptimization_2_1_EngineEventDriven:
         """Engine 应有 _request_available = asyncio.Event()"""
         from crawlo.core.engine import Engine
         import inspect
+
         source = inspect.getsource(Engine.__init__)
-        assert '_request_available' in source, "Engine.__init__ 应包含 _request_available"
+        assert '_request_available' in source, (
+            "Engine.__init__ 应包含 _request_available"
+        )
         assert 'asyncio.Event' in source, "Engine 应使用 asyncio.Event"
 
     def test_schedule_request_sets_event(self):
         """_schedule_request 成功入队后应 set event"""
         import inspect
         from crawlo.core.engine import Engine
+
         source = inspect.getsource(Engine._schedule_request)
-        assert '_request_available.set()' in source, \
+        assert '_request_available.set()' in source, (
             "_schedule_request 成功入队后应调用 _request_available.set()"
+        )
 
     def test_crawl_loop_uses_event_wait(self):
         """crawl 主循环空闲时应使用 event.wait()"""
         import inspect
         from crawlo.core.engine_dispatch import RequestDispatcher
+
         source = inspect.getsource(RequestDispatcher.run_main_loop)
-        assert '_request_available().wait()' in source, \
+        assert '_request_available().wait()' in source, (
             "crawl 主循环应使用 _request_available.wait() 替代纯 sleep 忙等待"
+        )
 
     def test_crawl_loop_clears_event(self):
         """crawl 主循环处理请求后应 clear event"""
         import inspect
         from crawlo.core.engine_dispatch import RequestDispatcher
+
         source = inspect.getsource(RequestDispatcher.run_main_loop)
-        assert '_request_available().clear()' in source, \
+        assert '_request_available().clear()' in source, (
             "crawl 主循环应在处理请求后 clear event"
+        )
 
     @pytest.mark.asyncio
     async def test_event_is_set_on_schedule(self):
@@ -951,11 +1056,13 @@ class TestOptimization_2_1_EngineEventDriven:
         assert engine._request_available.is_set() is False
 
         from crawlo import Request
+
         req = Request('http://example.com')
         await engine._schedule_request(req)
 
-        assert engine._request_available.is_set() is True, \
+        assert engine._request_available.is_set() is True, (
             "_schedule_request 成功后 _request_available 应被 set"
+        )
 
     @pytest.mark.asyncio
     async def test_event_not_set_on_enqueue_failure(self):
@@ -989,11 +1096,13 @@ class TestOptimization_2_1_EngineEventDriven:
         engine.task_manager = None
 
         from crawlo import Request
+
         req = Request('http://example.com')
         await engine._schedule_request(req)
 
-        assert engine._request_available.is_set() is False, \
+        assert engine._request_available.is_set() is False, (
             "入队失败时 _request_available 不应被 set"
+        )
 
 
 # ============================================================
@@ -1002,6 +1111,7 @@ class TestOptimization_2_1_EngineEventDriven:
 def get_test_logger():
     """创建测试用 logger，避免污染全局日志"""
     import logging
+
     logger = logging.getLogger(f'test.{id(__import__("threading").current_thread())}')
     logger.setLevel(logging.CRITICAL)
     return logger

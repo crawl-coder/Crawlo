@@ -15,17 +15,17 @@ from crawlo.core.config import CrawloConfig
 # Redis（分布式模式依赖）
 # ---------------------------------------------------------------------------#
 
-REDIS_HOST = '127.0.0.1'                                # Redis 主机地址
-REDIS_PORT = 6379                                       # Redis 端口
-REDIS_PASSWORD = ''                                     # Redis 密码
-REDIS_USER = ''                                         # Redis 用户名（Redis 6.0+ ACL）
-REDIS_DB = 0                                            # Redis 数据库编号
+REDIS_HOST = '127.0.0.1'  # Redis 主机地址
+REDIS_PORT = 6379  # Redis 端口
+REDIS_PASSWORD = ''  # Redis 密码
+REDIS_USER = ''  # Redis 用户名（Redis 6.0+ ACL）
+REDIS_DB = 0  # Redis 数据库编号
 
 # 使用分布式模式配置工厂创建配置
 config = CrawloConfig.distributed(
     project_name='ofweek_distributed',
-    concurrency=8,          # 分布式模式下并发数（每个 worker）
-    download_delay=1.0,     # 请求间隔（秒）
+    concurrency=8,  # 分布式模式下并发数（每个 worker）
+    download_delay=1.0,  # 请求间隔（秒）
 )
 
 # 将配置转换为当前模块的全局变量
@@ -70,9 +70,9 @@ LOG_LEVEL = 'INFO'
 # 切换 CrawloConfig.distributed() 即自动开启，无需手动设置；如需关闭：
 # LOG_FILE_WORKER_ID = False
 LOG_FILE = 'logs/ofweek_distributed.log'
-LOG_FILE_WHEN = 'midnight'            # 轮转周期：每天 0 点（可改 S/M/H/D）
-LOG_FILE_BACKUP_COUNT = 7             # 保留 7 份轮转文件
-LOG_FILE_UTF8_BACKUP = True           # 日志与轮转备份统一 UTF-8（中文不乱码）
+LOG_FILE_WHEN = 'midnight'  # 轮转周期：每天 0 点（可改 S/M/H/D）
+LOG_FILE_BACKUP_COUNT = 7  # 保留 7 份轮转文件
+LOG_FILE_UTF8_BACKUP = True  # 日志与轮转备份统一 UTF-8（中文不乱码）
 LOG_ENCODING = 'utf-8'  # 明确指定日志文件编码（LOG_FILE_UTF8_BACKUP=True 时恒为 UTF-8）
 
 # 输出配置

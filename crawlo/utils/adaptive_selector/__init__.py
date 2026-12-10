@@ -23,10 +23,11 @@
 使用示例：
     # 列表页提取
     items = response.xpath('//div[@class="item"]', adaptive=True, identifier='list_items')
-    
+
     # 详情页提取
     title = response.css('.article-title', adaptive=True, identifier='article_title')
 """
+
 from .element_fingerprint import ElementFingerprint
 from .similarity_matcher import SimilarityMatcher
 from .storage import FingerprintStorage, SqliteStorage, RedisStorage

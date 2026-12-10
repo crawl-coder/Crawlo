@@ -4,6 +4,7 @@
 Phase 0 建立基线：except Exception: pass（或 except: pass）计数。
 重构期间该计数只减不增，防止迁代码时顺手写回静默吞错。
 """
+
 import os
 import re
 import subprocess
@@ -11,9 +12,7 @@ import subprocess
 import pytest
 
 # 匹配 except Exception: pass / except: pass / except Exception as e: pass 等
-SILENT_EXCEPT_RE = re.compile(
-    r"except\s+(\w+\s*(?:as\s+\w+)?)?\s*:\s*pass"
-)
+SILENT_EXCEPT_RE = re.compile(r"except\s+(\w+\s*(?:as\s+\w+)?)?\s*:\s*pass")
 
 
 def _count_silent_except(root):

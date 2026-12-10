@@ -1,6 +1,7 @@
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
 """ClusterMixin Leader 子 Mixin（P2-6 从 coordinator.py 拆分）"""
+
 from __future__ import annotations
 
 import asyncio
@@ -25,12 +26,15 @@ class ClusterLeaderMixin:
 
     async def _leader_shutdown_loop(self):
         """Leader Worker 协调退出后台循环"""
-        if not self._cluster_state.dynamic_config or not self._cluster_state.leader_lock:
+        if (
+            not self._cluster_state.dynamic_config
+            or not self._cluster_state.leader_lock
+        ):
             return
 
-        leader_lock_ttl = safe_get_config(
-            self.settings, 'CLUSTER_HEARTBEAT_INTERVAL', 15, int
-        ) * 2
+        leader_lock_ttl = (
+            safe_get_config(self.settings, 'CLUSTER_HEARTBEAT_INTERVAL', 15, int) * 2
+        )
         check_interval = 10
 
         while self.running:
@@ -40,7 +44,9 @@ class ClusterLeaderMixin:
                     continue
 
                 # 已由其他 Leader 触发退出，直接停止
-                control_state = await self._cluster_state.dynamic_config.get_control_state()
+                control_state = (
+                    await self._cluster_state.dynamic_config.get_control_state()
+                )
                 if control_state == "shutdown":
                     self.running = False
                     break
@@ -86,7 +92,10 @@ class ClusterLeaderMixin:
         if not self._cluster_state.leader_lock:
             return False
         try:
-            if self._cluster_state.leader_lock.acquired and self._cluster_state.leader_lock.holder_id:
+            if (
+                self._cluster_state.leader_lock.acquired
+                and self._cluster_state.leader_lock.holder_id
+            ):
                 if await self._cluster_state.leader_lock.extend(ttl):
                     return True
             result = await self._cluster_state.leader_lock.acquire(timeout=ttl, retry=1)
@@ -139,7 +148,9 @@ class ClusterLeaderMixin:
         if self.scheduler and self.scheduler.queue_manager:
             is_empty = await self.scheduler.async_idle()
             if not is_empty:
-                self.logger.debug("Coordinated shutdown re-check: queue not empty, postponing")
+                self.logger.debug(
+                    "Coordinated shutdown re-check: queue not empty, postponing"
+                )
                 return False
 
         if self._cluster_state.registry:

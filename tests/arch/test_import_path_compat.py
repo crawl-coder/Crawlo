@@ -62,11 +62,14 @@ def test_documented_paths_are_complete():
     assert not missing, f"以下 crawlo 包未在 api-surface.md 记录: {missing}"
 
 
-@pytest.mark.parametrize("old_path,new_path", [
-    ("crawlo.container", "crawlo.core.application"),
-    ("crawlo.crawler_process", "crawlo.crawler"),
-    ("crawlo.framework", "crawlo.crawler"),
-])
+@pytest.mark.parametrize(
+    "old_path,new_path",
+    [
+        ("crawlo.container", "crawlo.core.application"),
+        ("crawlo.crawler_process", "crawlo.crawler"),
+        ("crawlo.framework", "crawlo.crawler"),
+    ],
+)
 def test_deprecated_shim_resolves_to_same_module(old_path, new_path):
     """废弃路径必须解析到与新路径相同的模块对象（迁移等价）。"""
     with warnings.catch_warnings():
@@ -78,41 +81,44 @@ def test_deprecated_shim_resolves_to_same_module(old_path, new_path):
     )
 
 
-@pytest.mark.parametrize("module_path,symbol", [
-    ("crawlo", "Crawler"),
-    ("crawlo", "CrawlerProcess"),
-    ("crawlo", "CrawloFramework"),
-    ("crawlo", "Spider"),
-    ("crawlo", "Item"),
-    ("crawlo", "Field"),
-    ("crawlo", "Request"),
-    ("crawlo", "Response"),
-    ("crawlo", "DownloaderBase"),
-    ("crawlo", "BaseMiddleware"),
-    ("crawlo", "run_spider"),
-    ("crawlo.crawler", "CrawlerProcess"),
-    ("crawlo.crawler", "CrawloFramework"),
-    ("crawlo.http", "Request"),
-    ("crawlo.http", "Response"),
-    ("crawlo.items", "Item"),
-    ("crawlo.spider", "Spider"),
-    ("crawlo.downloader", "DownloaderBase"),
-    ("crawlo.downloader", "register_downloader"),
-    ("crawlo.middleware", "BaseMiddleware"),
-    ("crawlo.middleware", "MiddlewareManager"),
-    ("crawlo.pipelines", "BasePipeline"),
-    ("crawlo.queue", "QueueManager"),
-    ("crawlo.queue", "register_queue_backend"),
-    ("crawlo.filters", "BaseFilter"),
-    ("crawlo.stats", "StatsCollector"),
-    ("crawlo.logging", "get_logger"),
-    ("crawlo.cluster", "WorkerRegistry"),
-    ("crawlo.cluster", "DistributedLock"),
-    ("crawlo.checkpoint", "CheckpointManager"),
-    ("crawlo.extensions", "ExtensionManager"),
-    ("crawlo.extensions.notifications", "get_notifier"),
-    ("crawlo.mcp", "QuickFetcher"),
-])
+@pytest.mark.parametrize(
+    "module_path,symbol",
+    [
+        ("crawlo", "Crawler"),
+        ("crawlo", "CrawlerProcess"),
+        ("crawlo", "CrawloFramework"),
+        ("crawlo", "Spider"),
+        ("crawlo", "Item"),
+        ("crawlo", "Field"),
+        ("crawlo", "Request"),
+        ("crawlo", "Response"),
+        ("crawlo", "DownloaderBase"),
+        ("crawlo", "BaseMiddleware"),
+        ("crawlo", "run_spider"),
+        ("crawlo.crawler", "CrawlerProcess"),
+        ("crawlo.crawler", "CrawloFramework"),
+        ("crawlo.http", "Request"),
+        ("crawlo.http", "Response"),
+        ("crawlo.items", "Item"),
+        ("crawlo.spider", "Spider"),
+        ("crawlo.downloader", "DownloaderBase"),
+        ("crawlo.downloader", "register_downloader"),
+        ("crawlo.middleware", "BaseMiddleware"),
+        ("crawlo.middleware", "MiddlewareManager"),
+        ("crawlo.pipelines", "BasePipeline"),
+        ("crawlo.queue", "QueueManager"),
+        ("crawlo.queue", "register_queue_backend"),
+        ("crawlo.filters", "BaseFilter"),
+        ("crawlo.stats", "StatsCollector"),
+        ("crawlo.logging", "get_logger"),
+        ("crawlo.cluster", "WorkerRegistry"),
+        ("crawlo.cluster", "DistributedLock"),
+        ("crawlo.checkpoint", "CheckpointManager"),
+        ("crawlo.extensions", "ExtensionManager"),
+        ("crawlo.extensions.notifications", "get_notifier"),
+        ("crawlo.mcp", "QuickFetcher"),
+    ],
+)
 def test_documented_symbol_resolves(module_path, symbol):
     """api-surface.md 记录的顶层符号必须能解析（类型不限于类）。"""
     with warnings.catch_warnings():

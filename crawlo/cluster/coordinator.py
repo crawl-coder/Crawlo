@@ -15,12 +15,15 @@ Engine 集群功能 Mixin
 - _try_acquire_leader_lock / _release_leader_lock: Leader 选举
 - _check_leader_shutdown_conditions: 退出条件检查
 """
+
 import logging
 from dataclasses import dataclass
 from typing import Any, Optional
 
 
-async def _ack_message(request, engine, success: bool, error: Optional[Exception] = None):
+async def _ack_message(
+    request, engine, success: bool, error: Optional[Exception] = None
+):
     """
     Distributed ACK helper.
 
@@ -43,6 +46,7 @@ async def _ack_message(request, engine, success: bool, error: Optional[Exception
             await engine.scheduler.ack_request(message_id)
         else:
             from crawlo.queue.task_tracker import TaskResult
+
             result = TaskResult.RETRY
             if engine._cluster_state.task_tracker and error:
                 result = engine._cluster_state.task_tracker.classify_error(error)
@@ -69,23 +73,24 @@ class ClusterState:
     将 Engine 的 18 个 _cluster_*/_leader_*/_task_tracker 字段收入此 dataclass，
     减少 Engine.__init__ 顶层赋值数。
     """
-    registry: Optional[Any] = None              # WorkerRegistry
-    heartbeat: Optional[Any] = None             # HeartbeatDaemon
-    failover: Optional[Any] = None              # FailoverManager
-    lock: Optional[Any] = None                  # DistributedLock (for failover)
-    progress: Optional[Any] = None              # ProgressAggregator
-    monitor: Optional[Any] = None               # ClusterMonitor
-    rate_limiter: Optional[Any] = None          # DistributedRateLimiter
-    messenger: Optional[Any] = None             # ClusterMessenger
-    dynamic_config: Optional[Any] = None        # DynamicConfig
-    worker_id: Optional[str] = None             # Worker ID
-    heartbeat_task: Optional[Any] = None        # asyncio.Task
-    failover_task: Optional[Any] = None         # asyncio.Task
-    paused: bool = False                        # pause flag from control channel
-    redis: Optional[Any] = None                 # Redis client
-    leader_lock: Optional[Any] = None           # DistributedLock for leader election
+
+    registry: Optional[Any] = None  # WorkerRegistry
+    heartbeat: Optional[Any] = None  # HeartbeatDaemon
+    failover: Optional[Any] = None  # FailoverManager
+    lock: Optional[Any] = None  # DistributedLock (for failover)
+    progress: Optional[Any] = None  # ProgressAggregator
+    monitor: Optional[Any] = None  # ClusterMonitor
+    rate_limiter: Optional[Any] = None  # DistributedRateLimiter
+    messenger: Optional[Any] = None  # ClusterMessenger
+    dynamic_config: Optional[Any] = None  # DynamicConfig
+    worker_id: Optional[str] = None  # Worker ID
+    heartbeat_task: Optional[Any] = None  # asyncio.Task
+    failover_task: Optional[Any] = None  # asyncio.Task
+    paused: bool = False  # pause flag from control channel
+    redis: Optional[Any] = None  # Redis client
+    leader_lock: Optional[Any] = None  # DistributedLock for leader election
     leader_shutdown_task: Optional[Any] = None  # asyncio.Task
-    task_tracker: Optional[Any] = None          # TaskTracker
+    task_tracker: Optional[Any] = None  # TaskTracker
     coordinated_shutdown_enabled: bool = True
 
 
@@ -95,5 +100,7 @@ from crawlo.cluster.coordinator_leader import ClusterLeaderMixin  # noqa: E402
 from crawlo.cluster.coordinator_messaging import ClusterMessagingMixin  # noqa: E402
 
 
-class ClusterMixin(ClusterSeedMixin, ClusterLifecycleMixin, ClusterLeaderMixin, ClusterMessagingMixin):
+class ClusterMixin(
+    ClusterSeedMixin, ClusterLifecycleMixin, ClusterLeaderMixin, ClusterMessagingMixin
+):
     """Engine 集群功能 Mixin（P2-6 按关注点拆分：seed / lifecycle / leader / messaging）。"""

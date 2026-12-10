@@ -22,6 +22,7 @@ Camoufox 特性:
     CAMOUFOX_HEADLESS = True
     CAMOUFOX_HUMANIZE = True
 """
+
 import asyncio
 from typing import Optional, Set
 
@@ -57,16 +58,24 @@ class CamoufoxDownloader(DownloaderBase):
         self.humanize = get_browser_config_bool(s, "CAMOUFOX", "HUMANIZE", True)
         self.timeout = get_browser_config_int(s, "CAMOUFOX", "TIMEOUT", 30000)
         self.load_timeout = get_browser_config_int(s, "CAMOUFOX", "LOAD_TIMEOUT", 60000)
-        self.viewport_width = get_browser_config_int(s, "CAMOUFOX", "VIEWPORT_WIDTH", 1280)
-        self.viewport_height = get_browser_config_int(s, "CAMOUFOX", "VIEWPORT_HEIGHT", 720)
+        self.viewport_width = get_browser_config_int(
+            s, "CAMOUFOX", "VIEWPORT_WIDTH", 1280
+        )
+        self.viewport_height = get_browser_config_int(
+            s, "CAMOUFOX", "VIEWPORT_HEIGHT", 720
+        )
         self.block_resources: Set[str] = set(
-            get_browser_config_list(s, "CAMOUFOX", "BLOCK_RESOURCES", ["image", "font", "media"])
+            get_browser_config_list(
+                s, "CAMOUFOX", "BLOCK_RESOURCES", ["image", "font", "media"]
+            )
         )
         self.auto_scroll = get_browser_config_bool(s, "CAMOUFOX", "AUTO_SCROLL", False)
         self.scroll_delay = get_browser_config_int(s, "CAMOUFOX", "SCROLL_DELAY", 500)
         self.wait_strategy = get_browser_config(s, "CAMOUFOX", "WAIT_STRATEGY", "auto")
         self.wait_timeout = get_browser_config_int(s, "CAMOUFOX", "WAIT_TIMEOUT", 10000)
-        self.wait_for_element = get_browser_config(s, "CAMOUFOX", "WAIT_FOR_ELEMENT", None)
+        self.wait_for_element = get_browser_config(
+            s, "CAMOUFOX", "WAIT_FOR_ELEMENT", None
+        )
         self.solve_cloudflare = s.get_bool("CAMOUFOX_SOLVE_CLOUDFLARE", True)
 
     def open(self):
@@ -97,6 +106,7 @@ class CamoufoxDownloader(DownloaderBase):
         # 排除内置插件（UBO 下载常因网络问题失败）
         try:
             from camoufox.addons import DefaultAddons
+
             config["exclude_addons"] = [DefaultAddons.UBO]
         except ImportError:
             pass
@@ -129,7 +139,9 @@ class CamoufoxDownloader(DownloaderBase):
             page_content = page.content()
             page_url = page.url
             status_code = response.status if response else 200
-            headers = _utf8_content_type_headers(dict(response.headers) if response else {})
+            headers = _utf8_content_type_headers(
+                dict(response.headers) if response else {}
+            )
 
             crawlo_response = Response(
                 url=page_url,
@@ -140,7 +152,9 @@ class CamoufoxDownloader(DownloaderBase):
             )
             return crawlo_response
         except Exception as e:
-            self.logger.debug(f"Sync download error for {request.url}: {type(e).__name__}: {e}")
+            self.logger.debug(
+                f"Sync download error for {request.url}: {type(e).__name__}: {e}"
+            )
             raise
 
     async def download(self, request) -> Optional[Response]:
@@ -152,7 +166,9 @@ class CamoufoxDownloader(DownloaderBase):
                     try:
                         await self._initialize_browser()
                     except Exception as e:
-                        self.logger.error(f"Failed to initialize Camoufox for {request.url}: {e}")
+                        self.logger.error(
+                            f"Failed to initialize Camoufox for {request.url}: {e}"
+                        )
                         return None
 
         # 代理切换检测（浏览器重启式：Camoufox 代理在浏览器实例级，变更需重启）
@@ -162,7 +178,9 @@ class CamoufoxDownloader(DownloaderBase):
         try:
             return await asyncio.to_thread(self._sync_download, request)
         except Exception as e:
-            self.logger.debug(f"Download error for {request.url}: {type(e).__name__}: {e}")
+            self.logger.debug(
+                f"Download error for {request.url}: {type(e).__name__}: {e}"
+            )
             raise
 
     async def _check_proxy_change(self, request):

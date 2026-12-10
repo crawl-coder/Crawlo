@@ -9,6 +9,7 @@
 - Engine: 种子生成选举、stopping 状态、ACK
 - Edge Cases: 空队列、大量消息、并发竞争
 """
+
 import json
 import time
 import asyncio
@@ -29,6 +30,7 @@ REDIS_URL = "redis://127.0.0.1:6379/0"
 # ============================
 # Fixtures
 # ============================
+
 
 @pytest_asyncio.fixture
 async def redis_client():
@@ -86,7 +88,13 @@ async def registry(redis_client):
 
 @pytest_asyncio.fixture
 async def lock(redis_client):
-    lk = DistributedLock(redis_client, "test_all:lock:test", default_timeout=5, retry_count=1, retry_delay=0.1)
+    lk = DistributedLock(
+        redis_client,
+        "test_all:lock:test",
+        default_timeout=5,
+        retry_count=1,
+        retry_delay=0.1,
+    )
     yield lk
     try:
         await redis_client.delete(lk._lock_key)
@@ -96,13 +104,16 @@ async def lock(redis_client):
 
 @pytest_asyncio.fixture
 async def failover(registry, queue, lock, raw_redis):
-    fm = FailoverManager(registry, queue, lock, raw_redis, suspect_timeout=1, failover_interval=10)
+    fm = FailoverManager(
+        registry, queue, lock, raw_redis, suspect_timeout=1, failover_interval=10
+    )
     yield fm
 
 
 # ============================================================
 # 一、RedisStreamQueue — 队列生命周期
 # ============================================================
+
 
 class TestQueueLifecycle:
     """put → get → ack 基础生命周期"""
@@ -155,6 +166,7 @@ class TestQueueLifecycle:
 
         # NACK with RETRY
         from crawlo.queue.task_tracker import TaskResult
+
         ok = await queue.nack(msg_id, result=TaskResult.RETRY)
         assert ok is True
 
@@ -173,6 +185,7 @@ class TestQueueLifecycle:
         await queue.put(Request(url="http://dead.com", headers={"Accept": "*/*"}))
 
         from crawlo.queue.task_tracker import TaskResult
+
         for _ in range(queue._delivery_count_limit):
             result = await queue.get_with_receipt(timeout=2)
             if result:
@@ -201,13 +214,16 @@ class TestQueueLifecycle:
 # 二、RedisStreamQueue — 优先级（双 Stream）
 # ============================================================
 
+
 class TestQueuePriority:
     """双 Stream 优先级路由"""
 
     @pytest.mark.asyncio
     async def test_high_priority_routes_to_high_stream(self, queue, redis_client):
         """priority < 0 → 高优 Stream"""
-        await queue.put(Request(url="http://hi.com", headers={"Accept": "*/*"}), priority=-1)
+        await queue.put(
+            Request(url="http://hi.com", headers={"Accept": "*/*"}), priority=-1
+        )
         hi = await redis_client.xlen(queue._high_stream)
         lo = await redis_client.xlen(queue._stream)
         assert hi == 1
@@ -216,8 +232,12 @@ class TestQueuePriority:
     @pytest.mark.asyncio
     async def test_normal_priority_routes_to_normal_stream(self, queue, redis_client):
         """priority >= 0 → 普通 Stream"""
-        await queue.put(Request(url="http://n.com", headers={"Accept": "*/*"}), priority=0)
-        await queue.put(Request(url="http://n2.com", headers={"Accept": "*/*"}), priority=5)
+        await queue.put(
+            Request(url="http://n.com", headers={"Accept": "*/*"}), priority=0
+        )
+        await queue.put(
+            Request(url="http://n2.com", headers={"Accept": "*/*"}), priority=5
+        )
         hi = await redis_client.xlen(queue._high_stream)
         lo = await redis_client.xlen(queue._stream)
         assert hi == 0
@@ -226,8 +246,12 @@ class TestQueuePriority:
     @pytest.mark.asyncio
     async def test_mixed_priority(self, queue, redis_client):
         """混合优先级：两个 Stream 都有消息"""
-        await queue.put(Request(url="http://hi.com", headers={"Accept": "*/*"}), priority=-1)
-        await queue.put(Request(url="http://normal.com", headers={"Accept": "*/*"}), priority=0)
+        await queue.put(
+            Request(url="http://hi.com", headers={"Accept": "*/*"}), priority=-1
+        )
+        await queue.put(
+            Request(url="http://normal.com", headers={"Accept": "*/*"}), priority=0
+        )
         assert await redis_client.xlen(queue._high_stream) == 1
         assert await redis_client.xlen(queue._stream) == 1
         assert await queue.size() == 2
@@ -236,17 +260,25 @@ class TestQueuePriority:
     async def test_size_includes_both_streams(self, queue, redis_client):
         """size() 返回两个 Stream 的总长度"""
         for i in range(5):
-            await queue.put(Request(url=f"http://h{i}.com", headers={"Accept": "*/*"}), priority=-1)
+            await queue.put(
+                Request(url=f"http://h{i}.com", headers={"Accept": "*/*"}), priority=-1
+            )
         for i in range(3):
-            await queue.put(Request(url=f"http://n{i}.com", headers={"Accept": "*/*"}), priority=0)
+            await queue.put(
+                Request(url=f"http://n{i}.com", headers={"Accept": "*/*"}), priority=0
+            )
         assert await queue.size() == 8
 
     @pytest.mark.asyncio
     async def test_read_prefers_high_priority(self, queue, redis_client):
         """_read 优先返回高优队列的消息"""
         # 先放普通，再放高优
-        await queue.put(Request(url="http://normal.com", headers={"Accept": "*/*"}), priority=0)
-        await queue.put(Request(url="http://high.com", headers={"Accept": "*/*"}), priority=-1)
+        await queue.put(
+            Request(url="http://normal.com", headers={"Accept": "*/*"}), priority=0
+        )
+        await queue.put(
+            Request(url="http://high.com", headers={"Accept": "*/*"}), priority=-1
+        )
 
         result = await queue.get_with_receipt(timeout=2)
         assert result is not None
@@ -259,6 +291,7 @@ class TestQueuePriority:
 # 三、RedisStreamQueue — 孤儿 Recovery & claim
 # ============================================================
 
+
 class TestQueueRecovery:
     """孤儿 pending 回收 & claim_pending"""
 
@@ -268,7 +301,9 @@ class TestQueueRecovery:
         r = aioredis.from_url(REDIS_URL, decode_responses=True)
         await r.flushdb()
 
-        q1 = RedisStreamQueue(redis_url=REDIS_URL, project_name="test_all", spider_name="orphan")
+        q1 = RedisStreamQueue(
+            redis_url=REDIS_URL, project_name="test_all", spider_name="orphan"
+        )
         await q1.connect()
 
         # 创建孤儿 pending
@@ -277,7 +312,9 @@ class TestQueueRecovery:
         await q1.close()
 
         # 新实例启动 → 触发回收
-        q2 = RedisStreamQueue(redis_url=REDIS_URL, project_name="test_all", spider_name="orphan")
+        q2 = RedisStreamQueue(
+            redis_url=REDIS_URL, project_name="test_all", spider_name="orphan"
+        )
         q2._orphan_idle_threshold_ms = 0  # 测试中跳过并发启动检查
         await q2.connect()
 
@@ -301,13 +338,19 @@ class TestQueueRecovery:
         r = aioredis.from_url(REDIS_URL, decode_responses=True)
         await r.flushdb()
 
-        q1 = RedisStreamQueue(redis_url=REDIS_URL, project_name="test_all", spider_name="orphan_h")
+        q1 = RedisStreamQueue(
+            redis_url=REDIS_URL, project_name="test_all", spider_name="orphan_h"
+        )
         await q1.connect()
-        await q1.put(Request(url="http://hi-orphan.com", headers={"Accept": "*/*"}), priority=-1)
+        await q1.put(
+            Request(url="http://hi-orphan.com", headers={"Accept": "*/*"}), priority=-1
+        )
         await q1.get_with_receipt(timeout=2)
         await q1.close()
 
-        q2 = RedisStreamQueue(redis_url=REDIS_URL, project_name="test_all", spider_name="orphan_h")
+        q2 = RedisStreamQueue(
+            redis_url=REDIS_URL, project_name="test_all", spider_name="orphan_h"
+        )
         q2._orphan_idle_threshold_ms = 0  # 测试中跳过并发启动检查
         await q2.connect()
 
@@ -347,7 +390,9 @@ class TestQueueRecovery:
         r = aioredis.from_url(REDIS_URL, decode_responses=True)
         await r.flushdb()
 
-        q1 = RedisStreamQueue(redis_url=REDIS_URL, project_name="test_all", spider_name="orphan_dl")
+        q1 = RedisStreamQueue(
+            redis_url=REDIS_URL, project_name="test_all", spider_name="orphan_dl"
+        )
         await q1.connect()
 
         await q1.put(Request(url="http://dl-orphan.com", headers={"Accept": "*/*"}))
@@ -356,6 +401,7 @@ class TestQueueRecovery:
 
         # 通过手动方式伪造高 retry_count (NACK 多次)
         from crawlo.queue.task_tracker import TaskResult
+
         for _ in range(q1._delivery_count_limit):
             result2 = await q1.get_with_receipt(timeout=2)
             if result2:
@@ -365,7 +411,9 @@ class TestQueueRecovery:
         await q1.close()
 
         # 新实例回收 → 应进死信
-        q2 = RedisStreamQueue(redis_url=REDIS_URL, project_name="test_all", spider_name="orphan_dl")
+        q2 = RedisStreamQueue(
+            redis_url=REDIS_URL, project_name="test_all", spider_name="orphan_dl"
+        )
         await q2.connect()
 
         failed = await redis_client.xlen(q2._failed_stream)
@@ -379,6 +427,7 @@ class TestQueueRecovery:
 # ============================================================
 # 四、WorkerRegistry — 全部场景
 # ============================================================
+
 
 class TestRegistry:
     """WorkerRegistry: register, heartbeat, status, detect"""
@@ -437,7 +486,9 @@ class TestRegistry:
     async def test_heartbeat_with_stats(self, registry, redis_client):
         """心跳带 stats 更新 HASH"""
         wid = await registry.register({"host": "h6", "pid": 600, "concurrency": 4})
-        await registry.heartbeat(wid, extra={"tasks_completed": 42, "tasks_processing": 3})
+        await registry.heartbeat(
+            wid, extra={"tasks_completed": 42, "tasks_processing": 3}
+        )
 
         info = await registry.get_worker_info(wid)
         assert info["tasks_completed"] == 42
@@ -503,6 +554,7 @@ class TestRegistry:
 # 五、DistributedLock — 全部场景
 # ============================================================
 
+
 class TestDistributedLock:
     """DistributedLock: acquire, release, extend, contention"""
 
@@ -520,8 +572,20 @@ class TestDistributedLock:
     async def test_contention(self, redis_client):
         """两个实例竞争，只有一个能获取"""
         key = "crawlo:test_all:lock:compete"
-        a = DistributedLock(redis_client, "test_all:lock:compete", default_timeout=5, retry_count=1, retry_delay=0.1)
-        b = DistributedLock(redis_client, "test_all:lock:compete", default_timeout=5, retry_count=1, retry_delay=0.1)
+        a = DistributedLock(
+            redis_client,
+            "test_all:lock:compete",
+            default_timeout=5,
+            retry_count=1,
+            retry_delay=0.1,
+        )
+        b = DistributedLock(
+            redis_client,
+            "test_all:lock:compete",
+            default_timeout=5,
+            retry_count=1,
+            retry_delay=0.1,
+        )
 
         hid_a = await a.acquire(timeout=5)
         assert hid_a is not None
@@ -546,7 +610,13 @@ class TestDistributedLock:
         await lock.acquire(timeout=5)
 
         # 另一个实例尝试用错误的 holder_id 释放
-        bad = DistributedLock(redis_client, "test_all:lock:test", default_timeout=5, retry_count=1, retry_delay=0.1)
+        bad = DistributedLock(
+            redis_client,
+            "test_all:lock:test",
+            default_timeout=5,
+            retry_count=1,
+            retry_delay=0.1,
+        )
         await bad.release("wrong-holder-id")
 
         # 原持有者仍持有
@@ -558,19 +628,37 @@ class TestDistributedLock:
         hid = await lock.acquire(timeout=5)
         await lock.release(hid)
 
-        l2 = DistributedLock(redis_client, "test_all:lock:test", default_timeout=5, retry_count=1, retry_delay=0.1)
+        l2 = DistributedLock(
+            redis_client,
+            "test_all:lock:test",
+            default_timeout=5,
+            retry_count=1,
+            retry_delay=0.1,
+        )
         hid2 = await l2.acquire(timeout=5)
         assert hid2 is not None
 
     @pytest.mark.asyncio
     async def test_auto_expire(self, redis_client):
         """锁 TTL 过期后自动释放"""
-        l = DistributedLock(redis_client, "test_all:lock:expire", default_timeout=1, retry_count=1, retry_delay=0.1)
+        l = DistributedLock(
+            redis_client,
+            "test_all:lock:expire",
+            default_timeout=1,
+            retry_count=1,
+            retry_delay=0.1,
+        )
         await l.acquire(timeout=1)
 
         await asyncio.sleep(1.5)  # wait for expiry
 
-        l2 = DistributedLock(redis_client, "test_all:lock:expire", default_timeout=1, retry_count=1, retry_delay=0.1)
+        l2 = DistributedLock(
+            redis_client,
+            "test_all:lock:expire",
+            default_timeout=1,
+            retry_count=1,
+            retry_delay=0.1,
+        )
         hid = await l2.acquire(timeout=2)
         assert hid is not None  # lock has expired, new acquire succeeds
 
@@ -578,6 +666,7 @@ class TestDistributedLock:
 # ============================================================
 # 六、FailoverManager — 全部场景
 # ============================================================
+
 
 class TestFailover:
     """FailoverManager: 检测、标记、claim、stopping 跳过"""
@@ -602,8 +691,9 @@ class TestFailover:
         # 直接测试核心逻辑：_handle_suspected_worker
         # （跳过 check_and_recover 的锁竞争，聚焦业务逻辑）
         from collections import defaultdict
+
         stats = defaultdict(int)
-        
+
         # 模拟 detect_dead_workers 的返回
         # 手动触发 _handle_suspected_worker
         await failover._handle_suspected_worker(wid, stats)
@@ -614,9 +704,13 @@ class TestFailover:
         assert stats["suspect_marked"] >= 1
 
     @pytest.mark.asyncio
-    async def test_stopping_worker_skipped_by_failover(self, failover, registry, redis_client):
+    async def test_stopping_worker_skipped_by_failover(
+        self, failover, registry, redis_client
+    ):
         """stopping 状态的 Worker 不被 failover 回收"""
-        wid = await registry.register({"host": "stopping_w", "pid": 3, "concurrency": 2})
+        wid = await registry.register(
+            {"host": "stopping_w", "pid": 3, "concurrency": 2}
+        )
         await registry.update_status(wid, registry.STATUS_STOPPING)
 
         # 设置旧心跳
@@ -629,15 +723,21 @@ class TestFailover:
         assert stats["dead_workers"] == 0
 
     @pytest.mark.asyncio
-    async def test_claim_after_suspect_timeout(self, failover, registry, queue, redis_client):
+    async def test_claim_after_suspect_timeout(
+        self, failover, registry, queue, redis_client
+    ):
         """suspect 超时后 → claim 任务 + deregister"""
         wid = await registry.register({"host": "dead", "pid": 4, "concurrency": 2})
         # 放入消息并读取（制造 pending）
-        await queue.put(Request(url="http://failover-claim.com", headers={"Accept": "*/*"}))
+        await queue.put(
+            Request(url="http://failover-claim.com", headers={"Accept": "*/*"})
+        )
         await queue.get_with_receipt(timeout=2)
 
         # 设置 suspect + 旧心跳
-        await registry.update_status(wid, registry.STATUS_SUSPECT, suspect_since=time.time() - 10)
+        await registry.update_status(
+            wid, registry.STATUS_SUSPECT, suspect_since=time.time() - 10
+        )
         deadline = time.time() - 100
         await redis_client.zadd(registry._heartbeats_key, {f"worker:{wid}": deadline})
 
@@ -655,6 +755,7 @@ class TestFailover:
 # ============================================================
 # 七、Seed Generator Election (P2-1)
 # ============================================================
+
 
 class TestSeedGenerator:
     """种子生成器选举（SETNX）"""
@@ -688,8 +789,8 @@ class TestSeedGenerator:
 # 八、Edge Cases
 # ============================================================
 
-class TestEdgeCases:
 
+class TestEdgeCases:
     @pytest.mark.asyncio
     async def test_large_message_batch(self, queue, redis_client):
         """大量消息批量处理"""
@@ -748,7 +849,9 @@ class TestEdgeCases:
         r = aioredis.from_url(REDIS_URL, decode_responses=True)
         await r.flushdb()
 
-        q = RedisStreamQueue(redis_url=REDIS_URL, project_name="test_all", spider_name="cg")
+        q = RedisStreamQueue(
+            redis_url=REDIS_URL, project_name="test_all", spider_name="cg"
+        )
         await q.connect()
         await q.put(Request(url="http://cg.com", headers={"Accept": "*/*"}))
         await q.close()

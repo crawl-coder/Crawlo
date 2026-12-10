@@ -1,4 +1,3 @@
-
 # 主要指标
 CORE_FIELD_MAPPING = {
     # ========== 基础信息 ==========
@@ -15,7 +14,6 @@ CORE_FIELD_MAPPING = {
     'update_date': 'UPDATE_DATE',
     'currency': 'CURRENCY',
     'report_year': 'REPORT_YEAR',
-
     # ========== 每股指标 ==========
     'basic_eps': 'EPSJB',
     'diluted_eps': 'EPSXS',
@@ -24,7 +22,6 @@ CORE_FIELD_MAPPING = {
     'capital_reserve_per_share': 'MGZBGJ',
     'undistributed_profit_per_share': 'MGWFPLR',
     'operating_cash_flow_per_share': 'MGJYXJJE',
-
     # ========== 盈利能力 ==========
     'total_operating_revenue': 'TOTALOPERATEREVE',
     'gross_profit': 'MLR',
@@ -36,20 +33,17 @@ CORE_FIELD_MAPPING = {
     'gross_margin': 'XSMLL',
     'net_margin': 'XSJLL',
     'actual_tax_rate': 'TAXRATE',
-
     # ========== 成长能力 ==========
     'yoy_total_operating_revenue': 'TOTALOPERATEREVETZ',
     'yoy_net_profit': 'PARENTNETPROFITTZ',
     'yoy_non_gaap_net_profit': 'KCFJCXSYJLRTZ',
-    'qoq_total_operating_revenue': 'YYZSRGDHBZC', #'DJD_TOI_QOQ',
-    'qoq_net_profit': 'NETPROFITRPHBZC',#'DJD_DPNP_QOQ',
-    'qoq_non_gaap_net_profit': 'KFJLRGDHBZC',#'DJD_DEDUCTDPNP_QOQ',
-
+    'qoq_total_operating_revenue': 'YYZSRGDHBZC',  #'DJD_TOI_QOQ',
+    'qoq_net_profit': 'NETPROFITRPHBZC',  #'DJD_DPNP_QOQ',
+    'qoq_non_gaap_net_profit': 'KFJLRGDHBZC',  #'DJD_DEDUCTDPNP_QOQ',
     # ========== 收益质量 ==========
     'advance_receipts_to_revenue': 'YSZKYYSR',  # 原数据为 None，但保留映射
     'net_sales_cash_to_revenue': 'XSJXLYYSR',
     'operating_cash_flow_to_revenue': 'JYXJLYYSR',
-
     # ========== 财务风险 ==========
     'current_ratio': 'LD',
     'quick_ratio': 'SD',
@@ -57,7 +51,6 @@ CORE_FIELD_MAPPING = {
     'asset_liability_ratio': 'ZCFZL',
     'equity_coefficient': 'QYCS',
     'equity_ratio': 'CQBL',
-
     # ========== 营运能力 ==========
     'total_asset_turnover_days': 'ZZCZZTS',
     'inventory_turnover_days': 'CHZZTS',
@@ -65,7 +58,6 @@ CORE_FIELD_MAPPING = {
     'total_asset_turnover_times': 'TOAZZL',
     'inventory_turnover_times': 'CHZZL',
     'accounts_receivable_turnover_times': 'YSZKZZL',
-
     # ========== ❗保留字段（需求未包含）==========
     'epsjbtz': 'EPSJBTZ',
     'bps_tz': 'BPSTZ',
@@ -118,7 +110,7 @@ BALANCE_SHEET_FIELD_MAPPING = {
     'stock_name': 'SECURITY_NAME_ABBR',  # 股票简称
     'report_date': 'REPORT_DATE',  # 报告日期
     'monetary_funds': 'MONETARYFUNDS',  # 货币资金 (元)
-    'trading_financial_assets': 'TRADE_FINASSET_NOTFVTPL', #TRADE_FINASSET',  # 交易性金融资产 (元)
+    'trading_financial_assets': 'TRADE_FINASSET_NOTFVTPL',  # TRADE_FINASSET',  # 交易性金融资产 (元)
     'derivative_financial_assets': 'DERIVE_FINASSET',  # 衍生金融资产 (元)
     'note_accounts_rece': 'NOTE_ACCOUNTS_RECE',  # 应收票据及应收账款 (元)
     'notes_receivable': 'NOTE_RECE',  # 其中应收票据 (元)
@@ -143,7 +135,7 @@ BALANCE_SHEET_FIELD_MAPPING = {
     'long_term_prepaid_expenses': 'LONG_PREPAID_EXPENSE',  # 长期待摊费用 (元)
     'goodwill': 'GOODWILL',  # 商誉 (元)
     'deferred_tax_assets': 'DEFER_TAX_ASSET',  # 递延所得税资产 (元)
-    'other_non_current_assets': 'OTHER_NONCURRENT_ASSET', #'NONCURRENT_ASSET_OTHER',  # 其他非流动资产 (元)
+    'other_non_current_assets': 'OTHER_NONCURRENT_ASSET',  #'NONCURRENT_ASSET_OTHER',  # 其他非流动资产 (元)
     'total_non_current_assets': 'TOTAL_NONCURRENT_ASSETS',  # 非流动资产合计 (元)
     'total_assets': 'TOTAL_ASSETS',  # 资产总计 (元)
     'short_term_loans': 'SHORT_LOAN',  # 短期借款 (元)
@@ -157,7 +149,7 @@ BALANCE_SHEET_FIELD_MAPPING = {
     'total_other_payables': 'TOTAL_OTHER_PAYABLE',  # 其他应付款合计 (元)
     'dividends_payable': 'DIVIDEND_PAYABLE',  # 其中应付股利 (元)
     'noncurrent_liab_1year': 'NONCURRENT_LIAB_1YEAR',  # 一年内到期的非流动负债 (元)
-    'other_current_liabilities': 'OTHER_CURRENT_LIAB',#'CURRENT_LIAB_OTHER',  # 其他流动负债 (元)
+    'other_current_liabilities': 'OTHER_CURRENT_LIAB',  #'CURRENT_LIAB_OTHER',  # 其他流动负债 (元)
     'total_current_liabilities': 'TOTAL_CURRENT_LIAB',  # 流动负债合计 (元)
     'lease_liabilities_long_term': 'LEASE_LIAB',  # 租赁负债 (元)
     'long_term_loans': 'LONG_LOAN',  # 长期借款 (元)

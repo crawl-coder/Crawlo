@@ -40,6 +40,7 @@ from crawlo.core.application import (
 # -------------------------------------------------------------------
 class _MyService:
     """测试用服务"""
+
     instance_counter: int = 0
 
     def __init__(self, value: int = 0) -> None:
@@ -71,7 +72,9 @@ def test_register_singleton_lazy_factory():
     b = container.resolve(_MyService)
     assert a is b
     assert a.value == 100
-    assert len(build_counter) == 1, f"factory 应只执行 1 次，实际 {len(build_counter)} 次"
+    assert len(build_counter) == 1, (
+        f"factory 应只执行 1 次，实际 {len(build_counter)} 次"
+    )
 
 
 def test_register_singleton_then_override_with_instance_works_correctly():
@@ -146,6 +149,7 @@ def test_inject_decorator_autowires_registered_type():
     c = Container()
     # 替换 default_container 为临时容器？——太侵入；用独立方法验证：
     from crawlo.core import application as app_mod
+
     old = app_mod.default_container
     app_mod.default_container = c
     try:
@@ -175,9 +179,11 @@ def test_inject_skips_unregistered_type_to_let_original_func_raise():
     """未注册的类型：@inject 不传参，由原函数抛 TypeError（用户可手动传）。"""
     c = Container()
     from crawlo.core import application as app_mod
+
     old = app_mod.default_container
     app_mod.default_container = c
     try:
+
         class Email:
             @inject
             def __init__(self, notifier: _INotifier):

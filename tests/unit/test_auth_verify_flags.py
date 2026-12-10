@@ -3,6 +3,7 @@
 """
 集成测试：auth / verify / flags 三个 Request 参数的端到端验证
 """
+
 import sys
 import os
 import asyncio
@@ -110,7 +111,9 @@ async def test_engine_flags_logging():
     engine = create_mock_engine()
 
     # 模拟有 flags 的请求处理
-    request_with_flags = Request(url="http://debug.example.com", flags=["trace", "verbose"])
+    request_with_flags = Request(
+        url="http://debug.example.com", flags=["trace", "verbose"]
+    )
     assert getattr(request_with_flags, 'flags', None) == ["trace", "verbose"]
     assert "trace" in str(request_with_flags.flags)
 
@@ -137,7 +140,9 @@ async def test_httpx_auth_kwargs():
     if request.auth:
         kwargs["auth"] = request.auth
 
-    assert kwargs["auth"] == ("user", "secret"), f"Expected auth tuple, got {kwargs.get('auth')}"
+    assert kwargs["auth"] == ("user", "secret"), (
+        f"Expected auth tuple, got {kwargs.get('auth')}"
+    )
     print("  ✅ httpx auth 正确传递")
 
 
@@ -153,7 +158,9 @@ async def test_httpx_verify_kwargs():
     if not request.verify:
         kwargs["verify"] = False
 
-    assert kwargs["verify"] is False, f"Expected verify=False, got {kwargs.get('verify')}"
+    assert kwargs["verify"] is False, (
+        f"Expected verify=False, got {kwargs.get('verify')}"
+    )
     print("  ✅ httpx verify=False 正确传递")
 
 
@@ -169,7 +176,9 @@ async def test_httpx_verify_default():
     if not request.verify:
         kwargs["verify"] = False
 
-    assert "verify" not in kwargs, f"Should not set verify when True, got {kwargs.get('verify')}"
+    assert "verify" not in kwargs, (
+        f"Should not set verify when True, got {kwargs.get('verify')}"
+    )
     print("  ✅ httpx verify=True 不传参（使用默认）")
 
 
@@ -235,11 +244,13 @@ async def test_flags_accessible_in_callback_mock():
     req = Request(
         url="http://target.example.com",
         flags=["vip-account", "needs-render"],
-        callback=lambda r: [TestItem(title="ok", flag_info=",".join(r.flags))]
+        callback=lambda r: [TestItem(title="ok", flag_info=",".join(r.flags))],
     )
 
     # 模拟下载成功后的 Response
-    resp = Response(url="http://target.example.com", status=200, body=b"ok", request=req)
+    resp = Response(
+        url="http://target.example.com", status=200, body=b"ok", request=req
+    )
 
     # callback 调用（engine 实际调用方式）
     results = req.callback(resp, **req.cb_kwargs)
@@ -256,7 +267,7 @@ async def test_auth_verify_flags_combined_request():
         auth=("admin", "s3cret"),
         verify=False,
         flags=["api", "no-cache", "high-priority"],
-        callback=lambda r: [TestItem(title=r.flags[0])]
+        callback=lambda r: [TestItem(title=r.flags[0])],
     )
 
     # 验证 Request 属性
@@ -269,8 +280,13 @@ async def test_auth_verify_flags_combined_request():
     assert resp.flags == ["api", "no-cache", "high-priority"]
 
     # 验证 httpx kwargs（模拟）
-    httpx_kwargs = {"method": "GET", "url": req.url, "headers": {}, "cookies": {},
-                    "follow_redirects": req.allow_redirects}
+    httpx_kwargs = {
+        "method": "GET",
+        "url": req.url,
+        "headers": {},
+        "cookies": {},
+        "follow_redirects": req.allow_redirects,
+    }
     if req.auth:
         httpx_kwargs["auth"] = req.auth
     if not req.verify:
@@ -289,7 +305,9 @@ async def test_auth_verify_flags_combined_request():
 
     await AioHttpDownloader._send_request(_FakeAiohttpSession(), req)
     aiohttp_kwargs = aiohttp_captured["kwargs"]
-    assert aiohttp_kwargs["headers"]["Authorization"] == encode_basic_auth("admin", "s3cret")
+    assert aiohttp_kwargs["headers"]["Authorization"] == encode_basic_auth(
+        "admin", "s3cret"
+    )
     assert aiohttp_kwargs["ssl"] is False
 
     print("  ✅ 组合请求全部正确")
@@ -325,6 +343,7 @@ async def main():
         except Exception as e:
             failed += 1
             import traceback
+
             print(f"  ❌ FAILED: {e}")
             traceback.print_exc()
 

@@ -3,6 +3,7 @@ Base Monitor Extension
 ======================
 提供所有监控扩展的通用逻辑：配置检查、MonitorManager 注册、事件订阅、生命周期管理。
 """
+
 import asyncio
 import logging
 from typing import Any, Optional, List, Tuple
@@ -120,11 +121,17 @@ class BaseMonitorExtension:
     @classmethod
     def _subscribe_events(cls, crawler: Any, instance: 'BaseMonitorExtension') -> None:
         """订阅 opener / closer 及子类声明的额外事件"""
-        crawler.subscriber.subscribe(instance.spider_opened, event=CrawlerEvent.SPIDER_OPENED)
-        crawler.subscriber.subscribe(instance.spider_closed, event=CrawlerEvent.SPIDER_CLOSED)
+        crawler.subscriber.subscribe(
+            instance.spider_opened, event=CrawlerEvent.SPIDER_OPENED
+        )
+        crawler.subscriber.subscribe(
+            instance.spider_closed, event=CrawlerEvent.SPIDER_CLOSED
+        )
         for method_name, event in cls.extra_events:
             if hasattr(instance, method_name):
-                crawler.subscriber.subscribe(getattr(instance, method_name), event=event)
+                crawler.subscriber.subscribe(
+                    getattr(instance, method_name), event=event
+                )
 
     # ============================
     # 生命周期
@@ -132,7 +139,10 @@ class BaseMonitorExtension:
 
     async def spider_opened(self) -> None:
         """爬虫启动：非主实例或已禁用则跳过，否则启动监控循环"""
-        if not self.enabled or get_monitor_manager().get_monitor(self.monitor_id) != self:
+        if (
+            not self.enabled
+            or get_monitor_manager().get_monitor(self.monitor_id) != self
+        ):
             return
         self.task = asyncio.create_task(self._monitor_loop())
         self.logger.info(f"{self.__class__.__name__} started (id={id(self)}).")
@@ -145,7 +155,7 @@ class BaseMonitorExtension:
         少量引用链）。
         """
         mm = get_monitor_manager()
-        is_main_instance = (mm.get_monitor(self.monitor_id) == self)
+        is_main_instance = mm.get_monitor(self.monitor_id) == self
 
         if is_main_instance:
             self._cancel_task()
@@ -153,9 +163,13 @@ class BaseMonitorExtension:
 
             if self._unregister_on_spider_closed:
                 mm.unregister_monitor(self.monitor_id)
-                self.logger.debug(f"{self.__class__.__name__} stopped and unregistered.")
+                self.logger.debug(
+                    f"{self.__class__.__name__} stopped and unregistered."
+                )
             else:
-                self.logger.info(f"{self.__class__.__name__} paused (scheduler mode, kept registered).")
+                self.logger.info(
+                    f"{self.__class__.__name__} paused (scheduler mode, kept registered)."
+                )
 
         # 二次兜底破环
         self._bound = None

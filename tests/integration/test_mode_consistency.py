@@ -3,6 +3,7 @@
 import sys
 import os
 import pytest
+
 pytestmark = pytest.mark.realsite  # 依赖外网真实站点（CI 跳过，本地可跑）
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
@@ -23,36 +24,41 @@ from crawlo import Request
 
 class TestSpider(Spider):
     name = "test_mode_spider"
-    
+
     def start_requests(self):
         yield Request("https://httpbin.org/get")
-    
+
     def parse(self, response):
-        yield {"url": response.url, "status": response.status_code}  # 修复：使用status_code而不是status
+        yield {
+            "url": response.url,
+            "status": response.status_code,
+        }  # 修复：使用status_code而不是status
 
 
 async def test_mode_consistency():
     """测试模式一致性提示"""
     print("测试模式一致性提示...")
-    
+
     try:
         # 创建爬虫进程
         process = CrawlerProcess()
-        
+
         # 添加爬虫
         await process.crawl(TestSpider)
-        
+
         print("模式一致性测试完成")
-        
+
     except Exception as e:
         print(f"测试失败: {e}")
         import traceback
+
         traceback.print_exc()
 
 
 if __name__ == "__main__":
     # 设置日志级别
     import logging
+
     logging.basicConfig(level=logging.INFO)
-    
+
     asyncio.run(test_mode_consistency())

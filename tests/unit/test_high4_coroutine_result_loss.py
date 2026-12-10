@@ -12,6 +12,7 @@
 6. def + return list (同步返回列表) → 正确处理
 7. callback 返回 None → 返回 None
 """
+
 import asyncio
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -30,6 +31,7 @@ class TestItem(Item):
 def _make_engine():
     """创建一个测试用 Engine 实例"""
     from crawlo.core.engine import Engine
+
     with patch.object(Engine, '__init__', lambda self, crawler: None):
         eng = Engine.__new__(Engine)
         eng.spider = MagicMock()
@@ -239,7 +241,7 @@ class TestFetchNoneCallback:
     async def test_no_callback_uses_parse(self):
         """无 callback 时使用 spider.parse"""
         engine = _make_engine()
-        
+
         async def parse(resp):
             yield Request(url="http://example.com/parsed")
 

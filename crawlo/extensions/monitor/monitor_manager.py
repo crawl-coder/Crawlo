@@ -2,6 +2,7 @@
 Monitor Manager
 Manages the lifecycle of monitoring extensions to avoid duplicate instance creation
 """
+
 import threading
 from typing import Dict, Optional, Any
 
@@ -112,11 +113,13 @@ def _resolve_runtime_context():
     try:
         from crawlo.core.application import default_container
         from crawlo.core.application import RuntimeContext
+
         if default_container.is_registered(RuntimeContext):
             return default_container.resolve(RuntimeContext)
     except Exception as e:
         get_logger(__name__).debug("Suppressed exception: %s", e)
     from crawlo.core.application import get_global_context
+
     return get_global_context().runtime
 
 
@@ -124,6 +127,7 @@ def get_monitor_manager() -> MonitorManager:
     """获取全局 MonitorManager 单例（DI 容器优先 + RuntimeContext fallback）。"""
     try:
         from crawlo.core.application import default_container
+
         if default_container.is_registered(MonitorManager):
             return default_container.resolve(MonitorManager)
     except Exception as e:
@@ -134,6 +138,7 @@ def get_monitor_manager() -> MonitorManager:
         rctx._monitor_manager = inst
         try:
             from crawlo.core.application import default_container as _c
+
             _c.register_instance(MonitorManager, inst)
         except Exception as e:
             get_logger(__name__).debug("Suppressed exception: %s", e)

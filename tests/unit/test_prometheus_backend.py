@@ -19,6 +19,7 @@ Prometheus 统计后端测试
 13. memory_monitor 与 log_interval 埋点不抛异常
 14. 指标名非 ASCII 字符容错
 """
+
 import os
 import socket
 import tempfile
@@ -32,21 +33,26 @@ from lxml.html import fromstring
 # 辅助：Mock settings
 # ==================================================================
 
+
 class MockSettings(dict):
     """模拟 Settings 对象，支持 get_int/get_bool/get_dict"""
+
     def get(self, k, d=None):
         return super().get(k, d)
+
     def get_int(self, k, d=0):
         val = super().get(k, d)
         try:
             return int(val)
         except (TypeError, ValueError):
             return d
+
     def get_bool(self, k, d=False):
         val = super().get(k, d)
         if isinstance(val, bool):
             return val
         return str(val).lower() in ('1', 'true', 'yes') if val else d
+
     def get_dict(self, k, d=None):
         val = super().get(k, d) if d is None else super().get(k, {})
         return val if isinstance(val, dict) else {}
@@ -56,32 +62,37 @@ class MockSettings(dict):
 # 1. 指标名清洗
 # ==================================================================
 
+
 class TestSanitizeMetricName(unittest.TestCase):
     """_sanitize_metric_name 测试"""
 
     def test_basic(self):
         from crawlo.stats.prometheus_backend import _sanitize_metric_name
+
         self.assertEqual(
             _sanitize_metric_name('response_received_count'),
-            'crawlo_response_received_count'
+            'crawlo_response_received_count',
         )
 
     def test_slash_as_underscore(self):
         from crawlo.stats.prometheus_backend import _sanitize_metric_name
+
         self.assertEqual(
             _sanitize_metric_name('downloader/exception_count'),
-            'crawlo_downloader_exception_count'
+            'crawlo_downloader_exception_count',
         )
 
     def test_dot_as_underscore(self):
         from crawlo.stats.prometheus_backend import _sanitize_metric_name
+
         self.assertEqual(
             _sanitize_metric_name('offsite_request_count/www.example.com'),
-            'crawlo_offsite_request_count_www_example_com'
+            'crawlo_offsite_request_count_www_example_com',
         )
 
     def test_chinese_reason(self):
         from crawlo.stats.prometheus_backend import _sanitize_metric_name
+
         result = _sanitize_metric_name('request_ignore_count/reason/状态码 403')
         # 中文 + 空格 → 下划线
         self.assertNotIn('状态码', result)
@@ -91,20 +102,20 @@ class TestSanitizeMetricName(unittest.TestCase):
 
     def test_collapse_duplicate_underscore(self):
         from crawlo.stats.prometheus_backend import _sanitize_metric_name
+
         result = _sanitize_metric_name('a//b---c')
         # 两个 / 变成 __，--变成 __，再 collapse
         self.assertNotIn('__', result)
 
     def test_prefix_default(self):
         from crawlo.stats.prometheus_backend import _sanitize_metric_name
-        self.assertEqual(
-            _sanitize_metric_name('counter', prefix='app'),
-            'app_counter'
-        )
+
+        self.assertEqual(_sanitize_metric_name('counter', prefix='app'), 'app_counter')
 
     def test_special_chars_parens(self):
         """括号等特殊字符应被替换"""
         from crawlo.stats.prometheus_backend import _sanitize_metric_name
+
         result = _sanitize_metric_name('cost_time(s)')
         self.assertNotIn('(', result)
         self.assertNotIn(')', result)
@@ -114,13 +125,16 @@ class TestSanitizeMetricName(unittest.TestCase):
 # 2. PrometheusStatsBackend 基本功能
 # ==================================================================
 
+
 class TestPrometheusStatsBackend(unittest.TestCase):
     """核心功能测试"""
 
     def setUp(self):
         from crawlo.stats.prometheus_backend import PrometheusStatsBackend
+
         self.backend = PrometheusStatsBackend(
-            prefix='crawlo', port=0,  # port=0: auto-assign
+            prefix='crawlo',
+            port=0,  # port=0: auto-assign
         )
 
     def tearDown(self):
@@ -136,37 +150,25 @@ class TestPrometheusStatsBackend(unittest.TestCase):
     def test_02_inc_value_counter(self):
         """inc_value 应创建 Counter 并更新值"""
         self.backend.inc_value('response_received_count', 42)
-        self.assertEqual(
-            self.backend.get_value('response_received_count'),
-            42.0
-        )
+        self.assertEqual(self.backend.get_value('response_received_count'), 42.0)
 
     def test_03_inc_value_multiple(self):
         """多次 inc 应累加"""
         self.backend.inc_value('item_scraped', 10)
         self.backend.inc_value('item_scraped', 5)
         self.backend.inc_value('item_scraped', 3)
-        self.assertEqual(
-            self.backend.get_value('item_scraped'),
-            18.0
-        )
+        self.assertEqual(self.backend.get_value('item_scraped'), 18.0)
 
     def test_04_set_value_gauge_numeric(self):
         """set_value 对数值应创建 Gauge"""
         self.backend.set_value('memory_rss_mb', 128.5)
-        self.assertEqual(
-            self.backend.get_value('memory_rss_mb'),
-            128.5
-        )
+        self.assertEqual(self.backend.get_value('memory_rss_mb'), 128.5)
 
     def test_05_set_value_gauge_update(self):
         """set_value 多次写入应覆盖"""
         self.backend.set_value('thread_count', 10)
         self.backend.set_value('thread_count', 15)
-        self.assertEqual(
-            self.backend.get_value('thread_count'),
-            15.0
-        )
+        self.assertEqual(self.backend.get_value('thread_count'), 15.0)
 
     def test_06_set_value_string_skipped(self):
         """set_value 对字符串应静默跳过，不创建 Gauge"""
@@ -211,7 +213,7 @@ class TestPrometheusStatsBackend(unittest.TestCase):
     def test_11_max_min_non_numeric_skip(self):
         """max_value / min_value 对非数值应跳过"""
         self.backend.max_value('x', 'abc')  # 不应抛异常
-        self.backend.min_value('y', [])      # 不应抛异常
+        self.backend.min_value('y', [])  # 不应抛异常
         self.assertIsNone(self.backend.get_value('x'))
         self.assertIsNone(self.backend.get_value('y'))
 
@@ -244,12 +246,10 @@ class TestPrometheusStatsBackend(unittest.TestCase):
         """含中文 reason 的 key 不抛异常"""
         # 模拟框架中真实存在的 key
         self.backend.inc_value(
-            'request_ignore_count/reason/状态码 403 不在允许列表中 - 403',
-            1
+            'request_ignore_count/reason/状态码 403 不在允许列表中 - 403', 1
         )
         self.backend.inc_value(
-            'request_ignore_count/reason/状态码 404 不在允许列表中 - 404',
-            2
+            'request_ignore_count/reason/状态码 404 不在允许列表中 - 404', 2
         )
         # 指标名被清洗、值有效
         count = self.backend.get_value(
@@ -262,11 +262,13 @@ class TestPrometheusStatsBackend(unittest.TestCase):
 # 3. HTTP /metrics 端点
 # ==================================================================
 
+
 class TestMetricsEndpoint(unittest.TestCase):
     """验证 /metrics HTTP 可访问"""
 
     def setUp(self):
         from crawlo.stats.prometheus_backend import PrometheusStatsBackend
+
         self.backend = PrometheusStatsBackend(port=0)
 
     def tearDown(self):
@@ -278,6 +280,7 @@ class TestMetricsEndpoint(unittest.TestCase):
     def test_metrics_accessible(self):
         """curl /metrics 应返回合法 Prometheus 文本格式"""
         import urllib.request
+
         port = self.backend._port
         url = f'http://localhost:{port}/metrics'
 
@@ -302,6 +305,7 @@ class TestMetricsEndpoint(unittest.TestCase):
     def test_metrics_after_clear(self):
         """clear() 后再 inc，/metrics 应反映新值"""
         import urllib.request
+
         port = self.backend._port
         url = f'http://localhost:{port}/metrics'
 
@@ -321,6 +325,7 @@ class TestMetricsEndpoint(unittest.TestCase):
 # 4. StatsBackendFactory
 # ==================================================================
 
+
 class TestFactory(unittest.TestCase):
     """StatsBackendFactory prometheus 分支测试"""
 
@@ -329,11 +334,13 @@ class TestFactory(unittest.TestCase):
         from crawlo.stats.backends import StatsBackendFactory
         from crawlo.stats.prometheus_backend import PrometheusStatsBackend
 
-        settings = MockSettings({
-            'STATS_BACKEND': 'prometheus',
-            'PROMETHEUS_METRICS_PORT': 0,
-            'PROJECT_NAME': 'test_spider',
-        })
+        settings = MockSettings(
+            {
+                'STATS_BACKEND': 'prometheus',
+                'PROMETHEUS_METRICS_PORT': 0,
+                'PROJECT_NAME': 'test_spider',
+            }
+        )
         backend = StatsBackendFactory.from_settings(settings)
         self.assertIsInstance(backend, PrometheusStatsBackend)
         self.assertEqual(backend._labels['spider'], 'test_spider')
@@ -346,10 +353,12 @@ class TestFactory(unittest.TestCase):
 
         # 模拟 import 失败
         with patch('crawlo.stats.prometheus_backend.PROMETHEUS_AVAILABLE', False):
-            settings = MockSettings({
-                'STATS_BACKEND': 'prometheus',
-                'PROMETHEUS_METRICS_PORT': 0,
-            })
+            settings = MockSettings(
+                {
+                    'STATS_BACKEND': 'prometheus',
+                    'PROMETHEUS_METRICS_PORT': 0,
+                }
+            )
             backend = StatsBackendFactory.from_settings(settings)
             self.assertIsInstance(backend, MemoryStatsBackend)
 
@@ -358,11 +367,13 @@ class TestFactory(unittest.TestCase):
 # 5. 统计 key 完整性测试
 # ==================================================================
 
+
 class TestAllStatKeys(unittest.TestCase):
     """验证框架所有关键统计 key 都能正确映射为 Prometheus 指标"""
 
     def setUp(self):
         from crawlo.stats.prometheus_backend import PrometheusStatsBackend
+
         self.backend = PrometheusStatsBackend(port=0)
 
     def tearDown(self):
@@ -447,6 +458,7 @@ class TestAllStatKeys(unittest.TestCase):
 # ==================================================================
 # 6. 框架埋点非回归测试
 # ==================================================================
+
 
 class TestInstrumentationNoop(unittest.TestCase):
     """memory_monitor 和 log_interval 的埋点追加不应破坏现有逻辑"""

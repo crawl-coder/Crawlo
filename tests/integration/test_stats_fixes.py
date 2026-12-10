@@ -4,6 +4,7 @@
 Stats 模块修复验证测试
 验证所有修复的问题
 """
+
 import unittest
 import asyncio
 import tempfile
@@ -25,21 +26,21 @@ class TestFileStatsBackendFix(unittest.TestCase):
         """测试默认关闭自动保存"""
         with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
             temp_path = f.name
-        
+
         try:
             backend = FileStatsBackend(file_path=temp_path)
             self.assertFalse(backend._auto_save)
-            
+
             # 修改统计值
             backend.inc_value('test_key', 5)
-            
+
             # 删除文件，验证没有自动保存
             if os.path.exists(temp_path):
                 os.remove(temp_path)
-            
+
             # 手动保存
             backend.flush()
-            
+
             # 重新加载验证
             backend2 = FileStatsBackend(file_path=temp_path)
             self.assertEqual(backend2.get_value('test_key'), 5)
@@ -51,14 +52,14 @@ class TestFileStatsBackendFix(unittest.TestCase):
         """测试开启自动保存"""
         with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
             temp_path = f.name
-        
+
         try:
             backend = FileStatsBackend(file_path=temp_path, auto_save=True)
             self.assertTrue(backend._auto_save)
-            
+
             # 修改统计值应该自动保存
             backend.inc_value('test_key', 10)
-            
+
             # 重新加载验证
             backend2 = FileStatsBackend(file_path=temp_path)
             self.assertEqual(backend2.get_value('test_key'), 10)
@@ -70,14 +71,14 @@ class TestFileStatsBackendFix(unittest.TestCase):
         """测试 close 时保存数据"""
         with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
             temp_path = f.name
-        
+
         try:
             backend = FileStatsBackend(file_path=temp_path, auto_save=False)
             backend.set_value('key1', 'value1')
-            
+
             # close 应该保存数据
             backend.close()
-            
+
             # 重新加载验证
             backend2 = FileStatsBackend(file_path=temp_path)
             self.assertEqual(backend2.get_value('key1'), 'value1')
@@ -115,7 +116,9 @@ class TestRedisValueParsingFix(unittest.TestCase):
 
     def test_parse_dict(self):
         """测试解析字典"""
-        self.assertEqual(RedisStatsBackend._parse_value('{"key": "value"}'), {'key': 'value'})
+        self.assertEqual(
+            RedisStatsBackend._parse_value('{"key": "value"}'), {'key': 'value'}
+        )
 
     def test_parse_string(self):
         """测试解析字符串"""
@@ -132,11 +135,11 @@ class TestMemoryStatsBackendFix(unittest.TestCase):
     def test_inc_value_uses_defaultdict(self):
         """测试 inc_value 利用 defaultdict 自动初始化"""
         backend = MemoryStatsBackend()
-        
+
         # 直接增加，不需要检查键是否存在
         backend.inc_value('counter', 5)
         self.assertEqual(backend.get_value('counter'), 5)
-        
+
         # 再次增加
         backend.inc_value('counter', 3)
         self.assertEqual(backend.get_value('counter'), 8)
@@ -158,6 +161,7 @@ class TestRedisAsyncioSupport(unittest.TestCase):
         # 由于 mock 环境限制，我们只验证逻辑存在
         try:
             import redis.asyncio
+
             # 如果可用，应该使用异步版本
             self.assertTrue(True)
         except ImportError:
@@ -174,9 +178,9 @@ class TestPerformanceMetricsDedup(unittest.TestCase):
         mock_crawler = Mock()
         mock_crawler.settings = Mock()
         mock_crawler.settings.get = Mock(return_value=True)
-        
+
         collector = StatsCollector(mock_crawler)
-        
+
         # 验证方法存在
         self.assertTrue(hasattr(collector, '_calculate_rate_metrics'))
         self.assertTrue(hasattr(collector, '_calculate_performance_metrics'))
@@ -188,7 +192,7 @@ class TestDatetimeImportFix(unittest.TestCase):
     def test_datetime_imported_at_module_level(self):
         """测试 datetime 在模块级别导入"""
         from crawlo.stats import collector
-        
+
         # 验证 datetime 已导入
         self.assertTrue(hasattr(collector, 'datetime'))
 

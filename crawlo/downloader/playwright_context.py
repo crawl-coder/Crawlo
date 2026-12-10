@@ -5,6 +5,7 @@ Playwright 下载器拆分模块（P2-6）
 ===============================
 按关注点从 playwright_downloader.py 拆分出的 Mixin。
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -128,12 +129,12 @@ class ContextProxyMixin:
         """应用全局浏览器设置"""
         if not self.context:
             return
-            
+
         # 设置用户代理
         user_agent = self.crawler.settings.get("USER_AGENT")
         if user_agent:
             await self.context.set_extra_http_headers({"User-Agent": user_agent})
-        
+
         # 添加 Google Referer
         if self.google_referer:
             # 在请求级别设置，这里只做标记

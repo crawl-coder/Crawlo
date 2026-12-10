@@ -14,50 +14,74 @@ _retry_exceptions: List[Type[Exception]] = [asyncio.TimeoutError, DownloadError]
 
 try:
     from anyio import EndOfStream
+
     _retry_exceptions.append(EndOfStream)
 except ImportError:
     pass
 
 try:
     from httpcore import ReadError
+
     _retry_exceptions.append(ReadError)
 except ImportError:
     pass
 
 try:
     from httpx import (
-        RemoteProtocolError, ConnectError, ReadTimeout,
-        ProxyError, TimeoutException, NetworkError,
+        RemoteProtocolError,
+        ConnectError,
+        ReadTimeout,
+        ProxyError,
+        TimeoutException,
+        NetworkError,
     )
-    _retry_exceptions.extend([
-        ConnectError, ReadTimeout, RemoteProtocolError,
-        ProxyError, TimeoutException, NetworkError,
-    ])
+
+    _retry_exceptions.extend(
+        [
+            ConnectError,
+            ReadTimeout,
+            RemoteProtocolError,
+            ProxyError,
+            TimeoutException,
+            NetworkError,
+        ]
+    )
 except ImportError:
     pass
 
 try:
     from aiohttp.client_exceptions import ClientConnectionError, ClientPayloadError
-    from aiohttp import ClientConnectorError, ClientTimeout, ClientConnectorSSLError, ClientResponseError
-    _retry_exceptions.extend([
-        ClientConnectorError, ClientResponseError, ClientTimeout,
-        ClientConnectorSSLError, ClientPayloadError, ClientConnectionError,
-    ])
+    from aiohttp import (
+        ClientConnectorError,
+        ClientTimeout,
+        ClientConnectorSSLError,
+        ClientResponseError,
+    )
+
+    _retry_exceptions.extend(
+        [
+            ClientConnectorError,
+            ClientResponseError,
+            ClientTimeout,
+            ClientConnectorSSLError,
+            ClientPayloadError,
+            ClientConnectionError,
+        ]
+    )
 except ImportError:
     pass
 
 
 class RetryMiddleware(BaseMiddleware):
-
     def __init__(
-            self,
-            *,
-            retry_http_codes: List,
-            ignore_http_codes: List,
-            max_retry_times: int,
-            retry_exceptions: List,
-            stats: StatsCollector,
-            retry_priority: int
+        self,
+        *,
+        retry_http_codes: List,
+        ignore_http_codes: List,
+        max_retry_times: int,
+        retry_exceptions: List,
+        stats: StatsCollector,
+        retry_priority: int,
     ):
         self.retry_http_codes = retry_http_codes
         self.ignore_http_codes = ignore_http_codes
@@ -73,7 +97,7 @@ class RetryMiddleware(BaseMiddleware):
     def create_instance(cls, crawler):
         # 获取配置中的 RETRY_EXCEPTIONS（可能是字符串列表）
         retry_exceptions_config = crawler.settings.get_list('RETRY_EXCEPTIONS')
-        
+
         # 将字符串转换为实际的异常类型
         retry_exceptions = []
         for exc_str in retry_exceptions_config:
@@ -81,21 +105,24 @@ class RetryMiddleware(BaseMiddleware):
                 # 字符串格式：'httpx.ReadTimeout' 或 'httpx.TimeoutException'
                 try:
                     from crawlo.utils.misc import load_object
+
                     exc_type = load_object(exc_str)
                     retry_exceptions.append(exc_type)
                 except Exception as e:
-                    get_logger(cls.__name__).warning(f"无法加载异常类型 '{exc_str}': {e}")
+                    get_logger(cls.__name__).warning(
+                        f"无法加载异常类型 '{exc_str}': {e}"
+                    )
             else:
                 # 已经是异常类型
                 retry_exceptions.append(exc_str)
-        
+
         o = cls(
             retry_http_codes=crawler.settings.get_list('RETRY_HTTP_CODES'),
             ignore_http_codes=crawler.settings.get_list('IGNORE_HTTP_CODES'),
             max_retry_times=crawler.settings.get_int('MAX_RETRY_TIMES'),
             retry_exceptions=retry_exceptions,
             stats=crawler.stats,
-            retry_priority=crawler.settings.get_int('RETRY_PRIORITY')
+            retry_priority=crawler.settings.get_int('RETRY_PRIORITY'),
         )
         return o
 
@@ -108,32 +135,38 @@ class RetryMiddleware(BaseMiddleware):
             # Retry logic
             reason = f"response code {response.status}"
             return self._retry(request, reason, spider) or response
-        
+
         # Check if this is a successful retry
         if request.meta.get('retry_times', 0) > 0:
-            self.logger.info(f"[Retry Success] {request.url} succeeded with status {response.status} (attempt {request.meta.get('retry_times')})")
-        
+            self.logger.info(
+                f"[Retry Success] {request.url} succeeded with status {response.status} (attempt {request.meta.get('retry_times')})"
+            )
+
         return response
 
     def process_exception(self, request, exc, spider):
         self.logger.debug(f"dont_retry: {request.meta.get('dont_retry', False)}")
-        if isinstance(exc, self.retry_exceptions) and not request.meta.get('dont_retry', False):
-            return self._retry(request=request, reason=type(exc).__name__, spider=spider)
+        if isinstance(exc, self.retry_exceptions) and not request.meta.get(
+            'dont_retry', False
+        ):
+            return self._retry(
+                request=request, reason=type(exc).__name__, spider=spider
+            )
 
     def _retry(self, request, reason, spider):
         # 检查爬虫是否正在关闭，如果是则不重试
         if getattr(spider, '_closing', False):
             self.logger.debug(f"爬虫正在关闭，跳过重试: {request.url}")
             return None
-        
+
         # Retry logic: create a new request copy with incremented retry count
-        
+
         retry_times = request.meta.get('retry_times', 0)
         if retry_times < self.max_retry_times:
             retry_times += 1
             request_copy = request.copy()
             request_copy.meta['retry_times'] = retry_times
-                
+
             # Proxy retry logic: 网络错误时清除代理，让代理中间件重新分配
             # 这样可以从代理API获取新代理，而不是继续使用故障代理
             if request_copy.proxy:
@@ -141,30 +174,42 @@ class RetryMiddleware(BaseMiddleware):
                 # HTTP 错误通常是目标服务器问题，不是代理问题，可以继续使用当前代理
                 # 其他错误（超时、连接错误等）清除代理，获取新代理
                 is_http_error = reason.isdigit() or reason.startswith('HTTP')
-                
+
                 if is_http_error and retry_times <= self.proxy_switch_threshold:
                     # HTTP error, continue using current proxy
-                    self.logger.info(f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), using proxy: {request_copy.proxy}, URL: {request.url}")
+                    self.logger.info(
+                        f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), using proxy: {request_copy.proxy}, URL: {request.url}"
+                    )
                 else:
                     # Network error (non-HTTP) or exceeded threshold, clear proxy
                     old_proxy = request_copy.proxy
                     if is_http_error:
                         # HTTP error but exceeded threshold, switch to direct connection
-                        self.logger.info(f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), removing proxy: {old_proxy}, switching to direct connection, URL: {request.url}")
+                        self.logger.info(
+                            f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), removing proxy: {old_proxy}, switching to direct connection, URL: {request.url}"
+                        )
                     else:
                         # Network error, clear proxy to get new one
-                        self.logger.info(f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), clearing proxy: {old_proxy}, will get new proxy, URL: {request.url}")
-                    request_copy.proxy = None  # Clear proxy, let proxy middleware reassign
+                        self.logger.info(
+                            f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), clearing proxy: {old_proxy}, will get new proxy, URL: {request.url}"
+                        )
+                    request_copy.proxy = (
+                        None  # Clear proxy, let proxy middleware reassign
+                    )
             else:
-                self.logger.info(f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), direct connection, URL: {request.url}")
-            
+                self.logger.info(
+                    f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), direct connection, URL: {request.url}"
+                )
+
             # Exponential backoff retry: avoid rapid consecutive retries wasting resources
             # 1st retry: wait 1s
             # 2nd retry: wait 2s
             # 3rd retry: wait 4s
-            backoff_time = min(2 ** (retry_times - 1), 2 ** (self.max_retry_times - 1))  # Max wait based on max_retry_times
+            backoff_time = min(
+                2 ** (retry_times - 1), 2 ** (self.max_retry_times - 1)
+            )  # Max wait based on max_retry_times
             request_copy.meta['retry_backoff'] = backoff_time
-                
+
             # 优先级调整：作用于"用户优先级"标度（正值更高；内部存储已取反，
             # 故此处对内部值做减法 = 对用户值加 retry_priority）。
             # 负数 = 降低重试优先级（与配置注释一致）。
@@ -175,8 +220,10 @@ class RetryMiddleware(BaseMiddleware):
             self.stats.inc_value("retry_count")
             # Add retry flag for statistics identification
             request_copy.meta['is_retry'] = True
-            
+
             return request_copy
         else:
-            self.logger.warning(f"{request.url} {reason} retry max {self.max_retry_times} times, give up.")
+            self.logger.warning(
+                f"{request.url} {reason} retry max {self.max_retry_times} times, give up."
+            )
             return None

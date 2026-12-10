@@ -9,7 +9,12 @@ import pytest
 from unittest.mock import Mock, patch, MagicMock, AsyncMock
 from unittest.mock import call as mock_call
 
-from crawlo.extensions.notifications.core.models import NotificationMessage, NotificationResponse, NotificationType, ChannelType
+from crawlo.extensions.notifications.core.models import (
+    NotificationMessage,
+    NotificationResponse,
+    NotificationType,
+    ChannelType,
+)
 from crawlo.extensions.notifications.core.notifier import NotificationDispatcher
 from crawlo.extensions.notifications.channels.dingtalk import DingTalkChannel
 from crawlo.extensions.notifications.channels.feishu import FeishuChannel
@@ -36,7 +41,9 @@ class TestBotNotificationExtremeScenarios:
         )
 
         # Mock 发送请求
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_post:
             mock_post.return_value.status_code = 200
             mock_post.return_value.json.return_value = {'errcode': 0}
 
@@ -81,7 +88,10 @@ class TestBotNotificationExtremeScenarios:
             content="Test message",
         )
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post", side_effect=mock_response):
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post",
+            side_effect=mock_response,
+        ):
             response = channel.send(msg)
             # 钉钉渠道不重试,所以应该直接返回错误
             assert call_count == 1 or not response.success
@@ -113,7 +123,9 @@ class TestBotNotificationExtremeScenarios:
         channel = DingTalkChannel()
         channel.webhook_url = "http://example.com/webhook"
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_post:
             mock_post.return_value.status_code = 200
             mock_post.return_value.json.return_value = {'errcode': 0}
 
@@ -168,10 +180,10 @@ class TestBotNotificationExtremeScenarios:
             content="Test message",
         )
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
-            mock_post.side_effect = httpx.ConnectError(
-                "SSL: CERTIFICATE_VERIFY_FAILED"
-            )
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_post:
+            mock_post.side_effect = httpx.ConnectError("SSL: CERTIFICATE_VERIFY_FAILED")
 
             # 渠道捕获异常并返回错误响应
             response = channel.send(msg)
@@ -212,7 +224,9 @@ class TestBotNotificationExtremeScenarios:
             recipients=[],
         )
 
-        with patch("crawlo.extensions.notifications.channels.email.smtplib.SMTP") as smtp:
+        with patch(
+            "crawlo.extensions.notifications.channels.email.smtplib.SMTP"
+        ) as smtp:
             response = channel.send(msg)
             assert not response.success
             smtp.assert_not_called()
@@ -231,7 +245,9 @@ class TestBotNotificationExtremeScenarios:
             "'; DROP TABLE notifications; --",
         ]
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_post:
             mock_post.return_value.status_code = 200
             mock_post.return_value.json.return_value = {'errcode': 0}
 
@@ -247,7 +263,9 @@ class TestBotNotificationExtremeScenarios:
                 # 验证消息被作为纯文本发送(不执行模板注入)
                 call_args = mock_post.call_args
                 payload = call_args[1]["json"]
-                text = payload.get("text", {}).get("content", "") or payload.get("markdown", {}).get("text", "")
+                text = payload.get("text", {}).get("content", "") or payload.get(
+                    "markdown", {}
+                ).get("text", "")
                 # 消息内容应该原样包含(不执行模板注入)
                 assert malicious_msg in text
 
@@ -270,7 +288,9 @@ class TestBotNotificationExtremeScenarios:
                     title="测试",
                     content=f"Notification from thread {thread_id}",
                 )
-                with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+                with patch(
+                    "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+                ) as mock_post:
                     mock_post.return_value.status_code = 200
                     mock_post.return_value.json.return_value = {'errcode': 0}
                     response = channel.send(msg)
@@ -318,7 +338,10 @@ class TestBotNotificationExtremeScenarios:
             content="Test message",
         )
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post", side_effect=mock_always_fail):
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post",
+            side_effect=mock_always_fail,
+        ):
             response = channel.send(msg)
             # 渠道不重试,只调用一次,返回错误
             assert not response.success
@@ -331,7 +354,9 @@ class TestBotNotificationExtremeScenarios:
         channel = DingTalkChannel()
         channel.webhook_url = "http://example.com/webhook"
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_post:
             mock_post.side_effect = httpx.ConnectError("Connection refused")
 
             # 连续发送 10 次
@@ -367,7 +392,9 @@ class TestBotNotificationExtremeScenarios:
             "Control chars: \x00\x01\x02\x03",
         ]
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_post:
             mock_post.return_value.status_code = 200
             mock_post.return_value.json.return_value = {'errcode': 0}
 
@@ -396,7 +423,9 @@ class TestBotNotificationExtremeScenarios:
             "\n\n\n",
         ]
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_post:
             mock_post.return_value.status_code = 200
             mock_post.return_value.json.return_value = {'errcode': 0}
 
@@ -423,7 +452,9 @@ class TestBotNotificationExtremeScenarios:
             content="Test",
         )
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_post:
             mock_post.return_value.status_code = 200
             mock_post.return_value.json.return_value = {'errcode': 0}
 
@@ -439,7 +470,9 @@ class TestBotNotificationExtremeScenarios:
         channel = DingTalkChannel()
         channel.webhook_url = "http://example.com/webhook"
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_post:
             mock_post.return_value.status_code = 200
             mock_post.return_value.json.return_value = {'errcode': 0}
 
@@ -474,10 +507,10 @@ class TestBotNotificationExtremeScenarios:
             content="Test message",
         )
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
-            mock_post.side_effect = httpx.ConnectError(
-                "Name or service not known"
-            )
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_post:
+            mock_post.side_effect = httpx.ConnectError("Name or service not known")
 
             # 网络错误应该返回错误响应
             response = channel.send(msg)
@@ -498,7 +531,9 @@ class TestBotNotificationExtremeScenarios:
             content=large_message,
         )
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_post:
             mock_post.return_value.status_code = 200
             mock_post.return_value.json.return_value = {'errcode': 0}
 
@@ -533,7 +568,10 @@ class TestBotNotificationExtremeScenarios:
             content="Slow message",
         )
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post", side_effect=slow_response):
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post",
+            side_effect=slow_response,
+        ):
             result = []
 
             def send_msg():
@@ -597,9 +635,13 @@ class TestBotNotificationManager:
             content="Test message",
         )
 
-        with patch.object(dingtalk, "send") as mock_dingtalk_send, \
-             patch.object(email, "send") as mock_email_send:
-            mock_dingtalk_send.return_value = NotificationResponse.success_response("成功")
+        with (
+            patch.object(dingtalk, "send") as mock_dingtalk_send,
+            patch.object(email, "send") as mock_email_send,
+        ):
+            mock_dingtalk_send.return_value = NotificationResponse.success_response(
+                "成功"
+            )
 
             dispatcher.send_notification(msg)
 

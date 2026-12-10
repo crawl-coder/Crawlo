@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
@@ -39,11 +40,11 @@ class TestResponseUrljoin(unittest.TestCase):
         </body>
         </html>
         """
-        
+
         self.response = Response(
             url="https://example.com/test",
             body=html_content.encode('utf-8'),
-            headers={"content-type": "text/html; charset=utf-8"}
+            headers={"content-type": "text/html; charset=utf-8"},
         )
 
     def test_urljoin_absolute_url(self):
@@ -55,7 +56,7 @@ class TestResponseUrljoin(unittest.TestCase):
         """测试处理相对URL"""
         relative_url = self.response.urljoin("/relative/path")
         self.assertEqual(relative_url, "https://example.com/relative/path")
-        
+
         relative_url2 = self.response.urljoin("relative/path")
         self.assertEqual(relative_url2, "https://example.com/relative/path")
 
@@ -63,7 +64,7 @@ class TestResponseUrljoin(unittest.TestCase):
         """测试处理复杂的相对URL"""
         relative_url = self.response.urljoin("../other/path")
         self.assertEqual(relative_url, "https://example.com/other/path")
-        
+
         relative_url2 = self.response.urljoin("./another/path")
         self.assertEqual(relative_url2, "https://example.com/another/path")
 
@@ -71,7 +72,7 @@ class TestResponseUrljoin(unittest.TestCase):
         """测试处理带查询参数的URL"""
         url_with_params = self.response.urljoin("/path?param=value")
         self.assertEqual(url_with_params, "https://example.com/path?param=value")
-        
+
         url_with_fragment = self.response.urljoin("/path#section")
         self.assertEqual(url_with_fragment, "https://example.com/path#section")
 
@@ -87,6 +88,7 @@ class TestResponseUrljoin(unittest.TestCase):
         # 根据实际测试结果，urllib.parse.urljoin(None) 返回基础URL
         # 我们接受这种行为，因为它与 urllib.parse.urljoin 的行为一致
         self.assertEqual(none_url, "https://example.com/test")
+
 
 if __name__ == '__main__':
     unittest.main()

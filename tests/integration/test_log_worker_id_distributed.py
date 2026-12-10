@@ -28,7 +28,9 @@ from pathlib import Path
 import pytest
 
 
-PAGES = {f"page{i}.html": f"<html><body>page {i} content</body></html>" for i in range(1, 6)}
+PAGES = {
+    f"page{i}.html": f"<html><body>page {i} content</body></html>" for i in range(1, 6)
+}
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -49,6 +51,7 @@ class _Handler(BaseHTTPRequestHandler):
 def _redis_available() -> bool:
     try:
         import redis
+
         r = redis.Redis(host="127.0.0.1", port=6379, socket_connect_timeout=2)
         return bool(r.ping())
     except Exception:
@@ -158,14 +161,16 @@ def test_distributed_workers_get_independent_logs(tmp_path):
     procs = []
     try:
         for _ in range(2):
-            procs.append(subprocess.Popen(
-                [sys.executable, "run.py"],
-                cwd=str(fixture),
-                env=env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-            ))
+            procs.append(
+                subprocess.Popen(
+                    [sys.executable, "run.py"],
+                    cwd=str(fixture),
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                )
+            )
 
         # 轮询：两个 Worker 的独立日志均出现且含集群初始化记录
         log_dir = fixture / "logs"
@@ -174,7 +179,9 @@ def test_distributed_workers_get_independent_logs(tmp_path):
         while time.time() < deadline:
             worker_logs = sorted(log_dir.glob(f"{project_name}.*.log"))
             if len(worker_logs) >= 2:
-                texts = [p.read_text(encoding="utf-8", errors="replace") for p in worker_logs]
+                texts = [
+                    p.read_text(encoding="utf-8", errors="replace") for p in worker_logs
+                ]
                 if all("Cluster initialized: worker=" in t for t in texts):
                     break
             time.sleep(1)
@@ -224,14 +231,15 @@ def test_distributed_workers_get_independent_logs(tmp_path):
         assert "Failed to clean up expired log files" not in text, (
             f"日志清理应正常（存在 AttributeError 回归）: {log_file}"
         )
-        worker_ids.append(log_file.name[len(project_name) + 1: -len(".log")])
+        worker_ids.append(log_file.name[len(project_name) + 1 : -len(".log")])
 
     assert worker_ids[0] != worker_ids[1], "两个 Worker 日志名应包含不同 worker_id"
 
     # 基础文件（进集群前少量日志）保留，未被删除
     base_log = log_dir / f"{project_name}.log"
-    assert base_log.exists() or any(log_dir.glob(f"{project_name}.log.*")), \
+    assert base_log.exists() or any(log_dir.glob(f"{project_name}.log.*")), (
         "基础日志文件/轮转文件不应丢失"
+    )
 
     print(f"\n  Worker 日志: {[p.name for p in worker_logs]}")
     print(f"  Worker IDs : {worker_ids}")

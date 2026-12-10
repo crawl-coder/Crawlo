@@ -5,6 +5,7 @@
 # @Author  : crawl-coder
 # @Desc    : 命令行入口：crawlo run <spider_name>|all，用于运行指定爬虫。
 """
+
 import os
 import sys
 import asyncio
@@ -19,6 +20,7 @@ from rich.text import Text
 
 from crawlo.crawler import CrawlerProcess
 from crawlo.project import _find_project_root
+
 # 使用新的统一初始化系统
 from crawlo.core.application import initialize_framework
 from crawlo.logging import get_logger
@@ -49,7 +51,10 @@ def check_redis_connection(settings):
 
         if run_mode == 'distributed' or queue_type == 'redis':
             import redis.asyncio as redis
-            redis_url = os.environ.get("CRAWLO_REDIS_URL") or settings.get('REDIS_URL', 'redis://127.0.0.1:6379/0')
+
+            redis_url = os.environ.get("CRAWLO_REDIS_URL") or settings.get(
+                'REDIS_URL', 'redis://127.0.0.1:6379/0'
+            )
             redis_host = settings.get('REDIS_HOST', '127.0.0.1')
             redis_port = settings.get('REDIS_PORT', 6379)
 
@@ -58,7 +63,9 @@ def check_redis_connection(settings):
             # 创建Redis连接进行测试
             async def _test_redis():
                 try:
-                    r = redis.from_url(redis_url, encoding="utf-8", decode_responses=True)
+                    r = redis.from_url(
+                        redis_url, encoding="utf-8", decode_responses=True
+                    )
                     await r.ping()
                     await r.close()
                     return True
@@ -68,7 +75,9 @@ def check_redis_connection(settings):
 
             # 运行异步测试
             if not asyncio.run(_test_redis()):
-                raise ConnectionError(f"无法连接到 Redis 服务器 {redis_host}:{redis_port}")
+                raise ConnectionError(
+                    f"无法连接到 Redis 服务器 {redis_host}:{redis_port}"
+                )
 
             console.print("Redis 连接正常")
             return True
@@ -96,7 +105,8 @@ def main(args):
 
     if len(args) < 1:
         console.print(
-            "[bold red]用法:[/bold red] [blue]crawlo run[/blue] <爬虫名称>|all|schedule [bold yellow][--json] [--no-stats] [--log-level LEVEL] [--concurrency NUM][/bold yellow]")
+            "[bold red]用法:[/bold red] [blue]crawlo run[/blue] <爬虫名称>|all|schedule [bold yellow][--json] [--no-stats] [--log-level LEVEL] [--concurrency NUM][/bold yellow]"
+        )
         console.print("示例:")
         console.print("   [blue]crawlo run baidu[/blue]")
         console.print("   [blue]crawlo run all[/blue]")
@@ -111,9 +121,12 @@ def main(args):
     if spider_arg == 'schedule':
         try:
             from crawlo.commands.scheduler import start_scheduler
+
             project_root = _find_project_root()
             if not project_root:
-                console.print("[bold red]找不到 'crawlo.cfg'[/bold red]，请在项目目录中运行此命令。")
+                console.print(
+                    "[bold red]找不到 'crawlo.cfg'[/bold red]，请在项目目录中运行此命令。"
+                )
                 return 1
             start_scheduler(str(project_root))
         except KeyboardInterrupt:
@@ -123,7 +136,7 @@ def main(args):
         return 0
     show_json = "--json" in args
     no_stats = "--no-stats" in args
-    
+
     # 解析日志级别参数
     log_level = None
     if "--log-level" in args:
@@ -133,11 +146,13 @@ def main(args):
                 log_level = args[log_level_index + 1]
         except (ValueError, IndexError):
             pass
-    
+
     # --config 从未实现（settings 模块由 crawlo.cfg 指定），明确告知而不是静默忽略
     if "--config" in args:
-        console.print("[yellow]--config 参数暂不支持，已忽略；settings 模块请在 crawlo.cfg 中配置。[/yellow]")
-    
+        console.print(
+            "[yellow]--config 参数暂不支持，已忽略；settings 模块请在 crawlo.cfg 中配置。[/yellow]"
+        )
+
     # 解析并发数参数
     concurrency = None
     if "--concurrency" in args:
@@ -147,7 +162,7 @@ def main(args):
                 concurrency = int(args[concurrency_index + 1])
         except (ValueError, IndexError, TypeError):
             pass
-    
+
     # 解析检查点参数
     fresh = "--fresh" in args
     no_resume = "--no-resume" in args
@@ -162,12 +177,14 @@ def main(args):
                 console.print_json(data={"success": False, "error": "未找到项目根目录"})
                 return 1
             else:
-                console.print(Panel(
-                    Text.from_markup(msg),
-                    title="非Crawlo项目",
-                    border_style="red",
-                    padding=(1, 2)
-                ))
+                console.print(
+                    Panel(
+                        Text.from_markup(msg),
+                        title="非Crawlo项目",
+                        border_style="red",
+                        padding=(1, 2),
+                    )
+                )
                 return 1
 
         project_root_str = str(project_root)
@@ -210,18 +227,21 @@ def main(args):
             custom_settings['CONCURRENCY'] = concurrency
         if no_stats:
             custom_settings['STATS_DUMP'] = False
-        
+
         settings = initialize_framework(custom_settings if custom_settings else None)
 
         # crawlo stats 读取 <项目>/logs/stats；项目未自行配置时由 crawlo run 开启记录
         if not settings.get('STATS_RECORD_DIR'):
             # initialize_framework 可能返回 dict 或 SettingManager，两者都支持下标赋值
-            settings['STATS_RECORD_DIR'] = os.path.join(project_root_str, 'logs', 'stats')
-        
+            settings['STATS_RECORD_DIR'] = os.path.join(
+                project_root_str, 'logs', 'stats'
+            )
+
         # 清除检查点文件（--fresh/--no-resume/--clean-checkpoint 都清除检查点）
         if (fresh or no_resume or clean_checkpoint) and spider_arg.lower() != 'all':
             try:
                 from crawlo.checkpoint import CheckpointManager
+
                 checkpoint_mgr = CheckpointManager(spider_arg, settings)
                 asyncio.run(checkpoint_mgr.clear())
                 if clean_checkpoint:
@@ -232,7 +252,9 @@ def main(args):
         # 检查Redis连接（如果是分布式模式）
         if not check_redis_connection(settings):
             if show_json:
-                console.print_json(data={"success": False, "error": "Redis连接检查失败"})
+                console.print_json(
+                    data={"success": False, "error": "Redis连接检查失败"}
+                )
                 return 1
             else:
                 return 1
@@ -241,10 +263,11 @@ def main(args):
         spider_modules = settings.get('SPIDER_MODULES', [f"{project_package}.spiders"])
         # 合并重复的调试信息
         process = CrawlerProcess(settings=settings, spider_modules=spider_modules)
-        
+
         # 不再需要手动导入爬虫模块，框架内部会自动处理
         # 检查注册表中的爬虫
         from crawlo.spider import get_global_spider_registry
+
         registry = get_global_spider_registry()
         spider_names = list(registry.keys())
         # 减少重复的调试日志输出
@@ -262,18 +285,20 @@ def main(args):
                     console.print_json(data={"success": False, "error": msg})
                     return 1
                 else:
-                    console.print(Panel(
-                        Text.from_markup(
-                            "[bold red]未找到爬虫。[/bold red]\n\n"
-                            "[bold]确保:[/bold]\n"
-                            "  • 爬虫定义于 '[cyan]spiders/[/cyan]' 目录\n"
-                            "  • 具有 [green]`name`[/green] 属性\n"
-                            "  • 模块已导入 (例如通过 [cyan]__init__.py[/cyan])"
-                        ),
-                        title="未找到爬虫",
-                        border_style="red",
-                        padding=(1, 2)
-                    ))
+                    console.print(
+                        Panel(
+                            Text.from_markup(
+                                "[bold red]未找到爬虫。[/bold red]\n\n"
+                                "[bold]确保:[/bold]\n"
+                                "  • 爬虫定义于 '[cyan]spiders/[/cyan]' 目录\n"
+                                "  • 具有 [green]`name`[/green] 属性\n"
+                                "  • 模块已导入 (例如通过 [cyan]__init__.py[/cyan])"
+                            ),
+                            title="未找到爬虫",
+                            border_style="red",
+                            padding=(1, 2),
+                        )
+                    )
                     return 1
 
             # 显示即将运行的爬虫列表
@@ -281,9 +306,9 @@ def main(args):
 
             # 并行运行所有爬虫
             with Progress(
-                    SpinnerColumn(),
-                    TextColumn("[progress.description]{task.description}"),
-                    transient=True,
+                SpinnerColumn(),
+                TextColumn("[progress.description]{task.description}"),
+                transient=True,
             ) as progress:
                 progress.add_task("正在运行所有爬虫...", total=None)
                 run_with_cleanup(process.crawl(spider_names))
@@ -291,11 +316,13 @@ def main(args):
             if show_json:
                 console.print_json(data={"success": True, "spiders": spider_names})
             else:
-                console.print(Panel(
-                    "[bold green]所有爬虫运行完成！[/bold green]",
-                    title="全部完成",
-                    border_style="green"
-                ))
+                console.print(
+                    Panel(
+                        "[bold green]所有爬虫运行完成！[/bold green]",
+                        title="全部完成",
+                        border_style="green",
+                    )
+                )
             return 0
 
         # === 情况2：运行单个爬虫 ===
@@ -304,11 +331,9 @@ def main(args):
             available = process.get_spider_names()
             msg = f"爬虫 '[cyan]{spider_name}[/cyan]' 未找到。"
             if show_json:
-                console.print_json(data={
-                    "success": False,
-                    "error": msg,
-                    "available": available
-                })
+                console.print_json(
+                    data={"success": False, "error": msg, "available": available}
+                )
                 return 1
             else:
                 panel_content = Text.from_markup(msg + "\n")
@@ -317,25 +342,29 @@ def main(args):
                     for name in sorted(available):
                         cls = process.get_spider_class(name)
                         class_name = cls.__name__ if cls else 'Unknown'
-                        panel_content.append(f"  • [cyan]{name}[/cyan] ([green]{class_name}[/green])\n")
+                        panel_content.append(
+                            f"  • [cyan]{name}[/cyan] ([green]{class_name}[/green])\n"
+                        )
                 else:
                     panel_content.append("\n未找到爬虫。请检查爬虫模块。")
 
-                console.print(Panel(
-                    panel_content,
-                    title="爬虫未找到",
-                    border_style="red",
-                    padding=(1, 2)
-                ))
+                console.print(
+                    Panel(
+                        panel_content,
+                        title="爬虫未找到",
+                        border_style="red",
+                        padding=(1, 2),
+                    )
+                )
                 return 1
 
         process.get_spider_class(spider_name)
 
         # 运行爬虫 (使用增强版的 run_with_cleanup)
         with Progress(
-                SpinnerColumn(),
-                TextColumn("[progress.description]{task.description}"),
-                transient=True,
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            transient=True,
         ) as progress:
             progress.add_task(f"正在运行 {spider_name}...", total=None)
             run_with_cleanup(process.crawl(spider_name))
@@ -343,11 +372,13 @@ def main(args):
         if show_json:
             console.print_json(data={"success": True, "spider": spider_name})
         else:
-            console.print(Panel(
-                f"[bold green]爬虫 '[cyan]{spider_name}[/cyan]' 运行完成！[/bold green]",
-                title="完成",
-                border_style="green"
-            ))
+            console.print(
+                Panel(
+                    f"[bold green]爬虫 '[cyan]{spider_name}[/cyan]' 运行完成！[/bold green]",
+                    title="完成",
+                    border_style="green",
+                )
+            )
         return 0
 
     except KeyboardInterrupt:

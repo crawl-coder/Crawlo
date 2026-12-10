@@ -12,6 +12,7 @@ Components:
 - EngineBackpressureAdapter: Engine 级背压适配器
 - resolve_start_requests / process_callback_output: 请求生成工具函数
 """
+
 import time
 from dataclasses import dataclass
 from inspect import isasyncgen, iscoroutine, isgenerator
@@ -79,6 +80,7 @@ class GenerationStats:
         start_time: Start time
         end_time: End time
     """
+
     total_generated: int = 0
     backpressure_events: int = 0
     batches_processed: int = 0
@@ -295,10 +297,7 @@ class EngineBackpressureAdapter:
         return False
 
     async def wait_for_capacity(
-        self,
-        scheduler,
-        task_manager=None,
-        running_check: Optional[Callable] = None
+        self, scheduler, task_manager=None, running_check: Optional[Callable] = None
     ) -> bool:
         """
         Wait for system to have enough capacity
@@ -447,19 +446,25 @@ async def process_callback_output(spider, callback, cb_kwargs, response, logger)
         if isgenerator(result):
             return transform(_coerce_sync(result), response)
         if isinstance(result, (Request, Item)):
+
             async def _single_output():
                 yield result
+
             return transform(_single_output(), response)
         if isinstance(result, dict):
+
             async def _dict_output():
                 yield _as_item(result)
+
             return transform(_dict_output(), response)
         if isinstance(result, (list, tuple)):
+
             async def _list_output():
                 for item in result:
                     item = _as_item(item)
                     if isinstance(item, (Request, Item)):
                         yield item
+
             return transform(_list_output(), response)
         logger.warning(
             f"Callback {callback.__name__} returned unexpected type "
@@ -470,16 +475,20 @@ async def process_callback_output(spider, callback, cb_kwargs, response, logger)
 
     _outputs = _as_item(_outputs)
     if isinstance(_outputs, (Request, Item)):
+
         async def _sync_single_output():
             yield _outputs
+
         return transform(_sync_single_output(), response)
 
     if isinstance(_outputs, (list, tuple)):
+
         async def _sync_list_output():
             for item in _outputs:
                 item = _as_item(item)
                 if isinstance(item, (Request, Item)):
                     yield item
+
         return transform(_sync_list_output(), response)
 
     logger.warning(

@@ -21,6 +21,7 @@ InfoQ 动态渲染长时运行测试入口
     MAX_DETAILS       详情页总数安全阀（0=不限）
     DYNAMIC_BACKEND   动态下载器：cloakbrowser（默认）| playwright
 """
+
 import os
 import sys
 import asyncio
@@ -39,8 +40,10 @@ if _project_root not in sys.path:
     sys.path.insert(0, _project_root)
 
 import crawlo  # noqa: E402  确认解析到本地源码
-assert crawlo.__file__.startswith(_repo_root), \
+
+assert crawlo.__file__.startswith(_repo_root), (
     f"import 到了非本地 crawlo: {crawlo.__file__}"
+)
 
 from crawlo.crawler import CrawlerProcess  # noqa: E402
 
@@ -50,8 +53,7 @@ def main():
     backend = os.environ.get('DYNAMIC_BACKEND', 'cloakbrowser')
 
     print("=" * 60)
-    print(f"InfoQ 动态渲染长跑测试 | RUN_MINUTES={run_minutes} "
-          f"| backend={backend}")
+    print(f"InfoQ 动态渲染长跑测试 | RUN_MINUTES={run_minutes} | backend={backend}")
     print(f"crawlo 源码: {crawlo.__file__}")
     print("=" * 60)
 
@@ -60,7 +62,7 @@ def main():
         'HYBRID_DEFAULT_PROTOCOL_DOWNLOADER': 'httpx',
         'HYBRID_DEFAULT_DYNAMIC_DOWNLOADER': backend,
         'HYBRID_DYNAMIC_DOMAINS': ['www.infoq.cn'],
-        'PLAYWRIGHT_REAL_CHROME': True,          # backend=playwright 时复用系统 Chrome
+        'PLAYWRIGHT_REAL_CHROME': True,  # backend=playwright 时复用系统 Chrome
         'PLAYWRIGHT_SINGLE_BROWSER_MODE': True,
         # 长跑礼貌性限速
         'CONCURRENCY': 2,
@@ -73,13 +75,13 @@ def main():
     }
 
     try:
-        asyncio.run(CrawlerProcess().crawl('infoq_longrun_spider',
-                                           settings=settings))
+        asyncio.run(CrawlerProcess().crawl('infoq_longrun_spider', settings=settings))
     except KeyboardInterrupt:
         print("\n[runner] 手动中断")
     except Exception as e:
         print(f"运行失败: {e}")
         import traceback
+
         traceback.print_exc()
         sys.exit(1)
 

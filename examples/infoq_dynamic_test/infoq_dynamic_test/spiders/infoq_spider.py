@@ -18,6 +18,7 @@ InfoQ AI 快讯爬虫
           _item-time_ndgee_82          — 时间（如 "13:16"）
         _desc_ndgee_165               — 描述/全文
 """
+
 import os
 from crawlo import Spider, Request
 from ..items import InfoqArticle
@@ -68,14 +69,13 @@ class InfoqSpider(Spider):
                 'dynamic_actions': [
                     {'type': 'evaluate', 'params': {'script': LOAD_MORE_JS}},
                 ],
-            }
+            },
         )
 
     def parse(self, response):
         """解析 AI 快讯列表页"""
         self.logger.info(
-            f"[{response.status}] {response.url} "
-            f"({len(response.text)} bytes)"
+            f"[{response.status}] {response.url} ({len(response.text)} bytes)"
         )
 
         # 提取快讯列表
@@ -89,24 +89,24 @@ class InfoqSpider(Spider):
         ordered_titles = []  # 有序标题列表（用于详情页引用）
         duplicates = 0
         for item in article_items:
-            title = item.xpath(
-                './/div[contains(@class, "_title_")]/text()'
-            ).get('') or ''
-            desc = item.xpath(
-                './/div[contains(@class, "_desc_")]/text()'
-            ).get('') or ''
-            month = item.xpath(
-                './/div[contains(@class, "left-month")]/text()'
-            ).get('') or ''
-            day = item.xpath(
-                './/div[contains(@class, "left-day")]/text()'
-            ).get('') or ''
-            year = item.xpath(
-                './/div[contains(@class, "left-year")]/text()'
-            ).get('') or ''
-            time_str = item.xpath(
-                './/div[contains(@class, "_item-time_")]/text()'
-            ).get('') or ''
+            title = (
+                item.xpath('.//div[contains(@class, "_title_")]/text()').get('') or ''
+            )
+            desc = item.xpath('.//div[contains(@class, "_desc_")]/text()').get('') or ''
+            month = (
+                item.xpath('.//div[contains(@class, "left-month")]/text()').get('')
+                or ''
+            )
+            day = (
+                item.xpath('.//div[contains(@class, "left-day")]/text()').get('') or ''
+            )
+            year = (
+                item.xpath('.//div[contains(@class, "left-year")]/text()').get('') or ''
+            )
+            time_str = (
+                item.xpath('.//div[contains(@class, "_item-time_")]/text()').get('')
+                or ''
+            )
 
             month_clean = month.replace('月', '').strip()
             date_parts = [p for p in [year, month_clean, day] if p]
@@ -127,10 +127,12 @@ class InfoqSpider(Spider):
                 content=desc.strip(),
                 date=date_str,
                 source='infoq.cn',
-                type='aibrief'
+                type='aibrief',
             )
 
-        self.logger.info(f"unique: {len(seen_titles)}, duplicates skipped: {duplicates}")
+        self.logger.info(
+            f"unique: {len(seen_titles)}, duplicates skipped: {duplicates}"
+        )
 
         if len(article_items) == 0:
             self.logger.warning("no items found, dumping HTML...")
@@ -144,31 +146,31 @@ class InfoqSpider(Spider):
             dont_filter=True,
             meta={
                 'use_dynamic_loader': True,
-                'dynamic_actions': [{
-                    'type': 'click_and_wait',
-                    'params': {
-                        'selector': (
-                            '(//div[contains(@class, "_aibriefs-list-item_")])[1]'
-                            '//div[contains(@class, "_more_")]'
-                        ),
-                        'wait_timeout': 2000,
-                        'wait_for': 'networkidle',
+                'dynamic_actions': [
+                    {
+                        'type': 'click_and_wait',
+                        'params': {
+                            'selector': (
+                                '(//div[contains(@class, "_aibriefs-list-item_")])[1]'
+                                '//div[contains(@class, "_more_")]'
+                            ),
+                            'wait_timeout': 2000,
+                            'wait_for': 'networkidle',
+                        },
                     }
-                }],
+                ],
                 'article_title': ordered_titles[0] if ordered_titles else '',
-            }
+            },
         )
 
     def parse_detail(self, response):
         """解析详情/展开后的快讯内容"""
         title = response.meta.get('article_title', '')
-        self.logger.info(
-            f"[detail] {response.url} ({len(response.text)} bytes)"
-        )
+        self.logger.info(f"[detail] {response.url} ({len(response.text)} bytes)")
 
-        content = response.xpath(
-            '(//div[@class="_desc_ndgee_165"])[1]/text()'
-        ).get('') or ''
+        content = (
+            response.xpath('(//div[@class="_desc_ndgee_165"])[1]/text()').get('') or ''
+        )
 
         self.logger.info(f"title: {title}, content: {len(content)} chars")
         yield InfoqArticle(
@@ -176,5 +178,5 @@ class InfoqSpider(Spider):
             title=title,
             content=content,
             source='infoq.cn',
-            type='detail'
+            type='detail',
         )

@@ -14,6 +14,7 @@ XPath / CSS 解析，输出 页/秒 与进程峰值内存。用于 1.8 重构前
 注意：mock 站点与爬虫在同一台机器上竞争 CPU，结果用于版本间相对比较，
 不代表真实站点的绝对吞吐。
 """
+
 import argparse
 import asyncio
 import multiprocessing as mp
@@ -34,7 +35,9 @@ def serve(port: int) -> None:
     from aiohttp import web
 
     async def page(request):
-        return web.Response(text=BODY.format(request.match_info["i"]), content_type="text/html")
+        return web.Response(
+            text=BODY.format(request.match_info["i"]), content_type="text/html"
+        )
 
     app = web.Application()
     app.router.add_get("/p/{i}", page)
@@ -91,7 +94,10 @@ async def _raw_ceiling(n: int, concurrency: int, port: int) -> int:
 
     sem = asyncio.Semaphore(concurrency)
 
-    async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=100)) as session:
+    async with aiohttp.ClientSession(
+        connector=aiohttp.TCPConnector(limit=100)
+    ) as session:
+
         async def one(i: int) -> None:
             async with sem:
                 async with session.get(f"http://127.0.0.1:{port}/p/{i}") as resp:
@@ -106,29 +112,59 @@ async def _raw_ceiling(n: int, concurrency: int, port: int) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("-n", type=int, default=3000, help="页面数（默认 3000）")
-    parser.add_argument("-c", "--concurrency", type=int, default=32, help="并发（默认 32）")
-    parser.add_argument("-d", "--downloader", default="default",
-                        help="default（DOWNLOADER 配置）/ httpx / aiohttp / curl_cffi")
+    parser.add_argument(
+        "-c", "--concurrency", type=int, default=32, help="并发（默认 32）"
+    )
+    parser.add_argument(
+        "-d",
+        "--downloader",
+        default="default",
+        help="default（DOWNLOADER 配置）/ httpx / aiohttp / curl_cffi",
+    )
     parser.add_argument("--port", type=int, default=PORT)
-    parser.add_argument("--ceiling", action="store_true",
-                        help="同一次运行内先测裸 aiohttp + parsel 的吞吐上限，并输出 crawlo 占它的比例")
-    parser.add_argument("--matrix", action="store_true", help="下载器 × 并发 全组合，每组独立子进程")
+    parser.add_argument(
+        "--ceiling",
+        action="store_true",
+        help="同一次运行内先测裸 aiohttp + parsel 的吞吐上限，并输出 crawlo 占它的比例",
+    )
+    parser.add_argument(
+        "--matrix", action="store_true", help="下载器 × 并发 全组合，每组独立子进程"
+    )
     args = parser.parse_args()
 
     if args.matrix:
         for dl in ("default", "httpx", "aiohttp", "curl_cffi"):
             for conc in (8, 32, 64):
-                subprocess.run([sys.executable, __file__, "-n", str(args.n), "-c", str(conc),
-                                "-d", dl, "--port", str(args.port)], check=False)
+                subprocess.run(
+                    [
+                        sys.executable,
+                        __file__,
+                        "-n",
+                        str(args.n),
+                        "-c",
+                        str(conc),
+                        "-d",
+                        dl,
+                        "--port",
+                        str(args.port),
+                    ],
+                    check=False,
+                )
         return
 
     server = mp.Process(target=serve, args=(args.port,), daemon=True)
     server.start()
     time.sleep(1.5)
     try:
-        raw = asyncio.run(_raw_ceiling(args.n, args.concurrency, args.port)) if args.ceiling else None
+        raw = (
+            asyncio.run(_raw_ceiling(args.n, args.concurrency, args.port))
+            if args.ceiling
+            else None
+        )
         result = run_once(args.n, args.concurrency, args.downloader, args.port)
         if raw:
             result["raw_pages_per_s"] = raw

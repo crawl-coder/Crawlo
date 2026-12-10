@@ -24,6 +24,7 @@ plugin_hello_world/
 ```python
 # 你的代码（或插件包的 __init__.py 被 import 时）
 from plugin_hello_world.hello_plugin import register_plugins
+
 register_plugins()
 
 # 然后配置里直接用短名称：

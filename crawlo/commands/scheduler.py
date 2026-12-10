@@ -12,7 +12,9 @@ from typing import Any, Dict, Optional
 from crawlo.logging import get_logger
 from crawlo.commands.job import ScheduledJob
 from crawlo.commands.registry import JobRegistry
-from crawlo.commands.job_executor import JobExecutor  # L1 commands 层上提，消除 L4→L2 反向依赖
+from crawlo.commands.job_executor import (
+    JobExecutor,
+)  # L1 commands 层上提，消除 L4→L2 反向依赖
 from crawlo.commands.cleanup import ResourceCleanup
 from crawlo.utils.parsing import format_duration
 
@@ -42,14 +44,20 @@ class SchedulerDaemon:
             'total_executions': 0,
             'successful_executions': 0,
             'failed_executions': 0,
-            'job_stats': {}
+            'job_stats': {},
         }
 
         # 资源监控
         self._resource_monitor_task: Optional[asyncio.Task] = None
-        self._resource_check_interval = self.settings.get_int('SCHEDULER_RESOURCE_CHECK_INTERVAL', 300)
-        self._resource_monitor_enabled = self.settings.get_bool('SCHEDULER_RESOURCE_MONITOR_ENABLED', True)
-        self._resource_leak_threshold = self.settings.get_int('SCHEDULER_RESOURCE_LEAK_THRESHOLD', 3600)
+        self._resource_check_interval = self.settings.get_int(
+            'SCHEDULER_RESOURCE_CHECK_INTERVAL', 300
+        )
+        self._resource_monitor_enabled = self.settings.get_bool(
+            'SCHEDULER_RESOURCE_MONITOR_ENABLED', True
+        )
+        self._resource_leak_threshold = self.settings.get_int(
+            'SCHEDULER_RESOURCE_LEAK_THRESHOLD', 3600
+        )
 
         # 从配置加载定时任务
         self._load_jobs_from_settings()
@@ -80,13 +88,15 @@ class SchedulerDaemon:
                         'failed': 0,
                         'last_execution': None,
                         'last_success': None,
-                        'last_failure': None
+                        'last_failure': None,
                     }
                 except Exception as e:
                     self.logger.error(f"加载定时任务失败: {job_config}, 错误: {e}")
 
         # 按优先级预排序，供 _check_and_execute_jobs 和 jobs 属性使用
-        self._sorted_jobs = sorted(self._registry.get_all_jobs(), key=lambda j: j.priority)
+        self._sorted_jobs = sorted(
+            self._registry.get_all_jobs(), key=lambda j: j.priority
+        )
 
         # 打印任务汇总信息
         if self._sorted_jobs:
@@ -96,16 +106,22 @@ class SchedulerDaemon:
 
                 # 解析下次执行时间
                 try:
-                    next_time_str = datetime.fromtimestamp(job.next_execution_time).strftime('%Y-%m-%d %H:%M:%S')
+                    next_time_str = datetime.fromtimestamp(
+                        job.next_execution_time
+                    ).strftime('%Y-%m-%d %H:%M:%S')
                 except (OSError, OverflowError, ValueError):
                     next_time_str = "N/A"
 
                 time_diff = job.next_execution_time - time.time()
                 if time_diff > 0:
                     remaining = format_duration(time_diff)
-                    self.logger.info(f"  {job.spider_name} [{cron_expr}] 下次: {next_time_str} (剩余: {remaining})")
+                    self.logger.info(
+                        f"  {job.spider_name} [{cron_expr}] 下次: {next_time_str} (剩余: {remaining})"
+                    )
                 else:
-                    self.logger.info(f"  {job.spider_name} [{cron_expr}] 下次: {next_time_str} (即将执行)")
+                    self.logger.info(
+                        f"  {job.spider_name} [{cron_expr}] 下次: {next_time_str} (即将执行)"
+                    )
 
     async def start(self):
         """启动调度守护进程"""
@@ -206,13 +222,19 @@ class SchedulerDaemon:
                 active_by_type = resource_stats.get('active_by_type', {})
 
                 # 检测资源泄露
-                leaks = self._resource_manager.detect_leaks(max_lifetime=self._resource_leak_threshold)
+                leaks = self._resource_manager.detect_leaks(
+                    max_lifetime=self._resource_leak_threshold
+                )
                 if leaks:
                     self.logger.warning(f"检测到 {len(leaks)} 个潜在资源泄露")
                     for leak in leaks[:5]:
-                        self.logger.warning(f"  - {leak.name} (生命周期: {leak.get_lifetime():.2f}s)")
+                        self.logger.warning(
+                            f"  - {leak.name} (生命周期: {leak.get_lifetime():.2f}s)"
+                        )
                     if len(leaks) > 5:
-                        self.logger.warning(f"  ... 还有 {len(leaks) - 5} 个潜在资源泄露未显示")
+                        self.logger.warning(
+                            f"  ... 还有 {len(leaks) - 5} 个潜在资源泄露未显示"
+                        )
 
                 # 获取系统资源使用情况
                 process = psutil.Process()
@@ -226,7 +248,9 @@ class SchedulerDaemon:
                 )
 
                 if active_by_type:
-                    type_str = ", ".join([f"{k}: {v}" for k, v in active_by_type.items()])
+                    type_str = ", ".join(
+                        [f"{k}: {v}" for k, v in active_by_type.items()]
+                    )
                     self.logger.debug(f"资源类型分布 - {type_str}")
 
                 # 执行垃圾回收
@@ -241,6 +265,7 @@ class SchedulerDaemon:
             except Exception as e:
                 self.logger.error(f"资源监控错误: {e}")
                 import traceback
+
                 traceback.print_exc()
                 await asyncio.sleep(self._resource_check_interval)
 
@@ -256,7 +281,7 @@ class SchedulerDaemon:
         await self._cleanup.cleanup_all(
             self._resource_manager,
             self._resource_monitor_task,
-            self._executor.running_tasks if self._executor else set()
+            self._executor.running_tasks if self._executor else set(),
         )
 
         self.logger.info("定时任务调度器已停止")
@@ -361,7 +386,9 @@ def start_scheduler(project_root: str = None):
     daemon = SchedulerDaemon(settings)
 
     # 打印启动概览
-    logger.info(f"调度器启动 - 时间: {datetime.fromtimestamp(time.time()).strftime('%Y-%m-%d %H:%M:%S')}, 任务数: {len(daemon.jobs)}")
+    logger.info(
+        f"调度器启动 - 时间: {datetime.fromtimestamp(time.time()).strftime('%Y-%m-%d %H:%M:%S')}, 任务数: {len(daemon.jobs)}"
+    )
 
     try:
         asyncio.run(daemon.start())
@@ -370,4 +397,5 @@ def start_scheduler(project_root: str = None):
     except Exception as e:
         logger.error(f"调度器运行出错: {e}")
         import traceback
+
         logger.debug(f"详细错误信息:\n{traceback.format_exc()}")

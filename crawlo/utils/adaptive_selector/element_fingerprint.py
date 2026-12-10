@@ -19,6 +19,7 @@ Fingerprint includes:
 - siblings: Sibling tag list
 - children: Children tag list
 """
+
 from typing import Dict, Optional, Tuple, Any
 
 from lxml.html import HtmlElement, HtmlComment
@@ -32,9 +33,15 @@ class ElementFingerprint:
     """元素指纹 - 捕获元素的独特结构特征"""
 
     __slots__ = (
-        'tag', 'text', 'attributes', 'path',
-        'parent_name', 'parent_attribs', 'parent_text',
-        'siblings', 'children',
+        'tag',
+        'text',
+        'attributes',
+        'path',
+        'parent_name',
+        'parent_attribs',
+        'parent_text',
+        'siblings',
+        'children',
     )
 
     def __init__(
@@ -92,12 +99,15 @@ class ElementFingerprint:
             fingerprint.parent_text = parent.text.strip() if parent.text else None
 
             # Sibling nodes (exclude self)
-            siblings = [child.tag for child in parent.iterchildren() if child is not element]
+            siblings = [
+                child.tag for child in parent.iterchildren() if child is not element
+            ]
             fingerprint.siblings = tuple(siblings) if siblings else None
 
         # Children node information
         children = [
-            child.tag for child in element.iterchildren()
+            child.tag
+            for child in element.iterchildren()
             if not isinstance(child, HtmlComment)
         ]
         fingerprint.children = tuple(children) if children else None
@@ -136,20 +146,15 @@ class ElementFingerprint:
             tag=data['tag'],
             text=data.get('text'),
             attributes=data.get('attributes') or {},
-            path=(
-                tuple(data['path'])
-                if data.get('path') is not None else ()
-            ),
+            path=(tuple(data['path']) if data.get('path') is not None else ()),
             parent_name=data.get('parent_name'),
             parent_attribs=data.get('parent_attribs') or {},
             parent_text=data.get('parent_text'),
             siblings=(
-                tuple(data['siblings'])
-                if data.get('siblings') is not None else None
+                tuple(data['siblings']) if data.get('siblings') is not None else None
             ),
             children=(
-                tuple(data['children'])
-                if data.get('children') is not None else None
+                tuple(data['children']) if data.get('children') is not None else None
             ),
         )
 
@@ -163,7 +168,9 @@ class ElementFingerprint:
         return f'<Fingerprint <{self.tag}{attrs_preview}>>'
 
 
-def _clean_attributes(element: HtmlElement, forbidden: Tuple[str, ...] = ()) -> Dict[str, str]:
+def _clean_attributes(
+    element: HtmlElement, forbidden: Tuple[str, ...] = ()
+) -> Dict[str, str]:
     """Clean element attributes, remove empty and forbidden attributes
 
     Args:
@@ -212,6 +219,7 @@ def extract_domain_from_url(url: str) -> str:
         return 'default'
     try:
         from urllib.parse import urlparse
+
         parsed = urlparse(url)
         netloc = parsed.netloc.lower()
         # 移除端口号

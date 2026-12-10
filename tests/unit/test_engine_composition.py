@@ -54,5 +54,6 @@ def test_default_composition():
     engine = Engine(crawler)
     from crawlo.core.engine_dispatch import RequestDispatcher
     from crawlo.core.engine_distributed import DistributedCoordinator
+
     assert isinstance(engine._dispatcher, RequestDispatcher)
     assert isinstance(engine._distributed, DistributedCoordinator)

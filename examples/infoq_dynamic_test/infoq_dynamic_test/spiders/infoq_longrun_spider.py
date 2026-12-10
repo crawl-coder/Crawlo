@@ -20,6 +20,7 @@ InfoQ 动态渲染长时运行稳定性测试爬虫
     LIST_INTERVAL     两轮列表刷新之间的最小间隔秒数（默认 60）
     MAX_DETAILS       详情页总数上限（安全阀，0=不限，默认 0）
 """
+
 import os
 import threading
 import time
@@ -63,13 +64,17 @@ class InfoqLongRunSpider(Spider):
     # ------------------------------------------------------------------
     def _sample_rss(self):
         import sys
+
         # ru_maxrss 单位：Linux=KB，macOS=bytes
         divisor = 1024 * 1024 if sys.platform == 'darwin' else 1024
         while not self._stop_sampling.is_set():
             try:
                 import resource
+
                 rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / divisor
-                self._rss_samples.append((time.time() - self.started_at, round(rss_mb, 1)))
+                self._rss_samples.append(
+                    (time.time() - self.started_at, round(rss_mb, 1))
+                )
             except Exception:
                 pass
             self._stop_sampling.wait(10)
@@ -80,8 +85,10 @@ class InfoqLongRunSpider(Spider):
 
     # ------------------------------------------------------------------
     def start_requests(self):
-        self.logger.info(f"[longrun] 启动：时长上限 {self.run_minutes} 分钟，"
-                         f"列表刷新间隔 {self.list_interval}s")
+        self.logger.info(
+            f"[longrun] 启动：时长上限 {self.run_minutes} 分钟，"
+            f"列表刷新间隔 {self.list_interval}s"
+        )
         yield Request(url=self.LIST_URL, callback=self.parse_list)
 
     def parse_list(self, response):
@@ -94,8 +101,10 @@ class InfoqLongRunSpider(Spider):
             full = response.urljoin(href)
             if full not in self._seen_details:
                 unique.append(full)
-        self.logger.info(f"[list] 第 {self._list_rounds} 轮：页面链接 {len(links)}，"
-                         f"新文章 {len(unique)}")
+        self.logger.info(
+            f"[list] 第 {self._list_rounds} 轮：页面链接 {len(links)}，"
+            f"新文章 {len(unique)}"
+        )
 
         new_details = 0
         for url in unique:
@@ -121,11 +130,11 @@ class InfoqLongRunSpider(Spider):
                 url=self.LIST_URL,
                 callback=self.parse_list,
                 dont_filter=True,
-                meta={'use_dynamic_loader': True,
-                      'list_round': self._list_rounds + 1},
+                meta={'use_dynamic_loader': True, 'list_round': self._list_rounds + 1},
             )
-        self.logger.info(f"[list] 本轮跟进详情 {new_details} 个，"
-                         f"累计 {self._detail_count}")
+        self.logger.info(
+            f"[list] 本轮跟进详情 {new_details} 个，累计 {self._detail_count}"
+        )
 
     def parse_detail(self, response):
         if self._expired:
@@ -135,8 +144,7 @@ class InfoqLongRunSpider(Spider):
         title = response.xpath('//h1//text()').getall()
         title = ''.join(t.strip() for t in title if t.strip())[:120]
         content = response.xpath(
-            '//div[contains(@class,"ProseMirror")]//text() | '
-            '//article//text()'
+            '//div[contains(@class,"ProseMirror")]//text() | //article//text()'
         ).getall()
         content_text = ''.join(t.strip() for t in content if t.strip())
 
@@ -154,8 +162,7 @@ class InfoqLongRunSpider(Spider):
         if self._expired:
             return
         self._error_count += 1
-        self.logger.warning(f"[detail-error] {failure.request.url} : "
-                            f"{failure.value!r}")
+        self.logger.warning(f"[detail-error] {failure.request.url} : {failure.value!r}")
         yield InfoqArticle(
             url=failure.request.url,
             title='(failed)',
@@ -180,15 +187,18 @@ class InfoqLongRunSpider(Spider):
                 if ok_items in (None, '?'):
                     ok_items = stats.get_value('finish_reason', 'finished')
         self.logger.info(
-            "\n" + "=" * 60 +
-            f"\n[longrun] 汇总：耗时 {elapsed/60:.1f} min"
+            "\n" + "=" * 60 + f"\n[longrun] 汇总：耗时 {elapsed / 60:.1f} min"
             f"\n  列表轮次      : {self._list_rounds}"
             f"\n  详情请求      : {self._detail_count}"
             f"\n  详情错误      : {self._error_count}"
             f"\n  成功 item     : {ok_items}"
             f"\n  RSS 峰值      : {rss_peak:.0f} MB（首采 {rss_first:.0f} MB）"
             f"\n  采样点        : {len(rss)}"
-            + ("\n  RSS 曲线(每30s): "
-               + " ".join(f"{v:.0f}" for _, v in rss[::3]) if rss else "")
-            + "\n" + "=" * 60
+            + (
+                "\n  RSS 曲线(每30s): " + " ".join(f"{v:.0f}" for _, v in rss[::3])
+                if rss
+                else ""
+            )
+            + "\n"
+            + "=" * 60
         )

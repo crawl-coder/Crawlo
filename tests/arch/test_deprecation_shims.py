@@ -47,15 +47,20 @@ def _import_old_path(path):
         timeout=60,
         cwd=ROOT,
     )
-    assert result.returncode == 0, f"旧路径导入失败: {path}\n{result.stdout}\n{result.stderr}"
+    assert result.returncode == 0, (
+        f"旧路径导入失败: {path}\n{result.stdout}\n{result.stderr}"
+    )
     assert "OK" in result.stdout
 
 
-@pytest.mark.parametrize("old_path", [
-    "crawlo.crawler_process",
-    "crawlo.framework",
-    "crawlo.container",
-])
+@pytest.mark.parametrize(
+    "old_path",
+    [
+        "crawlo.crawler_process",
+        "crawlo.framework",
+        "crawlo.container",
+    ],
+)
 def test_old_path_emits_deprecation_warning(old_path):
     """所有废弃路径导入必须发出 DeprecationWarning 且不报错。"""
     _import_old_path(old_path)
@@ -68,6 +73,7 @@ def test_crawler_process_identity():
         from crawlo.crawler_process import CrawlerProcess as OldCP
         from crawlo.framework import CrawloFramework as OldFW
     from crawlo.crawler import CrawlerProcess as NewCP, CrawloFramework as NewFW
+
     assert OldCP is NewCP
     assert OldFW is NewFW
 
@@ -78,13 +84,15 @@ def test_container_identity():
         warnings.simplefilter("ignore", DeprecationWarning)
         import crawlo.container as old_container
     import crawlo.core.application as new_app
+
     assert old_container is new_app
     assert old_container.default_container is new_app.default_container
 
 
 def test_top_level_recommended_paths_clean():
     """推荐路径导入不产生任何 DeprecationWarning（子进程严格模式）。"""
-    code = textwrap.dedent("""
+    code = textwrap.dedent(
+        """
         import sys
         sys.path.insert(0, %r)
         import warnings
@@ -94,7 +102,9 @@ def test_top_level_recommended_paths_clean():
         import crawlo.core.application
         import crawlo.extensions.notifications
         print("OK")
-    """ % str(ROOT))
+    """
+        % str(ROOT)
+    )
     result = subprocess.run(
         [sys.executable, "-c", code],
         capture_output=True,

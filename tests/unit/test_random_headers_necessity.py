@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
@@ -26,6 +27,7 @@ from crawlo.middleware.user_agents import get_random_user_agent
 
 class MockLogger:
     """Mock Logger 类，用于测试日志输出"""
+
     def __init__(self, name, level=None):
         self.name = name
         self.level = level
@@ -50,39 +52,42 @@ class MockLogger:
 def test_current_user_agent_functionality():
     """测试当前User-Agent功能是否足够"""
     print("=== 测试当前User-Agent功能是否足够 ===")
-    
+
     # 创建设置管理器
     settings = SettingManager()
-    settings.set('DEFAULT_REQUEST_HEADERS', {
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    })
+    settings.set(
+        'DEFAULT_REQUEST_HEADERS',
+        {
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        },
+    )
     settings.set('USER_AGENT_ROTATION', True)  # 启用随机User-Agent
     settings.set('LOG_LEVEL', 'DEBUG')
-    
+
     # 创建一个模拟的crawler对象
     crawler = Mock()
     crawler.settings = settings
-    
+
     logger = MockLogger('DefaultHeaderMiddleware')
     with patch('crawlo.middleware.default_header.get_logger', return_value=logger):
         try:
             # 应该正常创建实例
             middleware = DefaultHeaderMiddleware.create_instance(crawler)
             print("  ✅ 启用随机User-Agent时中间件创建成功")
-            
+
             # 检查配置
             print(f"     随机User-Agent启用: {middleware.rotation_enabled}")
             print(f"     User-Agent列表数量: {len(middleware.user_agents)}")
             print(f"     User-Agent设备类型: {middleware.rotation_type}")
-            
+
             # 测试处理请求
             request = Mock()
             request.headers = {}
             request.url = 'https://example.com'
-            
+
             spider = Mock()
             middleware.process_request(request, spider)
-            
+
             # 检查User-Agent是否添加
             if 'User-Agent' in request.headers:
                 print("  ✅ 随机User-Agent正确添加到请求中")
@@ -99,14 +104,17 @@ def test_current_user_agent_functionality():
 def test_random_headers_vs_user_agent():
     """比较RANDOM_HEADERS和User-Agent功能的差异"""
     print("\n=== 比较RANDOM_HEADERS和User-Agent功能的差异 ===")
-    
+
     # 仅演示 UA 轮换 VS 自定义 headers 两种思路：
     # RANDOM_HEADERS 字典随机化当前版本未实现，本测试不再依赖该功能。
     print("  UA 轮换方案（推荐）：")
     settings = SettingManager()
-    settings.set('DEFAULT_REQUEST_HEADERS', {
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    })
+    settings.set(
+        'DEFAULT_REQUEST_HEADERS',
+        {
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        },
+    )
     settings.set('USER_AGENT_ROTATION', True)
     settings.set('LOG_LEVEL', 'DEBUG')
 
@@ -147,61 +155,66 @@ def test_random_headers_vs_user_agent():
 def test_direct_user_agent_usage():
     """测试直接使用user_agents模块的功能"""
     print("\n=== 测试直接使用user_agents模块的功能 ===")
-    
+
     # 测试get_random_user_agent函数
     print("  直接使用get_random_user_agent函数:")
     for i in range(5):
         ua = get_random_user_agent()
-        print(f"    {i+1}. {ua[:50]}...")
-    
+        print(f"    {i + 1}. {ua[:50]}...")
+
     # 测试不同设备类型的User-Agent
     print("  不同设备类型的User-Agent:")
     device_types = ["desktop", "mobile", "chrome", "firefox", "safari"]
     for device_type in device_types:
         ua = get_random_user_agent(device_type)
         print(f"    {device_type}: {ua[:50]}...")
-    
+
     print("  ✅ 可以直接使用user_agents模块满足User-Agent随机化需求")
 
 
 def test_alternative_approach():
     """测试替代方案：仅使用User-Agent功能"""
     print("\n=== 测试替代方案：仅使用User-Agent功能 ===")
-    
+
     print("  推荐的配置方式:")
     print("    1. 启用RANDOM_USER_AGENT_ENABLED = True")
     print("    2. 设置USER_AGENT_DEVICE_TYPE = 'desktop' 或 'mobile' 等")
     print("    3. 无需配置RANDOM_HEADERS")
-    
+
     # 模拟推荐配置
     settings = SettingManager()
-    settings.set('DEFAULT_REQUEST_HEADERS', {
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    })
+    settings.set(
+        'DEFAULT_REQUEST_HEADERS',
+        {
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        },
+    )
     settings.set('USER_AGENT_ROTATION', True)
     settings.set('USER_AGENT_TYPE', 'desktop')
     settings.set('LOG_LEVEL', 'DEBUG')
-    
+
     crawler = Mock()
     crawler.settings = settings
-    
+
     logger = MockLogger('DefaultHeaderMiddleware')
     with patch('crawlo.middleware.default_header.get_logger', return_value=logger):
         try:
             middleware = DefaultHeaderMiddleware.create_instance(crawler)
             print("  ✅ 推荐配置可行")
-            
+
             # 测试处理请求
             request = Mock()
             request.headers = {}
             request.url = 'https://example.com'
-            
+
             spider = Mock()
             middleware.process_request(request, spider)
-            
+
             if 'User-Agent' in request.headers:
                 print(f"     User-Agent: {request.headers['User-Agent'][:50]}...")
-            assert 'User-Agent' in request.headers, "推荐配置下 User-Agent 未添加到请求头"
+            assert 'User-Agent' in request.headers, (
+                "推荐配置下 User-Agent 未添加到请求头"
+            )
 
         except Exception as e:
             print(f"  ❌ 推荐配置失败: {e}")
@@ -211,7 +224,7 @@ def test_alternative_approach():
 def analyze_necessity():
     """分析RANDOM_HEADERS参数的必要性"""
     print("\n=== 分析RANDOM_HEADERS参数的必要性 ===")
-    
+
     print("功能对比:")
     print("  USER_AGENT_ROTATION 方案（推荐）:")
     print("    ✓ 专门用于 User-Agent 随机化")
@@ -236,7 +249,7 @@ def analyze_necessity():
 
 def main():
     print("开始测试RANDOM_HEADERS参数的必要性...")
-    
+
     try:
         # 运行所有测试
         test1_result = test_current_user_agent_functionality()
@@ -244,7 +257,7 @@ def main():
         test_direct_user_agent_usage()
         test2_result = test_alternative_approach()
         analyze_necessity()
-        
+
         if test1_result and test2_result:
             print("\n🎉 测试完成！")
             print("\n总结:")
@@ -254,10 +267,11 @@ def main():
             print("  4. 对于复杂场景，RANDOM_HEADERS参数仍然有价值")
         else:
             print("\n❌ 部分测试失败")
-        
+
     except Exception as e:
         print(f"\n❌ 测试过程中发生错误: {e}")
         import traceback
+
         traceback.print_exc()
 
 

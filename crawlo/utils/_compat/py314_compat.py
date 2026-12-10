@@ -6,6 +6,7 @@ Python 3.14 版本兼容工具集
 当前仅 ``get_task_info`` 被 ``crawlo.core.scheduling.task_manager`` 使用；
 其余符号保留为公共 API 供未来接入。
 """
+
 import logging
 
 import asyncio
@@ -15,9 +16,11 @@ import asyncio
 # ============================================================
 try:
     from concurrent.interpreters import InterpreterPoolExecutor
+
     HAS_SUBINTERPRETERS = True
 except ImportError:
     from concurrent.futures import ProcessPoolExecutor as _FallbackExecutor
+
     HAS_SUBINTERPRETERS = False
     InterpreterPoolExecutor = _FallbackExecutor
 

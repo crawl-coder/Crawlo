@@ -1,6 +1,7 @@
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
 """ClusterMixin 种子锁子 Mixin（P2-6 从 coordinator.py 拆分）"""
+
 from __future__ import annotations
 
 import asyncio
@@ -63,7 +64,7 @@ class ClusterSeedMixin:
         ids = []
         for entry in entries or []:
             s = entry.decode("utf-8") if isinstance(entry, bytes) else str(entry)
-            ids.append(s[len("worker:"):] if s.startswith("worker:") else s)
+            ids.append(s[len("worker:") :] if s.startswith("worker:") else s)
         return ids
 
     async def _release_seed_lock(self):
@@ -74,7 +75,9 @@ class ClusterSeedMixin:
             return
         self._seed_lock_key = None
         try:
-            await redis.eval(self._SEED_UNLOCK_LUA, 1, key, self._cluster_state.worker_id)
+            await redis.eval(
+                self._SEED_UNLOCK_LUA, 1, key, self._cluster_state.worker_id
+            )
         except Exception as e:
             self.logger.debug("Failed to release seed lock: %s", e)
 
@@ -125,7 +128,9 @@ class ClusterSeedMixin:
                 active_workers = []
                 if registry is not None:
                     try:
-                        active_workers = await self._list_active_worker_ids(registry, redis)
+                        active_workers = await self._list_active_worker_ids(
+                            registry, redis
+                        )
                         active_workers = [w for w in active_workers if w]
                     except Exception as e:
                         self.logger.debug(
@@ -176,9 +181,7 @@ class ClusterSeedMixin:
                     continue
                 # 最后一轮失败时使用 SETNX 保底
                 try:
-                    acquired = await redis.set(
-                        seed_lock_key, my_id, nx=True, ex=120
-                    )
+                    acquired = await redis.set(seed_lock_key, my_id, nx=True, ex=120)
                     return bool(acquired)
                 except Exception as fallback_err:
                     self.logger.error(

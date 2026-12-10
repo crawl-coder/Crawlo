@@ -5,6 +5,7 @@
 ================
 将 Item 内容输出到控制台日志，用于调试和监控。
 """
+
 from __future__ import annotations
 
 from typing import Dict, Any, TYPE_CHECKING
@@ -23,7 +24,7 @@ class ConsolePipeline(BasePipeline):
     def __init__(self, crawler, log_level: str = "DEBUG"):
         """
         初始化控制台管道
-        
+
         :param crawler: Crawler 实例
         :param log_level: 日志级别
         """
@@ -38,8 +39,7 @@ class ConsolePipeline(BasePipeline):
     def from_crawler(cls, crawler):
         """从 crawler 实例创建管道"""
         return cls(
-            crawler=crawler,
-            log_level=crawler.settings.get('LOG_LEVEL', 'DEBUG')
+            crawler=crawler, log_level=crawler.settings.get('LOG_LEVEL', 'DEBUG')
         )
 
     async def process_item(self, item: Item, spider: Spider, **kwargs) -> Item:

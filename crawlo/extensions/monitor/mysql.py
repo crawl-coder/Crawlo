@@ -4,6 +4,7 @@
 MySQL Monitor Extension
 Monitor MySQL connection pool and execution performance
 """
+
 import asyncio
 from typing import Any, Optional, Dict, Tuple
 
@@ -87,7 +88,9 @@ class MySQLMonitorExtension(BaseMonitorExtension):
         stats = self.crawler.stats
         metrics = {
             'pool_usage': stats.get_value('mysql/pool_usage_percent', 0),
-            'connection_acquire_time': stats.get_value('mysql/connection_acquire_time', 0),
+            'connection_acquire_time': stats.get_value(
+                'mysql/connection_acquire_time', 0
+            ),
             'sql_execution_time': stats.get_value('mysql/sql_execution_time', 0),
             'batch_execution_time': stats.get_value('mysql/batch_execution_time', 0),
             'insert_success': stats.get_value('mysql/insert_success', 0),
@@ -102,10 +105,16 @@ class MySQLMonitorExtension(BaseMonitorExtension):
         }
 
         total_ops = metrics['insert_success'] + metrics['insert_failed']
-        metrics['failure_rate'] = (metrics['insert_failed'] / total_ops * 100) if total_ops > 0 else 0
+        metrics['failure_rate'] = (
+            (metrics['insert_failed'] / total_ops * 100) if total_ops > 0 else 0
+        )
 
         total_batches = metrics['batch_insert_success'] + metrics['batch_failure_count']
-        metrics['retry_rate'] = (metrics['batch_retry_count'] / total_batches * 100) if total_batches > 0 else 0
+        metrics['retry_rate'] = (
+            (metrics['batch_retry_count'] / total_batches * 100)
+            if total_batches > 0
+            else 0
+        )
 
         if metrics['failure_rate'] > 10:
             self.logger.warning(
@@ -143,7 +152,7 @@ class MySQLMonitorExtension(BaseMonitorExtension):
             if usage_pct > 90:
                 self.logger.warning(
                     f"MySQL pool [{pool_key}] usage too high – "
-                    f"used: {pool_info.get('used',0)}/{maxsize} ({usage_pct:.1f}%), "
+                    f"used: {pool_info.get('used', 0)}/{maxsize} ({usage_pct:.1f}%), "
                     f"free: {freesize}, min: {minsize}"
                 )
             if freesize == 0 and usage_pct >= 100:

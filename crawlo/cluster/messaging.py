@@ -13,6 +13,7 @@
     crawlo:{project}:events      — 事件通知（Worker 加入/退出）
     crawlo:{project}:alerts      — 告警（限速触发/封禁检测）
 """
+
 import json
 import asyncio
 from typing import Optional, Callable, Dict, Any
@@ -163,8 +164,12 @@ class ClusterMessenger:
                 # 订阅所有预定义频道
                 channels = [
                     f"{self._ns}:{c}"
-                    for c in (self.CHANNEL_CONTROL, self.CHANNEL_CONFIG,
-                              self.CHANNEL_EVENTS, self.CHANNEL_ALERTS)
+                    for c in (
+                        self.CHANNEL_CONTROL,
+                        self.CHANNEL_CONFIG,
+                        self.CHANNEL_EVENTS,
+                        self.CHANNEL_ALERTS,
+                    )
                 ]
                 await pubsub.subscribe(*channels)
 

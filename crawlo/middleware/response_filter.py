@@ -4,6 +4,7 @@
 ResponseFilterMiddleware 中间件
 用于过滤不符合要求的HTTP响应，支持自定义允许的状态码
 """
+
 from crawlo.logging import get_logger
 from crawlo.http.exceptions import IgnoreRequestError
 
@@ -12,7 +13,7 @@ class ResponseFilterMiddleware:
     """
     ResponseFilterMiddleware 中间件
     用于过滤不符合要求的HTTP响应，支持自定义允许的状态码
-    
+
     功能特性:
     - 默认允许2xx状态码
     - 支持自定义允许的状态码列表
@@ -24,7 +25,7 @@ class ResponseFilterMiddleware:
     def __init__(self, allowed_codes, denied_codes):
         """
         初始化中间件
-        
+
         Args:
             allowed_codes: 允许的状态码列表
             denied_codes: 拒绝的状态码列表
@@ -37,7 +38,7 @@ class ResponseFilterMiddleware:
                     self.allowed_codes.add(int(code))
                 except (ValueError, TypeError):
                     pass  # 忽略无效的状态码
-                    
+
         self.denied_codes = set()
         if denied_codes:
             for code in denied_codes:
@@ -45,60 +46,60 @@ class ResponseFilterMiddleware:
                     self.denied_codes.add(int(code))
                 except (ValueError, TypeError):
                     pass  # 忽略无效的状态码
-                    
+
         self.logger = get_logger(self.__class__.__name__)
 
     @classmethod
     def create_instance(cls, crawler):
         """
         创建中间件实例
-        
+
         Args:
             crawler: 爬虫实例
-            
+
         Returns:
             ResponseFilterMiddleware: 中间件实例
         """
         o = cls(
             allowed_codes=crawler.settings.get_list('ALLOWED_RESPONSE_CODES'),
-            denied_codes=crawler.settings.get_list('DENIED_RESPONSE_CODES')
+            denied_codes=crawler.settings.get_list('DENIED_RESPONSE_CODES'),
         )
         return o
 
     def _is_response_allowed(self, response):
         """
         判断响应是否被允许
-        
+
         Args:
             response: 响应对象
-            
+
         Returns:
             bool: 是否被允许
         """
         status_code = response.status
-        
+
         # 首先检查是否被明确拒绝
         if status_code in self.denied_codes:
             return False
-            
+
         # 检查是否被明确允许
         if status_code in self.allowed_codes:
             return True
-            
+
         # 默认允许2xx状态码
         if 200 <= status_code < 300:
             return True
-            
+
         # 默认拒绝其他状态码
         return False
 
     def _get_filter_reason(self, status_code):
         """
         获取过滤原因描述
-        
+
         Args:
             status_code (int): HTTP状态码
-            
+
         Returns:
             str: 过滤原因描述
         """
@@ -112,25 +113,25 @@ class ResponseFilterMiddleware:
     def process_response(self, request, response, spider):
         """
         处理响应，过滤不符合要求的响应
-        
+
         Args:
             request: 请求对象
             response: 响应对象
             spider: 爬虫实例
-            
+
         Returns:
             response: 响应对象（如果被允许）
-            
+
         Raises:
             IgnoreRequestError: 如果响应被过滤
         """
         if self._is_response_allowed(response):
             return response
-            
+
         # 响应被过滤
         reason = self._get_filter_reason(response.status)
         self.logger.debug(f"过滤响应: {response.status} {response.url} - {reason}")
-        
+
         # 抛出异常以忽略该响应
         # 优化：只包含状态码和原因，避免每个URL产生独立统计项
         raise IgnoreRequestError(f"response filtered: {reason} - {response.status}")

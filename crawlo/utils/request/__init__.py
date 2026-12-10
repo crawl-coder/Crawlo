@@ -25,5 +25,5 @@ __all__ = [
     "regex_search",
     "regex_findall",
     "regex_findone",
-    "get_header_value"
+    "get_header_value",
 ]

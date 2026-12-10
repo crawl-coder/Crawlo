@@ -10,6 +10,7 @@ RequestDispatcher 封装 Engine 的主循环与请求派发逻辑，将「调度
 
 Engine 主骨架保留同名薄代理方法，对外签名 100% 兼容。
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -98,7 +99,9 @@ class RequestDispatcher:
                     continue
 
                 if idle_count == 1:
-                    should_exit, last_component_states = await self.should_exit(last_component_states)
+                    should_exit, last_component_states = await self.should_exit(
+                        last_component_states
+                    )
                     if should_exit:
                         await asyncio.sleep(0.001)
                         if await self.check_all_idle():
@@ -107,7 +110,9 @@ class RequestDispatcher:
                 exit_check_interval = max(exit_check_interval - 1, min_ci)
 
             if loop_count - last_exit_check >= exit_check_interval:
-                should_exit, last_component_states = await self.should_exit(last_component_states)
+                should_exit, last_component_states = await self.should_exit(
+                    last_component_states
+                )
                 if should_exit:
                     break
                 last_exit_check = loop_count
@@ -118,7 +123,7 @@ class RequestDispatcher:
                 try:
                     await asyncio.wait_for(
                         self._request_available().wait(),
-                        timeout=0.5 if idle_count > 10 else 0.1
+                        timeout=0.5 if idle_count > 10 else 0.1,
                     )
                     self._request_available().clear()
                 except asyncio.TimeoutError:
@@ -177,7 +182,13 @@ class RequestDispatcher:
         if include_background:
             background_tasks_done = len(engine._background_tasks) == 0
 
-        return scheduler_idle, downloader_idle, task_manager_done, processor_idle, background_tasks_done
+        return (
+            scheduler_idle,
+            downloader_idle,
+            task_manager_done,
+            processor_idle,
+            background_tasks_done,
+        )
 
     async def exit_fast(self) -> bool:
         """快速退出检查（4 组件，不含 background_tasks，有 pending enqueue 时不退出）"""
@@ -188,7 +199,9 @@ class RequestDispatcher:
         """二次确认所有组件是否仍然空闲（用于瞬时空闲误判）"""
         return await self.exit_fast()
 
-    async def should_exit(self, last_component_states=None) -> tuple[bool, Optional[tuple]]:
+    async def should_exit(
+        self, last_component_states=None
+    ) -> tuple[bool, Optional[tuple]]:
         """检查是否应该退出（5 组件 + start_requests 判断）
 
         standalone / auto 模式：队列空 + 所有组件空闲 → 正常退出
@@ -210,7 +223,14 @@ class RequestDispatcher:
                     f"Processor: {p}, BackgroundTasks: {bg}"
                 )
 
-            if s and d and t and p and bg and not has_pending_enqueues(engine.scheduler):
+            if (
+                s
+                and d
+                and t
+                and p
+                and bg
+                and not has_pending_enqueues(engine.scheduler)
+            ):
                 self._logger.info("All components are idle, preparing to exit")
                 return True, current_states
         else:

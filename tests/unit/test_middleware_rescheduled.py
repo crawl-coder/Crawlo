@@ -8,6 +8,7 @@ MiddlewareManager 将其入队后 download() 返回 None。引擎此前把 None 
 视为"下载器返回空响应"，导致假失败（errback + 失败统计）以及分布式模式下
 原消息被 NACK 重投、与新请求重复抓取。
 """
+
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -37,13 +38,14 @@ def _response_for(request, status=200):
 
 
 class TestMiddlewareManagerRescheduled:
-
     @pytest.mark.asyncio
     async def test_new_request_enqueued_marks_original(self):
         original = Request('http://example.com/a')
         new_request = Request('http://example.com/a?bypass=1')
         manager = _make_manager(AsyncMock(side_effect=_response_for))
-        manager.methods['process_response'].append(lambda req, resp, spider: new_request)
+        manager.methods['process_response'].append(
+            lambda req, resp, spider: new_request
+        )
 
         result = await manager.download(original)
 
@@ -62,7 +64,9 @@ class TestMiddlewareManagerRescheduled:
 
         manager = _make_manager(AsyncMock(side_effect=_response_for))
         manager.RETRY_BACKOFF_BASE = 0
-        manager.methods['process_response'].append(lambda req, resp, spider: next(outputs))
+        manager.methods['process_response'].append(
+            lambda req, resp, spider: next(outputs)
+        )
 
         result = await manager.download(original)
 
@@ -89,7 +93,6 @@ class TestMiddlewareManagerRescheduled:
 
 
 class TestEngineRescheduledResponse:
-
     @pytest.mark.asyncio
     async def test_fetch_returns_none_for_rescheduled_request(self):
         engine = _make_minimal_engine()

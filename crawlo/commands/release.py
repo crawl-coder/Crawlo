@@ -81,14 +81,14 @@ def check_release_readiness(run_tests: bool = False) -> list:
             failures.append("开发版本要求 CHANGELOG.md 包含 '## [Unreleased]' 段")
         tag = _head_tag()
         if tag:
-            failures.append(f"开发版本 {version} 不应被打 tag（当前 HEAD tag: {tag!r}）")
+            failures.append(
+                f"开发版本 {version} 不应被打 tag（当前 HEAD tag: {tag!r}）"
+            )
         return failures
 
     # 1. semver
     if not SEMVER_RE.match(version):
-        failures.append(
-            f"版本号 {version!r} 不是合法 semver（期望 MAJOR.MINOR.PATCH）"
-        )
+        failures.append(f"版本号 {version!r} 不是合法 semver（期望 MAJOR.MINOR.PATCH）")
 
     # 2. CHANGELOG 存在 + 包含当前版本条目
     if not CHANGELOG_FILE.exists():
@@ -144,8 +144,10 @@ def main(args):
         if DEV_VERSION_RE.match(version):
             print(f"OK: Crawlo {version} 为开发版本，开发分支检查通过（不可发布）")
             return 0
-        print(f"OK: Crawlo {version} 发布就绪"
-              + ("（dry-run，未跑测试）" if dry_run else "（全量测试已通过）"))
+        print(
+            f"OK: Crawlo {version} 发布就绪"
+            + ("（dry-run，未跑测试）" if dry_run else "（全量测试已通过）")
+        )
         return 0
 
     print(f"发布就绪检查失败（{len(failures)} 项）：", file=sys.stderr)

@@ -10,6 +10,7 @@ class OfWeekStandaloneItem(Item):
     """
     ofweek_standalone 项目的数据项。
     """
+
     title = Field()
     publish_time = Field()
     url = Field()

@@ -16,6 +16,7 @@ from .manager import LogManager
 from .factory import LoggerFactory
 from .config import LogConfig
 
+
 # Unified public interface
 def get_logger(name: str = 'default') -> logging.Logger:
     """Get logger instance"""
@@ -38,5 +39,5 @@ __all__ = [
     'LogConfig',
     'get_logger',
     'configure_logging',
-    'is_configured'
+    'is_configured',
 ]

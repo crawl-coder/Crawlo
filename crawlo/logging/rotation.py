@@ -61,9 +61,7 @@ class SafeTimedRotatingFileHandler(TimedRotatingFileHandler):
         except OSError:
             after_key = None
         if before_key is not None and after_key == before_key:
-            self._warn_rollover_failed(
-                "轮转文件重命名失败（文件可能被其他进程占用）"
-            )
+            self._warn_rollover_failed("轮转文件重命名失败（文件可能被其他进程占用）")
 
     def emit(self, record):
         """写入后立即 flush，降低 Windows 下缓冲丢失风险。"""

@@ -15,6 +15,7 @@ Public API:
 - HealthCheckExtension, LogStats, LogIntervalExtension
 - CustomLoggerExtension, RequestRecorderExtension
 """
+
 from typing import List, Any
 from pprint import pformat
 
@@ -28,7 +29,6 @@ from crawlo.plugin import (
 
 
 class ExtensionManager:
-
     def __init__(self, crawler: Any):
         self.crawler = crawler
         self.extensions: List = []
@@ -43,6 +43,7 @@ class ExtensionManager:
 
     def _add_extensions(self, extensions: List[str]) -> None:
         from crawlo.errors import NotConfigured
+
         enabled_extensions = []
 
         for extension_path in extensions:
@@ -59,7 +60,9 @@ class ExtensionManager:
                 self.logger.debug(f"Extension '{extension_path}' disabled: {e}")
             except Exception as e:
                 self.logger.error(f"Failed to load extension '{extension_path}': {e}")
-                raise ExtensionInitError(f"Failed to load extension '{extension_path}': {e}")
+                raise ExtensionInitError(
+                    f"Failed to load extension '{extension_path}': {e}"
+                )
 
         # 只在有启用扩展时打印汇总信息
         if enabled_extensions:
@@ -72,40 +75,51 @@ class ExtensionManager:
         for extension in self.extensions:
             # 订阅 spider_closed 方法
             if hasattr(extension, 'spider_closed'):
-                self.crawler.subscriber.subscribe(extension.spider_closed, event=CrawlerEvent.SPIDER_CLOSED)
+                self.crawler.subscriber.subscribe(
+                    extension.spider_closed, event=CrawlerEvent.SPIDER_CLOSED
+                )
 
             # 订阅 item_successful 方法
             if hasattr(extension, 'item_successful'):
-                self.crawler.subscriber.subscribe(extension.item_successful, event=CrawlerEvent.ITEM_SUCCESSFUL)
+                self.crawler.subscriber.subscribe(
+                    extension.item_successful, event=CrawlerEvent.ITEM_SUCCESSFUL
+                )
 
             # 订阅 item_discard 方法
             if hasattr(extension, 'item_discard'):
-                self.crawler.subscriber.subscribe(extension.item_discard, event=CrawlerEvent.ITEM_DISCARD)
+                self.crawler.subscriber.subscribe(
+                    extension.item_discard, event=CrawlerEvent.ITEM_DISCARD
+                )
 
             # 订阅 response_received 方法
             if hasattr(extension, 'response_received'):
-                self.crawler.subscriber.subscribe(extension.response_received, event=CrawlerEvent.RESPONSE_RECEIVED)
+                self.crawler.subscriber.subscribe(
+                    extension.response_received, event=CrawlerEvent.RESPONSE_RECEIVED
+                )
 
             # 订阅 request_scheduled 方法
             if hasattr(extension, 'request_scheduled'):
-                self.crawler.subscriber.subscribe(extension.request_scheduled, event=CrawlerEvent.REQUEST_SCHEDULED)
+                self.crawler.subscriber.subscribe(
+                    extension.request_scheduled, event=CrawlerEvent.REQUEST_SCHEDULED
+                )
 
 
 # ── 延迟导出扩展类（支持短路径：crawlo.extensions.LogIntervalExtension）──
 def __getattr__(name):
     _MAPPING = {
-        'LogIntervalExtension':      'crawlo.extensions.log_interval',
-        'LogStats':                  'crawlo.extensions.log_stats',
-        'CustomLoggerExtension':     'crawlo.extensions.logging',
-        'MemoryMonitorExtension':    'crawlo.extensions.monitor.memory',
-        'MySQLMonitorExtension':     'crawlo.extensions.monitor.mysql',
-        'RedisMonitorExtension':     'crawlo.extensions.monitor.redis',
-        'HealthCheckExtension':      'crawlo.extensions.health_check',
-        'RequestRecorderExtension':  'crawlo.extensions.request_recorder',
-        'EventloopLagProbe':         'crawlo.extensions.eventloop_lag',
+        'LogIntervalExtension': 'crawlo.extensions.log_interval',
+        'LogStats': 'crawlo.extensions.log_stats',
+        'CustomLoggerExtension': 'crawlo.extensions.logging',
+        'MemoryMonitorExtension': 'crawlo.extensions.monitor.memory',
+        'MySQLMonitorExtension': 'crawlo.extensions.monitor.mysql',
+        'RedisMonitorExtension': 'crawlo.extensions.monitor.redis',
+        'HealthCheckExtension': 'crawlo.extensions.health_check',
+        'RequestRecorderExtension': 'crawlo.extensions.request_recorder',
+        'EventloopLagProbe': 'crawlo.extensions.eventloop_lag',
     }
     if name in _MAPPING:
         import importlib
+
         mod = importlib.import_module(_MAPPING[name])
         cls = getattr(mod, name)
         return cls

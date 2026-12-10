@@ -17,6 +17,7 @@ reset_global_context() / set_global_context() 用于测试隔离和高级用例�
 ApplicationCotnext.__post_init__ 把三个子上下文 + 已非 None 的常用
 单例注册进 crawlo.container.default_container，为后续 @inject 构造器注入做准备。
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -27,7 +28,19 @@ import threading
 import traceback
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Type, TypeVar, TYPE_CHECKING, get_type_hints
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Optional,
+    Set,
+    Type,
+    TypeVar,
+    TYPE_CHECKING,
+    get_type_hints,
+)
 
 from crawlo.logging import get_logger
 
@@ -40,7 +53,9 @@ if TYPE_CHECKING:
     from crawlo.extensions.notifications.core.notifier import NotificationDispatcher
     from crawlo.extensions.notifications.core.handlers import CrawlerNotificationHandler
     from crawlo.extensions.notifications.templates.manager import MessageTemplateManager
-    from crawlo.extensions.notifications.monitoring.templates import ResourceMonitorTemplateManager
+    from crawlo.extensions.notifications.monitoring.templates import (
+        ResourceMonitorTemplateManager,
+    )
     from crawlo.extensions.notifications.utils.deduplicator import MessageDeduplicator
     from crawlo.extensions.notifications.channels.dingtalk import DingTalkChannel
     from crawlo.extensions.notifications.channels.feishu import FeishuChannel
@@ -75,31 +90,33 @@ __all__ = [
 # 初始化系统已迁移至 crawlo.core.initialization 子包。
 # 以下符号通过模块级 __getattr__ 延迟 re-export，保持
 # `from crawlo.core.application import initialize_framework` 向后兼容。
-_INITIALIZATION_RE_EXPORTS = frozenset({
-    "InitializerRegistry",
-    "InitializationContext",
-    "CoreInitializer",
-    "InitializationPhase",
-    "PhaseResult",
-    "PhaseDefinition",
-    "PHASE_DEFINITIONS",
-    "Initializer",
-    "BaseInitializer",
-    "create_initialization_result",
-    "InitializationTimer",
-    "get_global_registry",
-    "register_initializer",
-    "register_phase_function",
-    "LoggingInitializer",
-    "SettingsInitializer",
-    "CoreComponentsInitializer",
-    "ExtensionsInitializer",
-    "FrameworkStartupLogger",
-    "register_built_in_initializers",
-    "initialize_framework",
-    "is_framework_ready",
-    "get_framework_context",
-})
+_INITIALIZATION_RE_EXPORTS = frozenset(
+    {
+        "InitializerRegistry",
+        "InitializationContext",
+        "CoreInitializer",
+        "InitializationPhase",
+        "PhaseResult",
+        "PhaseDefinition",
+        "PHASE_DEFINITIONS",
+        "Initializer",
+        "BaseInitializer",
+        "create_initialization_result",
+        "InitializationTimer",
+        "get_global_registry",
+        "register_initializer",
+        "register_phase_function",
+        "LoggingInitializer",
+        "SettingsInitializer",
+        "CoreComponentsInitializer",
+        "ExtensionsInitializer",
+        "FrameworkStartupLogger",
+        "register_built_in_initializers",
+        "initialize_framework",
+        "is_framework_ready",
+        "get_framework_context",
+    }
+)
 
 
 def __getattr__(name: str):
@@ -191,9 +208,12 @@ class ApplicationContext:
         """
         try:
             self._bind_to_container()
-        except Exception as exc:  # pragma: no cover - 防御式：绑定失败不应影响 ctx 本身正常工作
+        except (
+            Exception
+        ) as exc:  # pragma: no cover - 防御式：绑定失败不应影响 ctx 本身正常工作
             get_logger(__name__).warning(
-                f"ApplicationContext._bind_to_container failed (continuing): {exc}", exc_info=True,
+                f"ApplicationContext._bind_to_container failed (continuing): {exc}",
+                exc_info=True,
             )
 
     def _bind_to_container(self) -> None:
@@ -216,19 +236,30 @@ class ApplicationContext:
         n = self.notifications
         if n.notifier is not None:
             try:
-                from crawlo.extensions.notifications.core.notifier import NotificationDispatcher  # noqa: WPS433
+                from crawlo.extensions.notifications.core.notifier import (
+                    NotificationDispatcher,
+                )  # noqa: WPS433
+
                 default_container.register_instance(NotificationDispatcher, n.notifier)
             except Exception as e:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
         if n.template_manager is not None:
             try:
-                from crawlo.extensions.notifications.templates.manager import MessageTemplateManager  # noqa: WPS433
-                default_container.register_instance(MessageTemplateManager, n.template_manager)
+                from crawlo.extensions.notifications.templates.manager import (
+                    MessageTemplateManager,
+                )  # noqa: WPS433
+
+                default_container.register_instance(
+                    MessageTemplateManager, n.template_manager
+                )
             except Exception as e:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
         if n.deduplicator is not None:
             try:
-                from crawlo.extensions.notifications.utils.deduplicator import MessageDeduplicator  # noqa: WPS433
+                from crawlo.extensions.notifications.utils.deduplicator import (
+                    MessageDeduplicator,
+                )  # noqa: WPS433
+
                 default_container.register_instance(MessageDeduplicator, n.deduplicator)
             except Exception as e:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
@@ -243,24 +274,34 @@ class ApplicationContext:
         if r.error_handler_instance is not None:
             try:
                 from crawlo.utils.errors import ErrorHandler  # noqa: WPS433
-                default_container.register_instance(ErrorHandler, r.error_handler_instance)
+
+                default_container.register_instance(
+                    ErrorHandler, r.error_handler_instance
+                )
             except Exception as e:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
         if r.performance_monitor is not None:
             try:
-                from crawlo.extensions.monitor.performance_monitor import PerformanceMonitor  # noqa: WPS433
-                default_container.register_instance(PerformanceMonitor, r.performance_monitor)
+                from crawlo.extensions.monitor.performance_monitor import (
+                    PerformanceMonitor,
+                )  # noqa: WPS433
+
+                default_container.register_instance(
+                    PerformanceMonitor, r.performance_monitor
+                )
             except Exception as e:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
         if r._monitor_manager is not None:  # noqa: SLF001
             try:
                 from crawlo.extensions.monitor.monitor_manager import MonitorManager  # noqa: WPS433
+
                 default_container.register_instance(MonitorManager, r._monitor_manager)  # type: ignore[arg-type]  # noqa: SLF001
             except Exception as e:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
         if r.redis_manager is not None:
             try:
                 from crawlo.utils.redis.pool import GlobalRedisManager  # noqa: WPS433
+
                 default_container.register_instance(GlobalRedisManager, r.redis_manager)
             except Exception as e:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
@@ -275,17 +316,23 @@ class ApplicationContext:
         if regs.component_registry is not None:
             try:
                 from crawlo.core.component_registry import ComponentRegistry  # noqa: WPS433
-                default_container.register_instance(ComponentRegistry, regs.component_registry)
+
+                default_container.register_instance(
+                    ComponentRegistry, regs.component_registry
+                )
             except Exception as e:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
         if regs.initializer_registry is not None:
             try:
-                default_container.register_instance(InitializerRegistry, regs.initializer_registry)
+                default_container.register_instance(
+                    InitializerRegistry, regs.initializer_registry
+                )
             except Exception as e:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
         if regs.job_registry is not None:
             try:
                 from crawlo.commands.registry import JobRegistry  # noqa: WPS433
+
                 default_container.register_instance(JobRegistry, regs.job_registry)
             except Exception as e:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
@@ -299,8 +346,14 @@ class ApplicationContext:
         if instance is None:
             return
         mapping = {
-            "dingtalk": ("crawlo.extensions.notifications.channels.dingtalk", "DingTalkChannel"),
-            "feishu": ("crawlo.extensions.notifications.channels.feishu", "FeishuChannel"),
+            "dingtalk": (
+                "crawlo.extensions.notifications.channels.dingtalk",
+                "DingTalkChannel",
+            ),
+            "feishu": (
+                "crawlo.extensions.notifications.channels.feishu",
+                "FeishuChannel",
+            ),
             "wecom": ("crawlo.extensions.notifications.channels.wecom", "WeComChannel"),
             "email": ("crawlo.extensions.notifications.channels.email", "EmailChannel"),
             "sms": ("crawlo.extensions.notifications.channels.sms", "SmsChannel"),
@@ -308,6 +361,7 @@ class ApplicationContext:
         mod_name, cls_name = mapping[name]
         try:
             import importlib as _il
+
             mod = _il.import_module(mod_name)
             cls = getattr(mod, cls_name)
             default_container.register_instance(cls, instance)
@@ -368,10 +422,15 @@ class ApplicationContext:
                     else:
                         cleanup_method()
             except asyncio.CancelledError:
-                logger.warning(f"Resource cleanup cancelled for {type(resource).__name__}")
+                logger.warning(
+                    f"Resource cleanup cancelled for {type(resource).__name__}"
+                )
                 break
             except Exception as e:
-                logger.error(f"Error cleaning up resource {type(resource).__name__}: {e}", exc_info=True)
+                logger.error(
+                    f"Error cleaning up resource {type(resource).__name__}: {e}",
+                    exc_info=True,
+                )
 
         self.runtime.resources.clear()
         self.registries.spider_registry.clear()
@@ -382,7 +441,8 @@ class ApplicationContext:
             self._unbind_from_container()
         except Exception as exc:  # pragma: no cover - 防御式，不应影响清理主流程
             get_logger(__name__).warning(
-                f"ApplicationContext._unbind_from_container failed: {exc}", exc_info=True,
+                f"ApplicationContext._unbind_from_container failed: {exc}",
+                exc_info=True,
             )
 
 
@@ -397,7 +457,9 @@ _context_lock = threading.Lock()
 _context_ready_callbacks: List[Callable[[ApplicationContext], None]] = []
 
 
-def register_context_ready_callback(callback: Callable[[ApplicationContext], None]) -> None:
+def register_context_ready_callback(
+    callback: Callable[[ApplicationContext], None],
+) -> None:
     """注册 ctx 创建后的就绪回调。
 
     供需要感知 ctx 生命周期的模块使用（如 ``_SpiderRegistryProxy`` 把 import 期
@@ -468,6 +530,7 @@ def reset_global_context() -> None:
     # （否则 reset 后 CrawlerProcess() 会拿到上一个项目的 SPIDER_MODULES 等配置）。
     try:
         from crawlo.core.initialization.core import CoreInitializer
+
         CoreInitializer().reset()
     except Exception as exc:
         # 初始化器尚未就绪时无需重置
@@ -502,9 +565,9 @@ T = TypeVar("T")
 class Scope(str, enum.Enum):
     """依赖作用域"""
 
-    SINGLETON = "singleton"    # 每次 resolve 返回同一实例
-    TRANSIENT = "transient"    # 每次 resolve 新建
-    REQUEST = "request"        # 每个 CrawlerProcess run 一份；借 ctx 生命周期管理
+    SINGLETON = "singleton"  # 每次 resolve 返回同一实例
+    TRANSIENT = "transient"  # 每次 resolve 新建
+    REQUEST = "request"  # 每个 CrawlerProcess run 一份；借 ctx 生命周期管理
 
 
 @dataclass
@@ -513,8 +576,10 @@ class _Registration:
 
     scope: Scope
     # 实例提供方式三选一：
-    instance: Optional[Any] = None                 # SINGLETON 直接已构造实例
-    factory: Optional[Callable[[], Any]] = None    # SINGLETON / TRANSIENT / REQUEST 的工厂
+    instance: Optional[Any] = None  # SINGLETON 直接已构造实例
+    factory: Optional[Callable[[], Any]] = (
+        None  # SINGLETON / TRANSIENT / REQUEST 的工厂
+    )
     # SINGLETON lazy 工厂：首次 resolve 时构建一次并缓存
     _cached_instance: Any = field(default=None, repr=False, compare=False)
 
@@ -530,8 +595,12 @@ class ContainerResolutionError(Exception):
         self.registered_types: List[Type] = list(registered)
         stack = traceback.format_stack()
         # 去掉 Container.resolve 内部栈帧（最后 frame_cut 条），只保留调用者
-        visible_stack = "".join(stack[:-frame_cut]) if len(stack) > frame_cut else "".join(stack)
-        registered_str = ", ".join(getattr(t, "__qualname__", repr(t)) for t in self.registered_types)
+        visible_stack = (
+            "".join(stack[:-frame_cut]) if len(stack) > frame_cut else "".join(stack)
+        )
+        registered_str = ", ".join(
+            getattr(t, "__qualname__", repr(t)) for t in self.registered_types
+        )
         missing_str = getattr(missing, "__qualname__", repr(missing))
         msg = (
             f"ContainerResolutionError: cannot resolve type '{missing_str}'.\n"
@@ -562,23 +631,35 @@ class Container:
     def register_instance(self, cls: Type[T], instance: T) -> None:
         """注册**已构造好的单例**。常用于 ApplicationContext._bind_to_container。"""
         if instance is None:
-            raise ValueError(f"register_instance({cls.__name__}): instance must not be None")
+            raise ValueError(
+                f"register_instance({cls.__name__}): instance must not be None"
+            )
         with self._lock:
-            self._registrations[cls] = _Registration(scope=Scope.SINGLETON, instance=instance)
+            self._registrations[cls] = _Registration(
+                scope=Scope.SINGLETON, instance=instance
+            )
 
     def register_singleton(self, cls: Type[T], factory: Callable[[], T]) -> None:
         """注册 SINGLETON 工厂（lazy，首次 resolve 才创建并缓存）。"""
         if not callable(factory):
-            raise ValueError(f"register_singleton({cls.__name__}): factory must be callable")
+            raise ValueError(
+                f"register_singleton({cls.__name__}): factory must be callable"
+            )
         with self._lock:
-            self._registrations[cls] = _Registration(scope=Scope.SINGLETON, factory=factory)
+            self._registrations[cls] = _Registration(
+                scope=Scope.SINGLETON, factory=factory
+            )
 
     def register_transient(self, cls: Type[T], factory: Callable[[], T]) -> None:
         """注册 TRANSIENT 工厂（每次 resolve 新建）。"""
         if not callable(factory):
-            raise ValueError(f"register_transient({cls.__name__}): factory must be callable")
+            raise ValueError(
+                f"register_transient({cls.__name__}): factory must be callable"
+            )
         with self._lock:
-            self._registrations[cls] = _Registration(scope=Scope.TRANSIENT, factory=factory)
+            self._registrations[cls] = _Registration(
+                scope=Scope.TRANSIENT, factory=factory
+            )
 
     def register_request_factory(self, cls: Type[T], factory: Callable[[], T]) -> None:
         """注册 REQUEST 作用域工厂。
@@ -586,9 +667,13 @@ class Container:
         需要显式指定 ``scope_id`` 才能解析（通常用 ``ApplicationContext.id`` 作为 scope_id）。
         """
         if not callable(factory):
-            raise ValueError(f"register_request_factory({cls.__name__}): factory must be callable")
+            raise ValueError(
+                f"register_request_factory({cls.__name__}): factory must be callable"
+            )
         with self._lock:
-            self._registrations[cls] = _Registration(scope=Scope.REQUEST, factory=factory)
+            self._registrations[cls] = _Registration(
+                scope=Scope.REQUEST, factory=factory
+            )
 
     # ============================================================
     # 解析 API
@@ -608,33 +693,43 @@ class Container:
         with self._lock:
             reg = self._registrations.get(cls)
             if reg is None:
-                raise ContainerResolutionError(cls, self._registrations.keys(), frame_cut=3)
+                raise ContainerResolutionError(
+                    cls, self._registrations.keys(), frame_cut=3
+                )
 
             if reg.scope is Scope.SINGLETON:
                 if reg.instance is not None:
                     return reg.instance  # type: ignore[return-value]
                 if reg._cached_instance is None:
                     if reg.factory is None:
-                        raise ContainerResolutionError(cls, self._registrations.keys(), frame_cut=3)
+                        raise ContainerResolutionError(
+                            cls, self._registrations.keys(), frame_cut=3
+                        )
                     reg._cached_instance = reg.factory()
                 return reg._cached_instance  # type: ignore[return-value]
 
             if reg.scope is Scope.TRANSIENT:
                 if reg.factory is None:
-                    raise ContainerResolutionError(cls, self._registrations.keys(), frame_cut=3)
+                    raise ContainerResolutionError(
+                        cls, self._registrations.keys(), frame_cut=3
+                    )
                 return reg.factory()  # type: ignore[return-value]
 
             if reg.scope is Scope.REQUEST:
                 if scope_id is None:
                     raise ContainerResolutionError(
-                        cls, self._registrations.keys(), frame_cut=3,
+                        cls,
+                        self._registrations.keys(),
+                        frame_cut=3,
                     ) from RuntimeError(
                         f"REQUEST-scoped type {getattr(cls, '__qualname__', repr(cls))} requires scope_id"
                     )
                 bucket = self._request_instances.setdefault(scope_id, {})
                 if cls not in bucket:
                     if reg.factory is None:
-                        raise ContainerResolutionError(cls, self._registrations.keys(), frame_cut=3)
+                        raise ContainerResolutionError(
+                            cls, self._registrations.keys(), frame_cut=3
+                        )
                     bucket[cls] = reg.factory()
                 return bucket[cls]  # type: ignore[return-value]
 
@@ -678,7 +773,8 @@ class Container:
                 "registrations": {
                     getattr(t, "__qualname__", repr(t)): {
                         "scope": r.scope.value,
-                        "has_instance": r.instance is not None or r._cached_instance is not None,
+                        "has_instance": r.instance is not None
+                        or r._cached_instance is not None,
                         "has_factory": r.factory is not None,
                     }
                     for t, r in self._registrations.items()
@@ -697,6 +793,7 @@ default_container: Container = Container()
 # -------------------------------------------------------------------
 # @inject 装饰器
 # -------------------------------------------------------------------
+
 
 def inject(func: Callable[..., T]) -> Callable[..., T]:
     """装饰器：按类型注解从 ``default_container`` 自动装配参数。
@@ -729,7 +826,10 @@ def inject(func: Callable[..., T]) -> Callable[..., T]:
         bound = sig.bind_partial(*args, **kwargs)
         bound.apply_defaults()
         for name, param in sig.parameters.items():
-            if param.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
+            if param.kind in (
+                inspect.Parameter.VAR_POSITIONAL,
+                inspect.Parameter.VAR_KEYWORD,
+            ):
                 continue
             if name in ("self", "cls"):
                 continue

@@ -26,6 +26,7 @@ from crawlo.cluster.coordinator import (
 # 辅助函数：构造最小 ClusterMixin 实例（__new__ + 手动挂属性）
 # ========================================================================
 
+
 def _make_minimal_mixin(settings=None):
     """构造最小化 ClusterMixin，不依赖 Engine/Redis。"""
     mixin = ClusterMixin.__new__(ClusterMixin)
@@ -37,19 +38,25 @@ def _make_minimal_mixin(settings=None):
     mixin.running = False
     mixin._seed_lock_key = None
     mixin.logger = Mock()
+
     # register_worker 方法：Mixin 上不存在，手动挂模拟实现（按需求语义）
     def register_worker(run_mode=None):
-        mode = run_mode or (mixin.settings.get('RUN_MODE') if mixin.settings else 'standalone')
+        mode = run_mode or (
+            mixin.settings.get('RUN_MODE') if mixin.settings else 'standalone'
+        )
         if mode != 'distributed':
             return None
         # distributed 模式：此处不真注册，返回占位符（测试不覆盖）
         return 'worker-placeholder'
+
     mixin.register_worker = register_worker
+
     # _is_seed_lock_owner 方法：Mixin 上不存在，手动挂
     def _is_seed_lock_owner():
         return getattr(mixin._cluster_state, 'seed_lock_owner', None) == (
             getattr(mixin._cluster_state, 'worker_id', 'me') or 'me'
         )
+
     mixin._is_seed_lock_owner = _is_seed_lock_owner
     return mixin
 
@@ -57,6 +64,7 @@ def _make_minimal_mixin(settings=None):
 # ========================================================================
 # 1. _renew_seed_lock 测试
 # ========================================================================
+
 
 class TestRenewSeedLock:
     """ClusterMixin._renew_seed_lock 非协调者 / 无锁场景测试"""
@@ -78,9 +86,7 @@ class TestRenewSeedLock:
         # 让事件循环跑一轮
         await asyncio.sleep(0)
         # 任务应立即完成（running=False）
-        assert task.done(), (
-            "running=False 时 _renew_seed_lock 应立即退出不阻塞"
-        )
+        assert task.done(), "running=False 时 _renew_seed_lock 应立即退出不阻塞"
         # 不应有异常
         assert task.exception() is None
 
@@ -120,6 +126,7 @@ class TestRenewSeedLock:
 # ========================================================================
 # 2. _is_seed_lock_owner 测试
 # ========================================================================
+
 
 class TestIsSeedLockOwner:
     """ClusterMixin._is_seed_lock_owner 两场景测试"""
@@ -166,6 +173,7 @@ class TestIsSeedLockOwner:
 # 3. register_worker standalone 模式测试
 # ========================================================================
 
+
 class TestRegisterWorker:
     """ClusterMixin.register_worker 模式判断测试"""
 
@@ -200,6 +208,7 @@ class TestRegisterWorker:
 # ========================================================================
 # 4. _ack_message 模块级函数测试
 # ========================================================================
+
 
 class TestAckMessage:
     """module-level _ack_message 测试"""
@@ -315,6 +324,7 @@ class TestAckMessage:
 # ========================================================================
 # 5. ClusterState dataclass 默认值测试（增加覆盖率）
 # ========================================================================
+
 
 class TestClusterState:
     """ClusterState dataclass 字段初值 / 构造测试"""

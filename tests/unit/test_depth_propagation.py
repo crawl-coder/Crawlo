@@ -27,6 +27,7 @@ from crawlo.core.errors import OutputError
 # 1. set_request 测试
 # ============================================================
 
+
 class TestSetRequest:
     """测试 set_request 不再自增 depth，向后兼容 start_requests"""
 
@@ -107,6 +108,7 @@ class TestSetRequest:
 # 2. _handle_spider_output depth 传播测试
 # ============================================================
 
+
 class TestHandleSpiderOutputDepthPropagation:
     """测试 engine._handle_spider_output 自动传播 depth"""
 
@@ -124,7 +126,10 @@ class TestHandleSpiderOutputDepthPropagation:
 
         # 绑定真实方法
         from crawlo.core.engine import Engine as RealEngine
-        engine._handle_spider_output = RealEngine._handle_spider_output.__get__(engine, Engine)
+
+        engine._handle_spider_output = RealEngine._handle_spider_output.__get__(
+            engine, Engine
+        )
 
         return engine
 
@@ -146,6 +151,7 @@ class TestHandleSpiderOutputDepthPropagation:
     @pytest.mark.asyncio
     async def test_depth_propagation_no_parent(self, engine_mock):
         """没有 parent_request 时，depth 默认为 0+1=1"""
+
         async def outputs():
             yield Request(url="https://start.com")
 
@@ -255,7 +261,9 @@ class TestHandleSpiderOutputDepthPropagation:
 
         engine = Mock(spec=Engine)
         engine.processor = None
-        engine._handle_spider_output = Engine._handle_spider_output.__get__(engine, Engine)
+        engine._handle_spider_output = Engine._handle_spider_output.__get__(
+            engine, Engine
+        )
 
         parent = Request(url="https://list.com", meta={'depth': 1})
 
@@ -287,6 +295,7 @@ class TestHandleSpiderOutputDepthPropagation:
 # 3. _handle_errback_output depth 传播测试
 # ============================================================
 
+
 class TestHandleErrbackOutputDepthPropagation:
     """测试 engine._handle_errback_output 传递 depth"""
 
@@ -303,8 +312,12 @@ class TestHandleErrbackOutputDepthPropagation:
         engine._create_background_task = Mock()
 
         # 绑定真实方法
-        engine._handle_spider_output = Engine._handle_spider_output.__get__(engine, Engine)
-        engine._handle_errback_output = Engine._handle_errback_output.__get__(engine, Engine)
+        engine._handle_spider_output = Engine._handle_spider_output.__get__(
+            engine, Engine
+        )
+        engine._handle_errback_output = Engine._handle_errback_output.__get__(
+            engine, Engine
+        )
 
         return engine
 
@@ -392,13 +405,14 @@ class TestHandleErrbackOutputDepthPropagation:
 # 4. 端到端优先级行为测试
 # ============================================================
 
+
 class TestDepthPriorityBehavior:
     """测试 DEPTH_PRIORITY 与 depth 传播配合后的完整优先级行为"""
 
     def test_depth_first_with_positive_depth_priority(self):
         """
         DEPTH_PRIORITY = 1（深度优先/先详后列）
-        
+
         列表页: depth=1, 用户priority=0 → 内部 0 - 1*1 = -1
         详情页: depth=2, 用户priority=0 → 内部 0 - 2*1 = -2
         -2 < -1 → 详情页先出队 ✅
@@ -414,7 +428,7 @@ class TestDepthPriorityBehavior:
     def test_breadth_first_with_negative_depth_priority(self):
         """
         DEPTH_PRIORITY = -1（广度优先/先列后详）
-        
+
         列表页: depth=1, 用户priority=0 → 内部 0 - 1*(-1) = 1
         详情页: depth=2, 用户priority=0 → 内部 0 - 2*(-1) = 2
         1 < 2 → 列表页先出队 ✅
@@ -431,7 +445,7 @@ class TestDepthPriorityBehavior:
         """
         用户用 RequestPriority.HIGH 设置详情页优先级时
         详情页即使在 depth 调整后仍然优先于列表页
-        
+
         详情页: 用户priority=100 → 内部 -100, depth=2, DEPTH_PRIORITY=1 → -100-2 = -102
         列表页: 用户priority=0 → 内部 0, depth=1, DEPTH_PRIORITY=1 → 0-1 = -1
         -102 < -1 → 详情页先出队 ✅
@@ -439,7 +453,9 @@ class TestDepthPriorityBehavior:
         list_req = Request(url="https://list.com", priority=0)
         set_request(list_req, priority=1)
 
-        detail_req = Request(url="https://detail.com", priority=RequestPriority.HIGH, meta={'depth': 2})
+        detail_req = Request(
+            url="https://detail.com", priority=RequestPriority.HIGH, meta={'depth': 2}
+        )
         set_request(detail_req, priority=1)
 
         assert detail_req < list_req
@@ -456,7 +472,9 @@ class TestDepthPriorityBehavior:
             requests.append(list_req)
 
             for j in range(2):
-                detail_req = Request(url=f"https://list{i}/detail{j}.com", priority=0, meta={'depth': 2})
+                detail_req = Request(
+                    url=f"https://list{i}/detail{j}.com", priority=0, meta={'depth': 2}
+                )
                 set_request(detail_req, priority=DEPTH_PRIORITY)
                 requests.append(detail_req)
 
@@ -486,7 +504,9 @@ class TestDepthPriorityBehavior:
             requests.append(list_req)
 
             for j in range(2):
-                detail_req = Request(url=f"https://list{i}/detail{j}.com", priority=0, meta={'depth': 2})
+                detail_req = Request(
+                    url=f"https://list{i}/detail{j}.com", priority=0, meta={'depth': 2}
+                )
                 set_request(detail_req, priority=DEPTH_PRIORITY)
                 requests.append(detail_req)
 
@@ -520,16 +540,16 @@ class TestDepthPriorityBehavior:
 
     def test_priority_enum_values(self):
         """验证 RequestPriority 枚举值的正确映射"""
-        assert RequestPriority.URGENT == 200     # 用户传入 → 内部 -200 → 最先出队
-        assert RequestPriority.HIGH == 100       # 用户传入 → 内部 -100 → 第二出队
-        assert RequestPriority.NORMAL == 0       # 用户传入 → 内部 0 → 正常
-        assert RequestPriority.LOW == -100       # 用户传入 → 内部 100 → 较后出队
+        assert RequestPriority.URGENT == 200  # 用户传入 → 内部 -200 → 最先出队
+        assert RequestPriority.HIGH == 100  # 用户传入 → 内部 -100 → 第二出队
+        assert RequestPriority.NORMAL == 0  # 用户传入 → 内部 0 → 正常
+        assert RequestPriority.LOW == -100  # 用户传入 → 内部 100 → 较后出队
         assert RequestPriority.BACKGROUND == -200  # 用户传入 → 内部 200 → 最后出队
 
     def test_urgent_always_first_with_depth(self):
         """
         即使 depth 较深，URGENT 优先级的请求仍然最优先出队
-        
+
         URGENT + depth=5: 内部 -200 - 5*1 = -205
         NORMAL + depth=1: 内部 0 - 1*1 = -1
         -205 < -1 → URGENT 仍然优先
@@ -537,7 +557,9 @@ class TestDepthPriorityBehavior:
         normal_list = Request(url="https://list.com", priority=0)
         set_request(normal_list, priority=1)
 
-        urgent_deep = Request(url="https://urgent.com", priority=RequestPriority.URGENT, meta={'depth': 5})
+        urgent_deep = Request(
+            url="https://urgent.com", priority=RequestPriority.URGENT, meta={'depth': 5}
+        )
         set_request(urgent_deep, priority=1)
 
         assert urgent_deep < normal_list
@@ -546,6 +568,7 @@ class TestDepthPriorityBehavior:
 # ============================================================
 # 5. set_request 向后兼容性测试
 # ============================================================
+
 
 class TestSetRequestBackwardCompatibility:
     """确保 set_request 修改后向后兼容"""

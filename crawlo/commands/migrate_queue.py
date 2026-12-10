@@ -22,6 +22,7 @@ crawlo.queue.legacy_pickle）。本命令由运维在可信环境显式执行，
 --format 需与运行时的 QUEUE_SERIALIZATION_FORMAT 一致（默认 msgpack）。
 Redis Cluster 部署暂不支持本命令。
 """
+
 import asyncio
 from dataclasses import dataclass, field
 from typing import List
@@ -42,9 +43,9 @@ _SCAN_BATCH = 500
 
 @dataclass
 class MigrationReport:
-    converted: int = 0            # 原地改写 / 重新写入的条数
-    restored: int = 0             # 从隔离区放回主队列的条数
-    failed: List[str] = field(default_factory=list)   # 无法安全还原的条目（保留原样）
+    converted: int = 0  # 原地改写 / 重新写入的条数
+    restored: int = 0  # 从隔离区放回主队列的条数
+    failed: List[str] = field(default_factory=list)  # 无法安全还原的条目（保留原样）
 
     def merge(self, other: 'MigrationReport') -> None:
         self.converted += other.converted
@@ -60,8 +61,10 @@ def _decode(value) -> str:
 # 优先级队列（ZSET + data hash）
 # ---------------------------------------------------------------------------
 
-async def migrate_priority_queue(r, project: str, spider: str,
-                                 fmt: str = 'msgpack', dry_run: bool = False) -> MigrationReport:
+
+async def migrate_priority_queue(
+    r, project: str, spider: str, fmt: str = 'msgpack', dry_run: bool = False
+) -> MigrationReport:
     km = RedisKeyManager(project, spider)
     queue_key = km.get_requests_queue_key()
     data_key = km.get_requests_data_key()
@@ -89,10 +92,10 @@ async def migrate_priority_queue(r, project: str, spider: str,
         raw = await r.hget(data_key, key)
         if raw is None:
             if not dry_run:
-                await r.zrem(legacy_key, key)   # 数据已不存在，清理悬空索引
+                await r.zrem(legacy_key, key)  # 数据已不存在，清理悬空索引
             continue
         if key in unconvertible:
-            continue                            # 无法安全还原，留在隔离区
+            continue  # 无法安全还原，留在隔离区
         report.restored += 1
         if not dry_run:
             pipe = r.pipeline(transaction=True)
@@ -122,6 +125,7 @@ async def migrate_priority_queue(r, project: str, spider: str,
 # Stream 队列
 # ---------------------------------------------------------------------------
 
+
 def _stream_keys(project: str, spider: str):
     base = f"crawlo:{project}:{spider}"
     return (
@@ -133,8 +137,9 @@ def _stream_keys(project: str, spider: str):
     )
 
 
-async def _rewrite_stream(r, stream: str, group: str, fmt: str, dry_run: bool,
-                          report: MigrationReport) -> None:
+async def _rewrite_stream(
+    r, stream: str, group: str, fmt: str, dry_run: bool, report: MigrationReport
+) -> None:
     """把 stream 中的旧消息改写后重新 XADD 到同一 stream，再 ACK + 删除旧消息。"""
     if not await r.exists(stream):
         return
@@ -172,8 +177,9 @@ async def _rewrite_stream(r, stream: str, group: str, fmt: str, dry_run: bool,
         start = '(' + _decode(entries[-1][0])
 
 
-async def migrate_stream_queue(r, project: str, spider: str,
-                               fmt: str = 'msgpack', dry_run: bool = False) -> MigrationReport:
+async def migrate_stream_queue(
+    r, project: str, spider: str, fmt: str = 'msgpack', dry_run: bool = False
+) -> MigrationReport:
     main, high, failed, legacy, group = _stream_keys(project, spider)
     report = MigrationReport()
 
@@ -200,8 +206,9 @@ async def migrate_stream_queue(r, project: str, spider: str,
     return report
 
 
-async def migrate(r, project: str, spider: str,
-                  fmt: str = 'msgpack', dry_run: bool = False) -> MigrationReport:
+async def migrate(
+    r, project: str, spider: str, fmt: str = 'msgpack', dry_run: bool = False
+) -> MigrationReport:
     report = MigrationReport()
     report.merge(await migrate_priority_queue(r, project, spider, fmt, dry_run))
     report.merge(await migrate_stream_queue(r, project, spider, fmt, dry_run))
@@ -211,6 +218,7 @@ async def migrate(r, project: str, spider: str,
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
+
 
 def _print_usage() -> None:
     print(__doc__)
@@ -224,7 +232,9 @@ def _arg_value(args, flag, default):
     return default
 
 
-async def _run(project: str, spider: str, fmt: str, dry_run: bool, redis_url: str) -> int:
+async def _run(
+    project: str, spider: str, fmt: str, dry_run: bool, redis_url: str
+) -> int:
     import redis.asyncio as aioredis
 
     r = aioredis.from_url(redis_url)
@@ -234,8 +244,10 @@ async def _run(project: str, spider: str, fmt: str, dry_run: bool, redis_url: st
         await r.aclose()
 
     mode = "（预览，未写入）" if dry_run else ""
-    print(f"迁移完成{mode}：改写 {report.converted} 条，放回主队列 {report.restored} 条，"
-          f"无法安全还原 {len(report.failed)} 条")
+    print(
+        f"迁移完成{mode}：改写 {report.converted} 条，放回主队列 {report.restored} 条，"
+        f"无法安全还原 {len(report.failed)} 条"
+    )
     for item in report.failed:
         print(f"  - 保留原样：{item}")
     return 1 if report.failed else 0
@@ -258,4 +270,6 @@ def main(args):
     if fmt not in ('msgpack', 'json'):
         print(f"不支持的格式: {fmt}（可选 msgpack / json）")
         return 2
-    return asyncio.run(_run(project, spider, fmt, '--dry-run' in args, resolve_redis_url(args)))
+    return asyncio.run(
+        _run(project, spider, fmt, '--dry-run' in args, resolve_redis_url(args))
+    )

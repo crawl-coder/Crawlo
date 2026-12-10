@@ -1,6 +1,7 @@
 #!/usr/bin/python
 # -*- coding: UTF-8 -*-
 """1.7.5：1.8 审计 P1 缺陷回归测试（管道 / 统计 / 检查点 / 日志）"""
+
 import asyncio
 import json
 import logging
@@ -24,6 +25,7 @@ def _crawler(settings=None, spider_name="probe"):
 
 # ---------------------------------------------------------------- PIPE-B2
 
+
 @pytest.mark.asyncio
 async def test_elasticsearch_init_registers_client(monkeypatch):
     """[PIPE-B2] ES 管道注册客户端时 resource_type=None 抛 AttributeError，管道无法启动"""
@@ -33,7 +35,9 @@ async def test_elasticsearch_init_registers_client(monkeypatch):
     client.indices.exists = AsyncMock(return_value=True)
     client.close = AsyncMock()
     monkeypatch.setattr(es_mod, "ES_AVAILABLE", True)
-    monkeypatch.setattr(es_mod, "AsyncElasticsearch", Mock(return_value=client), raising=False)
+    monkeypatch.setattr(
+        es_mod, "AsyncElasticsearch", Mock(return_value=client), raising=False
+    )
 
     pipeline = es_mod.ElasticsearchPipeline(_crawler())
     await pipeline._initialize_resources()
@@ -43,6 +47,7 @@ async def test_elasticsearch_init_registers_client(monkeypatch):
 
 
 # ---------------------------------------------------------------- PIPE-B3
+
 
 def test_mysql_dedup_from_crawler(monkeypatch):
     """[PIPE-B3] MySQLDedupPipeline.from_crawler 调用不存在的 settings.getint"""
@@ -56,11 +61,14 @@ def test_mysql_dedup_from_crawler(monkeypatch):
 
 # ---------------------------------------------------------------- PIPE-B4
 
+
 def test_memory_stats_backend_keys_have_no_prefix():
     """[PIPE-B4] 默认 STATS_PREFIX='crawlo' 时 get_stats() 返回 'crawlo:xxx'，收尾找不到 start_time 等键"""
     from crawlo.stats.backends import StatsBackendFactory
 
-    backend = StatsBackendFactory.from_settings(SettingManager({"STATS_PREFIX": "crawlo"}))
+    backend = StatsBackendFactory.from_settings(
+        SettingManager({"STATS_PREFIX": "crawlo"})
+    )
     backend.set_value("start_time", "2026-01-01 00:00:00")
     backend.inc_value("item_successful_count", 2)
 
@@ -71,6 +79,7 @@ def test_memory_stats_backend_keys_have_no_prefix():
 
 # ---------------------------------------------------------------- PIPE-B5
 
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["sql", "doc"])
 async def test_add_to_batch_full_buffer_does_not_deadlock(kind):
@@ -78,28 +87,37 @@ async def test_add_to_batch_full_buffer_does_not_deadlock(kind):
     if kind == "doc":
         pytest.importorskip("pymongo")
         from crawlo.pipelines.doc.mongo import MongoPipeline
+
         pipeline = MongoPipeline(_crawler({"MONGO_USE_BATCH": True}))
         pipeline._do_batch_upsert = AsyncMock(return_value=2)
         writer = pipeline._do_batch_upsert
     else:
         pytest.importorskip("aiosqlite")
         from crawlo.pipelines.sql.sqlite import SQLitePipeline
+
         pipeline = SQLitePipeline(_crawler({"SQLITE_USE_BATCH": True}))
         pipeline._do_batch_insert_no_tx = AsyncMock(return_value=2)
         pipeline._do_batch_insert = AsyncMock(return_value=2)
-        writer = pipeline._do_batch_insert_no_tx if not pipeline.use_transaction else pipeline._do_batch_insert
+        writer = (
+            pipeline._do_batch_insert_no_tx
+            if not pipeline.use_transaction
+            else pipeline._do_batch_insert
+        )
 
     pipeline.batch_size = 2
     pipeline.max_buffer_size = 2
     pipeline.batch_buffer = [{"n": 0}, {"n": 1}]
 
-    await asyncio.wait_for(pipeline._add_to_batch({"n": 2}, Mock(name="spider")), timeout=2)
+    await asyncio.wait_for(
+        pipeline._add_to_batch({"n": 2}, Mock(name="spider")), timeout=2
+    )
 
     writer.assert_awaited_once_with([{"n": 0}, {"n": 1}])
     assert pipeline.batch_buffer == [{"n": 2}]
 
 
 # ---------------------------------------------------------------- PIPE-B7
+
 
 def test_redis_stats_backend_uses_sync_client(monkeypatch):
     """[PIPE-B7] 工厂给同步的 RedisStatsBackend 传 redis.asyncio 客户端，写入全是未 await 的协程"""
@@ -108,14 +126,25 @@ def test_redis_stats_backend_uses_sync_client(monkeypatch):
     import redis.asyncio
 
     server = fakeredis.FakeServer()
-    monkeypatch.setattr(redis, "from_url", lambda *a, **k: fakeredis.FakeRedis(server=server))
-    monkeypatch.setattr(redis.asyncio, "from_url",
-                        lambda *a, **k: fakeredis.aioredis.FakeRedis(server=server))
+    monkeypatch.setattr(
+        redis, "from_url", lambda *a, **k: fakeredis.FakeRedis(server=server)
+    )
+    monkeypatch.setattr(
+        redis.asyncio,
+        "from_url",
+        lambda *a, **k: fakeredis.aioredis.FakeRedis(server=server),
+    )
 
     from crawlo.stats.backends import StatsBackendFactory
-    backend = StatsBackendFactory.from_settings(SettingManager({
-        "STATS_BACKEND": "redis", "REDIS_URL": "redis://localhost:6379/0",
-    }))
+
+    backend = StatsBackendFactory.from_settings(
+        SettingManager(
+            {
+                "STATS_BACKEND": "redis",
+                "REDIS_URL": "redis://localhost:6379/0",
+            }
+        )
+    )
     backend.inc_value("item_successful_count", 3)
     backend.set_value("spider_name", "probe")
 
@@ -124,6 +153,7 @@ def test_redis_stats_backend_uses_sync_client(monkeypatch):
 
 
 # ---------------------------------------------------------------- PIPE-B8
+
 
 def test_checkpoint_restore_is_symmetric_with_save():
     """[PIPE-B8] 检查点恢复丢 query 参数、callback 回落 parse、优先级符号反转"""
@@ -141,10 +171,16 @@ def test_checkpoint_restore_is_symmetric_with_save():
             pass
 
     spider = DetailSpider()
-    original = Request("http://e.com/list", params={"page": 3},
-                       callback=spider.parse_detail, priority=10)
+    original = Request(
+        "http://e.com/list",
+        params={"page": 3},
+        callback=spider.parse_detail,
+        priority=10,
+    )
     # 保存端：scheduler.request_serializer + JSON 存储
-    saved = json.loads(json.dumps(RequestSerializer().prepare_for_serialization(original)))
+    saved = json.loads(
+        json.dumps(RequestSerializer().prepare_for_serialization(original))
+    )
     snapshot = json.loads(json.dumps(saved))
 
     restored = CheckpointManager("ckpt_probe").restore_request(saved, spider)
@@ -158,10 +194,12 @@ def test_checkpoint_restore_is_symmetric_with_save():
 
 # ---------------------------------------------------------------- PIPE-B9 / B10
 
+
 @pytest.fixture
 def _logging_reset():
     from crawlo.logging.factory import LoggerFactory
     from crawlo.logging.manager import LogManager
+
     LogManager().reset()
     LoggerFactory.clear_cache()
     yield
@@ -183,10 +221,15 @@ def test_log_levels_setting_takes_effect(_logging_reset):
     from crawlo.logging import configure_logging
     from crawlo.logging.factory import LoggerFactory
 
-    configure_logging(SettingManager({
-        "LOG_LEVEL": "INFO", "LOG_FILE": None,
-        "LOG_LEVELS": {"p1probe.noisy": "ERROR"},
-    }))
+    configure_logging(
+        SettingManager(
+            {
+                "LOG_LEVEL": "INFO",
+                "LOG_FILE": None,
+                "LOG_LEVELS": {"p1probe.noisy": "ERROR"},
+            }
+        )
+    )
     noisy = LoggerFactory.get_logger("p1probe.noisy.sub")
     normal = LoggerFactory.get_logger("p1probe.normal")
 
@@ -201,10 +244,16 @@ def test_log_file_level_lower_than_log_level_still_works(_logging_reset, tmp_pat
     from crawlo.logging import configure_logging
     from crawlo.logging.factory import LoggerFactory
 
-    configure_logging(SettingManager({
-        "LOG_LEVEL": "INFO", "LOG_FILE_LEVEL": "DEBUG",
-        "LOG_FILE": str(tmp_path / "app.log"), "LOG_CONSOLE_ENABLED": False,
-    }))
+    configure_logging(
+        SettingManager(
+            {
+                "LOG_LEVEL": "INFO",
+                "LOG_FILE_LEVEL": "DEBUG",
+                "LOG_FILE": str(tmp_path / "app.log"),
+                "LOG_CONSOLE_ENABLED": False,
+            }
+        )
+    )
     try:
         lg = LoggerFactory.get_logger("p1probe.filedebug")
         assert lg.isEnabledFor(logging.DEBUG)
@@ -218,24 +267,36 @@ def test_set_file_path_skips_third_party_loggers(_logging_reset, tmp_path):
     from crawlo.logging.factory import LoggerFactory
     from crawlo.logging.manager import LogManager
 
-    configure_logging(SettingManager({
-        "LOG_FILE": str(tmp_path / "app.log"), "LOG_CONSOLE_ENABLED": False,
-    }))
+    configure_logging(
+        SettingManager(
+            {
+                "LOG_FILE": str(tmp_path / "app.log"),
+                "LOG_CONSOLE_ENABLED": False,
+            }
+        )
+    )
     third_party = logging.getLogger("p1probe_thirdparty")
     try:
         own = LoggerFactory.get_logger("p1probe.own")
         assert LogManager().set_file_path(str(tmp_path / "app.worker-1.log"))
 
         own_files = [h for h in own.handlers if isinstance(h, TimedRotatingFileHandler)]
-        assert [h.baseFilename for h in own_files] == [str(tmp_path / "app.worker-1.log")]
-        assert not any(isinstance(h, TimedRotatingFileHandler) for h in third_party.handlers)
-        assert not any(isinstance(h, TimedRotatingFileHandler)
-                       for h in logging.getLogger("asyncio").handlers)
+        assert [h.baseFilename for h in own_files] == [
+            str(tmp_path / "app.worker-1.log")
+        ]
+        assert not any(
+            isinstance(h, TimedRotatingFileHandler) for h in third_party.handlers
+        )
+        assert not any(
+            isinstance(h, TimedRotatingFileHandler)
+            for h in logging.getLogger("asyncio").handlers
+        )
     finally:
         _close_file_handlers("p1probe.own", "p1probe_thirdparty", "asyncio")
 
 
 # ---------------------------------------------------------------- PIPE-B12
+
 
 @pytest.mark.asyncio
 async def test_manager_close_calls_close_spider_on_resource_managed_pipeline():
@@ -272,6 +333,7 @@ async def test_manager_close_calls_close_spider_on_resource_managed_pipeline():
 
 # ---------------------------------------------------------------- PIPE-B14
 
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("buffered", [False, True])
 async def test_csv_rows_follow_header_order(tmp_path, buffered):
@@ -294,6 +356,7 @@ async def test_csv_rows_follow_header_order(tmp_path, buffered):
 
 # ---------------------------------------------------------------- PIPE-B16
 
+
 @pytest.mark.asyncio
 async def test_mongo_collection_check_does_not_truth_test_database():
     """[PIPE-B16] `not self.db` 对 pymongo/motor Database 抛 NotImplementedError"""
@@ -302,7 +365,9 @@ async def test_mongo_collection_check_does_not_truth_test_database():
 
     class FakeDatabase:
         def __bool__(self):
-            raise NotImplementedError("Database objects do not implement truth value testing")
+            raise NotImplementedError(
+                "Database objects do not implement truth value testing"
+            )
 
         list_collection_names = AsyncMock(return_value=[])
 

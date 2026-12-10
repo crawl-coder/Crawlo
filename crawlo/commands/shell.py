@@ -8,6 +8,7 @@
     crawlo shell                    # 启动空 Shell
     crawlo shell https://example.com # 启动并预抓取 URL
 """
+
 import asyncio
 import sys
 
@@ -30,20 +31,20 @@ def _load_project_settings():
     try:
         from crawlo.project import _find_project_root
         from crawlo.core.application import initialize_framework
-        
+
         project_root = _find_project_root()
         if not project_root:
             return None
-        
+
         # 将项目根目录加入 sys.path
         project_root_str = str(project_root)
         if project_root_str not in sys.path:
             sys.path.insert(0, project_root_str)
-        
+
         # 初始化框架并加载 settings
         settings = initialize_framework()
         return settings
-        
+
     except Exception as e:
         logger().debug(f"Failed to load project settings: {e}")
         return None
@@ -52,7 +53,7 @@ def _load_project_settings():
 def main(args):
     """
     主函数：启动交互式终端
-    
+
     用法:
         crawlo shell [url]
         crawlo shell --curl 'curl https://example.com -H "Key: val"'
@@ -60,7 +61,7 @@ def main(args):
     # 解析参数
     url = None
     curl_cmd = None
-    
+
     i = 0
     while i < len(args):
         arg = args[i]
@@ -72,35 +73,36 @@ def main(args):
             i += 1
         else:
             i += 1
-    
+
     print("\n" + "=" * 50)
     print("  Crawlo Shell - Interactive Console")
     print("=" * 50)
-    
+
     # 尝试加载项目配置
     settings = _load_project_settings()
-    
+
     if settings:
         print(f"  Settings loaded: {settings.get('PROJECT_NAME', 'unknown')}")
     else:
         print("  No project settings found (running in standalone mode)")
-    
+
     if url:
         print(f"  Pre-fetch URL: {url}")
     if curl_cmd:
         print("  Pre-fetch via: curl command")
-    
+
     print("=" * 50 + "\n")
-    
+
     # 创建 Shell 实例
     shell = CrawloShell(settings=settings)
-    
+
     try:
         if curl_cmd:
             # 先通过 curl 命令预抓取，再启动 Shell
             async def _start_with_curl():
                 await shell.from_curl(curl_cmd)
                 await shell.start(url=None)
+
             asyncio.run(_start_with_curl())
         else:
             asyncio.run(shell.start(url=url))

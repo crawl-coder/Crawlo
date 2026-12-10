@@ -12,6 +12,7 @@ v2.0 改进：
     cd examples/ofweek_distributed
     python run_10_workers.py
 """
+
 import os
 import sys
 import subprocess
@@ -60,7 +61,9 @@ def main():
             stderr=subprocess.STDOUT,
         )
         processes.append((p, worker_id, log_f, log_path))
-        print(f"  Worker {worker_id:02d} started (PID={p.pid:>6}) -> {os.path.basename(log_path)}")
+        print(
+            f"  Worker {worker_id:02d} started (PID={p.pid:>6}) -> {os.path.basename(log_path)}"
+        )
         # 错开启动，避免同时争夺种子锁 / Redis 连接波峰
         time.sleep(1.0)
 
@@ -75,7 +78,9 @@ def main():
             log_f.close()
             results.append((worker_id, p.pid, p.returncode, log_path))
             status = "✅ OK" if p.returncode == 0 else f"❌ FAIL(code={p.returncode})"
-            print(f"  Worker {worker_id:02d} (PID={p.pid:>6}) {status} -> {os.path.basename(log_path)}")
+            print(
+                f"  Worker {worker_id:02d} (PID={p.pid:>6}) {status} -> {os.path.basename(log_path)}"
+            )
     except KeyboardInterrupt:
         print("\n  Interrupted, terminating all workers...")
         for p, worker_id, log_f, log_path in processes:
@@ -106,20 +111,36 @@ def main():
     for worker_id, pid, rc, log_path in results:
         marker = "✅" if rc == 0 else "❌"
         print()
-        print(f"  {marker} Worker {worker_id:02d} (PID={pid}, rc={rc}) {os.path.basename(log_path)}:")
+        print(
+            f"  {marker} Worker {worker_id:02d} (PID={pid}, rc={rc}) {os.path.basename(log_path)}:"
+        )
         try:
             with open(log_path) as f:
                 lines = f.readlines()
             # 关键信息抓取
             interesting = []
             for line in lines:
-                if any(k in line for k in [
-                    'of_week stats', 'reason', 'request_scheduler_count',
-                    'response_received_count', 'item_successful_count',
-                    'Run mode:', 'Queue type:', 'All components are idle',
-                    'Coordinated shutdown', 'Consumer group', 'seed lock', 'Seed',
-                    'ERROR', 'Error', 'Exception', 'Traceback',
-                ]):
+                if any(
+                    k in line
+                    for k in [
+                        'of_week stats',
+                        'reason',
+                        'request_scheduler_count',
+                        'response_received_count',
+                        'item_successful_count',
+                        'Run mode:',
+                        'Queue type:',
+                        'All components are idle',
+                        'Coordinated shutdown',
+                        'Consumer group',
+                        'seed lock',
+                        'Seed',
+                        'ERROR',
+                        'Error',
+                        'Exception',
+                        'Traceback',
+                    ]
+                ):
                     interesting.append(line.rstrip())
             for line in interesting[-8:]:  # 最后 8 条关键行
                 print(f"      {line}")

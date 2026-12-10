@@ -8,6 +8,7 @@
 - PROXY_API_TTL>0：TTL 窗口内复用结果 + 同一时刻并发合并为一次真实调用；
 - 失败（None）不缓存；缓存命中的代理若已被拉黑 → 走 B3 直连兜底。
 """
+
 import asyncio
 from unittest.mock import Mock
 
@@ -26,7 +27,9 @@ def make_middleware(**overrides) -> ProxyMiddleware:
     return ProxyMiddleware(settings, stats=Mock())
 
 
-def attach_counter(mw: ProxyMiddleware, result: str = "http://fresh:8080", delay: float = 0):
+def attach_counter(
+    mw: ProxyMiddleware, result: str = "http://fresh:8080", delay: float = 0
+):
     """把 _fetch_proxy_from_api 替换为计数桩，返回计数容器"""
     counter = {"calls": 0}
 
@@ -45,7 +48,6 @@ def make_request() -> Request:
 
 
 class TestTtlDisabled:
-
     @pytest.mark.asyncio
     async def test_default_fetches_per_request(self):
         """TTL=0（默认）：逐请求实时拉取，N 请求 N 次调用（轮换语义不变）"""
@@ -59,7 +61,6 @@ class TestTtlDisabled:
 
 
 class TestTtlEnabled:
-
     @pytest.mark.asyncio
     async def test_cache_hits_within_ttl_window(self):
         """TTL 窗口内复用缓存：多次请求只触发一次真实调用"""
@@ -78,9 +79,9 @@ class TestTtlEnabled:
         """16 个并发请求在 TTL 窗口内只触发一次 API 调用（单飞）"""
         mw = make_middleware(PROXY_API_TTL=60)
         counter = attach_counter(mw, delay=0.05)  # 模拟真实 API 延迟放大竞争窗口
-        results = await asyncio.gather(*[
-            mw.process_request(make_request(), None) for _ in range(16)
-        ])
+        results = await asyncio.gather(
+            *[mw.process_request(make_request(), None) for _ in range(16)]
+        )
         assert counter["calls"] == 1
 
     @pytest.mark.asyncio
@@ -124,13 +125,12 @@ class TestTtlEnabled:
 
 
 class TestSingleFlightFailureSharing:
-
     @pytest.mark.asyncio
     async def test_waiters_share_failed_result_without_refetch(self):
         """在途等待者共享失败结果，不各自重试（避免惊群二次打爆 API）"""
         mw = make_middleware(PROXY_API_TTL=60)
         counter = attach_counter(mw, result=None, delay=0.03)
-        await asyncio.gather(*[
-            mw.process_request(make_request(), None) for _ in range(4)
-        ])
+        await asyncio.gather(
+            *[mw.process_request(make_request(), None) for _ in range(4)]
+        )
         assert counter["calls"] == 1

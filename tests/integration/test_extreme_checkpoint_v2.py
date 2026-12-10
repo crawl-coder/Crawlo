@@ -42,6 +42,7 @@ class TestCheckpointExtremeScenarios:
 
     def _create_mock_scheduler(self, num_requests=0):
         """创建 Mock Scheduler"""
+
         class MockQueue:
             def __init__(self):
                 self._queue = []
@@ -57,25 +58,27 @@ class TestCheckpointExtremeScenarios:
             async def put(self, item, priority=0):
                 self._queue.append(item)
                 return True
-        
+
         class MockDupeFilter:
             def __init__(self):
                 self.fingerprints = set()
-        
+
         class MockScheduler:
             def __init__(self):
                 self.queue_manager = MockQueue()
                 self.dupe_filter = MockDupeFilter()
-        
+
         scheduler = MockScheduler()
         for i in range(num_requests):
-            scheduler.queue_manager._queue.append({
-                'url': f'http://example.com/page/{i}',
-                'method': 'GET',
-                'priority': 0,
-            })
+            scheduler.queue_manager._queue.append(
+                {
+                    'url': f'http://example.com/page/{i}',
+                    'method': 'GET',
+                    'priority': 0,
+                }
+            )
             scheduler.dupe_filter.fingerprints.add(f'fp_{i}')
-        
+
         return scheduler
 
     def test_checkpoint_massive_urls(self):
@@ -160,21 +163,30 @@ class TestCheckpointExtremeScenarios:
     def test_checkpoint_special_characters(self):
         """测试: URL 中包含特殊字符"""
         manager = CheckpointManager('test_spider', self.settings)
-        
+
         class MockScheduler:
             def __init__(self):
                 self.queue_manager = MockQueue()
                 self.dupe_filter = None
-        
+
         class MockQueue:
             def __init__(self):
                 self._queue = [
                     {'url': 'http://example.com/page?query=中文测试', 'method': 'GET'},
-                    {'url': "http://example.com/page?query=<script>alert('xss')</script>", 'method': 'GET'},
-                    {'url': "http://example.com/page?query='; DROP TABLE urls; --", 'method': 'GET'},
-                    {'url': 'http://example.com/page/path/../../../etc/passwd', 'method': 'GET'},
+                    {
+                        'url': "http://example.com/page?query=<script>alert('xss')</script>",
+                        'method': 'GET',
+                    },
+                    {
+                        'url': "http://example.com/page?query='; DROP TABLE urls; --",
+                        'method': 'GET',
+                    },
+                    {
+                        'url': 'http://example.com/page/path/../../../etc/passwd',
+                        'method': 'GET',
+                    },
                 ]
-            
+
             async def size(self):
                 return len(self._queue)
 
@@ -186,7 +198,7 @@ class TestCheckpointExtremeScenarios:
             async def put(self, item, priority=0):
                 self._queue.append(item)
                 return True
-        
+
         scheduler = MockScheduler()
         result = asyncio.run(manager.save(scheduler))
         assert result == True
@@ -202,7 +214,7 @@ class TestCheckpointExtremeScenarios:
         for cycle in range(50):
             manager = CheckpointManager('test_spider', self.settings)
             scheduler = self._create_mock_scheduler(cycle + 1)
-            
+
             asyncio.run(manager.save(scheduler))
 
             # 重新加载
@@ -214,16 +226,16 @@ class TestCheckpointExtremeScenarios:
     def test_checkpoint_statistics_integrity(self):
         """测试: 统计数据完整性"""
         manager = CheckpointManager('test_spider', self.settings)
-        
+
         class MockScheduler:
             def __init__(self):
                 self.queue_manager = MockQueue()
                 self.dupe_filter = None
-        
+
         class MockQueue:
             def __init__(self):
                 self._queue = []
-            
+
             async def size(self):
                 return len(self._queue)
 
@@ -235,7 +247,7 @@ class TestCheckpointExtremeScenarios:
             async def put(self, item, priority=0):
                 self._queue.append(item)
                 return True
-        
+
         class MockStats:
             def get_stats(self):
                 return {
@@ -243,10 +255,10 @@ class TestCheckpointExtremeScenarios:
                     'failed': 20,
                     'errors': 5,
                 }
-        
+
         scheduler = MockScheduler()
         stats = MockStats()
-        
+
         result = asyncio.run(manager.save(scheduler, stats))
         assert result == True
 
@@ -261,7 +273,7 @@ class TestCheckpointExtremeScenarios:
         """测试: 清除后重建"""
         manager = CheckpointManager('test_spider', self.settings)
         scheduler = self._create_mock_scheduler(100)
-        
+
         asyncio.run(manager.save(scheduler))
         assert asyncio.run(manager.has_checkpoint()) == True
 
@@ -283,11 +295,15 @@ class TestCheckpointExtremeScenarios:
     def test_checkpoint_multiple_spiders(self):
         """测试: 多爬虫检查点隔离"""
         settings1 = self.settings
-        settings2 = self.settings.copy() if hasattr(self.settings, 'copy') else {
-            'CHECKPOINT_DIR': self.test_dir,
-            'CHECKPOINT_STORAGE': 'json',
-            'CHECKPOINT_ENABLED': True,
-        }
+        settings2 = (
+            self.settings.copy()
+            if hasattr(self.settings, 'copy')
+            else {
+                'CHECKPOINT_DIR': self.test_dir,
+                'CHECKPOINT_STORAGE': 'json',
+                'CHECKPOINT_ENABLED': True,
+            }
+        )
 
         manager1 = CheckpointManager('spider_a', settings1)
         manager2 = CheckpointManager('spider_b', settings2)
@@ -349,7 +365,7 @@ class TestCheckpointStorageExtreme:
         storage = JsonStorage(
             spider_name='test_spider',
             project_name='test_project',
-            checkpoint_dir=self.test_dir
+            checkpoint_dir=self.test_dir,
         )
 
         # 创建大数据
@@ -384,7 +400,7 @@ class TestCheckpointStorageExtreme:
             JsonStorage(
                 spider_name='test_spider',
                 project_name='test_project',
-                checkpoint_dir='/root/invalid/path'
+                checkpoint_dir='/root/invalid/path',
             )
 
     def test_sqlite_storage_large_data(self):
@@ -392,7 +408,7 @@ class TestCheckpointStorageExtreme:
         storage = SqliteStorage(
             spider_name='test_spider',
             project_name='test_project',
-            checkpoint_dir=self.test_dir
+            checkpoint_dir=self.test_dir,
         )
 
         large_data = {
@@ -421,7 +437,7 @@ class TestCheckpointStorageExtreme:
         storage = JsonStorage(
             spider_name='test_spider',
             project_name='test_project',
-            checkpoint_dir=self.test_dir
+            checkpoint_dir=self.test_dir,
         )
 
         errors = []

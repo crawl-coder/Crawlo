@@ -10,6 +10,7 @@
 - ExtensionsInitializer: 扩展组件
 - FrameworkStartupLogger: 框架启动日志
 """
+
 import importlib as _importlib
 import os as _os
 import sys as _sys
@@ -50,21 +51,19 @@ class LoggingInitializer(BaseInitializer):
             return self._create_result(
                 success=True,
                 duration=_time.time() - start_time,
-                artifacts={'log_config': log_config}
+                artifacts={'log_config': log_config},
             )
 
         except Exception as e:
             return self._create_result(
-                success=False,
-                duration=_time.time() - start_time,
-                error=e
+                success=False, duration=_time.time() - start_time, error=e
             )
 
     def _get_log_config(self, context: InitializationContext) -> 'LogConfig':
         config_sources = [
             context.custom_settings,
             context.settings,
-            self._load_project_config()
+            self._load_project_config(),
         ]
 
         for config_source in config_sources:
@@ -88,10 +87,20 @@ class LoggingInitializer(BaseInitializer):
         # 避免 str(dict) 被当作日志文件路径导致创建垃圾文件
         if not isinstance(log_file, str):
             log_file = None
-        log_format = ConfigUtils.get_config_value([config_source], 'LOG_FORMAT', '%(asctime)s - [%(name)s] - %(levelname)s: %(message)s')
-        log_encoding = ConfigUtils.get_config_value([config_source], 'LOG_ENCODING', 'utf-8')
-        log_console_enabled = ConfigUtils.get_config_value([config_source], 'LOG_CONSOLE_ENABLED', True, bool)
-        log_file_enabled = ConfigUtils.get_config_value([config_source], 'LOG_FILE_ENABLED', True, bool)
+        log_format = ConfigUtils.get_config_value(
+            [config_source],
+            'LOG_FORMAT',
+            '%(asctime)s - [%(name)s] - %(levelname)s: %(message)s',
+        )
+        log_encoding = ConfigUtils.get_config_value(
+            [config_source], 'LOG_ENCODING', 'utf-8'
+        )
+        log_console_enabled = ConfigUtils.get_config_value(
+            [config_source], 'LOG_CONSOLE_ENABLED', True, bool
+        )
+        log_file_enabled = ConfigUtils.get_config_value(
+            [config_source], 'LOG_FILE_ENABLED', True, bool
+        )
 
         return LogConfig(
             level=log_level,
@@ -99,7 +108,7 @@ class LoggingInitializer(BaseInitializer):
             encoding=log_encoding,
             file_path=log_file,
             console_enabled=log_console_enabled,
-            file_enabled=log_file_enabled
+            file_enabled=log_file_enabled,
         )
 
     def _load_project_config(self):
@@ -161,14 +170,12 @@ class SettingsInitializer(BaseInitializer):
             return self._create_result(
                 success=True,
                 duration=_time.time() - start_time,
-                artifacts={'settings': settings}
+                artifacts={'settings': settings},
             )
 
         except Exception as e:
             return self._create_result(
-                success=False,
-                duration=_time.time() - start_time,
-                error=e
+                success=False, duration=_time.time() - start_time, error=e
             )
 
 
@@ -184,33 +191,35 @@ class CoreComponentsInitializer(BaseInitializer):
         try:
             logger = context.get_shared_data('framework_logger')
             if logger:
-                logger.debug("Core components initialization deferred to crawler creation")
+                logger.debug(
+                    "Core components initialization deferred to crawler creation"
+                )
 
             return self._create_result(
                 success=True,
                 duration=_time.time() - start_time,
-                artifacts={'note': 'Core components initialized during crawler creation'}
+                artifacts={
+                    'note': 'Core components initialized during crawler creation'
+                },
             )
 
         except Exception as e:
             return self._create_result(
-                success=False,
-                duration=_time.time() - start_time,
-                error=e
+                success=False, duration=_time.time() - start_time, error=e
             )
 
-    def _get_spider_module_initializer_config(self, context: InitializationContext) -> dict:
+    def _get_spider_module_initializer_config(
+        self, context: InitializationContext
+    ) -> dict:
         return ConfigUtils.get_config_value(
-            [context.settings, context.custom_settings],
-            'SPIDER_MODULE_INITIALIZER',
-            {}
+            [context.settings, context.custom_settings], 'SPIDER_MODULE_INITIALIZER', {}
         )
 
-    def _get_custom_downloader_path(self, context: InitializationContext) -> Optional[str]:
+    def _get_custom_downloader_path(
+        self, context: InitializationContext
+    ) -> Optional[str]:
         custom_downloader_path = ConfigUtils.get_config_value(
-            [context.settings, context.custom_settings],
-            'CUSTOM_DOWNLOADER',
-            None
+            [context.settings, context.custom_settings], 'CUSTOM_DOWNLOADER', None
         )
         if custom_downloader_path:
             return load_object(custom_downloader_path)
@@ -230,16 +239,12 @@ class ExtensionsInitializer(BaseInitializer):
             self._initialize_extensions(context)
 
             return self._create_result(
-                success=True,
-                duration=_time.time() - start_time,
-                artifacts={}
+                success=True, duration=_time.time() - start_time, artifacts={}
             )
 
         except Exception as e:
             return self._create_result(
-                success=False,
-                duration=_time.time() - start_time,
-                error=e
+                success=False, duration=_time.time() - start_time, error=e
             )
 
     def _initialize_extensions(self, context: InitializationContext):
@@ -257,10 +262,14 @@ class ExtensionsInitializer(BaseInitializer):
                     extension_instance = extension_class()
                     initialized_extensions.append(extension_instance)
                 except Exception as e:
-                    if context.settings and context.settings.get('EXTENSIONS_STRICT', False):
+                    if context.settings and context.settings.get(
+                        'EXTENSIONS_STRICT', False
+                    ):
                         raise
                     else:
-                        context.add_warning(f"Failed to initialize extension {extension_path}: {e}")
+                        context.add_warning(
+                            f"Failed to initialize extension {extension_path}: {e}"
+                        )
 
             context.add_shared_data('extensions', initialized_extensions)
         except Exception as e:
@@ -296,21 +305,18 @@ class FrameworkStartupLogger(BaseInitializer):
             logger.info(f"Run mode: {run_mode}, Queue type: {queue_type}")
 
             return self._create_result(
-                success=True,
-                duration=_time.time() - start_time,
-                artifacts={}
+                success=True, duration=_time.time() - start_time, artifacts={}
             )
 
         except Exception as e:
             return self._create_result(
-                success=True,
-                duration=_time.time() - start_time,
-                error=e
+                success=True, duration=_time.time() - start_time, error=e
             )
 
     def _get_framework_version(self):
         try:
             from crawlo import __version__  # noqa: WPS433
+
             return __version__
         except Exception:
             return "unknown"

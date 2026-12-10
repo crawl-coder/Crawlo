@@ -8,6 +8,7 @@
 在 crawlo/__init__.py 中自动调用 apply_windows_patches()，
 无需用户手动干预。
 """
+
 import logging
 import asyncio
 import sys
@@ -32,13 +33,16 @@ def apply_windows_patches():
     _patch_proactor_pipe_transport()
     _patch_base_subprocess_transport()
 
-    warnings.filterwarnings('ignore', message='unclosed transport', category=ResourceWarning)
+    warnings.filterwarnings(
+        'ignore', message='unclosed transport', category=ResourceWarning
+    )
 
 
 def _patch_proactor_pipe_transport():
     """修补 _ProactorBasePipeTransport.__del__ 以捕获析构时的 ValueError"""
     try:
         import asyncio.proactor_events
+
         _cls = asyncio.proactor_events._ProactorBasePipeTransport
         _original_del = _cls.__del__
 
@@ -57,6 +61,7 @@ def _patch_base_subprocess_transport():
     """修补 BaseSubprocessTransport.__del__ 以捕获析构时的 ValueError"""
     try:
         import asyncio.base_subprocess
+
         _cls = asyncio.base_subprocess.BaseSubprocessTransport
         _original_del = _cls.__del__
 

@@ -10,6 +10,7 @@ import scrapy
 
 class NewsItem(scrapy.Item):
     """新闻数据项"""
+
     title = scrapy.Field()
     publish_time = scrapy.Field()
     url = scrapy.Field()

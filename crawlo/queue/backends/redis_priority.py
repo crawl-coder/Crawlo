@@ -7,6 +7,7 @@ from typing import Optional, List, Tuple, Any
 # 尝试导入Redis集群支持
 try:
     from redis.asyncio.cluster import RedisCluster
+
     REDIS_CLUSTER_AVAILABLE = True
 except ImportError:
     RedisCluster = None
@@ -40,17 +41,22 @@ def get_module_error_handler() -> ErrorHandler:
     """
     try:
         from crawlo.core.application import default_container
+
         if default_container.is_registered(_QueueErrorHandlerTag):
             return default_container.resolve(_QueueErrorHandlerTag)
     except Exception as e:
         logger.debug("Suppressed exception: %s", e)
     from crawlo.core.application import get_global_context
+
     ctx = get_global_context()
     if ctx and ctx.runtime.queue_error_handler is None:
         ctx.runtime.queue_error_handler = ErrorHandler(__name__)
         try:
             from crawlo.core.application import default_container
-            default_container.register_instance(_QueueErrorHandlerTag, ctx.runtime.queue_error_handler)
+
+            default_container.register_instance(
+                _QueueErrorHandlerTag, ctx.runtime.queue_error_handler
+            )
         except Exception as e:
             logger.debug("Suppressed exception: %s", e)
     if not ctx:
@@ -66,23 +72,23 @@ class RedisPriorityQueue:
     _stats: dict
 
     def __init__(
-            self,
-            redis_url: Optional[str] = None,
-            queue_name: Optional[str] = None,
-            failed_queue: Optional[str] = None,
-            max_retries: int = 3,
-            timeout: int = 300,
-            max_connections: int = 10,
-            project_name: str = "default",
-            spider_name: Optional[str] = None,
-            is_cluster: bool = False,
-            cluster_nodes: Optional[List[str]] = None,
-            serialization_format: str = 'msgpack',  # 安全序列化格式
-            redis_shared_mode: bool = True,  # 新增：Redis连接池共享模式
+        self,
+        redis_url: Optional[str] = None,
+        queue_name: Optional[str] = None,
+        failed_queue: Optional[str] = None,
+        max_retries: int = 3,
+        timeout: int = 300,
+        max_connections: int = 10,
+        project_name: str = "default",
+        spider_name: Optional[str] = None,
+        is_cluster: bool = False,
+        cluster_nodes: Optional[List[str]] = None,
+        serialization_format: str = 'msgpack',  # 安全序列化格式
+        redis_shared_mode: bool = True,  # 新增：Redis连接池共享模式
     ) -> None:
         """
         初始化 Redis 优先级队列
-        
+
         Args:
             redis_url: Redis连接URL
             queue_name: 队列名称（可选，自动生成）
@@ -100,20 +106,24 @@ class RedisPriorityQueue:
         # 移除直接使用 os.getenv()，要求通过参数传递 redis_url
         if redis_url is None:
             # 如果没有提供 redis_url，则抛出异常，要求在 settings 中配置
-            raise ValueError("redis_url must be provided. Configure it in settings instead of using os.getenv()")
+            raise ValueError(
+                "redis_url must be provided. Configure it in settings instead of using os.getenv()"
+            )
 
         self.redis_url: str = redis_url
         self.is_cluster: bool = is_cluster
         self.cluster_nodes: Optional[List[str]] = cluster_nodes
-        
+
         # 存储Redis连接池共享模式
         self._redis_shared_mode = redis_shared_mode  # 存储Redis连接池共享模式
-        
+
         # 创建 Redis Key 管理器
         self.key_manager = RedisKeyManager(project_name, spider_name)
-        
+
         # 添加调试信息
-        logger.debug(f"RedisPriorityQueue initialized with project_name: {project_name}, spider_name: {spider_name}")
+        logger.debug(
+            f"RedisPriorityQueue initialized with project_name: {project_name}, spider_name: {spider_name}"
+        )
 
         # 如果未提供 queue_name，则根据 key_manager 自动生成
         self.queue_name = queue_name or self.key_manager.get_requests_queue_key()
@@ -152,11 +162,11 @@ class RedisPriorityQueue:
     async def connect(self, max_retries: int = 3, delay: int = 1) -> None:
         """
         异步连接 Redis，支持重试
-        
+
         Args:
             max_retries: 最大重试次数
             delay: 重试延迟时间（秒）
-            
+
         Returns:
             Optional[Any]: Redis 客户端实例
         """
@@ -184,7 +194,7 @@ class RedisPriorityQueue:
                         retry_on_timeout=True,
                         decode_responses=False,  # 确保不自动解码响应
                         encoding='utf-8',
-                        shared=self._redis_shared_mode  # 使用配置的连接池管理模式
+                        shared=self._redis_shared_mode,  # 使用配置的连接池管理模式
                     )
 
                     self._redis = await self._redis_pool.get_connection()
@@ -192,7 +202,7 @@ class RedisPriorityQueue:
                     # 测试连接
                     if self._redis:
                         await self._redis.ping()
-                        
+
                         # 验证序列化格式（仅一次）
                         if not self._serialization_validated:
                             self._validate_serialization_format()
@@ -205,7 +215,9 @@ class RedisPriorityQueue:
                     if attempt < max_retries - 1:
                         await asyncio.sleep(delay)
                     else:
-                        raise ConnectionError(f"无法连接 Redis (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {e}")
+                        raise ConnectionError(
+                            f"无法连接 Redis (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {e}"
+                        )
 
     async def _ensure_connection(self) -> None:
         """确保连接有效"""
@@ -215,37 +227,43 @@ class RedisPriorityQueue:
             if self._redis:
                 await self._redis.ping()
         except Exception as e:
-            logger.warning(f"Redis 连接失效 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name})，尝试重连...: {e}")
+            logger.warning(
+                f"Redis 连接失效 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name})，尝试重连...: {e}"
+            )
             self._redis = None
             await self.connect()
-    
+
     def _validate_serialization_format(self) -> None:
         """
         验证序列化格式是否正常工作（仅在连接时调用一次）
-        
+
         Raises:
             RuntimeError: 如果序列化验证失败
         """
         try:
             # 创建测试请求
             test_request = Request('http://test.example.com/validate')
-            
+
             # 测试序列化
-            request_data = self.request_serializer.prepare_for_serialization(test_request)
-            
+            request_data = self.request_serializer.prepare_for_serialization(
+                test_request
+            )
+
             # 测试序列化格式
             serialized = self._serialize(request_data)
             deserialized = self._deserialize(serialized)
             assert isinstance(deserialized, dict), "反序列化结果不是 dict"  # nosec B101
-            
-            logger.debug(f"Serialization format '{self.serialization_format}' validated successfully")
+
+            logger.debug(
+                f"Serialization format '{self.serialization_format}' validated successfully"
+            )
         except Exception as e:
             raise RuntimeError(f"Serialization validation failed: {e}")
 
     def _is_cluster_mode(self) -> bool:
         """
         检查是否为集群模式
-        
+
         Returns:
             bool: 是否为集群模式
         """
@@ -258,19 +276,19 @@ class RedisPriorityQueue:
     def _execute_with_cluster_support(self, operation_func, *args, **kwargs):
         """
         执行支持集群模式的操作
-        
+
         Args:
             operation_func: 要执行的操作函数
             *args: 位置参数
             **kwargs: 关键字参数
-            
+
         Returns:
             操作函数的返回结果
         """
         # 确保连接有效
         if self._redis is None:
             raise RuntimeError("Redis连接未初始化")
-            
+
         # 根据是否为集群模式执行操作
         if self._is_cluster_mode():
             return operation_func(cluster_mode=True, *args, **kwargs)
@@ -280,11 +298,11 @@ class RedisPriorityQueue:
     async def put(self, request: 'Request', priority: int = 0) -> bool:
         """
         放入请求到队列
-        
+
         Args:
             request: 请求对象
             priority: 优先级
-            
+
         Returns:
             bool: 是否成功放入队列
         """
@@ -292,7 +310,7 @@ class RedisPriorityQueue:
             await self._ensure_connection()
             if not self._redis:
                 return False
-                
+
             # 修复优先级行为一致性问题
             # 原来: score = -priority （导致priority大的先出队）
             # 现在: score = priority （确保priority小的先出队，与内存队列一致）
@@ -312,25 +330,33 @@ class RedisPriorityQueue:
                     # 可以通过在键名中添加相同的哈希标签来实现
                     hash_tag = "{queue}"  # 使用哈希标签确保键在同一个slot
                     queue_name_with_tag = f"{self.queue_name}{hash_tag}"
-                    data_key_with_tag = self.key_manager.get_requests_data_key() + hash_tag
-                    
+                    data_key_with_tag = (
+                        self.key_manager.get_requests_data_key() + hash_tag
+                    )
+
                     pipe = self._redis.pipeline()
                     pipe.zadd(queue_name_with_tag, {key: score})
                     pipe.hset(data_key_with_tag, key, serialized)
                     result = await pipe.execute()
-                    
+
                     # 记录序列化格式信息
-                    logger.debug(f"Request enqueued with {self.serialization_format} serialization (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {request.url}")
+                    logger.debug(
+                        f"Request enqueued with {self.serialization_format} serialization (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {request.url}"
+                    )
                 else:
                     pipe = self._redis.pipeline()
                     pipe.zadd(self.queue_name, {key: score})
                     pipe.hset(self.key_manager.get_requests_data_key(), key, serialized)
                     result = await pipe.execute()
-                    
+
                     # 记录序列化格式信息
-                    logger.debug(f"Request enqueued with {self.serialization_format} serialization (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {request.url}")
+                    logger.debug(
+                        f"Request enqueued with {self.serialization_format} serialization (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {request.url}"
+                    )
             except Exception as e:
-                logger.error(f"Redis队列操作失败 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {e}")
+                logger.error(
+                    f"Redis队列操作失败 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {e}"
+                )
                 logger.debug(f"详细错误信息:\n{traceback.format_exc()}")
                 return False
 
@@ -339,17 +365,25 @@ class RedisPriorityQueue:
                 # hset 返回: 1=新增, 0=已更新
                 is_new = result[0] > 0 if result[0] is not None else False
                 if is_new:
-                    logger.debug(f"成功入队 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {request.url}")
+                    logger.debug(
+                        f"成功入队 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {request.url}"
+                    )
                     if hasattr(self, '_stats'):
-                        self._stats['successful_puts'] = self._stats.get('successful_puts', 0) + 1
+                        self._stats['successful_puts'] = (
+                            self._stats.get('successful_puts', 0) + 1
+                        )
                     else:
                         self._stats = {'successful_puts': 1}
                 else:
-                    logger.debug(f"请求已在队列中，跳过 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {request.url}")
+                    logger.debug(
+                        f"请求已在队列中，跳过 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {request.url}"
+                    )
                 # 管道操作成功（即使 member 已存在也算操作成功，只是不入队）
                 return True
             else:
-                logger.error(f"Redis管道执行失败 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {request.url}")
+                logger.error(
+                    f"Redis管道执行失败 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {request.url}"
+                )
                 if hasattr(self, '_stats'):
                     self._stats['failed_puts'] = self._stats.get('failed_puts', 0) + 1
                 else:
@@ -360,13 +394,13 @@ class RedisPriorityQueue:
                 context=f"放入队列失败 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name})"
             )
             ErrorHandler(__name__).handle_error(
-                e,
-                context=error_context,
-                raise_error=False
+                e, context=error_context, raise_error=False
             )
             return False
 
-    async def put_batch(self, requests: List[Tuple['Request', int]], batch_size: int = 50) -> int:
+    async def put_batch(
+        self, requests: List[Tuple['Request', int]], batch_size: int = 50
+    ) -> int:
         """
         批量入队请求（减少网络 RTT）
 
@@ -392,19 +426,25 @@ class RedisPriorityQueue:
 
             # 分批处理，避免单次 pipeline 过大
             for i in range(0, len(requests), batch_size):
-                batch = requests[i:i + batch_size]
+                batch = requests[i : i + batch_size]
 
                 try:
                     # 构建 pipeline 操作
                     if self._is_cluster_mode():
                         hash_tag = "{queue}"
                         queue_name_with_tag = f"{self.queue_name}{hash_tag}"
-                        data_key_with_tag = self.key_manager.get_requests_data_key() + hash_tag
+                        data_key_with_tag = (
+                            self.key_manager.get_requests_data_key() + hash_tag
+                        )
 
                         pipe = self._redis.pipeline()
                         for request, priority in batch:
                             key = self._get_request_key(request)
-                            request_data = self.request_serializer.prepare_for_serialization(request)
+                            request_data = (
+                                self.request_serializer.prepare_for_serialization(
+                                    request
+                                )
+                            )
 
                             serialized = self._serialize(request_data)
 
@@ -416,12 +456,20 @@ class RedisPriorityQueue:
                         pipe = self._redis.pipeline()
                         for request, priority in batch:
                             key = self._get_request_key(request)
-                            request_data = self.request_serializer.prepare_for_serialization(request)
+                            request_data = (
+                                self.request_serializer.prepare_for_serialization(
+                                    request
+                                )
+                            )
 
                             serialized = self._serialize(request_data)
 
                             pipe.zadd(self.queue_name, {key: priority})
-                            pipe.hset(self.key_manager.get_requests_data_key(), key, serialized)
+                            pipe.hset(
+                                self.key_manager.get_requests_data_key(),
+                                key,
+                                serialized,
+                            )
 
                         results = await pipe.execute()
 
@@ -451,7 +499,9 @@ class RedisPriorityQueue:
 
             # 更新统计
             if hasattr(self, '_stats'):
-                self._stats['successful_puts'] = self._stats.get('successful_puts', 0) + total_success
+                self._stats['successful_puts'] = (
+                    self._stats.get('successful_puts', 0) + total_success
+                )
             else:
                 self._stats = {'successful_puts': total_success}
 
@@ -467,19 +517,17 @@ class RedisPriorityQueue:
                 context=f"批量入队失败 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name})"
             )
             ErrorHandler(__name__).handle_error(
-                e,
-                context=error_context,
-                raise_error=False
+                e, context=error_context, raise_error=False
             )
             return 0
 
     async def get(self, timeout: float = 5.0) -> Optional['Request']:
         """
         获取请求（带超时）
-        
+
         Args:
             timeout: 最大等待时间（秒），避免无限轮询
-            
+
         Returns:
             Optional[Request]: 请求对象或 None
         """
@@ -487,7 +535,7 @@ class RedisPriorityQueue:
             await self._ensure_connection()
             if not self._redis:
                 return None
-                
+
             start_time = time.time()
 
             while True:
@@ -499,21 +547,25 @@ class RedisPriorityQueue:
                     result = await self._redis.zpopmin(queue_name_with_tag, count=1)
                 else:
                     result = await self._redis.zpopmin(self.queue_name, count=1)
-                    
+
                 if result:
                     key, score = result[0]
                     data_key = self.key_manager.get_requests_data_key()
                     if self._is_cluster_mode():
                         hash_tag = "{queue}"
                         data_key = self.key_manager.get_requests_data_key() + hash_tag
-                        
+
                     serialized = await self._redis.hget(data_key, key)
                     if not serialized:
                         # 脏数据：ZSET 中有 key 但 hash 中无数据 → 委托 _deserialize_request 清理
-                        await self._deserialize_request(None, key, data_key, queue_name=self.queue_name)
+                        await self._deserialize_request(
+                            None, key, data_key, queue_name=self.queue_name
+                        )
                         continue
 
-                    result = await self._deserialize_request(serialized, key, data_key, score=score)
+                    result = await self._deserialize_request(
+                        serialized, key, data_key, score=score
+                    )
                     if result:
                         return result
                     continue
@@ -530,9 +582,7 @@ class RedisPriorityQueue:
                 context=f"获取队列任务失败 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name})"
             )
             ErrorHandler(__name__).handle_error(
-                e,
-                context=error_context,
-                raise_error=False
+                e, context=error_context, raise_error=False
             )
             return None
 
@@ -545,24 +595,32 @@ class RedisPriorityQueue:
         """隔离旧 pickle 数据：数据留在 data hash，key 移入 legacy ZSET，等待迁移。"""
         if self._redis is None:
             return
-        await self._redis.zadd(self._legacy_queue_key(), {key: score if score is not None else 0})
+        await self._redis.zadd(
+            self._legacy_queue_key(), {key: score if score is not None else 0}
+        )
         self._legacy_count = getattr(self, '_legacy_count', 0) + 1
         if self._legacy_count == 1:
-            logger.error(legacy_queue_hint(self.key_manager.project_name, self.key_manager.spider_name))
+            logger.error(
+                legacy_queue_hint(
+                    self.key_manager.project_name, self.key_manager.spider_name
+                )
+            )
         else:
             logger.debug(f"Quarantined legacy pickle request: {key}")
 
-    async def _deserialize_request(self, serialized, key, data_key, queue_name=None, score=None):
+    async def _deserialize_request(
+        self, serialized, key, data_key, queue_name=None, score=None
+    ):
         """反序列化请求，含脏数据清理
-        
+
         统一处理 get() 和 get_blocking() 的反序列化逻辑。
-        
+
         Args:
             serialized: 序列化数据，None 表示 hget 失败（脏数据清理）
             key: 请求 key
             data_key: Redis data key
             queue_name: 队列名（脏数据清理时用于 zrem）
-        
+
         Returns:
             Optional[Request]: 请求对象或 None
         """
@@ -572,24 +630,28 @@ class RedisPriorityQueue:
             if queue_name:
                 await self._redis.zrem(queue_name, key)
             return None
-        
+
         if is_legacy_pickle(serialized):
             # 旧版本写入的 pickle 数据：不解析（安全）、不删除（避免丢任务），隔离待迁移
             try:
                 await self._quarantine_legacy(key, score)
             except Exception as quarantine_error:
-                logger.error(f"Failed to quarantine legacy request {key}: {quarantine_error}")
+                logger.error(
+                    f"Failed to quarantine legacy request {key}: {quarantine_error}"
+                )
             return None
 
         try:
             data = self._deserialize(serialized)
-            
+
             if isinstance(data, Request):
                 request = data
             elif isinstance(data, dict):
                 request = Request.from_dict(data)
             else:
-                raise TypeError(f"Unexpected data type after deserialization: {type(data).__name__}")
+                raise TypeError(
+                    f"Unexpected data type after deserialization: {type(data).__name__}"
+                )
         except Exception as deserialize_error:
             error_details = {
                 'error': str(deserialize_error),
@@ -603,7 +665,7 @@ class RedisPriorityQueue:
                 f"Failed to deserialize request (Project: {self.key_manager.project_name}, "
                 f"Spider: {self.key_manager.spider_name}): {error_details}"
             )
-            
+
             # 清理脏数据
             try:
                 await self._redis.hdel(data_key, key)
@@ -631,14 +693,14 @@ class RedisPriorityQueue:
     async def get_blocking(self, timeout: float = 30.0) -> Optional['Request']:
         """
         阻塞式获取请求（使用 BZPOPMIN）
-        
+
         与 get() 的区别：
         - get(): 非阻塞，空则立即返回 None（向后兼容）
         - get_blocking(): BZPOPMIN 阻塞等待，timeout 秒内无数据返回 None
-        
+
         Args:
             timeout: 阻塞等待超时（秒），0 = 非阻塞，None = 永久阻塞
-        
+
         Returns:
             Optional[Request]: 请求对象或 None（超时）
         """
@@ -654,10 +716,14 @@ class RedisPriorityQueue:
             if self._is_cluster_mode():
                 hash_tag = "{queue}"
                 queue_name_with_tag = f"{self.queue_name}{hash_tag}"
-                result = await self._redis.bzpopmin(queue_name_with_tag, timeout=bzpop_timeout)
+                result = await self._redis.bzpopmin(
+                    queue_name_with_tag, timeout=bzpop_timeout
+                )
             else:
                 queue_name_with_tag = self.queue_name
-                result = await self._redis.bzpopmin(self.queue_name, timeout=bzpop_timeout)
+                result = await self._redis.bzpopmin(
+                    self.queue_name, timeout=bzpop_timeout
+                )
 
             if not result:
                 return None
@@ -670,10 +736,14 @@ class RedisPriorityQueue:
             serialized = await self._redis.hget(data_key, key)
             if not serialized:
                 # 脏数据：ZSET 有 key 但 hash 无数据 → 委托 _deserialize_request 统一清理
-                return await self._deserialize_request(None, key, data_key, queue_name=queue_name_with_tag)
+                return await self._deserialize_request(
+                    None, key, data_key, queue_name=queue_name_with_tag
+                )
 
             # 复用现有的反序列化逻辑
-            return await self._deserialize_request(serialized, key, data_key, score=score)
+            return await self._deserialize_request(
+                serialized, key, data_key, score=score
+            )
 
         except Exception as e:
             # Redis < 5.0 不支持 BZPOPMIN → fallback 到轮询
@@ -687,15 +757,19 @@ class RedisPriorityQueue:
                 # 不额外 sleep，由 engine 层 remaining 控制节奏
                 return None
             # 其他 Redis 错误同等处理
-            ErrorHandler(__name__).handle_error(e, context=ErrorContext(
-                context=f"阻塞获取队列任务失败 (Project: {self.key_manager.project_name})"
-            ), raise_error=False)
+            ErrorHandler(__name__).handle_error(
+                e,
+                context=ErrorContext(
+                    context=f"阻塞获取队列任务失败 (Project: {self.key_manager.project_name})"
+                ),
+                raise_error=False,
+            )
             return None
 
     async def ack(self, request: 'Request') -> None:
         """
         确认任务完成
-        
+
         Args:
             request: 请求对象
         """
@@ -705,7 +779,7 @@ class RedisPriorityQueue:
     async def fail(self, request: 'Request', reason: str = "") -> None:
         """
         标记任务失败
-        
+
         Args:
             request: 请求对象
             reason: 失败原因
@@ -714,13 +788,13 @@ class RedisPriorityQueue:
             await self._ensure_connection()
             if not self._redis:
                 return
-                
+
             key = self._get_request_key(request)
             await self.ack(request)
 
             retry_key = f"{self.failed_queue}:retries:{key}"
             failed_queue = self.failed_queue
-            
+
             if self._is_cluster_mode():
                 hash_tag = "{queue}"
                 retry_key = f"{self.failed_queue}:retries:{key}{hash_tag}"
@@ -732,34 +806,37 @@ class RedisPriorityQueue:
             if retries <= self.max_retries:
                 await self.put(request, priority=request.priority + 1)
                 logger.info(
-                    f"任务重试 [{retries}/{self.max_retries}] (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {request.url}")
+                    f"任务重试 [{retries}/{self.max_retries}] (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {request.url}"
+                )
             else:
                 failed_data = {
                     "url": request.url,
                     "reason": reason,
                     "retries": retries,
                     "failed_at": time.time(),
-                    "request": self.request_serializer.prepare_for_serialization(request),
+                    "request": self.request_serializer.prepare_for_serialization(
+                        request
+                    ),
                 }
                 await self._redis.lpush(failed_queue, self._serialize(failed_data))
-                logger.error(f"任务彻底失败 [{retries}次] (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {request.url}")
+                logger.error(
+                    f"任务彻底失败 [{retries}次] (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name}): {request.url}"
+                )
         except Exception as e:
             error_context = ErrorContext(
                 context=f"标记任务失败失败 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name})"
             )
             ErrorHandler(__name__).handle_error(
-                e,
-                context=error_context,
-                raise_error=False
+                e, context=error_context, raise_error=False
             )
 
     def _get_request_key(self, request: 'Request') -> str:
         """
         生成请求唯一键
-        
+
         Args:
             request: 请求对象
-            
+
         Returns:
             str: 请求唯一键
         """
@@ -790,9 +867,7 @@ class RedisPriorityQueue:
                 context=f"Failed to get queue size (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name})"
             )
             get_module_error_handler().handle_error(
-                e,
-                context=error_context,
-                raise_error=False
+                e, context=error_context, raise_error=False
             )
             return 0
 
@@ -803,12 +878,14 @@ class RedisPriorityQueue:
             if self._redis is not None:
                 try:
                     # 不再自动清理Redis数据，保留数据以支持断点续爬
-                    logger.debug(f"保留Redis数据以支持断点续爬 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name})")
-                    
+                    logger.debug(
+                        f"保留Redis数据以支持断点续爬 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name})"
+                    )
+
                     # 尝试关闭连接（redis-py 5.x 起 async client 使用 aclose）
                     if hasattr(self._redis, 'aclose'):
                         await self._redis.aclose()
-                    
+
                     # 等待连接关闭完成
                     if hasattr(self._redis, 'wait_closed'):
                         wait_result = self._redis.wait_closed()
@@ -820,25 +897,25 @@ class RedisPriorityQueue:
                     )
                 finally:
                     self._redis = None
-            
+
             # 释放连接池引用（连接池由全局管理器管理）
             self._redis_pool = None
-            
-            logger.debug(f"Redis 连接已释放 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name})")
+
+            logger.debug(
+                f"Redis 连接已释放 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name})"
+            )
         except Exception as e:
             error_context = ErrorContext(
                 context=f"释放 Redis 连接失败 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name})"
             )
             ErrorHandler(__name__).handle_error(
-                e,
-                context=error_context,
-                raise_error=False
+                e, context=error_context, raise_error=False
             )
 
     def get_stats(self) -> dict:
         """
         获取队列统计信息
-        
+
         Returns:
             dict: 队列统计信息
         """

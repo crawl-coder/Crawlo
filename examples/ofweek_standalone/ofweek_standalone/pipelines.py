@@ -12,7 +12,7 @@ class OfweekStandalonePipeline:
     """
     ofweek_standalone 项目的数据管道
     """
-    
+
     def __init__(self):
         self.logger = get_logger(self.__class__.__name__)
 

@@ -10,6 +10,7 @@ MCP 场景下的轻量级抓取器：
 - basic 模式直接用 aiohttp，避免中间件链的开销
 - stealth 模式才调用 Crawlo 的反检测能力
 """
+
 import logging
 
 import asyncio
@@ -39,7 +40,9 @@ def _cookie_host_matches(request_host: str, cookie_host: str) -> bool:
     """request_host 是否属于 cookie_host（同主机或其子域，按 '.' 边界匹配）"""
     request_host = (request_host or "").lower()
     cookie_host = (cookie_host or "").lower().lstrip(".")
-    return bool(cookie_host) and (request_host == cookie_host or request_host.endswith("." + cookie_host))
+    return bool(cookie_host) and (
+        request_host == cookie_host or request_host.endswith("." + cookie_host)
+    )
 
 
 @contextlib.contextmanager
@@ -53,6 +56,7 @@ def _redirect_browser_stdout():
     但能截住 Camoufox 的下载输出（写入日志文件）。
     """
     import logging
+
     logger = logging.getLogger("crawlo.mcp.camoufox")
 
     if not sys.stdout:
@@ -71,7 +75,10 @@ def _redirect_browser_stdout():
             sys.stdout = real_stdout
         captured = buf.getvalue()
         if captured.strip():
-            logger.warning("Camoufox browser output redirected (MCP stdio protection):\n%s", captured)
+            logger.warning(
+                "Camoufox browser output redirected (MCP stdio protection):\n%s",
+                captured,
+            )
             with open(log_path, "a", encoding="utf-8") as f:
                 f.write(captured)
                 f.write("\n")
@@ -84,6 +91,7 @@ def _redirect_browser_stdout():
 @dataclass
 class FetchResult:
     """抓取结果"""
+
     url: str
     status_code: int = 0
     content: str = ""
@@ -112,10 +120,10 @@ class QuickFetcher:
         self._cookies: Dict[str, Dict[str, str]] = {}  # 会话 Cookie，按主机名分组
 
         # 浏览器单例池（复用实例，避免每次 3-10s 启动开销）
-        self._stealth_page: Optional[Any] = None       # DrissionPage ChromiumPage
+        self._stealth_page: Optional[Any] = None  # DrissionPage ChromiumPage
         self._stealth_lock = asyncio.Lock()
-        self._stealth_fetch_lock = asyncio.Lock()       # stealth 互斥（单 Page 安全）
-        self._camoufox_browser: Optional[Any] = None   # AsyncCamoufox
+        self._stealth_fetch_lock = asyncio.Lock()  # stealth 互斥（单 Page 安全）
+        self._camoufox_browser: Optional[Any] = None  # AsyncCamoufox
         self._camoufox_lock = asyncio.Lock()
 
         # 加载持久化 Cookie
@@ -133,7 +141,7 @@ class QuickFetcher:
             self._session = ClientSession(
                 connector=connector,
                 timeout=timeout,
-                cookie_jar=aiohttp.CookieJar(unsafe=True)
+                cookie_jar=aiohttp.CookieJar(unsafe=True),
             )
         return self._session
 
@@ -164,27 +172,29 @@ class QuickFetcher:
         """
         start = time.time()
         result = FetchResult(url=url)
-        
+
         # URL 验证
         if not url or not isinstance(url, str):
             result.error = "URL cannot be empty"
             result.error_code = "INVALID_URL"
             result.duration = time.time() - start
             return result
-        
+
         parsed = urlparse(url)
         if parsed.scheme not in ('http', 'https'):
-            result.error = f"URL must use HTTP or HTTPS scheme, got: {parsed.scheme or 'empty'}"
+            result.error = (
+                f"URL must use HTTP or HTTPS scheme, got: {parsed.scheme or 'empty'}"
+            )
             result.error_code = "INVALID_SCHEME"
             result.duration = time.time() - start
             return result
-        
+
         if not parsed.netloc:
             result.error = "URL must contain a valid domain"
             result.error_code = "INVALID_URL"
             result.duration = time.time() - start
             return result
-        
+
         # 合并 Cookie
         current_cookies = self._cookies_for(parsed.hostname) if persist_session else {}
         if cookies:
@@ -192,15 +202,21 @@ class QuickFetcher:
 
         try:
             if mode == 'basic':
-                response = await self._fetch_basic(url, timeout, current_cookies, headers)
+                response = await self._fetch_basic(
+                    url, timeout, current_cookies, headers
+                )
             elif mode == 'stealth':
-                response = await self._fetch_stealth(url, timeout, current_cookies, headers)
+                response = await self._fetch_stealth(
+                    url, timeout, current_cookies, headers
+                )
                 if response is None:
                     result.error = "Stealth mode failed: DrissionPage not installed or browser error"
                     result.error_code = "STEALTH_UNAVAILABLE"
                     return result
             elif mode == 'max-stealth':
-                response = await self._fetch_max_stealth(url, timeout, current_cookies, headers)
+                response = await self._fetch_max_stealth(
+                    url, timeout, current_cookies, headers
+                )
                 if response is None:
                     result.error = "Max-stealth mode failed: camoufox not installed or browser error"
                     result.error_code = "MAX_STEALTH_UNAVAILABLE"
@@ -213,12 +229,16 @@ class QuickFetcher:
             if response:
                 result.status_code = response.status
                 result.headers = dict(response.headers)
-                result.cookies = response.cookies if hasattr(response, 'cookies') else {}
+                result.cookies = (
+                    response.cookies if hasattr(response, 'cookies') else {}
+                )
                 result.size = len(response.body)
                 result.success = 200 <= response.status < 400
 
                 if persist_session and result.cookies:
-                    self._cookies.setdefault((parsed.hostname or "").lower(), {}).update(result.cookies)
+                    self._cookies.setdefault(
+                        (parsed.hostname or "").lower(), {}
+                    ).update(result.cookies)
                     self._save_cookies()  # 持久化到文件
 
                 if format == 'html':
@@ -244,7 +264,13 @@ class QuickFetcher:
         result.duration = time.time() - start
         return result
 
-    async def _fetch_basic(self, url: str, timeout: float, cookies: Dict[str, str], headers: Optional[Dict[str, str]]):
+    async def _fetch_basic(
+        self,
+        url: str,
+        timeout: float,
+        cookies: Dict[str, str],
+        headers: Optional[Dict[str, str]],
+    ):
         """basic 模式：直接使用 aiohttp"""
         # Response 已在顶部导入
         from yarl import URL
@@ -297,7 +323,13 @@ class QuickFetcher:
                 logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
             self._stealth_page = None
 
-    async def _fetch_stealth(self, url: str, timeout: float, cookies: Dict[str, str], headers: Optional[Dict[str, str]]):
+    async def _fetch_stealth(
+        self,
+        url: str,
+        timeout: float,
+        cookies: Dict[str, str],
+        headers: Optional[Dict[str, str]],
+    ):
         """stealth 模式：使用 DrissionPage（浏览器池复用）"""
         try:
             pass
@@ -313,7 +345,9 @@ class QuickFetcher:
                     try:
                         page.set.cookie(name=k, value=v, url=url)
                     except Exception as _exc:  # nosec B110
-                        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
+                        logging.getLogger(__name__).debug(
+                            "Suppressed exception: %s", _exc
+                        )
 
             page.get(url, timeout=timeout)
             page.wait.doc_loaded()
@@ -377,7 +411,13 @@ class QuickFetcher:
                 logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
             self._camoufox_browser = None
 
-    async def _fetch_max_stealth(self, url: str, timeout: float, cookies: Dict[str, str], headers: Optional[Dict[str, str]]):
+    async def _fetch_max_stealth(
+        self,
+        url: str,
+        timeout: float,
+        cookies: Dict[str, str],
+        headers: Optional[Dict[str, str]],
+    ):
         """max-stealth 模式：使用 Camoufox（浏览器池复用）"""
         try:
             pass
@@ -390,7 +430,9 @@ class QuickFetcher:
 
             if cookies:
                 try:
-                    pw_cookies = [{"name": k, "value": v, "url": url} for k, v in cookies.items()]
+                    pw_cookies = [
+                        {"name": k, "value": v, "url": url} for k, v in cookies.items()
+                    ]
                     await context.add_cookies(pw_cookies)
                 except Exception as _exc:  # nosec B110
                     logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
@@ -403,12 +445,18 @@ class QuickFetcher:
                 except Exception as _exc:  # nosec B110
                     logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
-            response_obj = await page.goto(url, wait_until='networkidle', timeout=timeout * 1000)
+            response_obj = await page.goto(
+                url, wait_until='networkidle', timeout=timeout * 1000
+            )
 
             html = await page.content()
             current_url = page.url
             status = response_obj.status if response_obj else 200
-            resp_headers = dict(response_obj.headers) if response_obj else {'Content-Type': 'text/html; charset=utf-8'}
+            resp_headers = (
+                dict(response_obj.headers)
+                if response_obj
+                else {'Content-Type': 'text/html; charset=utf-8'}
+            )
 
             try:
                 page_cookies = {c['name']: c['value'] for c in await context.cookies()}
@@ -473,25 +521,31 @@ class QuickFetcher:
 
         tasks = [_limited_fetch(url, i) for i, url in enumerate(urls)]
         results = await asyncio.gather(*tasks, return_exceptions=True)
-        
+
         final_results = []
         for i, result in enumerate(results):
             if isinstance(result, Exception):
-                final_results.append(FetchResult(
-                    url=urls[i],
-                    error=str(result),
-                    error_code=type(result).__name__.upper()
-                ))
+                final_results.append(
+                    FetchResult(
+                        url=urls[i],
+                        error=str(result),
+                        error_code=type(result).__name__.upper(),
+                    )
+                )
             else:
                 final_results.append(result)
-        
+
         return final_results
 
     def _html_to_text(self, html: str) -> str:
         """将 HTML 转换为纯文本"""
         # 移除脚本和样式
-        text = re.sub(r'<script[^>]*>.*?</script>', '', html, flags=re.DOTALL | re.IGNORECASE)
-        text = re.sub(r'<style[^>]*>.*?</style>', '', text, flags=re.DOTALL | re.IGNORECASE)
+        text = re.sub(
+            r'<script[^>]*>.*?</script>', '', html, flags=re.DOTALL | re.IGNORECASE
+        )
+        text = re.sub(
+            r'<style[^>]*>.*?</style>', '', text, flags=re.DOTALL | re.IGNORECASE
+        )
         text = re.sub(r'<!--.*?-->', '', text, flags=re.DOTALL)
         text = re.sub(r'<[^>]+>', ' ', text)
         text = re.sub(r'\s+', ' ', text)
@@ -501,6 +555,7 @@ class QuickFetcher:
         """Convert HTML to Markdown"""
         try:
             from markdownify import markdownify as md
+
             return md(html)
         except ImportError:
             # Fallback to plain text if markdownify is not available
@@ -538,12 +593,19 @@ class QuickFetcher:
         except (FileNotFoundError, json.JSONDecodeError, OSError):
             return
         if isinstance(data, dict) and all(isinstance(v, dict) for v in data.values()):
-            self._cookies = {str(host).lower(): dict(values) for host, values in data.items()}
+            self._cookies = {
+                str(host).lower(): dict(values) for host, values in data.items()
+            }
 
     # ---- evaluate / screenshot ----
 
-    async def evaluate(self, url: str, script: str, mode: str = 'stealth',
-                       cookies: Optional[Dict[str, str]] = None) -> str:
+    async def evaluate(
+        self,
+        url: str,
+        script: str,
+        mode: str = 'stealth',
+        cookies: Optional[Dict[str, str]] = None,
+    ) -> str:
         """Execute JavaScript on a page and return the result.
 
         Args:
@@ -577,7 +639,9 @@ class QuickFetcher:
                         try:
                             page.set.cookie(name=k, value=v, url=url)
                         except Exception as _exc:  # nosec B110
-                            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
+                            logging.getLogger(__name__).debug(
+                                "Suppressed exception: %s", _exc
+                            )
                 page.get(url)
                 # DrissionPage: run_js returns the result
                 result = page.run_js(script)
@@ -629,11 +693,13 @@ def _resolve_runtime_context():
     try:
         from crawlo.core.application import default_container
         from crawlo.core.application import RuntimeContext
+
         if default_container.is_registered(RuntimeContext):
             return default_container.resolve(RuntimeContext)
     except Exception as _exc:  # nosec B110
         logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     from crawlo.core.application import get_global_context
+
     return get_global_context().runtime
 
 
@@ -662,6 +728,7 @@ async def get_fetcher(custom_settings: Optional[Dict[str, Any]] = None) -> Quick
     """获取全局 QuickFetcher 实例（DI 容器优先 + RuntimeContext fallback）。"""
     try:
         from crawlo.core.application import default_container
+
         if default_container.is_registered(QuickFetcher):
             return default_container.resolve(QuickFetcher)
     except Exception as _exc:  # nosec B110
@@ -672,6 +739,7 @@ async def get_fetcher(custom_settings: Optional[Dict[str, Any]] = None) -> Quick
         rctx.quick_fetcher = inst
         try:
             from crawlo.core.application import default_container as _c
+
             _c.register_instance(QuickFetcher, inst)
         except Exception as _exc:  # nosec B110
             logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)

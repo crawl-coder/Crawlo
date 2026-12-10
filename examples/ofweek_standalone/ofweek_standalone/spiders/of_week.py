@@ -11,10 +11,11 @@ from ..items import OfWeekStandaloneItem
 
 class OfWeekSpider(Spider):
     """of_week 爬虫"""
+
     name = 'of_week'
     allowed_domains = ['ee.ofweek.com']
     start_urls = ['https://ee.ofweek.com/']
-    
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.db_checker = None
@@ -22,7 +23,7 @@ class OfWeekSpider(Spider):
         self.total_count = 0
         self.new_count = 0
         self.skip_count = 0
-    
+
     def start_requests(self):
         """生成初始请求"""
         max_pages = 2
@@ -39,7 +40,9 @@ class OfWeekSpider(Spider):
         """解析响应"""
         # 检查响应状态
         if response.status != 200:
-            self.logger.warning(f"页面返回非200状态码: {response.status}, URL: {response.url}")
+            self.logger.warning(
+                f"页面返回非200状态码: {response.status}, URL: {response.url}"
+            )
             return
 
         # 检查页面内容是否为空
@@ -49,7 +52,9 @@ class OfWeekSpider(Spider):
 
         # ================== 数据提取 ==================
         try:
-            rows = response.xpath('//div[@class="main_left"]/div[@class="list_model"]/div[@class="model_right model_right2"]')
+            rows = response.xpath(
+                '//div[@class="main_left"]/div[@class="list_model"]/div[@class="model_right model_right2"]'
+            )
             self.logger.info(f"在页面 {response.url} 中找到 {len(rows)} 个条目")
 
             for row in rows:
@@ -80,13 +85,15 @@ class OfWeekSpider(Spider):
 
                     # 延迟初始化检查器
                     if not self._checker_initialized:
-                        self.db_checker = MySQLExistsChecker.from_settings(self.crawler.settings)
+                        self.db_checker = MySQLExistsChecker.from_settings(
+                            self.crawler.settings
+                        )
                         self._checker_initialized = True
                         self.logger.info("✅ MySQLExistsChecker 已创建，连接池已初始化")
 
                     # 检查数据是否已存在
                     sql = "SELECT 1 FROM ofweek_news WHERE url = %s LIMIT 1"
-                    exists = None#await self.db_checker.exists(sql, (absolute_url,))
+                    exists = None  # await self.db_checker.exists(sql, (absolute_url,))
 
                     if exists:
                         self.skip_count += 1
@@ -99,9 +106,9 @@ class OfWeekSpider(Spider):
                             url=absolute_url,
                             meta={
                                 "title": title.strip() if title else '',
-                                "parent_url": response.url
+                                "parent_url": response.url,
                             },
-                            callback=self.parse_detail
+                            callback=self.parse_detail,
                         )
                 except Exception as e:
                     self.logger.error(f"处理条目时出错: {e}, 条目内容: {row.get()}")
@@ -120,7 +127,9 @@ class OfWeekSpider(Spider):
 
         # 检查响应状态
         if response.status != 200:
-            self.logger.warning(f"详情页返回非200状态码: {response.status}, URL: {response.url}")
+            self.logger.warning(
+                f"详情页返回非200状态码: {response.status}, URL: {response.url}"
+            )
             return
 
         # 检查页面内容是否为空
@@ -132,7 +141,9 @@ class OfWeekSpider(Spider):
             title = response.meta.get('title', '')
 
             # 提取内容，增加容错处理
-            content_elements = response.xpath('//div[@class="TRS_Editor"]|//*[@id="articleC"]')
+            content_elements = response.xpath(
+                '//div[@class="TRS_Editor"]|//*[@id="articleC"]'
+            )
             if content_elements:
                 content = content_elements.xpath('.//text()').extract()
                 content = '\n'.join([text.strip() for text in content if text.strip()])
@@ -141,11 +152,15 @@ class OfWeekSpider(Spider):
                 self.logger.warning(f"未找到内容区域: {response.url}")
 
             # 提取发布时间
-            publish_time = response.xpath('//div[@class="time fl"]/text()').extract_first()
+            publish_time = response.xpath(
+                '//div[@class="time fl"]/text()'
+            ).extract_first()
             if publish_time:
                 publish_time = publish_time.strip()
 
-            source = response.xpath('//div[@class="source-name"]/text()').extract_first()
+            source = response.xpath(
+                '//div[@class="source-name"]/text()'
+            ).extract_first()
 
             # 创建数据项
             item = OfWeekStandaloneItem()
@@ -163,13 +178,13 @@ class OfWeekSpider(Spider):
 
         except Exception as e:
             self.logger.error(f"解析详情页 {response.url} 时出错: {e}")
-    
+
     async def closed(self, reason):
         """爬虫结束时关闭连接池"""
         if self.db_checker:
             await self.db_checker.close()
             self.logger.info("🔒 MySQL 连接池已关闭")
-        
+
         # 输出统计信息
         self.logger.info(f"📊 数据统计:")
         self.logger.info(f"   - 总条目数: {self.total_count}")

@@ -20,16 +20,16 @@ from http.cookies import SimpleCookie
 def parse_cookies(cookie_header: str) -> Dict[str, str]:
     """
     从响应头中解析并返回Cookies
-    
+
     :param cookie_header: Set-Cookie头部的值
     :return: 解析后的Cookies字典
     """
     if isinstance(cookie_header, list):
         cookie_header = ", ".join(cookie_header)
-    
+
     if not cookie_header:
         return {}
-        
+
     cookies = SimpleCookie()
     try:
         cookies.load(cookie_header)
@@ -42,7 +42,7 @@ def parse_cookies(cookie_header: str) -> Dict[str, str]:
 def regex_search(pattern: str, text: str, flags: int = re.DOTALL) -> Optional[re.Match]:
     """
     在文本上执行正则表达式搜索
-    
+
     :param pattern: 正则表达式模式
     :param text: 要搜索的文本
     :param flags: 正则表达式标志
@@ -58,7 +58,7 @@ def regex_search(pattern: str, text: str, flags: int = re.DOTALL) -> Optional[re
 def regex_findall(pattern: str, text: str, flags: int = re.DOTALL) -> List[Any]:
     """
     在文本上执行正则表达式查找
-    
+
     :param pattern: 正则表达式模式
     :param text: 要搜索的文本
     :param flags: 正则表达式标志
@@ -74,7 +74,7 @@ def regex_findall(pattern: str, text: str, flags: int = re.DOTALL) -> List[Any]:
 def regex_findone(pattern: str, text: str, flags: int = re.DOTALL) -> Optional[str]:
     """
     在文本上执行正则表达式查找，返回第一个匹配或默认值
-    
+
     :param pattern: 正则表达式模式
     :param text: 要搜索的文本
     :param flags: 正则表达式标志
@@ -85,13 +85,19 @@ def regex_findone(pattern: str, text: str, flags: int = re.DOTALL) -> Optional[s
     if not isinstance(text, str):
         raise TypeError("Text must be a string")
     match = re.search(pattern, text, flags=flags)
-    return match.group(1) if match and match.groups() else (match.group(0) if match else None)
+    return (
+        match.group(1)
+        if match and match.groups()
+        else (match.group(0) if match else None)
+    )
 
 
-def get_header_value(headers: Dict[str, Any], header_name: str, default: Any = None) -> Any:
+def get_header_value(
+    headers: Dict[str, Any], header_name: str, default: Any = None
+) -> Any:
     """
     从响应头中获取值，处理大小写不敏感的情况
-    
+
     :param headers: 响应头字典
     :param header_name: 头部名称
     :param default: 默认值
@@ -99,26 +105,26 @@ def get_header_value(headers: Dict[str, Any], header_name: str, default: Any = N
     """
     if not headers or not header_name:
         return default
-        
+
     # 首先尝试直接匹配
     if header_name in headers:
         return headers[header_name]
-        
+
     # 尝试小写匹配
     lower_header = header_name.lower()
     if lower_header in headers:
         return headers[lower_header]
-        
+
     # 尝试首字母大写匹配
     capitalized_header = header_name.capitalize()
     if capitalized_header in headers:
         return headers[capitalized_header]
-        
+
     # 尝试标题格式匹配
     title_header = header_name.title()
     if title_header in headers:
         return headers[title_header]
-        
+
     return default
 
 
@@ -127,5 +133,5 @@ __all__ = [
     "regex_search",
     "regex_findall",
     "regex_findone",
-    "get_header_value"
+    "get_header_value",
 ]

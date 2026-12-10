@@ -25,7 +25,7 @@ from crawlo.middleware.user_agents import get_user_agents
 class DefaultHeaderMiddleware(BaseMiddleware):
     """
     DefaultHeaderMiddleware - Simple and practical header management
-    
+
     Priority:
     1. Fixed USER_AGENT (if set)
     2. Rotating User-Agent (if USER_AGENT_ROTATION=True)
@@ -38,37 +38,37 @@ class DefaultHeaderMiddleware(BaseMiddleware):
 
         # Fixed User-Agent (highest priority)
         self.user_agent = settings.get('USER_AGENT')
-        
+
         # User-Agent rotation settings
         self.rotation_enabled = settings.get_bool('USER_AGENT_ROTATION', False)
         self.rotation_type = settings.get('USER_AGENT_TYPE', 'desktop')
-        
+
         # Additional default headers
         self.default_headers = settings.get_dict('DEFAULT_REQUEST_HEADERS', {})
-        
+
         # Build final headers
         self.headers = {}
-        
+
         # Add fixed User-Agent if configured
         if self.user_agent:
             self.headers['User-Agent'] = self.user_agent
-        
+
         # Add default headers (without overriding User-Agent)
         for key, value in self.default_headers.items():
             if key not in self.headers:
                 self.headers[key] = value
-        
+
         # Validate: at least one header or rotation must be configured
         if not self.headers and not self.rotation_enabled:
             raise NotConfiguredError(
                 "DefaultHeaderMiddleware: Configure USER_AGENT, USER_AGENT_ROTATION, or DEFAULT_REQUEST_HEADERS"
             )
-        
+
         # Load User-Agent list if rotation enabled
         self.user_agents = []
         if self.rotation_enabled and not self.user_agent:
             self.user_agents = get_user_agents(self.rotation_type)
-        
+
         self.logger.debug(
             f"DefaultHeaderMiddleware enabled [fixed_ua={'yes' if self.user_agent else 'no'}, "
             f"rotation={'yes' if self.rotation_enabled else 'no'}, "
@@ -100,15 +100,21 @@ class DefaultHeaderMiddleware(BaseMiddleware):
                 if key not in request.headers:
                     request.headers[key] = value
                     added.append(key)
-            
+
             if added:
                 pass  # headers applied silently
-        
+
         # Apply rotating User-Agent if enabled and no fixed UA
-        if self.rotation_enabled and not self.user_agent and 'User-Agent' not in request.headers:
+        if (
+            self.rotation_enabled
+            and not self.user_agent
+            and 'User-Agent' not in request.headers
+        ):
             ua = self._get_rotated_user_agent()
             if ua:
                 request.headers['User-Agent'] = ua
-                self.logger.debug(f"Set rotating User-Agent for {request.url}: {ua[:50]}...")
-        
+                self.logger.debug(
+                    f"Set rotating User-Agent for {request.url}: {ua[:50]}..."
+                )
+
         return None

@@ -15,6 +15,7 @@ Phase 2 背压双层合并后，``enqueue_request`` 的行为变为：
 
 本测试替代原 Phase 0 行为基线（100×0.5s retry 循环），验证新策略语义正确。
 """
+
 import pytest
 from unittest.mock import AsyncMock, MagicMock
 
@@ -151,6 +152,7 @@ class TestPendingEnqueueCount:
         """QueueManager 初始化时 pending_enqueue_count = 0。"""
         from crawlo.queue.queue_manager import QueueManager
         from crawlo.queue.config import QueueConfig
+
         qm = QueueManager(QueueConfig())
         assert qm.pending_enqueue_count == 0
 

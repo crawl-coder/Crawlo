@@ -24,6 +24,7 @@ from crawlo.pipelines.generic_sql import GenericSQLPipeline
 # 尝试导入 asyncpg
 try:
     import asyncpg
+
     ASYNCPG_AVAILABLE = True
 except ImportError:
     ASYNCPG_AVAILABLE = False
@@ -120,9 +121,7 @@ class PostgreSQLPipeline(GenericSQLPipeline):
     async def _do_insert(self, data: Dict) -> int:
         """单条插入"""
         if self.insert_ignore:
-            sql, params = PostgreSQLDialect.build_insert_ignore(
-                self.table_name, data
-            )
+            sql, params = PostgreSQLDialect.build_insert_ignore(self.table_name, data)
         else:
             sql, params = PostgreSQLDialect.build_upsert(
                 table=self.table_name,

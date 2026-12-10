@@ -29,9 +29,9 @@ CHECKPOINT_SAVE_ON_SIGNAL = True  # Ctrl+C 时保存检查点（用于演示中�
 
 # 启用完整背压控制（1800 页测试，受控请求生成模式）
 ENABLE_CONTROLLED_REQUEST_GENERATION = True
-BACKPRESSURE_RATIO = 0.5              # 队列利用率达 50% 时触发背压
+BACKPRESSURE_RATIO = 0.5  # 队列利用率达 50% 时触发背压
 BACKPRESSURE_STRATEGY = 'queue_size'  # 队列大小策略
-SCHEDULER_MAX_QUEUE_SIZE = 200         # 小队列让背压更明显
+SCHEDULER_MAX_QUEUE_SIZE = 200  # 小队列让背压更明显
 # 并发数（⚠️ 请在上方 CrawloConfig.standalone(concurrency=N) 中设置，不要在这里重新赋值）
 # 如果需要临时改小，请修改上面 concurrency=12 的参数
 
@@ -40,7 +40,7 @@ DOWNLOADER = "crawlo.downloader.aiohttp_downloader.AioHttpDownloader"
 # ===================================
 # 日志 & 监控指标发布周期
 # ===================================
-INTERVAL = 2                                             # 日志 & gauge 发布周期（秒）
+INTERVAL = 2  # 日志 & gauge 发布周期（秒）
 EVENTLOOP_LAG_SAMPLE_INTERVAL = 0.5
 EVENTLOOP_LAG_PUBLISH_INTERVAL = 2
 
@@ -78,8 +78,8 @@ LOG_LEVEL = 'INFO'
 # 固定日志文件名（按天轮转，保留 LOG_FILE_BACKUP_COUNT 份），便于日志采集与排查。
 # 如需每次启动独立文件，可改为带时间戳：f'logs/{{project_name}}_{{timestamp}}.log'
 LOG_FILE = f'logs/ofweek_standalone.log'
-LOG_FILE_WHEN = 'midnight'            # 轮转周期：每天 0 点（可改 S/M/H/D）
-LOG_FILE_BACKUP_COUNT = 7             # 保留 7 份轮转文件
+LOG_FILE_WHEN = 'midnight'  # 轮转周期：每天 0 点（可改 S/M/H/D）
+LOG_FILE_BACKUP_COUNT = 7  # 保留 7 份轮转文件
 # 分布式模式：日志文件名自动追加 worker_id（多 Worker 各自独立日志）。
 # 切换 CrawloConfig.distributed() 即自动开启，无需手动设置；如需关闭取消注释设为 False：
 # LOG_FILE_WORKER_ID = False
@@ -96,7 +96,6 @@ REDIS_HOST = '127.0.0.1'
 REDIS_PORT = 6379
 REDIS_PASSWORD = ''
 REDIS_DB = 0
-
 
 
 # MySQL配置
@@ -137,28 +136,28 @@ MYSQL_UPDATE_COLUMNS = ()  # 冲突时需更新的列名；指定后 MYSQL_AUTO_
 # =================================== 定时任务配置 ===================================
 
 # 启用定时任务 - 用于测试
-SCHEDULER_ENABLED = True  
+SCHEDULER_ENABLED = True
 
 
 # 定时任务配置
 SCHEDULER_JOBS = [
     {
-        'spider': 'of_week',           # 爬虫名称（对应spider的name属性）
-        'cron': '*/2 * * * *',       # 每2分钟执行一次
-        'enabled': True,              # 任务启用状态
-        'priority': 10,               # 任务优先级
-        'max_retries': 3,             # 最大重试次数
-        'retry_delay': 60,            # 重试延迟（秒）
-        'args': {},                   # 传递给爬虫的参数
+        'spider': 'of_week',  # 爬虫名称（对应spider的name属性）
+        'cron': '*/2 * * * *',  # 每2分钟执行一次
+        'enabled': True,  # 任务启用状态
+        'priority': 10,  # 任务优先级
+        'max_retries': 3,  # 最大重试次数
+        'retry_delay': 60,  # 重试延迟（秒）
+        'args': {},  # 传递给爬虫的参数
     },
     {
-        'spider': 'of_week_adaptive',   # 使用自适应元素追踪的爬虫
-        'cron': '0 9 * * *',          # 每天上午9点执行一次
-        'enabled': True,              # 任务启用状态
-        'priority': 15,               # 任务优先级（比原爬虫低）
-        'max_retries': 3,             # 最大重试次数
-        'retry_delay': 120,           # 重试延迟（秒）
-        'args': {},                   # 传递给爬虫的参数
+        'spider': 'of_week_adaptive',  # 使用自适应元素追踪的爬虫
+        'cron': '0 9 * * *',  # 每天上午9点执行一次
+        'enabled': True,  # 任务启用状态
+        'priority': 15,  # 任务优先级（比原爬虫低）
+        'max_retries': 3,  # 最大重试次数
+        'retry_delay': 120,  # 重试延迟（秒）
+        'args': {},  # 传递给爬虫的参数
     },
     # {
     #     'spider': 'of_week2',           # 爬虫名称
@@ -181,15 +180,14 @@ SCHEDULER_JOBS = [
 ]
 
 
-
-
-
 # 钉钉报警（旧配置 - 保留兼容性）
 DINGDING_WARNING_URL = "https://oapi.dingtalk.com/robot/send?access_token=f2b9ee74076d0525c392e9a4c2a021a0144d295ed7210f53fee402eb349e665f"  # 钉钉机器人api
 DINGDING_WARNING_PHONE = "15361276730"  # 被@的群成员手机号，支持列表，可指定多个。
 DINGDING_WARNING_USER_ID = ""  # 被@的群成员userId，支持列表，可指定多个
 DINGDING_WARNING_ALL = False  # 是否提示所有人， 默认为False
-DINGDING_WARNING_SECRET = "SEC46ca0b774d564cedebc4761e23f158c20f6558ebed94b1bd18e2ba77259b0c40"  # 加签密钥
+DINGDING_WARNING_SECRET = (
+    "SEC46ca0b774d564cedebc4761e23f158c20f6558ebed94b1bd18e2ba77259b0c40"  # 加签密钥
+)
 
 # =================================== 通知系统配置 ===================================
 # Crawlo 通知系统配置（推荐使用）
@@ -200,13 +198,13 @@ NOTIFICATION_CHANNELS = ['dingtalk']  # 启用的通知渠道列表
 
 # 钉钉通知配置（使用新的通知系统）
 DINGTALK_WEBHOOK = "https://oapi.dingtalk.com/robot/send?access_token=f2b9ee74076d0525c392e9a4c2a021a0144d295ed7210f53fee402eb349e665f"  # 钉钉机器人 Webhook 地址
-DINGTALK_SECRET = "SEC46ca0b774d564cedebc4761e23f158c20f6558ebed94b1bd18e2ba77259b0c40"   # 钉钉机器人密钥（用于加签）
-DINGTALK_KEYWORDS = ["爬虫"] # 钉钉机器人关键词（用于通过关键词验证）
-DINGTALK_AT_MOBILES = ["15361276731", "18361276730"] # 需要@的手机号列表
-DINGTALK_IS_AT_ALL = False # 是否@所有人（默认False）
+DINGTALK_SECRET = "SEC46ca0b774d564cedebc4761e23f158c20f6558ebed94b1bd18e2ba77259b0c40"  # 钉钉机器人密钥（用于加签）
+DINGTALK_KEYWORDS = ["爬虫"]  # 钉钉机器人关键词（用于通过关键词验证）
+DINGTALK_AT_MOBILES = ["15361276731", "18361276730"]  # 需要@的手机号列表
+DINGTALK_IS_AT_ALL = False  # 是否@所有人（默认False）
 
 # 通知系统高级配置
 NOTIFICATION_RETRY_ENABLED = True  # 启用通知发送失败重试
-NOTIFICATION_RETRY_TIMES = 3      # 通知发送失败重试次数
-NOTIFICATION_RETRY_DELAY = 5      # 通知发送失败重试延迟（秒）
-NOTIFICATION_TIMEOUT = 30         # 通知发送超时时间（秒）
+NOTIFICATION_RETRY_TIMES = 3  # 通知发送失败重试次数
+NOTIFICATION_RETRY_DELAY = 5  # 通知发送失败重试延迟（秒）
+NOTIFICATION_TIMEOUT = 30  # 通知发送超时时间（秒）

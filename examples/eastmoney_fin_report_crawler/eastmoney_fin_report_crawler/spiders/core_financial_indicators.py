@@ -29,6 +29,7 @@ class CoreFinancialIndicatorsSpider(Spider):
     - 失败股票收集与报告
     - 数据管道处理
     """
+
     name = 'core_financial_indicators'
     allowed_domains = ['datacenter.eastmoney.com', 'datapc.eastmoney.com']
     # start_urls = STOCKS
@@ -69,7 +70,7 @@ class CoreFinancialIndicatorsSpider(Spider):
                 callback=self.parse,
                 headers=HEADERS,
                 params=params,
-                meta={'stock_code': stock_code}  # 👈 传递股票代码
+                meta={'stock_code': stock_code},  # 👈 传递股票代码
             )
 
     def parse(self, response):
@@ -89,14 +90,13 @@ class CoreFinancialIndicatorsSpider(Spider):
                 if retry_times < max_retry_times:
                     # 重试：复用原请求，增加重试次数
                     new_request = response.request.replace(
-                        meta={
-                            'stock_code': stock_code,
-                            'retry_times': retry_times + 1
-                        }
+                        meta={'stock_code': stock_code, 'retry_times': retry_times + 1}
                     )
                     yield new_request
                 else:
-                    self.logger.error(f"股票 {stock_code} 达到最大重试次数，标记为失败。最终消息: {msg}")
+                    self.logger.error(
+                        f"股票 {stock_code} 达到最大重试次数，标记为失败。最终消息: {msg}"
+                    )
                     self.failed_stocks.add(stock_code)
                 return
 
@@ -132,27 +132,26 @@ class CoreFinancialIndicatorsSpider(Spider):
                         )
                         continue  # 跳过不符合报告期要求的数据
 
-                    item['pmid'] = generate_pmid(stock_code=stock_code_item, report_date=report_date)
+                    item['pmid'] = generate_pmid(
+                        stock_code=stock_code_item, report_date=report_date
+                    )
                     yield item
 
                 except Exception as row_e:
                     self.logger.error(
                         f"处理股票 {stock_code} 第 {idx} 条数据失败: {row_e}, 数据: {row}",
-                        exc_info=True
+                        exc_info=True,
                     )
                     continue
 
         except Exception as e:
             self.logger.error(
                 f"❌ 股票 {stock_code} 响应解析失败 - 状态码: {response.status}, URL: {response.url}, 错误: {e}",
-                exc_info=True
+                exc_info=True,
             )
             if retry_times < max_retry_times:
                 yield response.request.replace(
-                    meta={
-                        'stock_code': stock_code,
-                        'retry_times': retry_times + 1
-                    }
+                    meta={'stock_code': stock_code, 'retry_times': retry_times + 1}
                 )
             else:
                 self.failed_stocks.add(stock_code)

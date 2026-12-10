@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
@@ -16,7 +17,12 @@ import traceback
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from crawlo.utils.errors import ErrorHandler, ErrorContext, DetailedException, handle_exception
+from crawlo.utils.errors import (
+    ErrorHandler,
+    ErrorContext,
+    DetailedException,
+    handle_exception,
+)
 
 
 def test_basic_error_handling():
@@ -28,7 +34,9 @@ def test_basic_error_handling():
     def failing_function():
         raise ValueError("测试错误")
 
-    context = ErrorContext(context="测试同步函数", module="test_module", function="failing_function")
+    context = ErrorContext(
+        context="测试同步函数", module="test_module", function="failing_function"
+    )
     try:
         handler.safe_call(failing_function, context=context)
         print("   同步函数错误处理成功")
@@ -39,13 +47,17 @@ def test_basic_error_handling():
     def normal_function():
         return "正常返回值"
 
-    context = ErrorContext(context="测试普通函数", module="test_module", function="normal_function")
+    context = ErrorContext(
+        context="测试普通函数", module="test_module", function="normal_function"
+    )
     result = handler.safe_call(normal_function, context=context)
     if result == "正常返回值":
         print("   普通函数处理成功")
     else:
         print("   普通函数处理失败")
-    assert result == "正常返回值", f"普通函数处理失败，期望 '正常返回值'，实际 {result!r}"
+    assert result == "正常返回值", (
+        f"普通函数处理失败，期望 '正常返回值'，实际 {result!r}"
+    )
 
 
 def test_detailed_exception():
@@ -54,9 +66,7 @@ def test_detailed_exception():
 
     # 创建错误上下文
     context = ErrorContext(
-        context="数据库连接失败",
-        module="database_module",
-        function="connect_to_db"
+        context="数据库连接失败", module="database_module", function="connect_to_db"
     )
 
     # 创建详细异常
@@ -66,7 +76,7 @@ def test_detailed_exception():
         error_code="DB_CONN_001",
         host="localhost",
         port=5432,
-        database="test_db"
+        database="test_db",
     )
 
     # 验证异常信息
@@ -84,13 +94,13 @@ def test_detailed_exception():
 async def test_retry_decorator():
     """测试重试装饰器"""
     print("3. 测试重试装饰器...")
-    
+
     try:
         handler = ErrorHandler("test_retry_logger")
-        
+
         # 测试同步函数重试
         attempt_count = 0
-        
+
         @handler.retry_on_failure(max_retries=2, delay=0.1)
         def failing_function():
             nonlocal attempt_count
@@ -98,17 +108,17 @@ async def test_retry_decorator():
             if attempt_count < 3:
                 raise ValueError(f"尝试 {attempt_count} 失败")
             return "成功"
-        
+
         # 第一次调用应该成功（第3次尝试）
         result = failing_function()
         assert result == "成功"
         assert attempt_count == 3
-        
+
         print("   同步函数重试测试成功")
-        
+
         # 测试异步函数重试
         async_attempt_count = 0
-        
+
         @handler.retry_on_failure(max_retries=2, delay=0.1)
         async def async_failing_function():
             nonlocal async_attempt_count
@@ -116,12 +126,12 @@ async def test_retry_decorator():
             if async_attempt_count < 3:
                 raise RuntimeError(f"异步尝试 {async_attempt_count} 失败")
             return "异步成功"
-        
+
         # 异步调用
         result = await async_failing_function()
         assert result == "异步成功"
         assert async_attempt_count == 3
-        
+
         print("   异步函数重试测试成功")
 
     except Exception as e:
@@ -133,13 +143,18 @@ async def test_retry_decorator():
 async def test_exception_decorator():
     """测试异常装饰器"""
     print("4. 测试异常装饰器...")
-    
+
     try:
         # 测试同步函数装饰器
-        @handle_exception(context="测试装饰器", module="test_module", function="decorated_function", raise_error=False)
+        @handle_exception(
+            context="测试装饰器",
+            module="test_module",
+            function="decorated_function",
+            raise_error=False,
+        )
         def decorated_function():
             raise ValueError("装饰器测试错误")
-        
+
         # 调用应该捕获异常但不抛出
         try:
             decorated_function()
@@ -149,7 +164,12 @@ async def test_exception_decorator():
             raise AssertionError("同步函数装饰器失败：异常未被捕获")
 
         # 测试异步函数装饰器
-        @handle_exception(context="异步测试装饰器", module="test_module", function="async_decorated_function", raise_error=False)
+        @handle_exception(
+            context="异步测试装饰器",
+            module="test_module",
+            function="async_decorated_function",
+            raise_error=False,
+        )
         async def async_decorated_function():
             raise RuntimeError("异步装饰器测试错误")
 
@@ -170,27 +190,27 @@ async def test_exception_decorator():
 def test_error_history():
     """测试错误历史记录"""
     print("5. 测试错误历史记录...")
-    
+
     try:
         handler = ErrorHandler("history_test_logger")
-        
+
         # 产生一些错误
         def error_function():
             raise ValueError("历史记录测试错误")
-        
+
         context = ErrorContext(context="测试历史记录", module="history_module")
-        
+
         # 记录几个错误
         for i in range(3):
             try:
                 handler.safe_call(error_function, context=context)
             except:
                 pass  # 忽略异常
-        
+
         # 检查历史记录
         history = handler.get_error_history()
         assert len(history) == 3
-        
+
         # 检查历史记录内容
         for record in history:
             assert "历史记录测试错误" in record["message"]
@@ -208,25 +228,25 @@ async def main():
     """主测试函数"""
     print("开始增强版错误处理工具测试...")
     print("=" * 50)
-    
+
     tests = [
         test_basic_error_handling,
         test_detailed_exception,
         test_retry_decorator,
         test_exception_decorator,
-        test_error_history
+        test_error_history,
     ]
-    
+
     passed = 0
     total = len(tests)
-    
+
     for test_func in tests:
         try:
             if asyncio.iscoroutinefunction(test_func):
                 result = await test_func()
             else:
                 result = test_func()
-                
+
             if result:
                 passed += 1
                 print(f"{test_func.__name__} 通过")
@@ -236,10 +256,10 @@ async def main():
             print(f"{test_func.__name__} 异常: {e}")
             traceback.print_exc()
         print()
-    
+
     print("=" * 50)
     print(f"测试结果: {passed}/{total} 通过")
-    
+
     if passed == total:
         print("所有测试通过！增强版错误处理工具工作正常")
         return 0

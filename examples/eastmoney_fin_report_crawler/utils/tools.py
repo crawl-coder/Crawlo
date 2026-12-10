@@ -49,10 +49,7 @@ def parse_tenure_dates(date_string: str) -> Dict[str, Optional[str]]:
             # 验证日期格式
             datetime.strptime(start_date, "%Y-%m-%d")
 
-            return {
-                "tenure_start_date": start_date,
-                "tenure_end_date": None
-            }
+            return {"tenure_start_date": start_date, "tenure_end_date": None}
         elif "至" in date_string:
             # 处理"YYYY-MM-DD至YYYY-MM-DD"格式
             dates = date_string.split("至")
@@ -64,10 +61,7 @@ def parse_tenure_dates(date_string: str) -> Dict[str, Optional[str]]:
                 datetime.strptime(start_date, "%Y-%m-%d")
                 datetime.strptime(end_date, "%Y-%m-%d")
 
-                return {
-                    "tenure_start_date": start_date,
-                    "tenure_end_date": end_date
-                }
+                return {"tenure_start_date": start_date, "tenure_end_date": end_date}
 
         raise ValueError("无效的日期格式")
 
@@ -163,12 +157,9 @@ def add_exchange_suffix(code):
         return s + '.SH'
     elif s.startswith(('00', '01', '02', '30')):
         return s + '.SZ'
-    elif (
-            s.startswith(('43', '82', '83', '87', '88')) or
-            (s.startswith('920') and s <= '920999')
+    elif s.startswith(('43', '82', '83', '87', '88')) or (
+        s.startswith('920') and s <= '920999'
     ):
         return s + '.BJ'
     else:
         raise ValueError(f"Unrecognized stock code prefix: {s}")
-
-

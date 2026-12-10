@@ -11,6 +11,7 @@ CLI Redis URL 四级回退解析测试（v1.7.6 B5）
 
 run.py 走 settings 回退（有 crawl 上下文），此处只测纯 CLI 路径。
 """
+
 import os
 
 import pytest
@@ -19,7 +20,6 @@ from crawlo.utils.redis_cli import DEFAULT_REDIS_URL, resolve_redis_url
 
 
 class TestResolveRedisUrl:
-
     def test_cli_flag_highest_priority(self, monkeypatch):
         """--redis-url 参数优先于所有环境变量"""
         monkeypatch.setenv("CRAWLO_REDIS_URL", "redis://env-crawl/0")

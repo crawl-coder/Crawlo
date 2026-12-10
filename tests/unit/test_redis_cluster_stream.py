@@ -27,13 +27,23 @@ async def test_connect_creates_cluster_client():
         cluster_enabled=True,
         cluster_nodes=['10.0.0.1:7000'],
     )
-    with patch('crawlo.queue.backends.redis_stream.RedisStreamQueue._create_cluster_client') as m:
+    with patch(
+        'crawlo.queue.backends.redis_stream.RedisStreamQueue._create_cluster_client'
+    ) as m:
         fake_client = AsyncMock()
         m.return_value = fake_client
-        with patch.object(q, '_ensure_consumer_groups', new=AsyncMock()), \
-             patch.object(q, '_recover_orphan_pending', new=AsyncMock()), \
-             patch('crawlo.queue.backends.redis_stream.detect_redis_version', new=AsyncMock(return_value=(7, 2, 0))), \
-             patch('crawlo.queue.backends.redis_stream.supports_xautoclaim', new=AsyncMock(return_value=True)):
+        with (
+            patch.object(q, '_ensure_consumer_groups', new=AsyncMock()),
+            patch.object(q, '_recover_orphan_pending', new=AsyncMock()),
+            patch(
+                'crawlo.queue.backends.redis_stream.detect_redis_version',
+                new=AsyncMock(return_value=(7, 2, 0)),
+            ),
+            patch(
+                'crawlo.queue.backends.redis_stream.supports_xautoclaim',
+                new=AsyncMock(return_value=True),
+            ),
+        ):
             await q.connect()
     assert q._is_cluster is True
 
@@ -41,14 +51,19 @@ async def test_connect_creates_cluster_client():
 @pytest.mark.asyncio
 async def test_stream_read_cluster_polls():
     from crawlo.utils.redis.stream_utils import stream_read
+
     client = AsyncMock()
     # 前两次空，第三次有消息
-    client.xreadgroup = AsyncMock(side_effect=[
-        [],
-        [],
-        [('stream', [(b'1-0', {b'k': b'v'})])],
-    ])
-    msgs = await stream_read(client, 'g', 'c', 's', count=1, block=100, cluster_mode=True)
+    client.xreadgroup = AsyncMock(
+        side_effect=[
+            [],
+            [],
+            [('stream', [(b'1-0', {b'k': b'v'})])],
+        ]
+    )
+    msgs = await stream_read(
+        client, 'g', 'c', 's', count=1, block=100, cluster_mode=True
+    )
     assert msgs is not None
     assert client.xreadgroup.await_count == 3
     # 非 cluster 模式应带 block 参数

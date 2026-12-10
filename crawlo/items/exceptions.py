@@ -5,6 +5,7 @@
 =============
 Item 数据处理、验证、丢弃相关异常。
 """
+
 from typing import Optional, Any
 
 from crawlo.errors import CrawloException
@@ -27,10 +28,7 @@ class ItemValidationError(DataException):
     """Item字段验证错误。当Item字段值不符合验证规则时抛出"""
 
     def __init__(
-        self,
-        message: str = "",
-        field_name: Optional[str] = None,
-        value: Any = None
+        self, message: str = "", field_name: Optional[str] = None, value: Any = None
     ) -> None:
         super().__init__(message)
         self.field_name = field_name

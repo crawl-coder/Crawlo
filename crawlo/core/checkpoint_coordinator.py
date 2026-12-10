@@ -10,6 +10,7 @@ Engine 持有 ``self._checkpoint = CheckpointCoordinator(settings, logger)``，
 注意：本组件只负责检查点的编排（是否启用、何时保存/清除、恢复到调度器），
 底层序列化/存储仍由 ``crawlo.checkpoint.CheckpointManager`` 完成。
 """
+
 from typing import Any, Optional
 
 from crawlo.checkpoint import CheckpointManager

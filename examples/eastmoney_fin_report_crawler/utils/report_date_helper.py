@@ -10,16 +10,16 @@ from datetime import datetime, date
 def get_target_report_date(current_date=None):
     """
     根据当前日期和A股财报披露规则，返回应该查询的报告期
-    
+
     A股财报披露时间规律：
     - 年报（12-31）：次年1月1日至4月30日
     - 一季报（03-31）：当年4月1日至5月31日
     - 半年报（06-30）：当年7月1日至8月31日
     - 三季报（09-30）：当年10月1日至11月30日
-    
+
     Args:
         current_date: 指定日期，默认为今天
-        
+
     Returns:
         str: 格式为 'YYYY-MM-DD 00:00:00' 的报告期字符串
     """
@@ -30,26 +30,22 @@ def get_target_report_date(current_date=None):
         current_date = datetime.strptime(current_date.split()[0], '%Y-%m-%d').date()
     elif isinstance(current_date, datetime):
         current_date = current_date.date()
-    
+
     year = current_date.year
     month = current_date.month
     day = current_date.day
-    
+
     # 根据月份和日期判断应该返回哪个报告期
-    if (month == 1) or (month == 2) or (month == 3) or \
-       (month == 4 and day <= 30):
+    if (month == 1) or (month == 2) or (month == 3) or (month == 4 and day <= 30):
         # 1-4月30日前，查询上一年年报（12-31）
         return f"{year - 1}-12-31 00:00:00"
-    elif (month == 4 and day > 30) or (month == 5) or \
-         (month == 6 and day <= 30):
+    elif (month == 4 and day > 30) or (month == 5) or (month == 6 and day <= 30):
         # 4月30日后至6月30日，查询当年一季报（03-31）
         return f"{year}-03-31 00:00:00"
-    elif (month == 6 and day > 30) or month == 7 or \
-         (month == 8 and day <= 31):
+    elif (month == 6 and day > 30) or month == 7 or (month == 8 and day <= 31):
         # 7-8月31日前，查询半年报（06-30）
         return f"{year}-06-30 00:00:00"
-    elif (month == 8 and day > 31) or month == 9 or \
-         (month == 10 and day <= 31):
+    elif (month == 8 and day > 31) or month == 9 or (month == 10 and day <= 31):
         # 9-10月31日前，查询三季报（09-30）
         return f"{year}-09-30 00:00:00"
     else:
@@ -60,7 +56,7 @@ def get_target_report_date(current_date=None):
 def get_available_report_periods():
     """
     获取所有可用的报告期列表
-    
+
     Returns:
         list: 包含所有标准报告期的列表
     """
@@ -77,13 +73,13 @@ def get_available_report_periods():
 def is_report_season():
     """
     判断当前是否为财报发布季节（财报发布前后的一个月）
-    
+
     Returns:
         bool: 是否为财报发布季节
     """
     month = date.today().month
     day = date.today().day
-    
+
     # 财报发布高峰期：4月、5月、8月、10月、11月
     if month in [4, 5, 8, 10, 11]:
         return True

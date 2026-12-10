@@ -7,6 +7,7 @@ CSV Pipeline — 重构后继承 FileBasedPipeline
 
 设计文档：docs/internal/non-db-pipelines-design.md §3.1
 """
+
 import csv
 from typing import Optional, List
 
@@ -88,7 +89,9 @@ class CsvPipeline(FileBasedPipeline):
                 if self.buffer_enabled:
                     values = self._row_values(item_dict)
                     self.batch_buffer.append(values)
-                    if len(self.batch_buffer) >= self.settings.get_int('CSV_BATCH_SIZE', 100):
+                    if len(self.batch_buffer) >= self.settings.get_int(
+                        'CSV_BATCH_SIZE', 100
+                    ):
                         await self._flush_buffer()
                 else:
                     values = self._row_values(item_dict)

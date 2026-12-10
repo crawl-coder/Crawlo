@@ -47,7 +47,11 @@ class JobExecutor:
             self._stats['job_stats'][job.spider_name]['last_execution'] = time.time()
 
             # 获取超时配置：优先使用任务级 timeout，其次全局 SCHEDULER_JOB_TIMEOUT
-            timeout = job.timeout if job.timeout is not None else self.settings.get_int('SCHEDULER_JOB_TIMEOUT', 7200)
+            timeout = (
+                job.timeout
+                if job.timeout is not None
+                else self.settings.get_int('SCHEDULER_JOB_TIMEOUT', 7200)
+            )
 
             try:
                 # 使用 asyncio.wait_for 实现超时控制
@@ -73,13 +77,16 @@ class JobExecutor:
                 self._log_task_completion(job)
 
             except asyncio.TimeoutError:
-                self.logger.error(f"定时任务超时: {job.spider_name} (超时时间: {timeout}秒)")
+                self.logger.error(
+                    f"定时任务超时: {job.spider_name} (超时时间: {timeout}秒)"
+                )
                 await self._handle_job_failure(job, "timeout")
                 # _handle_job_failure 内部已在各分支调用 _log_task_completion
 
             except Exception as e:
                 self.logger.error(f"执行定时任务失败 {job.spider_name}: {e}")
                 import traceback
+
                 traceback.print_exc()
                 await self._handle_job_failure(job, str(e))
                 # _handle_job_failure 内部已在各分支调用 _log_task_completion
@@ -131,7 +138,9 @@ class JobExecutor:
         # 检查是否需要重试
         if job.current_retries < job.max_retries:
             job.current_retries += 1
-            self.logger.info(f"任务 {job.spider_name} 将在 {job.retry_delay} 秒后重试 (第 {job.current_retries}/{job.max_retries} 次)")
+            self.logger.info(
+                f"任务 {job.spider_name} 将在 {job.retry_delay} 秒后重试 (第 {job.current_retries}/{job.max_retries} 次)"
+            )
 
             await asyncio.sleep(job.retry_delay)
 
@@ -147,7 +156,9 @@ class JobExecutor:
                 self.logger.error(f"任务 {job.spider_name} 重试失败: {e}")
                 await self._handle_job_failure(job, str(e))
         else:
-            self.logger.error(f"任务 {job.spider_name} 已达到最大重试次数 ({job.max_retries})，不再重试")
+            self.logger.error(
+                f"任务 {job.spider_name} 已达到最大重试次数 ({job.max_retries})，不再重试"
+            )
             job.mark_execution_finished()
             self._log_task_completion(job)
 
@@ -161,9 +172,13 @@ class JobExecutor:
 
         if time_diff > 0:
             time_str = format_duration(time_diff)
-            self.logger.info(f"定时任务完成: {job.spider_name}, 下次运行时间: {next_time_str} (距离: {time_str})\n")
+            self.logger.info(
+                f"定时任务完成: {job.spider_name}, 下次运行时间: {next_time_str} (距离: {time_str})\n"
+            )
         else:
-            self.logger.info(f"定时任务完成: {job.spider_name}, 下次运行时间: {next_time_str} (即将执行)\n")
+            self.logger.info(
+                f"定时任务完成: {job.spider_name}, 下次运行时间: {next_time_str} (即将执行)\n"
+            )
 
     def init_concurrency(self):
         """初始化并发控制"""

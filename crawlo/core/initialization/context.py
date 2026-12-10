@@ -7,6 +7,7 @@ InitializationContext — 保存初始化过程中的状态和数据。
 
 线程安全（RLock 保护），记录阶段进度、共享数据、错误/警告等。
 """
+
 import threading
 import time as _time
 from dataclasses import dataclass, field
@@ -79,8 +80,7 @@ class InitializationContext:
     def get_phase_durations(self) -> Dict[InitializationPhase, float]:
         with self._lock:
             return {
-                phase: result.duration
-                for phase, result in self.phase_results.items()
+                phase: result.duration for phase, result in self.phase_results.items()
             }
 
     def get_success_rate(self) -> float:
@@ -109,7 +109,7 @@ class InitializationContext:
                 'phase_durations': {
                     p.value: duration
                     for p, duration in self.get_phase_durations().items()
-                }
+                },
             }
 
 

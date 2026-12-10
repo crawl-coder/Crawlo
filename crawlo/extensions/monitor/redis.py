@@ -4,6 +4,7 @@
 Redis Monitor Extension
 Monitor Redis connection pool and performance
 """
+
 import asyncio
 from typing import Any, Optional, Tuple
 
@@ -43,9 +44,13 @@ class RedisMonitorExtension(BaseMonitorExtension):
         """Redis monitoring loop – monitor connection pool resource leaks"""
         while True:
             try:
-                connections_used = self.crawler.stats.get_value('redis/connections_used', 0)
+                connections_used = self.crawler.stats.get_value(
+                    'redis/connections_used', 0
+                )
                 pool_size = self.crawler.stats.get_value('redis/pool_size', 10)
-                pool_usage = (connections_used / pool_size * 100) if pool_size > 0 else 0
+                pool_usage = (
+                    (connections_used / pool_size * 100) if pool_size > 0 else 0
+                )
 
                 self.pool_usage_history.append(pool_usage)
                 if len(self.pool_usage_history) > self.max_history_points:

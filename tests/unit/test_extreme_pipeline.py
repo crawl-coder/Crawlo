@@ -3,6 +3,7 @@ Pipeline 极限场景测试
 
 测试数据处理管道在各种异常和边界条件下的健壮性
 """
+
 import asyncio
 import pytest
 from unittest.mock import Mock, patch, AsyncMock
@@ -29,7 +30,9 @@ def _make_crawler(overrides=None, spider_name='test'):
     crawler.settings.get.side_effect = _get
     crawler.settings.get_bool.side_effect = _get
     crawler.settings.get_int.side_effect = _get
-    crawler.settings.get_list.side_effect = lambda key, default=None: list(overrides.get(key, default or []))
+    crawler.settings.get_list.side_effect = lambda key, default=None: list(
+        overrides.get(key, default or [])
+    )
     return crawler
 
 
@@ -108,13 +111,7 @@ class TestJSONPipelineExtreme:
         item = Item()
         item['url'] = 'http://example.com'
         item['data'] = {
-            'level1': {
-                'level2': {
-                    'level3': {
-                        'value': 'deep'
-                    }
-                }
-            },
+            'level1': {'level2': {'level3': {'value': 'deep'}}},
             'list': [1, 2, 3, {'nested': True}],
         }
 
@@ -146,9 +143,11 @@ class TestJSONPipelineExtreme:
         await pipeline._on_spider_closed()
 
 
-@pytest.mark.skip(reason="过时用例：按旧 API 编写（把 settings 当 crawler 传入、patch 不存在的 AsyncIOMotorClient），"
-                         "此前因未安装 pymongo 一直被跳过；Mongo 批量写入由 tests/unit/test_175_p0_fixes.py 覆盖，"
-                         "1.8 PIPE 工作项中重写")
+@pytest.mark.skip(
+    reason="过时用例：按旧 API 编写（把 settings 当 crawler 传入、patch 不存在的 AsyncIOMotorClient），"
+    "此前因未安装 pymongo 一直被跳过；Mongo 批量写入由 tests/unit/test_175_p0_fixes.py 覆盖，"
+    "1.8 PIPE 工作项中重写"
+)
 class TestMongoPipelineExtreme:
     """MongoDB Pipeline 极限测试"""
 

@@ -39,8 +39,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 # ==================== 测试结果收集器 ====================
 
+
 class TestResult:
     """测试结果收集器"""
+
     def __init__(self):
         self.results = []
         self.passed = 0
@@ -49,10 +51,9 @@ class TestResult:
         self.errors = []
 
     def record(self, name, status, detail="", duration=0):
-        self.results.append({
-            'name': name, 'status': status,
-            'detail': detail, 'duration': duration
-        })
+        self.results.append(
+            {'name': name, 'status': status, 'detail': detail, 'duration': duration}
+        )
         if status == 'PASS':
             self.passed += 1
         elif status == 'FAIL':
@@ -93,6 +94,7 @@ results = TestResult()
 
 def _test_case(name):
     """测试装饰器"""
+
     def decorator(func):
         async def wrapper(*args, **kwargs):
             start = time.time()
@@ -109,11 +111,14 @@ def _test_case(name):
             except Exception as e:
                 duration = time.time() - start
                 results.record(name, 'FAIL', f"{type(e).__name__}: {e}", duration)
+
         return wrapper
+
     return decorator
 
 
 # ==================== Mock 工具 ====================
+
 
 def make_mock_crawler(overrides=None):
     """创建标准 mock crawler"""
@@ -162,10 +167,18 @@ def make_mock_crawler(overrides=None):
 
     crawler = Mock()
     crawler.settings = Mock()
-    crawler.settings.get_bool = Mock(side_effect=lambda key, default: defaults.get(key, default))
-    crawler.settings.get = Mock(side_effect=lambda key, default: get_defaults.get(key, default))
-    crawler.settings.get_int = Mock(side_effect=lambda key, default: int_defaults.get(key, default))
-    crawler.settings.get_list = Mock(side_effect=lambda key, default: list_defaults.get(key, default))
+    crawler.settings.get_bool = Mock(
+        side_effect=lambda key, default: defaults.get(key, default)
+    )
+    crawler.settings.get = Mock(
+        side_effect=lambda key, default: get_defaults.get(key, default)
+    )
+    crawler.settings.get_int = Mock(
+        side_effect=lambda key, default: int_defaults.get(key, default)
+    )
+    crawler.settings.get_list = Mock(
+        side_effect=lambda key, default: list_defaults.get(key, default)
+    )
     crawler.spider = Mock()
     crawler.spider.name = 'test_spider'
     return crawler
@@ -173,15 +186,18 @@ def make_mock_crawler(overrides=None):
 
 # ==================== 第1组: 导入与注册检测 ====================
 
+
 @_test_case("1.1 CloakBrowserDownloader 导入")
 async def test_import():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     assert CloakBrowserDownloader is not None
 
 
 @_test_case("1.2 DOWNLOADER_MAP 注册")
 async def test_downloader_map():
     from crawlo.downloader import DOWNLOADER_MAP
+
     assert 'cloakbrowser' in DOWNLOADER_MAP
     assert DOWNLOADER_MAP['cloakbrowser'] is not None
 
@@ -189,6 +205,7 @@ async def test_downloader_map():
 @_test_case("1.3 HybridDownloader 映射")
 async def test_hybrid_map():
     from crawlo.downloader.hybrid_downloader import HybridDownloader
+
     hybrid = HybridDownloader(make_mock_crawler())
     cls = hybrid._get_downloader_class('cloakbrowser')
     assert cls is not None
@@ -196,9 +213,11 @@ async def test_hybrid_map():
 
 # ==================== 第2组: 基础实例化与配置 ====================
 
+
 @_test_case("2.1 基础实例化")
 async def test_basic_instantiation():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     assert dl._browser is None
     assert dl._context is None
@@ -209,6 +228,7 @@ async def test_basic_instantiation():
 @_test_case("2.2 默认配置读取")
 async def test_default_config():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     assert dl.headless is True
     assert dl.humanize is False
@@ -225,6 +245,7 @@ async def test_default_config():
 @_test_case("2.3 自定义配置覆盖")
 async def test_custom_config():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     overrides = {
         'CLOAKBROWSER_TIMEOUT': 60000,
         'CLOAKBROWSER_MAX_PAGES': 5,
@@ -241,6 +262,7 @@ async def test_custom_config():
 @_test_case("2.4 open() 懒加载不启动浏览器")
 async def test_open_lazy():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     dl.open()
     assert dl._browser is None
@@ -249,9 +271,11 @@ async def test_open_lazy():
 
 # ==================== 第3组: 页面池管理 ====================
 
+
 @_test_case("3.1 页面获取 - 创建新页面")
 async def test_get_page_new():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler({'CLOAKBROWSER_MAX_PAGES': 3}))
     mock_ctx = AsyncMock()
     mock_page = AsyncMock()
@@ -268,6 +292,7 @@ async def test_get_page_new():
 @_test_case("3.2 页面获取 - 复用空闲页面")
 async def test_get_page_reuse():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     p1, p2 = AsyncMock(), AsyncMock()
     dl._page_pool = [p1, p2]
@@ -283,6 +308,7 @@ async def test_get_page_reuse():
 @_test_case("3.3 页面释放 - 回收到池中")
 async def test_release_page():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     p1 = AsyncMock()
     dl._page_pool = [p1]
@@ -298,8 +324,11 @@ async def test_release_page():
 @_test_case("3.4 页面池并发限制 - 信号量控制")
 async def test_page_semaphore():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     max_pages = 2
-    dl = CloakBrowserDownloader(make_mock_crawler({'CLOAKBROWSER_MAX_PAGES': max_pages}))
+    dl = CloakBrowserDownloader(
+        make_mock_crawler({'CLOAKBROWSER_MAX_PAGES': max_pages})
+    )
     mock_ctx = AsyncMock()
     pages = [AsyncMock() for _ in range(max_pages + 2)]
     call_count = 0
@@ -349,6 +378,7 @@ async def test_page_semaphore():
 @_test_case("3.5 页面获取异常 - 信号量释放")
 async def test_page_get_exception():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     dl._context = AsyncMock()
     dl._context.new_page = AsyncMock(side_effect=RuntimeError("创建页面失败"))
@@ -367,6 +397,7 @@ async def test_page_get_exception():
 @_test_case("3.6 页面释放 - 非池中页面直接关闭")
 async def test_release_unknown_page():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     p1 = AsyncMock()
     dl._page_pool = []
@@ -380,9 +411,11 @@ async def test_release_unknown_page():
 
 # ==================== 第4组: 浏览器启动与超时保护 ====================
 
+
 @_test_case("4.1 启动超时保护 - 模拟超时")
 async def test_launch_timeout():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler({'CLOAKBROWSER_TIMEOUT': 1000}))  # 1s
     dl._kill_orphan_chromium = Mock()
 
@@ -402,6 +435,7 @@ async def test_launch_timeout():
 @_test_case("4.2 孤儿进程清理 - Windows")
 async def test_kill_orphan_chromium():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler())
 
     with patch('subprocess.run') as mock_run:
@@ -414,6 +448,7 @@ async def test_kill_orphan_chromium():
 @_test_case("4.3 启动参数构建 - 完整参数")
 async def test_launch_kwargs():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     overrides = {
         'CLOAKBROWSER_HUMANIZE': True,
         'CLOAKBROWSER_GEOIP': True,
@@ -451,6 +486,7 @@ async def test_launch_kwargs():
 @_test_case("4.4 持久化上下文模式")
 async def test_persistent_context():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     overrides = {
         'CLOAKBROWSER_PERSISTENT_CONTEXT': True,
         'CLOAKBROWSER_USER_DATA_DIR': '/tmp/cb_data',
@@ -473,10 +509,12 @@ async def test_persistent_context():
 
 # ==================== 第5组: 等待策略 ====================
 
+
 @_test_case("5.1 AUTO 等待策略")
 async def test_wait_auto():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     req = Request(url="https://example.com")
     assert dl._get_wait_until(req) == "domcontentloaded"
@@ -487,7 +525,10 @@ async def test_wait_network_idle():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.downloader.wait_strategies import WaitStrategy
     from crawlo.http.request import Request
-    dl = CloakBrowserDownloader(make_mock_crawler({'CLOAKBROWSER_WAIT_STRATEGY': WaitStrategy.NETWORK_IDLE}))
+
+    dl = CloakBrowserDownloader(
+        make_mock_crawler({'CLOAKBROWSER_WAIT_STRATEGY': WaitStrategy.NETWORK_IDLE})
+    )
     req = Request(url="https://example.com")
     assert dl._get_wait_until(req) == "networkidle"
 
@@ -497,7 +538,10 @@ async def test_wait_dom_ready():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.downloader.wait_strategies import WaitStrategy
     from crawlo.http.request import Request
-    dl = CloakBrowserDownloader(make_mock_crawler({'CLOAKBROWSER_WAIT_STRATEGY': WaitStrategy.DOM_READY}))
+
+    dl = CloakBrowserDownloader(
+        make_mock_crawler({'CLOAKBROWSER_WAIT_STRATEGY': WaitStrategy.DOM_READY})
+    )
     req = Request(url="https://example.com")
     assert dl._get_wait_until(req) == "domcontentloaded"
 
@@ -507,7 +551,10 @@ async def test_wait_meta_override():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.downloader.wait_strategies import WaitStrategy
     from crawlo.http.request import Request
-    dl = CloakBrowserDownloader(make_mock_crawler({'CLOAKBROWSER_WAIT_STRATEGY': WaitStrategy.AUTO}))
+
+    dl = CloakBrowserDownloader(
+        make_mock_crawler({'CLOAKBROWSER_WAIT_STRATEGY': WaitStrategy.AUTO})
+    )
     req = Request(url="https://example.com")
     req.meta['cloakbrowser_wait_strategy'] = WaitStrategy.NETWORK_IDLE
     assert dl._get_wait_until(req) == "networkidle"
@@ -518,6 +565,7 @@ async def test_wait_custom():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.downloader.wait_strategies import WaitStrategy
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     req = Request(url="https://example.com")
     req.meta['cloakbrowser_wait_strategy'] = WaitStrategy.CUSTOM
@@ -530,10 +578,12 @@ async def test_wait_custom():
 
 # ==================== 第6组: 资源屏蔽 ====================
 
+
 @_test_case("6.1 默认资源屏蔽")
 async def test_block_resources_default():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     req = Request(url="https://example.com")
 
@@ -549,6 +599,7 @@ async def test_block_resources_default():
 
     # 模拟 route 机制
     route_calls = []
+
     async def mock_route(pattern, handler):
         route_calls.append((pattern, handler))
 
@@ -563,12 +614,14 @@ async def test_block_resources_default():
 async def test_block_resources_meta():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     req = Request(url="https://example.com")
     req.meta['cloakbrowser_block_resources'] = {'script'}  # 仅屏蔽 script
 
     mock_page = AsyncMock()
     route_calls = []
+
     async def mock_route(pattern, handler):
         route_calls.append((pattern, handler))
 
@@ -581,11 +634,13 @@ async def test_block_resources_meta():
 async def test_block_resources_empty():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler({'CLOAKBROWSER_BLOCK_RESOURCES': []}))
     req = Request(url="https://example.com")
 
     mock_page = AsyncMock()
     route_calls = []
+
     async def mock_route(pattern, handler):
         route_calls.append((pattern, handler))
 
@@ -596,10 +651,12 @@ async def test_block_resources_empty():
 
 # ==================== 第7组: 自动滚动 ====================
 
+
 @_test_case("7.1 自动滚动 - 全局配置")
 async def test_auto_scroll_config():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler({'CLOAKBROWSER_AUTO_SCROLL': True}))
     req = Request(url="https://example.com")
     assert dl._should_auto_scroll(req) is True
@@ -609,6 +666,7 @@ async def test_auto_scroll_config():
 async def test_auto_scroll_meta_disable():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler({'CLOAKBROWSER_AUTO_SCROLL': True}))
     req = Request(url="https://example.com")
     req.meta['cloakbrowser_auto_scroll'] = False
@@ -618,6 +676,7 @@ async def test_auto_scroll_meta_disable():
 @_test_case("7.3 滚动到底部 - 有新内容加载")
 async def test_scroll_with_new_content():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     dl.humanize = False
 
@@ -641,6 +700,7 @@ async def test_scroll_with_new_content():
 @_test_case("7.4 滚动安全限制 - 防止无限滚动")
 async def test_scroll_safety_limit():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     dl.humanize = False
 
@@ -666,6 +726,7 @@ async def test_scroll_safety_limit():
 @_test_case("7.5 humanize 模式滚动 - 使用 time.sleep")
 async def test_scroll_humanize():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     dl.humanize = True
 
@@ -685,17 +746,21 @@ async def test_scroll_humanize():
     mock_page.wait_for_timeout = AsyncMock()
 
     with patch('time.sleep') as mock_sleep:
-        await dl._scroll_to_bottom(mock_page, {"scroll_delay": 500, "max_no_content": 2})
+        await dl._scroll_to_bottom(
+            mock_page, {"scroll_delay": 500, "max_no_content": 2}
+        )
         mock_sleep.assert_called()
         mock_page.wait_for_timeout.assert_not_called()
 
 
 # ==================== 第8组: 自定义操作 ====================
 
+
 @_test_case("8.1 click 操作")
 async def test_custom_action_click():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     dl.humanize = False
 
@@ -713,12 +778,16 @@ async def test_custom_action_click():
 async def test_custom_action_click_and_wait():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     dl.humanize = False
 
     req = Request(url="https://example.com")
     req.meta['dynamic_actions'] = [
-        {"type": "click_and_wait", "params": {"selector": "#btn", "wait_for": "networkidle"}},
+        {
+            "type": "click_and_wait",
+            "params": {"selector": "#btn", "wait_for": "networkidle"},
+        },
     ]
 
     mock_page = AsyncMock()
@@ -731,6 +800,7 @@ async def test_custom_action_click_and_wait():
 async def test_custom_action_fill():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler())
 
     req = Request(url="https://example.com")
@@ -747,6 +817,7 @@ async def test_custom_action_fill():
 async def test_custom_action_evaluate():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler())
 
     req = Request(url="https://example.com")
@@ -763,6 +834,7 @@ async def test_custom_action_evaluate():
 async def test_custom_action_scroll():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler())
 
     req = Request(url="https://example.com")
@@ -780,6 +852,7 @@ async def test_custom_action_scroll():
 async def test_custom_action_wait_humanize():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     dl.humanize = True
 
@@ -798,6 +871,7 @@ async def test_custom_action_wait_humanize():
 async def test_xpath_selector():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler())
 
     req = Request(url="https://example.com")
@@ -816,6 +890,7 @@ async def test_xpath_selector():
 async def test_custom_action_error_continues():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler())
 
     req = Request(url="https://example.com")
@@ -833,10 +908,12 @@ async def test_custom_action_error_continues():
 
 # ==================== 第9组: Cookie 和 Header ====================
 
+
 @_test_case("9.1 请求头设置")
 async def test_request_headers():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler())
 
     req = Request(url="https://example.com", headers={"X-Custom": "value"})
@@ -849,6 +926,7 @@ async def test_request_headers():
 async def test_request_cookies():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler())
 
     req = Request(url="https://example.com", cookies={"session": "abc123"})
@@ -866,12 +944,13 @@ async def test_request_cookies():
 @_test_case("9.3 Cookie 获取")
 async def test_get_cookies():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler())
 
     mock_context = AsyncMock()
-    mock_context.cookies = AsyncMock(return_value=[
-        {'name': 'a', 'value': '1'}, {'name': 'b', 'value': '2'}
-    ])
+    mock_context.cookies = AsyncMock(
+        return_value=[{'name': 'a', 'value': '1'}, {'name': 'b', 'value': '2'}]
+    )
     dl._context = mock_context
 
     cookies = await dl._get_cookies()
@@ -881,6 +960,7 @@ async def test_get_cookies():
 @_test_case("9.4 Cookie 获取异常 - 优雅降级")
 async def test_get_cookies_error():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     dl._context = AsyncMock()
     dl._context.cookies = AsyncMock(side_effect=RuntimeError("Failed"))
@@ -891,9 +971,11 @@ async def test_get_cookies_error():
 
 # ==================== 第10组: 代理解析 ====================
 
+
 @_test_case("10.1 直接代理配置")
 async def test_proxy_direct():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     overrides = {'CLOAKBROWSER_PROXY': 'http://user:pass@proxy:8080'}
     dl = CloakBrowserDownloader(make_mock_crawler(overrides))
 
@@ -904,6 +986,7 @@ async def test_proxy_direct():
 @_test_case("10.2 无代理 - 返回 None")
 async def test_proxy_none():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     proxy = await dl._resolve_proxy()
     assert proxy is None
@@ -914,11 +997,13 @@ async def test_proxy_api_simple():
     """测试代理解析逻辑：从 JSON 响应中提取 proxy 字段"""
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     import json
+
     overrides = {'PROXY_API_URL': 'http://api.example.com/proxy'}
     dl = CloakBrowserDownloader(make_mock_crawler(overrides))
 
     # 直接 mock 整个网络请求部分
     original_resolve = dl._resolve_proxy
+
     async def mock_resolve():
         # 模拟 API 返回简单字符串格式
         data = {"proxy": "http://1.2.3.4:8080"}
@@ -926,7 +1011,11 @@ async def test_proxy_api_simple():
             if key in data:
                 proxy_value = data[key]
                 if isinstance(proxy_value, dict):
-                    proxy_value = proxy_value.get("https") or proxy_value.get("http") or proxy_value.get("url")
+                    proxy_value = (
+                        proxy_value.get("https")
+                        or proxy_value.get("http")
+                        or proxy_value.get("url")
+                    )
                 if proxy_value is None:
                     continue
                 proxy_value = str(proxy_value)
@@ -948,7 +1037,11 @@ async def test_proxy_api_nested():
         if key in data:
             proxy_value = data[key]
             if isinstance(proxy_value, dict):
-                proxy_value = proxy_value.get("https") or proxy_value.get("http") or proxy_value.get("url")
+                proxy_value = (
+                    proxy_value.get("https")
+                    or proxy_value.get("http")
+                    or proxy_value.get("url")
+                )
             if proxy_value is None:
                 continue
             proxy_value = str(proxy_value)
@@ -970,7 +1063,11 @@ async def test_proxy_api_ip_format():
         if key in data:
             proxy_value = data[key]
             if isinstance(proxy_value, dict):
-                proxy_value = proxy_value.get("https") or proxy_value.get("http") or proxy_value.get("url")
+                proxy_value = (
+                    proxy_value.get("https")
+                    or proxy_value.get("http")
+                    or proxy_value.get("url")
+                )
             if proxy_value is None:
                 continue
             proxy_value = str(proxy_value)
@@ -987,6 +1084,7 @@ async def test_proxy_api_ip_format():
 @_test_case("10.6 代理 API 失败 - 优雅降级")
 async def test_proxy_api_failure():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     overrides = {'PROXY_API_URL': 'http://api.example.com/proxy'}
     dl = CloakBrowserDownloader(make_mock_crawler(overrides))
 
@@ -997,9 +1095,11 @@ async def test_proxy_api_failure():
 
 # ==================== 第11组: 资源清理 ====================
 
+
 @_test_case("11.1 完整资源清理")
 async def test_close_all():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler())
 
     mock_browser = AsyncMock()
@@ -1026,6 +1126,7 @@ async def test_close_all():
 @_test_case("11.2 关闭异常 - 优雅处理")
 async def test_close_exception():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler())
 
     mock_browser = AsyncMock()
@@ -1041,16 +1142,19 @@ async def test_close_exception():
 @_test_case("11.3 未初始化时关闭")
 async def test_close_uninitialized():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     await dl.close()  # 应不抛出异常
 
 
 # ==================== 第12组: 翻页操作 ====================
 
+
 @_test_case("12.1 翻页 - scroll 操作")
 async def test_pagination_scroll():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     dl.humanize = False
 
@@ -1068,6 +1172,7 @@ async def test_pagination_scroll():
 async def test_pagination_click():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler())
     dl.humanize = False
 
@@ -1085,6 +1190,7 @@ async def test_pagination_click():
 async def test_pagination_evaluate():
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     dl = CloakBrowserDownloader(make_mock_crawler())
 
     req = Request(url="https://example.com")
@@ -1100,6 +1206,7 @@ async def test_pagination_evaluate():
 # ==================== 第13组: 真实浏览器下载测试 ====================
 
 _real_dl_counter = [0]
+
 
 async def _create_real_downloader(extra_settings=None):
     """创建真实 CloakBrowser 下载器实例（直接实例化，不通过 Crawler）"""
@@ -1146,16 +1253,30 @@ async def _create_real_downloader(extra_settings=None):
 
     if extra_settings:
         defaults.update({k: v for k, v in extra_settings.items() if k in defaults})
-        get_defaults.update({k: v for k, v in extra_settings.items() if k in get_defaults})
-        int_defaults.update({k: v for k, v in extra_settings.items() if k in int_defaults})
-        list_defaults.update({k: v for k, v in extra_settings.items() if k in list_defaults})
+        get_defaults.update(
+            {k: v for k, v in extra_settings.items() if k in get_defaults}
+        )
+        int_defaults.update(
+            {k: v for k, v in extra_settings.items() if k in int_defaults}
+        )
+        list_defaults.update(
+            {k: v for k, v in extra_settings.items() if k in list_defaults}
+        )
 
     crawler = Mock()
     crawler.settings = Mock()
-    crawler.settings.get_bool = Mock(side_effect=lambda key, default: defaults.get(key, default))
-    crawler.settings.get = Mock(side_effect=lambda key, default: get_defaults.get(key, default))
-    crawler.settings.get_int = Mock(side_effect=lambda key, default: int_defaults.get(key, default))
-    crawler.settings.get_list = Mock(side_effect=lambda key, default: list_defaults.get(key, default))
+    crawler.settings.get_bool = Mock(
+        side_effect=lambda key, default: defaults.get(key, default)
+    )
+    crawler.settings.get = Mock(
+        side_effect=lambda key, default: get_defaults.get(key, default)
+    )
+    crawler.settings.get_int = Mock(
+        side_effect=lambda key, default: int_defaults.get(key, default)
+    )
+    crawler.settings.get_list = Mock(
+        side_effect=lambda key, default: list_defaults.get(key, default)
+    )
     crawler.spider = Mock()
     _real_dl_counter[0] += 1
     crawler.spider.name = f'cb_real_test_{_real_dl_counter[0]}'
@@ -1181,6 +1302,7 @@ async def test_real_browser_lifecycle():
 @_test_case("13.2 真实浏览器 - 下载静态页面")
 async def test_real_download_static():
     from crawlo.http.request import Request
+
     dl = await _create_real_downloader()
     try:
         req = Request(url="https://example.com")
@@ -1195,6 +1317,7 @@ async def test_real_download_static():
 @_test_case("13.3 真实浏览器 - 下载 HTTPS 页面")
 async def test_real_download_https():
     from crawlo.http.request import Request
+
     dl = await _create_real_downloader()
     try:
         req = Request(url="https://httpbin.org/get")
@@ -1208,6 +1331,7 @@ async def test_real_download_https():
 @_test_case("13.4 真实浏览器 - 404 页面处理")
 async def test_real_download_404():
     from crawlo.http.request import Request
+
     dl = await _create_real_downloader()
     try:
         req = Request(url="https://httpbin.org/status/404")
@@ -1219,7 +1343,11 @@ async def test_real_download_404():
         except Exception as e:
             # Chromium 对 4xx/5xx 会抛 ERR_HTTP_RESPONSE_CODE_FAILURE
             # 这是预期行为，CloakBrowser 将异常传播给上层
-            assert "ERR_HTTP_RESPONSE_CODE_FAILURE" in str(e) or "404" in str(e) or "net::ERR" in str(e)
+            assert (
+                "ERR_HTTP_RESPONSE_CODE_FAILURE" in str(e)
+                or "404" in str(e)
+                or "net::ERR" in str(e)
+            )
     finally:
         await dl.close()
 
@@ -1227,6 +1355,7 @@ async def test_real_download_404():
 @_test_case("13.5 真实浏览器 - 资源屏蔽验证")
 async def test_real_resource_blocking():
     from crawlo.http.request import Request
+
     dl = await _create_real_downloader()
     try:
         req = Request(url="https://example.com")
@@ -1240,10 +1369,12 @@ async def test_real_resource_blocking():
 
 # ==================== 第14组: 边界测试 ====================
 
+
 @_test_case("14.1 极短超时 - 浏览器启动超时保护")
 async def test_boundary_short_timeout():
     """验证极短超时不会无限卡住"""
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
     overrides = {'CLOAKBROWSER_TIMEOUT': 500}  # 0.5s，极短
     dl = CloakBrowserDownloader(make_mock_crawler(overrides))
 
@@ -1264,6 +1395,7 @@ async def test_boundary_short_timeout():
 async def test_boundary_large_page():
     """验证大页面不会导致内存溢出"""
     from crawlo.http.request import Request
+
     dl = await _create_real_downloader()
     try:
         # httpbin 的 HTML 页面
@@ -1281,13 +1413,11 @@ async def test_boundary_max_pages():
     """验证并发请求不超过 max_pages 限制"""
     from crawlo.http.request import Request
     from crawlo.http.response import Response
+
     max_pages = 2
     dl = await _create_real_downloader({'CLOAKBROWSER_MAX_PAGES': max_pages})
     try:
-        urls = [
-            f"https://httpbin.org/delay/1?t={i}"
-            for i in range(max_pages + 2)
-        ]
+        urls = [f"https://httpbin.org/delay/1?t={i}" for i in range(max_pages + 2)]
 
         # 同时发起 max_pages+2 个请求
         tasks = []
@@ -1297,12 +1427,16 @@ async def test_boundary_max_pages():
 
         # 使用较短的总体超时
         results = await asyncio.wait_for(
-            asyncio.gather(*tasks, return_exceptions=True),
-            timeout=30
+            asyncio.gather(*tasks, return_exceptions=True), timeout=30
         )
 
         # 验证没有因并发超限导致的意外错误
-        successes = [r for r in results if isinstance(r, Response) or (hasattr(r, 'status') and r is not None and not isinstance(r, Exception))]
+        successes = [
+            r
+            for r in results
+            if isinstance(r, Response)
+            or (hasattr(r, 'status') and r is not None and not isinstance(r, Exception))
+        ]
         # 至少应有部分成功
         assert len(successes) > 0 or any(results), "所有请求都失败了"
     finally:
@@ -1313,6 +1447,7 @@ async def test_boundary_max_pages():
 async def test_boundary_rapid_sequential():
     """验证快速连续下载时页面正确复用"""
     from crawlo.http.request import Request
+
     dl = await _create_real_downloader()
     try:
         urls = ["https://example.com", "https://example.com", "https://example.com"]
@@ -1332,6 +1467,7 @@ async def test_boundary_rapid_sequential():
 async def test_boundary_invalid_url():
     """验证无效 URL 的异常处理"""
     from crawlo.http.request import Request
+
     dl = await _create_real_downloader()
     try:
         # 使用一个不可达的地址
@@ -1347,18 +1483,20 @@ async def test_boundary_invalid_url():
 
 # ==================== 第15组: 压力测试 ====================
 
+
 @_test_case("15.1 压力测试 - 10次快速连续下载")
 async def test_stress_10_sequential():
     """10次快速连续下载"""
     from crawlo.http.request import Request
+
     dl = await _create_real_downloader()
     try:
         start = time.time()
         for i in range(10):
             req = Request(url="https://example.com")
             resp = await dl.download(req)
-            assert resp is not None, f"第 {i+1} 次下载失败"
-            assert resp.status == 200, f"第 {i+1} 次状态码 {resp.status}"
+            assert resp is not None, f"第 {i + 1} 次下载失败"
+            assert resp.status == 200, f"第 {i + 1} 次状态码 {resp.status}"
 
         elapsed = time.time() - start
         avg = elapsed / 10
@@ -1371,6 +1509,7 @@ async def test_stress_10_sequential():
 async def test_stress_5_concurrent():
     """5个并发下载"""
     from crawlo.http.request import Request
+
     dl = await _create_real_downloader({'CLOAKBROWSER_MAX_PAGES': 5})
     try:
         urls = ["https://example.com"] * 5
@@ -1383,7 +1522,9 @@ async def test_stress_5_concurrent():
         results = await asyncio.gather(*tasks, return_exceptions=True)
         elapsed = time.time() - start
 
-        successes = sum(1 for r in results if r is not None and not isinstance(r, Exception))
+        successes = sum(
+            1 for r in results if r is not None and not isinstance(r, Exception)
+        )
         print(f"  5并发下载: {successes}/5 成功, 耗时: {elapsed:.2f}s")
         assert successes >= 3, f"成功率过低: {successes}/5"
     finally:
@@ -1394,6 +1535,7 @@ async def test_stress_5_concurrent():
 async def test_stress_mixed_urls():
     """混合不同 URL 并发下载"""
     from crawlo.http.request import Request
+
     dl = await _create_real_downloader({'CLOAKBROWSER_MAX_PAGES': 5})
     try:
         urls = [
@@ -1409,7 +1551,9 @@ async def test_stress_mixed_urls():
             tasks.append(dl.download(req))
 
         results = await asyncio.gather(*tasks, return_exceptions=True)
-        successes = sum(1 for r in results if r is not None and not isinstance(r, Exception))
+        successes = sum(
+            1 for r in results if r is not None and not isinstance(r, Exception)
+        )
         print(f"  混合URL并发: {successes}/{len(urls)} 成功")
         assert successes >= 3, f"成功率过低: {successes}/{len(urls)}"
     finally:
@@ -1421,6 +1565,7 @@ async def test_stress_pool_exhaustion():
     """页面池耗尽后恢复"""
     from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
     from crawlo.http.request import Request
+
     max_pages = 2
     dl = await _create_real_downloader({'CLOAKBROWSER_MAX_PAGES': max_pages})
     try:
@@ -1443,6 +1588,7 @@ async def test_stress_pool_exhaustion():
 async def test_stress_long_run():
     """30次下载的稳定性测试"""
     from crawlo.http.request import Request
+
     dl = await _create_real_downloader({'CLOAKBROWSER_MAX_PAGES': 3})
     try:
         success_count = 0
@@ -1462,8 +1608,10 @@ async def test_stress_long_run():
 
         elapsed = time.time() - start
         rate = success_count / 30 * 100
-        print(f"  30次下载: 成功{success_count}, 失败{error_count}, "
-              f"耗时{elapsed:.1f}s, 成功率{rate:.0f}%")
+        print(
+            f"  30次下载: 成功{success_count}, 失败{error_count}, "
+            f"耗时{elapsed:.1f}s, 成功率{rate:.0f}%"
+        )
 
         # 页面池大小应保持合理
         print(f"  页面池大小: {len(dl._page_pool)}, 使用中: {len(dl._used_pages)}")
@@ -1474,18 +1622,24 @@ async def test_stress_long_run():
 
 # ==================== 第16组: HybridDownloader 集成 ====================
 
+
 @_test_case("16.1 HybridDownloader 动态下载器选择")
 async def test_hybrid_dynamic_selection():
     from crawlo.downloader.hybrid_downloader import HybridDownloader
     from crawlo.http.request import Request
-    crawler = make_mock_crawler({
-        'HYBRID_DEFAULT_PROTOCOL_DOWNLOADER': 'aiohttp',
-        'HYBRID_DEFAULT_DYNAMIC_DOWNLOADER': 'cloakbrowser',
-    })
-    crawler.settings.get = Mock(side_effect=lambda key, default: {
-        'HYBRID_DEFAULT_PROTOCOL_DOWNLOADER': 'aiohttp',
-        'HYBRID_DEFAULT_DYNAMIC_DOWNLOADER': 'cloakbrowser',
-    }.get(key, default))
+
+    crawler = make_mock_crawler(
+        {
+            'HYBRID_DEFAULT_PROTOCOL_DOWNLOADER': 'aiohttp',
+            'HYBRID_DEFAULT_DYNAMIC_DOWNLOADER': 'cloakbrowser',
+        }
+    )
+    crawler.settings.get = Mock(
+        side_effect=lambda key, default: {
+            'HYBRID_DEFAULT_PROTOCOL_DOWNLOADER': 'aiohttp',
+            'HYBRID_DEFAULT_DYNAMIC_DOWNLOADER': 'cloakbrowser',
+        }.get(key, default)
+    )
 
     hybrid = HybridDownloader(crawler)
     req = Request(url="https://example.com")
@@ -1499,6 +1653,7 @@ async def test_hybrid_dynamic_selection():
 async def test_hybrid_protocol_selection():
     from crawlo.downloader.hybrid_downloader import HybridDownloader
     from crawlo.http.request import Request
+
     crawler = make_mock_crawler()
     crawler.settings.get = Mock(return_value='aiohttp')
 
@@ -1514,12 +1669,15 @@ async def test_hybrid_protocol_selection():
 async def test_hybrid_url_pattern():
     from crawlo.downloader.hybrid_downloader import HybridDownloader
     from crawlo.http.request import Request
+
     crawler = make_mock_crawler()
     crawler.settings.get = Mock(return_value='aiohttp')
-    crawler.settings.get_list = Mock(side_effect=lambda key, default: {
-        'HYBRID_DYNAMIC_URL_PATTERNS': [r'.*baike\.baidu\.com.*'],
-        'HYBRID_PROTOCOL_URL_PATTERNS': [],
-    }.get(key, default))
+    crawler.settings.get_list = Mock(
+        side_effect=lambda key, default: {
+            'HYBRID_DYNAMIC_URL_PATTERNS': [r'.*baike\.baidu\.com.*'],
+            'HYBRID_PROTOCOL_URL_PATTERNS': [],
+        }.get(key, default)
+    )
 
     hybrid = HybridDownloader(crawler)
     req = Request(url="https://baike.baidu.com/item/test")
@@ -1529,6 +1687,7 @@ async def test_hybrid_url_pattern():
 
 
 # ==================== 主测试执行 ====================
+
 
 async def run_unit_tests():
     """运行所有 Mock 单元测试（第1-12组）"""
@@ -1540,43 +1699,79 @@ async def run_unit_tests():
 
     unit_tests = [
         # 第1组
-        test_import, test_downloader_map, test_hybrid_map,
+        test_import,
+        test_downloader_map,
+        test_hybrid_map,
         # 第2组
-        test_basic_instantiation, test_default_config, test_custom_config, test_open_lazy,
+        test_basic_instantiation,
+        test_default_config,
+        test_custom_config,
+        test_open_lazy,
         # 第3组
-        test_get_page_new, test_get_page_reuse, test_release_page,
-        test_page_semaphore, test_page_get_exception, test_release_unknown_page,
+        test_get_page_new,
+        test_get_page_reuse,
+        test_release_page,
+        test_page_semaphore,
+        test_page_get_exception,
+        test_release_unknown_page,
         # 第4组
-        test_launch_timeout, test_kill_orphan_chromium, test_launch_kwargs,
+        test_launch_timeout,
+        test_kill_orphan_chromium,
+        test_launch_kwargs,
         test_persistent_context,
         # 第5组
-        test_wait_auto, test_wait_network_idle, test_wait_dom_ready,
-        test_wait_meta_override, test_wait_custom,
+        test_wait_auto,
+        test_wait_network_idle,
+        test_wait_dom_ready,
+        test_wait_meta_override,
+        test_wait_custom,
         # 第6组
-        test_block_resources_default, test_block_resources_meta, test_block_resources_empty,
+        test_block_resources_default,
+        test_block_resources_meta,
+        test_block_resources_empty,
         # 第7组
-        test_auto_scroll_config, test_auto_scroll_meta_disable,
-        test_scroll_with_new_content, test_scroll_safety_limit, test_scroll_humanize,
+        test_auto_scroll_config,
+        test_auto_scroll_meta_disable,
+        test_scroll_with_new_content,
+        test_scroll_safety_limit,
+        test_scroll_humanize,
         # 第8组
-        test_custom_action_click, test_custom_action_click_and_wait,
-        test_custom_action_fill, test_custom_action_evaluate,
-        test_custom_action_scroll, test_custom_action_wait_humanize,
-        test_xpath_selector, test_custom_action_error_continues,
+        test_custom_action_click,
+        test_custom_action_click_and_wait,
+        test_custom_action_fill,
+        test_custom_action_evaluate,
+        test_custom_action_scroll,
+        test_custom_action_wait_humanize,
+        test_xpath_selector,
+        test_custom_action_error_continues,
         # 第9组
-        test_request_headers, test_request_cookies, test_get_cookies, test_get_cookies_error,
+        test_request_headers,
+        test_request_cookies,
+        test_get_cookies,
+        test_get_cookies_error,
         # 第10组
-        test_proxy_direct, test_proxy_none, test_proxy_api_simple,
-        test_proxy_api_nested, test_proxy_api_ip_format, test_proxy_api_failure,
+        test_proxy_direct,
+        test_proxy_none,
+        test_proxy_api_simple,
+        test_proxy_api_nested,
+        test_proxy_api_ip_format,
+        test_proxy_api_failure,
         # 第11组
-        test_close_all, test_close_exception, test_close_uninitialized,
+        test_close_all,
+        test_close_exception,
+        test_close_uninitialized,
         # 第12组
-        test_pagination_scroll, test_pagination_click, test_pagination_evaluate,
+        test_pagination_scroll,
+        test_pagination_click,
+        test_pagination_evaluate,
     ]
 
     for t in unit_tests:
         await t()
 
-    print(f"\n单元测试完成: 通过 {results.passed}, 失败 {results.failed}, 跳过 {results.skipped}")
+    print(
+        f"\n单元测试完成: 通过 {results.passed}, 失败 {results.failed}, 跳过 {results.skipped}"
+    )
 
 
 async def run_real_tests():
@@ -1590,6 +1785,7 @@ async def run_real_tests():
     # 检查 CloakBrowser 是否可用
     try:
         from cloakbrowser import ensure_binary
+
         path = ensure_binary()
         print(f"  CloakBrowser Chromium: {path}")
     except Exception as e:
@@ -1599,23 +1795,31 @@ async def run_real_tests():
 
     real_tests = [
         # 第13组
-        test_real_browser_lifecycle, test_real_download_static,
-        test_real_download_https, test_real_download_404,
+        test_real_browser_lifecycle,
+        test_real_download_static,
+        test_real_download_https,
+        test_real_download_404,
         test_real_resource_blocking,
         # 第14组
-        test_boundary_short_timeout, test_boundary_large_page,
-        test_boundary_max_pages, test_boundary_rapid_sequential,
+        test_boundary_short_timeout,
+        test_boundary_large_page,
+        test_boundary_max_pages,
+        test_boundary_rapid_sequential,
         test_boundary_invalid_url,
         # 第15组
-        test_stress_10_sequential, test_stress_5_concurrent,
-        test_stress_mixed_urls, test_stress_pool_exhaustion,
+        test_stress_10_sequential,
+        test_stress_5_concurrent,
+        test_stress_mixed_urls,
+        test_stress_pool_exhaustion,
         test_stress_long_run,
     ]
 
     for t in real_tests:
         await t()
 
-    print(f"\n真实浏览器测试完成: 通过 {results.passed}, 失败 {results.failed}, 跳过 {results.skipped}")
+    print(
+        f"\n真实浏览器测试完成: 通过 {results.passed}, 失败 {results.failed}, 跳过 {results.skipped}"
+    )
 
 
 async def run_hybrid_tests():

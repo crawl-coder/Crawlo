@@ -13,6 +13,7 @@
 用法：
     python run_baike_100_test.py
 """
+
 import os
 import sys
 import asyncio
@@ -29,26 +30,27 @@ def main():
     """运行爬虫"""
     # 获取命令行参数
     company_count = sys.argv[1] if len(sys.argv) > 1 else '100'
-    
+
     # 设置环境变量来控制测试企业数量
     os.environ['BAIKE_COMPANY_COUNT'] = company_count
-    
-    print(f"\n{'='*70}")
+
+    print(f"\n{'=' * 70}")
     print(f"百度百科爬虫 - {company_count}家企业测试")
-    print(f"{'='*70}\n")
-    
+    print(f"{'=' * 70}\n")
+
     try:
         asyncio.run(CrawlerProcess().crawl('baike_company'))
     except Exception as e:
         print(f"运行失败: {e}")
         import traceback
+
         traceback.print_exc()
         sys.exit(1)
 
 
 if __name__ == '__main__':
     main()
-    
+
     """
     使用方法：
     

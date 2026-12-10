@@ -5,6 +5,7 @@
 每个管道独立测试：创建、初始化、process_item、资源清理、错误处理。
 所有测试使用 mock 对象，无需真实数据库/网络。
 """
+
 import pytest
 import asyncio
 import json
@@ -19,6 +20,7 @@ from io import StringIO
 # ═══════════════════════════════════════════════════
 # Mock 基础设施
 # ═══════════════════════════════════════════════════
+
 
 def make_crawler(**overrides):
     """创建标准 Mock Crawler"""
@@ -48,6 +50,7 @@ def make_crawler(**overrides):
 
 class MockItem(dict):
     """可序列化的 Mock Item"""
+
     pass
 
 
@@ -55,11 +58,13 @@ class MockItem(dict):
 # 1. ConsolePipeline
 # ═══════════════════════════════════════════════════
 
+
 class TestConsolePipeline:
     """控制台管道 — 直接继承 BasePipeline"""
 
     def test_from_crawler(self):
         from crawlo.pipelines.console import ConsolePipeline
+
         crawler = make_crawler()
         crawler.settings.get = Mock(return_value='DEBUG')
         pipe = ConsolePipeline.from_crawler(crawler)
@@ -69,6 +74,7 @@ class TestConsolePipeline:
     @pytest.mark.asyncio
     async def test_process_item(self):
         from crawlo.pipelines.console import ConsolePipeline
+
         crawler = make_crawler()
         pipe = ConsolePipeline(crawler)
         item = MockItem(url='http://test.com', title='Hello')
@@ -78,6 +84,7 @@ class TestConsolePipeline:
     @pytest.mark.asyncio
     async def test_process_item_error_handling(self):
         from crawlo.pipelines.console import ConsolePipeline
+
         crawler = make_crawler()
         pipe = ConsolePipeline(crawler)
         # Item without to_dict should still work (fallback to dict())
@@ -87,6 +94,7 @@ class TestConsolePipeline:
 
     def test_convert_to_serializable_basic(self):
         from crawlo.pipelines.console import ConsolePipeline
+
         crawler = make_crawler()
         pipe = ConsolePipeline(crawler)
         item = MockItem(key='value')
@@ -98,11 +106,13 @@ class TestConsolePipeline:
 # 2. CsvPipeline
 # ═══════════════════════════════════════════════════
 
+
 class TestCsvPipeline:
     """CSV 管道 — 继承 FileBasedPipeline"""
 
     def test_from_crawler(self):
         from crawlo.pipelines.file.csv import CsvPipeline
+
         crawler = make_crawler()
         pipe = CsvPipeline.from_crawler(crawler)
         assert pipe._PREFIX == 'CSV'
@@ -110,14 +120,17 @@ class TestCsvPipeline:
     @pytest.mark.asyncio
     async def test_lifecycle_write_and_cleanup(self, tmp_path):
         from crawlo.pipelines.file.csv import CsvPipeline
+
         out_file = tmp_path / 'test.csv'
 
         crawler = make_crawler()
-        crawler.settings.get = Mock(side_effect=lambda k, d=None: {
-            'CSV_FILE': str(out_file),
-            'CSV_DELIMITER': ',',
-            'CSV_QUOTECHAR': '"',
-        }.get(k, d))
+        crawler.settings.get = Mock(
+            side_effect=lambda k, d=None: {
+                'CSV_FILE': str(out_file),
+                'CSV_DELIMITER': ',',
+                'CSV_QUOTECHAR': '"',
+            }.get(k, d)
+        )
         crawler.settings.get_bool = Mock(return_value=True)  # include_headers
         crawler.settings.get_int = Mock(return_value=100)
 
@@ -141,21 +154,28 @@ class TestCsvPipeline:
     @pytest.mark.asyncio
     async def test_batch_mode_flush(self, tmp_path):
         from crawlo.pipelines.file.csv import CsvPipeline
+
         out_file = tmp_path / 'test_batch.csv'
 
         crawler = make_crawler()
-        crawler.settings.get = Mock(side_effect=lambda k, d=None: {
-            'CSV_FILE': str(out_file),
-            'CSV_DELIMITER': ',',
-            'CSV_QUOTECHAR': '"',
-        }.get(k, d))
-        crawler.settings.get_bool = Mock(side_effect=lambda k, d=False: {
-            'CSV_INCLUDE_HEADERS': True,
-            'CSV_USE_BUFFER': True,
-        }.get(k, d))
-        crawler.settings.get_int = Mock(side_effect=lambda k, d=100: {
-            'CSV_BATCH_SIZE': 2,
-        }.get(k, d))
+        crawler.settings.get = Mock(
+            side_effect=lambda k, d=None: {
+                'CSV_FILE': str(out_file),
+                'CSV_DELIMITER': ',',
+                'CSV_QUOTECHAR': '"',
+            }.get(k, d)
+        )
+        crawler.settings.get_bool = Mock(
+            side_effect=lambda k, d=False: {
+                'CSV_INCLUDE_HEADERS': True,
+                'CSV_USE_BUFFER': True,
+            }.get(k, d)
+        )
+        crawler.settings.get_int = Mock(
+            side_effect=lambda k, d=100: {
+                'CSV_BATCH_SIZE': 2,
+            }.get(k, d)
+        )
 
         pipe = CsvPipeline.from_crawler(crawler)
 
@@ -172,9 +192,11 @@ class TestCsvPipeline:
 
         out_file = tmp_path / 'err.csv'
         crawler = make_crawler()
-        crawler.settings.get = Mock(side_effect=lambda k, d=None: {
-            'CSV_FILE': str(out_file),
-        }.get(k, d))
+        crawler.settings.get = Mock(
+            side_effect=lambda k, d=None: {
+                'CSV_FILE': str(out_file),
+            }.get(k, d)
+        )
         crawler.settings.get_bool = Mock(return_value=False)
 
         pipe = CsvPipeline.from_crawler(crawler)
@@ -190,11 +212,13 @@ class TestCsvPipeline:
 # 3. CsvDictPipeline
 # ═══════════════════════════════════════════════════
 
+
 class TestCsvDictPipeline:
     """CSV Dict 管道 — 继承 FileBasedPipeline"""
 
     def test_from_crawler(self):
         from crawlo.pipelines.file.csv import CsvDictPipeline
+
         crawler = make_crawler()
         pipe = CsvDictPipeline.from_crawler(crawler)
         assert pipe._PREFIX == 'CSV_DICT'
@@ -202,14 +226,17 @@ class TestCsvDictPipeline:
     @pytest.mark.asyncio
     async def test_write_with_fieldnames(self, tmp_path):
         from crawlo.pipelines.file.csv import CsvDictPipeline
+
         out_file = tmp_path / 'dict.csv'
 
         crawler = make_crawler()
-        crawler.settings.get = Mock(side_effect=lambda k, d=None: {
-            'CSV_DICT_FILE': str(out_file),
-            'CSV_DELIMITER': ',',
-            'CSV_QUOTECHAR': '"',
-        }.get(k, d))
+        crawler.settings.get = Mock(
+            side_effect=lambda k, d=None: {
+                'CSV_DICT_FILE': str(out_file),
+                'CSV_DELIMITER': ',',
+                'CSV_QUOTECHAR': '"',
+            }.get(k, d)
+        )
         crawler.settings.get_bool = Mock(return_value=True)
         crawler.settings.get_int = Mock(return_value=100)
 
@@ -227,12 +254,15 @@ class TestCsvDictPipeline:
 
     def test_fieldname_parsing(self):
         from crawlo.pipelines.file.csv import CsvDictPipeline
+
         crawler = make_crawler()
 
         # 配置字段名
-        crawler.settings.get = Mock(side_effect=lambda k, d=None: {
-            'CSV_FIELDNAMES': ['id', 'name', 'title'],
-        }.get(k, d))
+        crawler.settings.get = Mock(
+            side_effect=lambda k, d=None: {
+                'CSV_FIELDNAMES': ['id', 'name', 'title'],
+            }.get(k, d)
+        )
 
         pipe = CsvDictPipeline.from_crawler(crawler)
         fields = pipe._get_fieldnames({'id': 1, 'name': 'x', 'extra': 'y'})
@@ -240,6 +270,7 @@ class TestCsvDictPipeline:
 
     def test_fieldname_from_item(self):
         from crawlo.pipelines.file.csv import CsvDictPipeline
+
         crawler = make_crawler()
         pipe = CsvDictPipeline.from_crawler(crawler)
         fields = pipe._get_fieldnames({'a': 1, 'b': 2})
@@ -250,11 +281,13 @@ class TestCsvDictPipeline:
 # 4. JsonLinesPipeline
 # ═══════════════════════════════════════════════════
 
+
 class TestJsonLinesPipeline:
     """JSON Lines 管道 — 继承 FileBasedPipeline"""
 
     def test_from_crawler(self):
         from crawlo.pipelines.file.json import JsonLinesPipeline
+
         crawler = make_crawler()
         pipe = JsonLinesPipeline.from_crawler(crawler)
         assert pipe._PREFIX == 'JSON'
@@ -262,12 +295,15 @@ class TestJsonLinesPipeline:
     @pytest.mark.asyncio
     async def test_write_json_line(self, tmp_path):
         from crawlo.pipelines.file.json import JsonLinesPipeline
+
         out_file = tmp_path / 'test.jsonl'
 
         crawler = make_crawler()
-        crawler.settings.get = Mock(side_effect=lambda k, d=None: {
-            'JSON_FILE': str(out_file),
-        }.get(k, d))
+        crawler.settings.get = Mock(
+            side_effect=lambda k, d=None: {
+                'JSON_FILE': str(out_file),
+            }.get(k, d)
+        )
         crawler.settings.get_bool = Mock(return_value=False)
 
         pipe = JsonLinesPipeline.from_crawler(crawler)
@@ -287,15 +323,20 @@ class TestJsonLinesPipeline:
     @pytest.mark.asyncio
     async def test_add_metadata(self, tmp_path):
         from crawlo.pipelines.file.json import JsonLinesPipeline
+
         out_file = tmp_path / 'meta.jsonl'
 
         crawler = make_crawler()
-        crawler.settings.get = Mock(side_effect=lambda k, d=None: {
-            'JSON_FILE': str(out_file),
-        }.get(k, d))
-        crawler.settings.get_bool = Mock(side_effect=lambda k, d=False: {
-            'JSON_ADD_METADATA': True,
-        }.get(k, d))
+        crawler.settings.get = Mock(
+            side_effect=lambda k, d=None: {
+                'JSON_FILE': str(out_file),
+            }.get(k, d)
+        )
+        crawler.settings.get_bool = Mock(
+            side_effect=lambda k, d=False: {
+                'JSON_ADD_METADATA': True,
+            }.get(k, d)
+        )
 
         pipe = JsonLinesPipeline.from_crawler(crawler)
 
@@ -316,11 +357,13 @@ class TestJsonLinesPipeline:
 # 5. JsonArrayPipeline
 # ═══════════════════════════════════════════════════
 
+
 class TestJsonArrayPipeline:
     """JSON Array 管道 — 继承 FileBasedPipeline"""
 
     def test_from_crawler(self):
         from crawlo.pipelines.file.json import JsonArrayPipeline
+
         crawler = make_crawler()
         pipe = JsonArrayPipeline.from_crawler(crawler)
         assert pipe._PREFIX == 'JSON_ARRAY'
@@ -328,15 +371,20 @@ class TestJsonArrayPipeline:
     @pytest.mark.asyncio
     async def test_collect_and_write_array(self, tmp_path):
         from crawlo.pipelines.file.json import JsonArrayPipeline
+
         out_file = tmp_path / 'array.json'
 
         crawler = make_crawler()
-        crawler.settings.get = Mock(side_effect=lambda k, d=None: {
-            'JSON_ARRAY_FILE': str(out_file),
-        }.get(k, d))
-        crawler.settings.get_int = Mock(side_effect=lambda k, d=100000: {
-            'JSON_ARRAY_MAX_ITEMS': 100000,
-        }.get(k, d))
+        crawler.settings.get = Mock(
+            side_effect=lambda k, d=None: {
+                'JSON_ARRAY_FILE': str(out_file),
+            }.get(k, d)
+        )
+        crawler.settings.get_int = Mock(
+            side_effect=lambda k, d=100000: {
+                'JSON_ARRAY_MAX_ITEMS': 100000,
+            }.get(k, d)
+        )
 
         pipe = JsonArrayPipeline.from_crawler(crawler)
 
@@ -357,6 +405,7 @@ class TestJsonArrayPipeline:
     @pytest.mark.asyncio
     async def test_no_items_warning(self):
         from crawlo.pipelines.file.json import JsonArrayPipeline
+
         crawler = make_crawler()
         pipe = JsonArrayPipeline.from_crawler(crawler)
         await pipe._cleanup_resources()
@@ -367,11 +416,13 @@ class TestJsonArrayPipeline:
 # 6. MemoryDedupPipeline
 # ═══════════════════════════════════════════════════
 
+
 class TestMemoryDedupPipeline:
     """内存去重管道 — 继承 DedupPipeline"""
 
     def test_from_crawler(self):
         from crawlo.pipelines.dedup.memory import MemoryDedupPipeline
+
         crawler = make_crawler()
         pipe = MemoryDedupPipeline.from_crawler(crawler)
         assert isinstance(pipe.seen_items, set)
@@ -416,18 +467,24 @@ class TestMemoryDedupPipeline:
 # 7. BloomDedupPipeline
 # ═══════════════════════════════════════════════════
 
+
 class TestBloomDedupPipeline:
     """Bloom Filter 去重管道"""
 
     def test_from_crawler(self):
         from crawlo.pipelines.dedup.bloom import BloomDedupPipeline
+
         crawler = make_crawler()
-        crawler.settings.get_int = Mock(side_effect=lambda k, d=0: {
-            'BLOOM_FILTER_CAPACITY': 1000000,
-        }.get(k, d))
-        crawler.settings.get_float = Mock(side_effect=lambda k, d=0.001: {
-            'BLOOM_FILTER_ERROR_RATE': 0.001,
-        }.get(k, d))
+        crawler.settings.get_int = Mock(
+            side_effect=lambda k, d=0: {
+                'BLOOM_FILTER_CAPACITY': 1000000,
+            }.get(k, d)
+        )
+        crawler.settings.get_float = Mock(
+            side_effect=lambda k, d=0.001: {
+                'BLOOM_FILTER_ERROR_RATE': 0.001,
+            }.get(k, d)
+        )
         pipe = BloomDedupPipeline.from_crawler(crawler)
         assert pipe.capacity == 1000000
 
@@ -465,6 +522,7 @@ class TestBloomDedupPipeline:
 # 8. MySQLDedupPipeline
 # ═══════════════════════════════════════════════════
 
+
 @pytest.mark.skipif(
     importlib.util.find_spec("asyncmy") is None,
     reason="requires asyncmy（database extra，CI 基础安装不含）",
@@ -474,23 +532,31 @@ class TestMySQLDedupPipeline:
 
     def test_from_crawler(self):
         from crawlo.pipelines.dedup.mysql import MySQLDedupPipeline
+
         crawler = make_crawler()
-        crawler.settings.getint = Mock(side_effect=lambda k, d=0: {
-            'DB_PORT': 3306,
-        }.get(k, d))
+        crawler.settings.getint = Mock(
+            side_effect=lambda k, d=0: {
+                'DB_PORT': 3306,
+            }.get(k, d)
+        )
         # settings.get 需遵循 default 回退
         crawler.settings.get = Mock(side_effect=lambda k, d=None: d)
         pipe = MySQLDedupPipeline.from_crawler(crawler)
         assert pipe.table_name == 'item_fingerprints'
 
     def test_backward_compat_alias(self):
-        from crawlo.pipelines.dedup.mysql import DatabaseDedupPipeline, MySQLDedupPipeline
+        from crawlo.pipelines.dedup.mysql import (
+            DatabaseDedupPipeline,
+            MySQLDedupPipeline,
+        )
+
         assert DatabaseDedupPipeline is MySQLDedupPipeline
 
     @pytest.mark.asyncio
     async def test_check_fingerprint_returns_false_when_no_pool(self):
         from crawlo.pipelines.dedup.mysql import MySQLDedupPipeline
         import asyncio
+
         crawler = make_crawler()
         pipe = MySQLDedupPipeline.from_crawler(crawler)
         # 无连接池时应该安全返回
@@ -502,12 +568,14 @@ class TestMySQLDedupPipeline:
 # 9. GenericSQLPipeline（抽象基类功能测试）
 # ═══════════════════════════════════════════════════
 
+
 class TestGenericSQLPipeline:
     """通用 SQL 管道基类 — 纯功能测试"""
 
     @pytest.mark.asyncio
     async def test_sanitize_table_name(self):
         from crawlo.pipelines.generic_sql import GenericSQLPipeline
+
         assert GenericSQLPipeline._sanitize_table_name('test_table') == 'test_table'
         assert GenericSQLPipeline._sanitize_table_name('my table') == 'my_table'
         assert GenericSQLPipeline._sanitize_table_name('my-table') == 'my_table'
@@ -516,11 +584,13 @@ class TestGenericSQLPipeline:
     async def test_sanitize_raises_on_empty(self):
         from crawlo.pipelines.generic_sql import GenericSQLPipeline
         import pytest
+
         with pytest.raises(ValueError):
             GenericSQLPipeline._sanitize_table_name('')
 
     def test_parse_columns(self):
         from crawlo.pipelines.generic_sql import GenericSQLPipeline
+
         assert GenericSQLPipeline._parse_columns(None) == ()
         assert GenericSQLPipeline._parse_columns(()) == ()
         assert GenericSQLPipeline._parse_columns('col') == ('col',)
@@ -529,6 +599,7 @@ class TestGenericSQLPipeline:
     @pytest.mark.asyncio
     async def test_before_insert_hook(self):
         from crawlo.pipelines.generic_sql import GenericSQLPipeline
+
         # GenericSQLPipeline 是抽象基类，临时解除抽象约束以测纯逻辑钩子
         saved = GenericSQLPipeline.__abstractmethods__
         try:
@@ -548,21 +619,26 @@ class TestGenericSQLPipeline:
 # 10. MySQLPipeline
 # ═══════════════════════════════════════════════════
 
+
 class TestMySQLPipeline:
     """MySQL 管道 — 继承 GenericSQLPipeline"""
 
     def test_from_crawler(self):
         from crawlo.pipelines.sql.mysql import MySQLPipeline
+
         crawler = make_crawler()
         pipe = MySQLPipeline.from_crawler(crawler)
         assert pipe._PREFIX == 'MYSQL'
 
     def test_config_defaults(self):
         from crawlo.pipelines.sql.mysql import MySQLPipeline
+
         crawler = make_crawler()
-        crawler.settings.get = Mock(side_effect=lambda k, d=None: {
-            'MYSQL_TABLE': 'my_table',
-        }.get(k, d))
+        crawler.settings.get = Mock(
+            side_effect=lambda k, d=None: {
+                'MYSQL_TABLE': 'my_table',
+            }.get(k, d)
+        )
         # get_int 遵循 default 回退
         crawler.settings.get_int = Mock(side_effect=lambda k, d=0: d)
         pipe = MySQLPipeline.from_crawler(crawler)
@@ -575,11 +651,13 @@ class TestMySQLPipeline:
 # 11. SQLitePipeline
 # ═══════════════════════════════════════════════════
 
+
 class TestSQLitePipeline:
     """SQLite 管道 — 继承 GenericSQLPipeline"""
 
     def test_from_crawler(self):
         from crawlo.pipelines.sql.sqlite import SQLitePipeline
+
         crawler = make_crawler()
         # settings.get 遵循 default 回退（SQLite 默认 data/crawlo.db）
         crawler.settings.get = Mock(side_effect=lambda k, d=None: d)
@@ -588,6 +666,7 @@ class TestSQLitePipeline:
 
     def test_config_creates_path(self, tmp_path):
         from crawlo.pipelines.sql.sqlite import SQLitePipeline
+
         crawler = make_crawler()
         # 模拟 settings.get(key, default) 的 default 回退
         crawler.settings.get = Mock(side_effect=lambda k, d=None: d)
@@ -601,6 +680,7 @@ class TestSQLitePipeline:
     @pytest.mark.asyncio
     async def test_create_helper_noop(self):
         from crawlo.pipelines.sql.sqlite import SQLitePipeline
+
         crawler = make_crawler()
         # settings.get 遵循 default 回退（SQLite 默认 data/crawlo.db）
         crawler.settings.get = Mock(side_effect=lambda k, d=None: d)
@@ -613,6 +693,7 @@ class TestSQLitePipeline:
 # ═══════════════════════════════════════════════════
 # 12. PostgreSQLPipeline
 # ═══════════════════════════════════════════════════
+
 
 class TestPostgreSQLPipeline:
     """PostgreSQL 管道"""
@@ -634,6 +715,7 @@ class TestPostgreSQLPipeline:
 
     def test_from_crawler_with_insert_ignore(self):
         from crawlo.pipelines.sql.postgresql import PostgreSQLPipeline
+
         crawler = make_crawler()
         crawler.settings.get_bool = Mock(return_value=True)  # insert_ignore=True
         try:
@@ -644,10 +726,13 @@ class TestPostgreSQLPipeline:
 
     def test_from_crawler_with_conflict_cols(self):
         from crawlo.pipelines.sql.postgresql import PostgreSQLPipeline
+
         crawler = make_crawler()
-        crawler.settings.get = Mock(side_effect=lambda k, d=None: {
-            'PG_CONFLICT_COLUMNS': ('id',),
-        }.get(k, d))
+        crawler.settings.get = Mock(
+            side_effect=lambda k, d=None: {
+                'PG_CONFLICT_COLUMNS': ('id',),
+            }.get(k, d)
+        )
         crawler.settings.get_bool = Mock(return_value=False)
         try:
             pipe = PostgreSQLPipeline.from_crawler(crawler)
@@ -659,6 +744,7 @@ class TestPostgreSQLPipeline:
 # ═══════════════════════════════════════════════════
 # 13. MongoPipeline
 # ═══════════════════════════════════════════════════
+
 
 class TestMongoPipeline:
     """MongoDB 管道 — 继承 GenericDocumentPipeline"""
@@ -679,9 +765,11 @@ class TestMongoPipeline:
         except Exception as e:  # pymongo/OpenSSL 系统库环境不可用时跳过
             pytest.skip(f"pymongo 环境不可用: {e}")
         crawler = make_crawler()
-        crawler.settings.get = Mock(side_effect=lambda k, d=None: {
-            'MONGO_DEDUPLICATE_MODE': 'insert',
-        }.get(k, d))
+        crawler.settings.get = Mock(
+            side_effect=lambda k, d=None: {
+                'MONGO_DEDUPLICATE_MODE': 'insert',
+            }.get(k, d)
+        )
         pipe = MongoPipeline.from_crawler(crawler)
         assert pipe.deduplicate_mode == 'insert'
 
@@ -701,6 +789,7 @@ class TestMongoPipeline:
 # ═══════════════════════════════════════════════════
 # 14. ElasticsearchPipeline
 # ═══════════════════════════════════════════════════
+
 
 class TestElasticsearchPipeline:
     """ES 管道 — 继承 GenericDocumentPipeline"""
@@ -743,11 +832,13 @@ class TestElasticsearchPipeline:
 # 15. ClickHousePipeline
 # ═══════════════════════════════════════════════════
 
+
 class TestClickHousePipeline:
     """ClickHouse 管道"""
 
     def test_from_crawler(self):
         from crawlo.pipelines.sql.clickhouse import ClickHousePipeline
+
         crawler = make_crawler()
         try:
             pipe = ClickHousePipeline.from_crawler(crawler)
@@ -758,6 +849,7 @@ class TestClickHousePipeline:
 
     def test_config_batch_enabled_by_default(self):
         from crawlo.pipelines.sql.clickhouse import ClickHousePipeline
+
         crawler = make_crawler()
         crawler.settings.get_bool = Mock(return_value=False)  # 未显式设置
         # _init_config 中会设置 use_batch=True
@@ -772,11 +864,13 @@ class TestClickHousePipeline:
 # 16. HBasePipeline
 # ═══════════════════════════════════════════════════
 
+
 class TestHBasePipeline:
     """HBase 管道 — 直接继承 ResourceManagedPipeline"""
 
     def test_from_crawler(self):
         from crawlo.pipelines.hbase import HBasePipeline
+
         crawler = make_crawler()
         try:
             pipe = HBasePipeline.from_crawler(crawler)
@@ -786,6 +880,7 @@ class TestHBasePipeline:
 
     def test_build_columns(self):
         from crawlo.pipelines.hbase import HBasePipeline
+
         crawler = make_crawler()
         try:
             pipe = HBasePipeline.from_crawler(crawler)
@@ -798,6 +893,7 @@ class TestHBasePipeline:
 
     def test_build_rowkey(self):
         from crawlo.pipelines.hbase import HBasePipeline
+
         crawler = make_crawler()
         try:
             pipe = HBasePipeline.from_crawler(crawler)
@@ -813,11 +909,13 @@ class TestHBasePipeline:
 # 17. SQLDialect
 # ═══════════════════════════════════════════════════
 
+
 class TestSQLDialect:
     """SQL 方言功能测试"""
 
     def test_mysql_dialect(self):
         from crawlo.utils.db.dialect import MySQLDialect
+
         d = MySQLDialect
         assert d.placeholder == '%s'
         assert d.quote_char == '`'
@@ -825,6 +923,7 @@ class TestSQLDialect:
 
     def test_postgresql_dialect(self):
         from crawlo.utils.db.dialect import PostgreSQLDialect
+
         d = PostgreSQLDialect
         assert d.build_placeholder(0) == '$1'
         assert d.build_placeholder(1) == '$2'
@@ -832,21 +931,25 @@ class TestSQLDialect:
 
     def test_sqlite_dialect(self):
         from crawlo.utils.db.dialect import SQLiteDialect
+
         d = SQLiteDialect
         assert d.placeholder == '?'
-        assert d.build_insert('t', ['a', 'b']) == 'INSERT INTO "t" ("a", "b") VALUES (?, ?)'
+        assert (
+            d.build_insert('t', ['a', 'b'])
+            == 'INSERT INTO "t" ("a", "b") VALUES (?, ?)'
+        )
 
     def test_clickhouse_dialect(self):
         from crawlo.utils.db.dialect import ClickHouseDialect
+
         d = ClickHouseDialect
         assert d.placeholder == '%s'
         assert d.upsert_template is None  # 无传统 UPSERT
 
     def test_build_insert_ignore(self):
         from crawlo.utils.db.dialect import PostgreSQLDialect
-        sql, params = PostgreSQLDialect.build_insert_ignore(
-            'mytable', {'a': 1, 'b': 2}
-        )
+
+        sql, params = PostgreSQLDialect.build_insert_ignore('mytable', {'a': 1, 'b': 2})
         assert 'ON CONFLICT DO NOTHING' in sql
 
 
@@ -854,16 +957,19 @@ class TestSQLDialect:
 # 18. PipelineManager
 # ═══════════════════════════════════════════════════
 
+
 class TestPipelineManager:
     """管道管理器功能测试"""
 
     def test_normalize_empty_config(self):
         from crawlo.pipelines.manager import normalize_pipelines_config
+
         result = normalize_pipelines_config(None)
         assert result == []
 
     def test_normalize_dict_config(self):
         from crawlo.pipelines.manager import normalize_pipelines_config
+
         config = {
             'crawlo.pipelines.RedisDedupPipeline': 100,
             'crawlo.pipelines.ConsolePipeline': 500,
@@ -876,6 +982,7 @@ class TestPipelineManager:
 
     def test_normalize_list_config(self):
         from crawlo.pipelines.manager import normalize_pipelines_config
+
         config = ['crawlo.pipelines.ConsolePipeline']
         result = normalize_pipelines_config(config)
         assert len(result) == 1
@@ -883,11 +990,13 @@ class TestPipelineManager:
 
     def test_validate_negative_priority(self):
         from crawlo.pipelines.manager import _validate_pipeline_priorities
+
         with pytest.raises(ValueError):
             _validate_pipeline_priorities({'p': -1})
 
     def test_validate_non_numeric(self):
         from crawlo.pipelines.manager import _validate_pipeline_priorities
+
         with pytest.raises(ValueError):
             _validate_pipeline_priorities({'p': 'high'})
 
@@ -914,6 +1023,7 @@ class TestPipelineManager:
 # ═══════════════════════════════════════════════════
 # 19. ErrorClassifier（跨管道错误分类）
 # ═══════════════════════════════════════════════════
+
 
 class TestErrorClassifier:
     """错误分类器测试"""
@@ -949,6 +1059,7 @@ class TestErrorClassifier:
 
     def test_random_error_not_skipable(self):
         from crawlo.utils.db.pipeline_utils import ErrorClassifier
+
         err = RuntimeError("random")
         assert ErrorClassifier.is_skipable(err) is False
         assert ErrorClassifier.is_retryable(err) is False
@@ -958,11 +1069,13 @@ class TestErrorClassifier:
 # 20. GenericDocumentPipeline
 # ═══════════════════════════════════════════════════
 
+
 class TestGenericDocumentPipeline:
     """通用文档管道基类测试"""
 
     def test_compute_doc_id(self):
         from crawlo.pipelines.generic_doc import GenericDocumentPipeline
+
         # GenericDocumentPipeline 是抽象基类，临时解除抽象约束以测纯逻辑
         saved = GenericDocumentPipeline.__abstractmethods__
         try:
@@ -980,6 +1093,7 @@ class TestGenericDocumentPipeline:
     @pytest.mark.asyncio
     async def test_before_insert_hook(self):
         from crawlo.pipelines.generic_doc import GenericDocumentPipeline
+
         # GenericDocumentPipeline 是抽象基类，临时解除抽象约束以测纯逻辑
         saved = GenericDocumentPipeline.__abstractmethods__
         try:
@@ -999,6 +1113,7 @@ class TestGenericDocumentPipeline:
 # 21. ResourceManagedPipeline（基类）
 # ═══════════════════════════════════════════════════
 
+
 class TestResourceManagedPipeline:
     """资源管理基类测试"""
 
@@ -1009,6 +1124,7 @@ class TestResourceManagedPipeline:
         crawler = make_crawler()
         # 使用具体子类
         from crawlo.pipelines.file.csv import CsvPipeline
+
         pipe = CsvPipeline.from_crawler(crawler)
 
         resource = object()

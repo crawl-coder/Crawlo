@@ -5,6 +5,7 @@ InfoQ 动态详情页测试运行脚本
 ==============================
 测试场景：列表页使用协议下载器，详情页使用动态下载器
 """
+
 import os
 import sys
 import asyncio
@@ -26,12 +27,13 @@ def main():
     print("测试场景: 列表页(协议) + 详情页(动态)")
     print("=" * 60)
     print()
-    
+
     try:
         asyncio.run(CrawlerProcess().crawl('infoq_dynamic_detail_spider'))
     except Exception as e:
         print(f"运行失败: {e}")
         import traceback
+
         traceback.print_exc()
         sys.exit(1)
 

@@ -1,6 +1,7 @@
 #!/usr/bin/python
 # -*- coding: UTF-8 -*-
 """回归：curl-cffi 响应对象的状态码字段是 status_code，此前读 .status 导致该下载器每个请求都失败"""
+
 import pytest
 
 curl_requests = pytest.importorskip("curl_cffi.requests")

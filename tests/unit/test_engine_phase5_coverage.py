@@ -169,8 +169,10 @@ class TestCrawl:
     def _setup(self, fetch_error=None, errback=None):
         engine = _make_minimal_engine()
         engine.task_manager = Mock()
+
         async def run_inline(coro):
             return await coro
+
         engine.task_manager.create_task_nowait = AsyncMock(side_effect=run_inline)
         engine.crawler = Mock()
         engine.crawler.stats = Mock()
@@ -308,10 +310,13 @@ class TestStartRequestsFailure:
         engine.spider = Mock()
 
         error = ValueError('bad seed generator')
-        with patch('crawlo.core.engine.Processor', return_value=engine.processor), patch(
-            'crawlo.core.engine.resolve_start_requests',
-            new_callable=AsyncMock,
-            side_effect=error,
+        with (
+            patch('crawlo.core.engine.Processor', return_value=engine.processor),
+            patch(
+                'crawlo.core.engine.resolve_start_requests',
+                new_callable=AsyncMock,
+                side_effect=error,
+            ),
         ):
             with pytest.raises(ValueError, match='bad seed generator'):
                 await engine.start_spider(engine.spider)

@@ -9,6 +9,7 @@
 3. run_with_cleanup() 行为与 asyncio.run 一致
 4. CrawlerProcess 包含 _shutdown_loop_transports 方法
 """
+
 import asyncio
 import sys
 import pytest
@@ -20,24 +21,34 @@ class TestAutoPatch:
     def test_patches_applied_on_import(self):
         """测试导入 crawlo 后补丁已自动应用（仅 Windows）"""
         import crawlo
+
         if sys.platform != 'win32':
             pytest.skip("Windows-only test")
 
         # 验证 _ProactorBasePipeTransport.__del__ 已被修补
         import asyncio.proactor_events
+
         del_method = asyncio.proactor_events._ProactorBasePipeTransport.__del__
         # 修补后的函数名包含 "patched"
-        assert 'patched' in del_method.__code__.co_name.lower() or '_patched' in del_method.__qualname__
+        assert (
+            'patched' in del_method.__code__.co_name.lower()
+            or '_patched' in del_method.__qualname__
+        )
 
     def test_subprocess_transport_patched_on_import(self):
         """测试 BaseSubprocessTransport.__del__ 已被修补（仅 Windows）"""
         import crawlo
+
         if sys.platform != 'win32':
             pytest.skip("Windows-only test")
 
         import asyncio.base_subprocess
+
         del_method = asyncio.base_subprocess.BaseSubprocessTransport.__del__
-        assert 'patched' in del_method.__code__.co_name.lower() or '_patched' in del_method.__qualname__
+        assert (
+            'patched' in del_method.__code__.co_name.lower()
+            or '_patched' in del_method.__qualname__
+        )
 
 
 class TestAsyncioUtils:
@@ -46,6 +57,7 @@ class TestAsyncioUtils:
     def test_apply_windows_patches_idempotent(self):
         """测试重复调用不会报错"""
         from crawlo.utils.concurrency import apply_windows_patches
+
         apply_windows_patches()
         apply_windows_patches()  # 不应抛异常
 
@@ -88,6 +100,7 @@ class TestCrawlerProcessCleanup:
     def test_has_shutdown_loop_transports(self):
         """测试 CrawlerProcess 包含 _shutdown_loop_transports 方法"""
         from crawlo.crawler import CrawlerProcess
+
         assert hasattr(CrawlerProcess, '_shutdown_loop_transports')
 
     def test_crawl_has_finally_cleanup(self):

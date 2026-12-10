@@ -16,7 +16,9 @@ class JsonlCatalogPipeline(BasePipeline):
         instance = cls()
         instance.crawler = crawler
         instance.output_path = Path(
-            safe_get_config(crawler.settings, "CATALOG_OUTPUT_PATH", "catalog.jsonl", str)
+            safe_get_config(
+                crawler.settings, "CATALOG_OUTPUT_PATH", "catalog.jsonl", str
+            )
         )
         instance.written = 0
         return instance

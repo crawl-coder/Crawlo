@@ -19,6 +19,7 @@ Engine 模块 — 爬虫引擎核心（拆分后主骨架）
      _should_exit / _check_all_idle                           → 转给 self._dispatcher
   5. _crawl / _fetch：请求级处理（与 Engine 生命周期深度耦合，不拆）
 """
+
 import asyncio
 import inspect
 import time
@@ -69,7 +70,6 @@ __all__ = [
 
 
 class Engine(RequestGenerationMixin, ClusterMixin):
-
     CRITICAL_EXCEPTIONS = ErrorClassifier.CRITICAL_EXCEPTIONS
 
     def __init__(
@@ -83,7 +83,9 @@ class Engine(RequestGenerationMixin, ClusterMixin):
         self.running = False
         self.normal = True
         self.crawler = crawler
-        self.settings: Union[Dict[str, Any], Any] = crawler.settings if crawler.settings is not None else {}
+        self.settings: Union[Dict[str, Any], Any] = (
+            crawler.settings if crawler.settings is not None else {}
+        )
         self.spider: Optional[Spider] = None
         self.downloader: Optional[DownloaderBase] = None
         self.scheduler: Optional[Scheduler] = None
@@ -136,6 +138,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
             return default_cls
         try:
             from crawlo.utils.misc import load_object
+
             return load_object(path)
         except Exception as e:
             self.logger.warning(
@@ -163,10 +166,18 @@ class Engine(RequestGenerationMixin, ClusterMixin):
         self.task_manager: Optional[TaskManager] = TaskManager(concurrency)
 
         self.days = safe_get_config(self.settings, 'LOG_RETENTION_DAYS', 1, int)
-        self.max_queue_size = safe_get_config(self.settings, 'SCHEDULER_MAX_QUEUE_SIZE', 10000, int)
-        self.generation_batch_size = safe_get_config(self.settings, 'REQUEST_GENERATION_BATCH_SIZE', 10, int)
-        self.generation_interval = safe_get_config(self.settings, 'REQUEST_GENERATION_INTERVAL', 0.01, float)
-        self.backpressure_ratio = safe_get_config(self.settings, 'BACKPRESSURE_RATIO', 0.9, float)
+        self.max_queue_size = safe_get_config(
+            self.settings, 'SCHEDULER_MAX_QUEUE_SIZE', 10000, int
+        )
+        self.generation_batch_size = safe_get_config(
+            self.settings, 'REQUEST_GENERATION_BATCH_SIZE', 10, int
+        )
+        self.generation_interval = safe_get_config(
+            self.settings, 'REQUEST_GENERATION_INTERVAL', 0.01, float
+        )
+        self.backpressure_ratio = safe_get_config(
+            self.settings, 'BACKPRESSURE_RATIO', 0.9, float
+        )
         self.backpressure_strategy = safe_get_config(
             self.settings, 'BACKPRESSURE_STRATEGY', 'queue_size', str
         )
@@ -207,19 +218,27 @@ class Engine(RequestGenerationMixin, ClusterMixin):
         if self.downloader_type:
             try:
                 from crawlo.downloader import get_downloader_class
+
                 downloader_cls = get_downloader_class(self.downloader_type)
-                self.logger.debug(f"使用下载器类型: {self.downloader_type} -> {downloader_cls.__name__}")
+                self.logger.debug(
+                    f"使用下载器类型: {self.downloader_type} -> {downloader_cls.__name__}"
+                )
                 return downloader_cls
             except (ImportError, ValueError) as e:
-                self.logger.warning(f"无法使用下载器类型 '{self.downloader_type}': {e}，回退到默认配置")
+                self.logger.warning(
+                    f"无法使用下载器类型 '{self.downloader_type}': {e}，回退到默认配置"
+                )
 
         if not self.downloader_path:
             from crawlo.downloader import AioHttpDownloader
+
             return AioHttpDownloader
 
         downloader_cls = load_object(self.downloader_path)
         if not issubclass(downloader_cls, DownloaderBase):
-            raise TypeError(f'下载器 {downloader_cls.__name__} 不是 DownloaderBase 的子类。')
+            raise TypeError(
+                f'下载器 {downloader_cls.__name__} 不是 DownloaderBase 的子类。'
+            )
         return downloader_cls
 
     def engine_start(self):
@@ -232,7 +251,9 @@ class Engine(RequestGenerationMixin, ClusterMixin):
     async def start_spider(self, spider, resume=None):
         self.spider = spider
         if resume is None:
-            resume = bool(safe_get_config(self.settings, 'CHECKPOINT_ENABLED', False, bool))
+            resume = bool(
+                safe_get_config(self.settings, 'CHECKPOINT_ENABLED', False, bool)
+            )
 
         self.scheduler = Scheduler.create_instance(self.crawler)
         if hasattr(self.scheduler, 'open'):
@@ -250,13 +271,16 @@ class Engine(RequestGenerationMixin, ClusterMixin):
 
         if hasattr(self.crawler, '_resource_manager') and self.downloader is not None:
             from crawlo.utils.resource_manager import ResourceType
+
             self.crawler._resource_manager.register(
                 self.downloader,
                 lambda d: d.close() if hasattr(d, 'close') else None,
                 ResourceType.DOWNLOADER,
-                name=f"downloader.{downloader_cls.__name__}"
+                name=f"downloader.{downloader_cls.__name__}",
             )
-            self.logger.debug(f"Downloader registered to resource manager: {downloader_cls.__name__}")
+            self.logger.debug(
+                f"Downloader registered to resource manager: {downloader_cls.__name__}"
+            )
 
         self.processor = Processor(self.crawler)
         if hasattr(self.processor, 'open'):
@@ -269,7 +293,9 @@ class Engine(RequestGenerationMixin, ClusterMixin):
 
         checkpoint_resumed = False
         if resume:
-            checkpoint_resumed = await self._checkpoint.resume_from_checkpoint(spider, self.scheduler)
+            checkpoint_resumed = await self._checkpoint.resume_from_checkpoint(
+                spider, self.scheduler
+            )
             if checkpoint_resumed:
                 self._start_requests_source = None
 
@@ -294,7 +320,9 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                     )
                 else:
                     self._seed_lock_key = seed_lock_key
-                    self._seed_renewal_task = asyncio.create_task(self._renew_seed_lock())
+                    self._seed_renewal_task = asyncio.create_task(
+                        self._renew_seed_lock()
+                    )
 
             if is_seed_generator:
                 try:
@@ -305,6 +333,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 except Exception as e:
                     self.logger.error(f"解析 start_requests 失败: {e}")
                     import traceback
+
                     self.logger.error(traceback.format_exc())
                     if self._seed_renewal_task and not self._seed_renewal_task.done():
                         self._seed_renewal_task.cancel()
@@ -330,7 +359,10 @@ class Engine(RequestGenerationMixin, ClusterMixin):
             await self._cleanup_crawl(generation_task)
 
     def _setup_generation(self):
-        if self._start_requests_source is not None and self.enable_controlled_generation:
+        if (
+            self._start_requests_source is not None
+            and self.enable_controlled_generation
+        ):
             self.logger.debug("创建受控请求生成任务")
             return asyncio.create_task(self._controlled_request_generation())
         self.logger.debug("创建传统请求生成任务")
@@ -372,10 +404,16 @@ class Engine(RequestGenerationMixin, ClusterMixin):
             self.logger.debug("close_spider cancelled")
 
     async def _open_spider(self):
-        self._create_background_task(self.crawler.subscriber.notify(CrawlerEvent.SPIDER_OPENED))
+        self._create_background_task(
+            self.crawler.subscriber.notify(CrawlerEvent.SPIDER_OPENED)
+        )
         # 调用用户爬虫的开启钩子（Spider.spider_opened 文档承诺"爬虫开启时调用"，
         # 此前框架并无调用点，CORE-B7）；兼容同步/异步实现与缺失该方法
-        hook = getattr(self.spider, 'spider_opened', None) if self.spider is not None else None
+        hook = (
+            getattr(self.spider, 'spider_opened', None)
+            if self.spider is not None
+            else None
+        )
         if callable(hook):
             try:
                 result = hook()
@@ -398,11 +436,13 @@ class Engine(RequestGenerationMixin, ClusterMixin):
         self.logger.error(
             f"处理请求失败: {getattr(request, 'url', 'Unknown URL')} - "
             f"{type(error).__name__}: {error}",
-            exc_info=True
+            exc_info=True,
         )
         if hasattr(self.crawler, 'stats'):
             self.crawler.stats.inc_value('downloader/exception_count')
-            self.crawler.stats.inc_value(f'downloader/exception_type_count/{type(error).__name__}')
+            self.crawler.stats.inc_value(
+                f'downloader/exception_type_count/{type(error).__name__}'
+            )
             if hasattr(request, 'url'):
                 self.crawler.stats.inc_value('downloader/failed_urls_count')
 
@@ -440,9 +480,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                     self.task_manager.record_response_time(response_time)
                 depth = getattr(request, 'meta', {}).get('depth', 0)
                 page_type = '详情' if isinstance(depth, int) and depth > 1 else '列表'
-                self.logger.debug(
-                    f"[{page_type}] {request.url} ({response_time:.2f}s)"
-                )
+                self.logger.debug(f"[{page_type}] {request.url} ({response_time:.2f}s)")
                 if outputs:
                     await self._handle_spider_output(outputs, request)
 
@@ -455,7 +493,9 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 if e is not handled_error:
                     await self._handle_request_failure(request, e)
                 if ErrorClassifier.is_critical(e):
-                    self.logger.critical(f"遇到关键错误，停止爬虫: {type(e).__name__}: {e}")
+                    self.logger.critical(
+                        f"遇到关键错误，停止爬虫: {type(e).__name__}: {e}"
+                    )
                     raise
 
                 return None
@@ -505,7 +545,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
             request.callback or self.spider.parse,
             request.cb_kwargs,
             _response,
-            self.logger
+            self.logger,
         )
         return output
 
@@ -522,7 +562,11 @@ class Engine(RequestGenerationMixin, ClusterMixin):
         if self.scheduler is not None and await self.scheduler.enqueue_request(request):
             self._request_available.set()
             if self.crawler is not None and self.crawler.spider is not None:
-                self._create_background_task(self.crawler.subscriber.notify(CrawlerEvent.REQUEST_SCHEDULED, request, self.crawler.spider))
+                self._create_background_task(
+                    self.crawler.subscriber.notify(
+                        CrawlerEvent.REQUEST_SCHEDULED, request, self.crawler.spider
+                    )
+                )
 
     async def _get_next_request(self):
         if self.scheduler is not None:
@@ -578,9 +622,13 @@ class Engine(RequestGenerationMixin, ClusterMixin):
             # 无论关闭原因都先等在途任务：分布式 leader 协调关闭 / control shutdown
             # 以 'finished' 进入，此时仍可能有爬取任务在跑（CORE-B5）
             if self.task_manager is not None and self.task_manager.current_task:
-                self.logger.debug(f"Waiting for {len(self.task_manager.current_task)} active tasks to complete...")
+                self.logger.debug(
+                    f"Waiting for {len(self.task_manager.current_task)} active tasks to complete..."
+                )
                 try:
-                    await asyncio.gather(*self.task_manager.current_task, return_exceptions=True)
+                    await asyncio.gather(
+                        *self.task_manager.current_task, return_exceptions=True
+                    )
                 except asyncio.CancelledError:
                     self.logger.debug("Task manager gather cancelled")
                 except Exception as e:
@@ -588,7 +636,8 @@ class Engine(RequestGenerationMixin, ClusterMixin):
 
             if reason == 'shutdown':
                 await self._checkpoint.save_checkpoint(
-                    self.scheduler, self.spider,
+                    self.scheduler,
+                    self.spider,
                     getattr(self.crawler, 'stats', None),
                     self.checkpoint_save_on_signal,
                 )
@@ -599,7 +648,8 @@ class Engine(RequestGenerationMixin, ClusterMixin):
             # 调用用户爬虫的关闭钩子（Spider.spider_closed 文档承诺
             # "爬虫关闭时调用"，此前框架并无调用点）
             if self.spider is not None and callable(
-                    getattr(self.spider, 'spider_closed', None)):
+                getattr(self.spider, 'spider_closed', None)
+            ):
                 try:
                     await self.spider.spider_closed()
                 except Exception as e:
@@ -610,6 +660,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
 
             try:
                 from crawlo.logging import LogManager
+
                 LogManager().cleanup_old_logs(days=self.days)
             except Exception as e:
                 self.logger.error(f"Failed to clean up expired log files: {e}")
@@ -656,6 +707,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
             try:
                 if self.crawler is not None and self.crawler.subscriber is not None:
                     from crawlo.event import CrawlerEvent
+
                     asyncio.ensure_future(
                         self.crawler.subscriber.notify(
                             CrawlerEvent.SPIDER_CLOSED, reason='error'
@@ -672,6 +724,8 @@ class Engine(RequestGenerationMixin, ClusterMixin):
         return {
             **self._generation_stats.to_dict(),
             'queue_size': safe_queue_size(self.scheduler),
-            'active_tasks': len(self.task_manager.current_task) if self.task_manager else 0,
+            'active_tasks': len(self.task_manager.current_task)
+            if self.task_manager
+            else 0,
             'backpressure_stats': self._backpressure_ctrl.get_stats(),
         }

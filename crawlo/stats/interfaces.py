@@ -5,13 +5,13 @@
 ==============
 IStatsCollector（统计收集器接口）。
 """
+
 from abc import abstractmethod
-from typing import (
-    Dict, Any, Protocol, runtime_checkable
-)
+from typing import Dict, Any, Protocol, runtime_checkable
 
 
 # ==================== 统计收集器接口 ====================
+
 
 @runtime_checkable
 class IStatsCollector(Protocol):

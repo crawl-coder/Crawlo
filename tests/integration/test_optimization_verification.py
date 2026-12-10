@@ -31,6 +31,7 @@ from crawlo.event import CrawlerEvent
 # 1. Redis 过滤器网络异常测试
 # ============================================================
 
+
 class TestAioRedisFilterNetworkError:
     """测试 Redis 过滤器在网络异常时的行为"""
 
@@ -38,7 +39,9 @@ class TestAioRedisFilterNetworkError:
     def mock_redis_client(self):
         """模拟 Redis 客户端"""
         client = AsyncMock()
-        client.sismember = AsyncMock(side_effect=ConnectionError("Redis connection lost"))
+        client.sismember = AsyncMock(
+            side_effect=ConnectionError("Redis connection lost")
+        )
         client.sadd = AsyncMock(side_effect=ConnectionError("Redis connection lost"))
         return client
 
@@ -46,9 +49,7 @@ class TestAioRedisFilterNetworkError:
     def redis_filter(self, mock_redis_client):
         """创建 Redis 过滤器实例"""
         filter_instance = AioRedisFilter(
-            redis_key="test:filter",
-            client=mock_redis_client,
-            debug=False
+            redis_key="test:filter", client=mock_redis_client, debug=False
         )
         filter_instance._redis_client = mock_redis_client
         filter_instance._connection_failed = False
@@ -58,10 +59,10 @@ class TestAioRedisFilterNetworkError:
     async def test_requested_async_network_error_returns_false(self, redis_filter):
         """网络异常时 requested_async 应返回 False (允许请求通过,防止数据丢失)"""
         request = Request(url="http://example.com/page1")
-        
+
         # 网络异常时应返回 False (允许请求通过)
         result = await redis_filter.requested_async(request)
-        
+
         assert result is False, "网络异常时应返回 False,允许请求通过,防止数据丢失"
 
     @pytest.mark.asyncio
@@ -87,16 +88,21 @@ class TestAioRedisFilterNetworkError:
             redis_filter.logger.removeHandler(handler)
 
         # 验证日志级别是 WARNING
-        assert any(record.levelno == logging.WARNING for record in handler.records), \
+        assert any(record.levelno == logging.WARNING for record in handler.records), (
             "网络异常时应记录 WARNING 级别日志"
+        )
 
         # 验证日志消息包含关键信息
         log_message = " ".join(record.getMessage() for record in handler.records)
-        assert "Redis unavailable" in log_message or "allowing request" in log_message.lower(), \
-            "日志应说明 Redis 不可用且允许请求通过"
+        assert (
+            "Redis unavailable" in log_message
+            or "allowing request" in log_message.lower()
+        ), "日志应说明 Redis 不可用且允许请求通过"
 
     @pytest.mark.asyncio
-    async def test_check_fingerprint_exists_network_error_returns_false(self, redis_filter):
+    async def test_check_fingerprint_exists_network_error_returns_false(
+        self, redis_filter
+    ):
         """检查指纹存在性时网络异常应返回 False"""
         fp = "test_fingerprint_123"
 
@@ -107,25 +113,22 @@ class TestAioRedisFilterNetworkError:
     @pytest.mark.asyncio
     async def test_network_error_no_request_loss(self, redis_filter):
         """验证网络异常时不会丢失请求 (宁可重复)"""
-        requests = [
-            Request(url=f"http://example.com/page{i}")
-            for i in range(10)
-        ]
-        
+        requests = [Request(url=f"http://example.com/page{i}") for i in range(10)]
+
         # 所有请求都应该通过 (返回 False)
         results = []
         for req in requests:
             result = await redis_filter.requested_async(req)
             results.append(result)
-        
+
         # 所有请求都应被允许通过 (False)
-        assert all(r is False for r in results), \
-            "网络异常时所有请求都应通过,不能丢失"
+        assert all(r is False for r in results), "网络异常时所有请求都应通过,不能丢失"
 
 
 # ============================================================
 # 2. Engine 事件驱动测试
 # ============================================================
+
 
 class TestEngineEventDriven:
     """测试 Engine 事件驱动机制"""
@@ -149,7 +152,7 @@ class TestEngineEventDriven:
     def engine(self, mock_crawler):
         """创建 Engine 实例"""
         from crawlo.core.engine import Engine
-        
+
         engine = Engine(mock_crawler)
         engine.scheduler = Mock()
         engine.scheduler.enqueue_request = AsyncMock(return_value=True)
@@ -158,36 +161,38 @@ class TestEngineEventDriven:
         engine.processor = Mock()
         engine.task_manager = Mock()
         engine.task_manager.current_task = set()
-        
+
         return engine
 
     @pytest.mark.asyncio
     async def test_schedule_request_sets_event(self, engine):
         """_schedule_request 应设置 _request_available 事件"""
         request = Request(url="http://example.com")
-        
+
         # 事件初始状态应为未设置
         assert not engine._request_available.is_set()
-        
+
         # 调用 _schedule_request
         await engine._schedule_request(request)
-        
+
         # 事件应被设置
-        assert engine._request_available.is_set(), \
+        assert engine._request_available.is_set(), (
             "_schedule_request 应设置 _request_available 事件"
+        )
 
     @pytest.mark.asyncio
     async def test_schedule_request_creates_background_task(self, engine):
         """_schedule_request 应创建带追踪的后台任务"""
         request = Request(url="http://example.com")
-        
+
         initial_task_count = len(engine._background_tasks)
-        
+
         await engine._schedule_request(request)
-        
+
         # 应创建新的后台任务
-        assert len(engine._background_tasks) == initial_task_count + 1, \
+        assert len(engine._background_tasks) == initial_task_count + 1, (
             "_schedule_request 应创建带追踪的后台任务"
+        )
 
     @pytest.mark.asyncio
     async def test_event_cleared_on_batch_processing(self, engine):
@@ -195,31 +200,27 @@ class TestEngineEventDriven:
         # 设置事件
         engine._request_available.set()
         assert engine._request_available.is_set()
-        
+
         # 模拟主循环中的批量处理逻辑
         # (实际代码中在获取 requests 后清除)
         engine._request_available.clear()
-        
-        assert not engine._request_available.is_set(), \
-            "批量处理时应清除事件"
+
+        assert not engine._request_available.is_set(), "批量处理时应清除事件"
 
     @pytest.mark.asyncio
     async def test_event_wait_with_timeout(self, engine):
         """事件等待应有超时保护"""
         start_time = time.time()
-        
+
         # 等待未设置的事件,应在超时后返回
         timeout = 0.1
         try:
-            await asyncio.wait_for(
-                engine._request_available.wait(),
-                timeout=timeout
-            )
+            await asyncio.wait_for(engine._request_available.wait(), timeout=timeout)
         except asyncio.TimeoutError:
             pass
-        
+
         elapsed = time.time() - start_time
-        
+
         # 应在超时时间附近返回 (允许 50ms 误差)
         assert elapsed >= timeout - 0.05, "事件等待应有超时保护"
         assert elapsed < timeout + 0.1, "事件等待不应阻塞过久"
@@ -228,6 +229,7 @@ class TestEngineEventDriven:
 # ============================================================
 # 3. Crawler 生命周期测试
 # ============================================================
+
 
 class TestCrawlerLifecycle:
     """测试 Crawler 生命周期管理"""
@@ -239,18 +241,19 @@ class TestCrawlerLifecycle:
         crawler._metrics = Mock()
         crawler._cleanup = AsyncMock()
         crawler._handle_error = AsyncMock()
-        
+
         # 导入 Crawler 类
         from crawlo.crawler import Crawler
-        
+
         # 验证源代码中使用 cleaned_up 标志
         import inspect
+
         source = inspect.getsource(Crawler._lifecycle_manager)
-        
-        assert "cleaned_up" in source, \
-            "_lifecycle_manager 应使用 cleaned_up 标志变量"
-        assert "sys.exc_info()" not in source, \
+
+        assert "cleaned_up" in source, "_lifecycle_manager 应使用 cleaned_up 标志变量"
+        assert "sys.exc_info()" not in source, (
             "_lifecycle_manager 不应使用 sys.exc_info()"
+        )
 
     @pytest.mark.asyncio
     async def test_cleanup_not_called_twice_on_cancel(self):
@@ -258,18 +261,18 @@ class TestCrawlerLifecycle:
         crawler = Mock()
         crawler._metrics = Mock()
         crawler._cleanup = AsyncMock()
-        
+
         cleanup_call_count = 0
-        
+
         async def mock_cleanup(reason='finished'):
             nonlocal cleanup_call_count
             cleanup_call_count += 1
-        
+
         crawler._cleanup = mock_cleanup
-        
+
         # 模拟 CancelledError 场景
         from contextlib import asynccontextmanager
-        
+
         @asynccontextmanager
         async def test_lifecycle():
             cleaned_up = False
@@ -282,20 +285,20 @@ class TestCrawlerLifecycle:
             finally:
                 if not cleaned_up:
                     await crawler._cleanup()
-        
+
         # 触发 CancelledError
         with pytest.raises(asyncio.CancelledError):
             async with test_lifecycle():
                 raise asyncio.CancelledError()
-        
+
         # cleanup 应只被调用一次
-        assert cleanup_call_count == 1, \
-            "CancelledError 时 cleanup 应只被调用一次"
+        assert cleanup_call_count == 1, "CancelledError 时 cleanup 应只被调用一次"
 
 
 # ============================================================
 # 4. Processor 队列竞态测试
 # ============================================================
+
 
 class TestProcessorQueueRace:
     """测试 Processor 队列处理竞态条件"""
@@ -317,12 +320,12 @@ class TestProcessorQueueRace:
         """process_once 应正确处理队列为空的竞态"""
         # 使用直接调用 get_nowait 的模式
         import asyncio
-        
+
         processor.queue = asyncio.Queue()
-        
+
         # 放入一个请求后立即清空
         await processor.queue.put("item1")
-        
+
         # 模拟竞态: 在其他地方清空队列
         async def clear_queue():
             await asyncio.sleep(0.01)
@@ -331,13 +334,10 @@ class TestProcessorQueueRace:
                     processor.queue.get_nowait()
                 except asyncio.QueueEmpty:
                     break
-        
+
         # 同时执行清空和处理
-        await asyncio.gather(
-            clear_queue(),
-            processor.process_once()
-        )
-        
+        await asyncio.gather(clear_queue(), processor.process_once())
+
         # 不应抛出异常
         assert True
 
@@ -345,16 +345,16 @@ class TestProcessorQueueRace:
     async def test_drain_queue_uses_exception_handling(self, processor):
         """_drain_queue 应使用异常捕获而非 empty() 检查"""
         import asyncio
-        
+
         processor.queue = asyncio.Queue()
-        
+
         # 放入几个项目
         for i in range(3):
             await processor.queue.put(f"item{i}")
-        
+
         # 调用 _drain_queue
         await processor._drain_queue()
-        
+
         # 队列应为空
         assert processor.queue.empty()
 
@@ -362,6 +362,7 @@ class TestProcessorQueueRace:
 # ============================================================
 # 5. Scheduler Condition 变量测试
 # ============================================================
+
 
 class TestSchedulerConditionVariable:
     """测试 Condition 变量机制（Phase 2：已下沉到 QueueManager）"""
@@ -391,11 +392,14 @@ class TestSchedulerConditionVariable:
         """QueueManager 应有 _queue_not_full Condition 变量（Phase 2 下沉）"""
         from crawlo.queue.queue_manager import QueueManager
         from crawlo.queue.config import QueueConfig
+
         qm = QueueManager(QueueConfig())
-        assert hasattr(qm, '_queue_not_full'), \
+        assert hasattr(qm, '_queue_not_full'), (
             "QueueManager 应有 _queue_not_full Condition 变量"
-        assert isinstance(qm._queue_not_full, asyncio.Condition), \
+        )
+        assert isinstance(qm._queue_not_full, asyncio.Condition), (
             "_queue_not_full 应为 asyncio.Condition 实例"
+        )
 
     def test_has_get_setting_helper(self, scheduler):
         """Scheduler 应有 _get_setting 辅助方法"""
@@ -403,8 +407,9 @@ class TestSchedulerConditionVariable:
         from crawlo.core.scheduling.task_scheduler import Scheduler
         import inspect
 
-        assert hasattr(Scheduler, '_get_setting'), \
+        assert hasattr(Scheduler, '_get_setting'), (
             "Scheduler 应有 _get_setting 辅助方法"
+        )
 
     @pytest.mark.asyncio
     async def test_put_uses_condition(self):
@@ -413,15 +418,18 @@ class TestSchedulerConditionVariable:
 
         # 检查源代码
         import inspect
+
         source = inspect.getsource(QueueManager.put)
 
-        assert "_wait_for_space" in source, \
+        assert "_wait_for_space" in source, (
             "QueueManager.put 应调用 _wait_for_space 进行阻塞等待"
+        )
 
 
 # ============================================================
 # 6. Middleware 日志守卫测试
 # ============================================================
+
 
 class TestMiddlewareLogGuard:
     """测试 Middleware 日志守卫"""
@@ -435,14 +443,14 @@ class TestMiddlewareLogGuard:
         crawler.settings = Mock()
         crawler.settings.get = Mock(side_effect=lambda key, default=None: default)
         crawler.settings.get_bool = Mock(side_effect=lambda key, default=False: default)
-        
+
         manager = MiddlewareManager(crawler)
         manager.methods = {
             'process_request': [],
             'process_response': [],
-            'process_exception': []
+            'process_exception': [],
         }
-        
+
         return manager
 
     @pytest.mark.asyncio
@@ -469,6 +477,7 @@ class TestMiddlewareLogGuard:
 # 7. Middleware 任务追踪测试
 # ============================================================
 
+
 class TestMiddlewareTaskTracking:
     """测试 Middleware 任务追踪机制"""
 
@@ -483,60 +492,68 @@ class TestMiddlewareTaskTracking:
         crawler.settings.get_bool = Mock(side_effect=lambda key, default=False: default)
         crawler.subscriber = Mock()
         crawler.subscriber.notify = AsyncMock()
-        
+
         manager = MiddlewareManager(crawler)
         manager.methods = {
             'process_request': [],
             'process_response': [],
-            'process_exception': []
+            'process_exception': [],
         }
-        
+
         return manager
 
     def test_has_background_tasks_set(self, middleware_manager):
         """MiddlewareManager 应有 _background_tasks 集合"""
-        assert hasattr(middleware_manager, '_background_tasks'), \
+        assert hasattr(middleware_manager, '_background_tasks'), (
             "MiddlewareManager 应有 _background_tasks 集合"
-        assert isinstance(middleware_manager._background_tasks, set), \
+        )
+        assert isinstance(middleware_manager._background_tasks, set), (
             "_background_tasks 应为 set 类型"
+        )
 
     def test_create_background_task_method_exists(self, middleware_manager):
         """MiddlewareManager 应有 _create_background_task 方法"""
-        assert hasattr(middleware_manager, '_create_background_task'), \
+        assert hasattr(middleware_manager, '_create_background_task'), (
             "MiddlewareManager 应有 _create_background_task 方法"
+        )
 
     @pytest.mark.asyncio
     async def test_create_background_task_tracks_task(self, middleware_manager):
         """_create_background_task 应追踪任务"""
+
         async def dummy_coro():
             await asyncio.sleep(0.01)
-        
+
         initial_count = len(middleware_manager._background_tasks)
-        
+
         task = middleware_manager._create_background_task(dummy_coro())
-        
+
         # 任务应被添加到集合
-        assert len(middleware_manager._background_tasks) == initial_count + 1, \
+        assert len(middleware_manager._background_tasks) == initial_count + 1, (
             "任务应被添加到 _background_tasks 集合"
-        assert task in middleware_manager._background_tasks, \
+        )
+        assert task in middleware_manager._background_tasks, (
             "创建的任务应在 _background_tasks 中"
+        )
 
     @pytest.mark.asyncio
     async def test_background_task_removed_on_completion(self, middleware_manager):
         """后台任务完成后应从集合中移除"""
+
         async def quick_coro():
             await asyncio.sleep(0.01)
-        
+
         task = middleware_manager._create_background_task(quick_coro())
         assert task in middleware_manager._background_tasks
-        
+
         # 等待任务完成
         await task
         await asyncio.sleep(0.05)  # 给回调一些时间
-        
+
         # 任务应从集合中移除
-        assert task not in middleware_manager._background_tasks, \
+        assert task not in middleware_manager._background_tasks, (
             "任务完成后应从 _background_tasks 中移除"
+        )
 
 
 # ============================================================

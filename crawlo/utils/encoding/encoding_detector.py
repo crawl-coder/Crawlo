@@ -65,6 +65,7 @@ def _prefer_gb18030(encoding: Optional[str]) -> Optional[str]:
 # Fallback implementations when w3lib is not available
 # ============================================================================
 
+
 def _read_bom(data: bytes) -> tuple:
     """Read the byte order mark from the data, if present."""
     if data.startswith(b'\xef\xbb\xbf'):
@@ -110,33 +111,23 @@ def _html_body_declared_encoding(body: bytes) -> Optional[str]:
 
     # XML declaration: <?xml version="1.0" encoding="UTF-8"?>
     xml_match = re.search(
-        r'<\?xml[^>]+encoding=["\']([\w-]+)["\']',
-        text,
-        re.IGNORECASE
+        r'<\?xml[^>]+encoding=["\']([\w-]+)["\']', text, re.IGNORECASE
     )
     if xml_match:
         return xml_match.group(1).lower()
 
     # HTML5: <meta charset="utf-8">
-    meta_charset = re.search(
-        r'<meta\s+charset=["\']?([\w-]+)',
-        text,
-        re.IGNORECASE
-    )
+    meta_charset = re.search(r'<meta\s+charset=["\']?([\w-]+)', text, re.IGNORECASE)
     if meta_charset:
         return meta_charset.group(1).lower()
 
     # HTML4: <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
     meta_http = re.search(
-        r'<meta[^>]+http-equiv=["\']?content-type["\']?[^>]*>',
-        text,
-        re.IGNORECASE
+        r'<meta[^>]+http-equiv=["\']?content-type["\']?[^>]*>', text, re.IGNORECASE
     )
     if meta_http:
         content_match = re.search(
-            r'charset=([\w-]+)',
-            meta_http.group(0),
-            re.IGNORECASE
+            r'charset=([\w-]+)', meta_http.group(0), re.IGNORECASE
         )
         if content_match:
             return content_match.group(1).lower()
@@ -204,6 +195,7 @@ def _resolve_encoding(encoding_alias: str) -> str:
 read_bom = _read_bom
 
 if W3LIB_AVAILABLE:
+
     def resolve_encoding(encoding_alias: str) -> Optional[str]:
         """w3lib 解析编码别名；WHATWG 未收录的合法编码（如 utf-32）回退到 Python 编解码器名"""
         resolved = _w3lib_resolve_encoding(encoding_alias)
@@ -241,9 +233,13 @@ class EncodingDetector:
     # 中文编码在先（更常见），再日韩编码
     # gb18030 放最后（范围太广需 CJK 验证）
     EAST_ASIAN_ENCODINGS = (
-        'gbk', 'gb2312', 'big5',            # 中文
-        'euc_kr', 'shift_jis', 'euc_jp',    # 韩/日/日
-        'gb18030',                           # 中文超集（最后，需验证）
+        'gbk',
+        'gb2312',
+        'big5',  # 中文
+        'euc_kr',
+        'shift_jis',
+        'euc_jp',  # 韩/日/日
+        'gb18030',  # 中文超集（最后，需验证）
     )
 
     @classmethod
@@ -251,11 +247,11 @@ class EncodingDetector:
         """检查文本是否包含中日韩字符"""
         for ch in text[:sample_size]:
             cp = ord(ch)
-            if 0x4e00 <= cp <= 0x9fff:   # CJK Unified
+            if 0x4E00 <= cp <= 0x9FFF:  # CJK Unified
                 return True
-            if 0x3040 <= cp <= 0x30ff:   # Hiragana + Katakana
+            if 0x3040 <= cp <= 0x30FF:  # Hiragana + Katakana
                 return True
-            if 0xac00 <= cp <= 0xd7af:   # Hangul
+            if 0xAC00 <= cp <= 0xD7AF:  # Hangul
                 return True
         return False
 
@@ -264,11 +260,11 @@ class EncodingDetector:
 
     @classmethod
     def detect(
-            cls,
-            body: bytes,
-            headers: Optional[Dict[str, Any]] = None,
-            declared_encoding: Optional[str] = None,
-            use_w3lib: bool = True,
+        cls,
+        body: bytes,
+        headers: Optional[Dict[str, Any]] = None,
+        declared_encoding: Optional[str] = None,
+        use_w3lib: bool = True,
     ) -> str:
         """
         智能检测编码
@@ -303,9 +299,9 @@ class EncodingDetector:
 
     @classmethod
     def _detect_with_w3lib(
-            cls,
-            body: bytes,
-            headers: Optional[Dict[str, Any]] = None,
+        cls,
+        body: bytes,
+        headers: Optional[Dict[str, Any]] = None,
     ) -> str:
         """
         使用 w3lib 进行编码检测
@@ -351,9 +347,9 @@ class EncodingDetector:
 
     @classmethod
     def _detect_fallback(
-            cls,
-            body: bytes,
-            headers: Optional[Dict[str, Any]] = None,
+        cls,
+        body: bytes,
+        headers: Optional[Dict[str, Any]] = None,
     ) -> str:
         """
         内置编码检测逻辑（w3lib 不可用时使用）
@@ -422,7 +418,9 @@ class EncodingDetector:
         Returns:
             Optional[str]: 检测到的编码或 None
         """
-        content_type = headers.get('content-type', '') or headers.get('Content-Type', '')
+        content_type = headers.get('content-type', '') or headers.get(
+            'Content-Type', ''
+        )
         if not content_type:
             return None
 
@@ -473,6 +471,7 @@ class EncodingDetector:
         # 2. chardet 统计检测（能正确区分中/日/韩/俄/阿拉伯等语言）
         try:
             import chardet
+
             result = chardet.detect(body)
             enc = result.get('encoding')
             confidence = result.get('confidence', 0)
@@ -480,7 +479,11 @@ class EncodingDetector:
                 resolved = resolve_encoding(enc)
                 # 安全阀：chardet 将 GBK 中文误判为 latin-1 时自动纠正
                 # 取 body 中间段采样（前部可能全是 ASCII 标签），尝试 GB18030 交叉验证
-                mid = body[len(body)//2:len(body)//2 + 4096] if len(body) > 4096 else body
+                mid = (
+                    body[len(body) // 2 : len(body) // 2 + 4096]
+                    if len(body) > 4096
+                    else body
+                )
                 try:
                     decoded = mid.decode('gb18030')
                     if cls._has_cjk_chars(decoded):
@@ -529,13 +532,18 @@ class EncodingDetector:
         # 2. chardet 统计检测
         try:
             import chardet
+
             result = chardet.detect(text)
             enc = result.get('encoding')
             confidence = result.get('confidence', 0)
             if enc and confidence > 0.6:
                 resolved = resolve_encoding(enc)
                 # 安全阀：单字节编码结果再做 GB18030 交叉验证
-                mid = text[len(text)//2:len(text)//2 + 4096] if len(text) > 4096 else text
+                mid = (
+                    text[len(text) // 2 : len(text) // 2 + 4096]
+                    if len(text) > 4096
+                    else text
+                )
                 try:
                     decoded = mid.decode('gb18030')
                     if cls._has_cjk_chars(decoded):
@@ -568,11 +576,11 @@ class EncodingDetector:
 
     @classmethod
     def decode_body(
-            cls,
-            body: bytes,
-            encoding: Optional[str] = None,
-            headers: Optional[Dict[str, Any]] = None,
-            declared_encoding: Optional[str] = None,
+        cls,
+        body: bytes,
+        encoding: Optional[str] = None,
+        headers: Optional[Dict[str, Any]] = None,
+        declared_encoding: Optional[str] = None,
     ) -> str:
         """
         解码响应体为字符串
@@ -600,10 +608,10 @@ class EncodingDetector:
 
 # 便捷函数接口
 def detect_encoding(
-        body: bytes,
-        headers: Optional[Dict[str, Any]] = None,
-        declared_encoding: Optional[str] = None,
-        use_w3lib: bool = True,
+    body: bytes,
+    headers: Optional[Dict[str, Any]] = None,
+    declared_encoding: Optional[str] = None,
+    use_w3lib: bool = True,
 ) -> str:
     """
     便捷函数：智能检测编码
@@ -621,10 +629,10 @@ def detect_encoding(
 
 
 def decode_body(
-        body: bytes,
-        encoding: Optional[str] = None,
-        headers: Optional[Dict[str, Any]] = None,
-        declared_encoding: Optional[str] = None,
+    body: bytes,
+    encoding: Optional[str] = None,
+    headers: Optional[Dict[str, Any]] = None,
+    declared_encoding: Optional[str] = None,
 ) -> str:
     """
     便捷函数：解码响应体

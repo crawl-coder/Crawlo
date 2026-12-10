@@ -5,8 +5,10 @@
 # @Author  : crawl-coder
 # @Desc    : 智能时间工具库（专为爬虫场景设计）
 """
+
 import logging
 import pytz
+
 try:
     import dateparser
 except ImportError:  # dateparser 属于 dates extra，缺失时回退到内置格式解析
@@ -64,7 +66,9 @@ class TimeUtils:
         return None
 
     @classmethod
-    def parse(cls, time_input: TimeType, *, default: Optional[datetime] = None) -> Optional[datetime]:
+    def parse(
+        cls, time_input: TimeType, *, default: Optional[datetime] = None
+    ) -> Optional[datetime]:
         """
         智能解析时间输入（字符串或 datetime）。
 
@@ -134,7 +138,9 @@ class TimeUtils:
             return None
 
     @classmethod
-    def time_diff(cls, start: TimeType, end: TimeType, unit: TimeUnit = "seconds") -> Optional[int]:
+    def time_diff(
+        cls, start: TimeType, end: TimeType, unit: TimeUnit = "seconds"
+    ) -> Optional[int]:
         """
         计算两个时间的差值。
 
@@ -215,7 +221,9 @@ class TimeUtils:
         return cls.to_timezone(dt, pytz.timezone("Asia/Shanghai"))
 
     @classmethod
-    def from_timestamp_with_tz(cls, ts: float, tz: TimezoneType = None) -> Optional[datetime]:
+    def from_timestamp_with_tz(
+        cls, ts: float, tz: TimezoneType = None
+    ) -> Optional[datetime]:
         """从时间戳创建 datetime，并可选择指定时区"""
         try:
             dt = datetime.fromtimestamp(ts)
@@ -228,7 +236,9 @@ class TimeUtils:
             return None
 
     @classmethod
-    def date_range(cls, start: TimeType, end: TimeType, fmt: str = "%Y-%m-%d") -> List[str]:
+    def date_range(
+        cls, start: TimeType, end: TimeType, fmt: str = "%Y-%m-%d"
+    ) -> List[str]:
         """
         生成日期范围内的所有日期。
 
@@ -289,7 +299,10 @@ class TimeUtils:
 
 # =======================对外接口=======================
 
-def parse_time(time_input: TimeType, default: Optional[datetime] = None) -> Optional[datetime]:
+
+def parse_time(
+    time_input: TimeType, default: Optional[datetime] = None
+) -> Optional[datetime]:
     """解析时间字符串或对象"""
     return TimeUtils.parse(time_input, default=default)
 
@@ -299,7 +312,9 @@ def format_time(dt: TimeType, fmt: str = "%Y-%m-%d %H:%M:%S") -> Optional[str]:
     return TimeUtils.format(dt, fmt)
 
 
-def time_diff(start: TimeType, end: TimeType, unit: TimeUnit = "seconds") -> Optional[int]:
+def time_diff(
+    start: TimeType, end: TimeType, unit: TimeUnit = "seconds"
+) -> Optional[int]:
     """计算两个时间的差值"""
     return TimeUtils.time_diff(start, end, unit)
 
@@ -318,17 +333,21 @@ def now(fmt: Optional[str] = None) -> Union[datetime, str]:
     """获取当前时间"""
     return TimeUtils.now(fmt)
 
+
 def to_timezone(dt: TimeType, tz: TimezoneType) -> Optional[datetime]:
     """将时间转换为指定时区"""
     return TimeUtils.to_timezone(dt, tz)
+
 
 def to_utc(dt: TimeType) -> Optional[datetime]:
     """将时间转换为 UTC 时区"""
     return TimeUtils.to_utc(dt)
 
+
 def to_local(dt: TimeType) -> Optional[datetime]:
     """将时间转换为本地时区"""
     return TimeUtils.to_local(dt)
+
 
 def from_timestamp_with_tz(ts: float, tz: TimezoneType = None) -> Optional[datetime]:
     """从时间戳创建 datetime，并可选择指定时区"""

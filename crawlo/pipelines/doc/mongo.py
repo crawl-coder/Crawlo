@@ -44,9 +44,7 @@ class MongoPipeline(GenericDocumentPipeline):
         super()._init_config()
 
         # 连接参数
-        self.mongo_uri = self.settings.get(
-            'MONGO_URI', 'mongodb://localhost:27017'
-        )
+        self.mongo_uri = self.settings.get('MONGO_URI', 'mongodb://localhost:27017')
         self.db_name = self.settings.get(
             'MONGO_DB',
             self.settings.get('MONGO_DATABASE', 'crawlo_db'),
@@ -59,13 +57,13 @@ class MongoPipeline(GenericDocumentPipeline):
         # 连接池
         self.max_pool_size = self.settings.get_int('MONGO_MAX_POOL_SIZE', 100)
         self.min_pool_size = self.settings.get_int('MONGO_MIN_POOL_SIZE', 10)
-        self.connect_timeout_ms = self.settings.get_int('MONGO_CONNECT_TIMEOUT_MS', 5000)
+        self.connect_timeout_ms = self.settings.get_int(
+            'MONGO_CONNECT_TIMEOUT_MS', 5000
+        )
         self.socket_timeout_ms = self.settings.get_int('MONGO_SOCKET_TIMEOUT_MS', 30000)
 
         # 去重模式：'upsert'(覆盖) | 'insert'(跳过)
-        self.deduplicate_mode = self.settings.get(
-            'MONGO_DEDUPLICATE_MODE', 'upsert'
-        )
+        self.deduplicate_mode = self.settings.get('MONGO_DEDUPLICATE_MODE', 'upsert')
 
     # ═══════════════════════════════════════════════
     # 资源初始化

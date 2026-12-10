@@ -44,7 +44,8 @@ class BasePoolManager:
         """生成配置键（用于区分不同的连接配置）"""
         # 排除 minsize/maxsize 等运行时参数，仅用连接参数区分
         key_parts = sorted(
-            (k, v) for k, v in config.items()
+            (k, v)
+            for k, v in config.items()
             if k not in ('minsize', 'maxsize', 'min_size', 'max_size')
         )
         return f"{cls._POOL_TYPE}:" + str(key_parts)
@@ -133,7 +134,6 @@ class BasePoolManager:
             'pool_type': cls._POOL_TYPE,
             'active_pools': len(cls._pools),
             'pools': {
-                key: {'ref_count': cls._ref_counts.get(key, 0)}
-                for key in cls._pools
-            }
+                key: {'ref_count': cls._ref_counts.get(key, 0)} for key in cls._pools
+            },
         }

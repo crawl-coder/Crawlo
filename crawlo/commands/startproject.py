@@ -5,6 +5,7 @@
 # @Author  : crawl-coder
 # @Desc    : 命令行入口：crawlo startproject baidu，创建项目。
 """
+
 import shutil
 import re
 import sys
@@ -16,17 +17,20 @@ try:
     from rich.panel import Panel
     from rich.text import Text
     from rich.table import Table
+
     RICH_AVAILABLE = True
 except ImportError:
     RICH_AVAILABLE = False
 
 try:
     from .utils import show_error_panel
+
     UTILS_AVAILABLE = True
 except ImportError:
     # 如果相对导入失败，尝试绝对导入
     try:
         from crawlo.commands.utils import show_error_panel
+
         UTILS_AVAILABLE = True
     except ImportError:
         UTILS_AVAILABLE = False
@@ -39,6 +43,7 @@ else:
     class Console:
         def print(self, text):
             print(text)
+
     console = Console()
 
 TEMPLATES_DIR = Path(__file__).parent.parent / 'templates'
@@ -50,7 +55,7 @@ TEMPLATE_TYPES = {
     'minimal': '最小化模板 - 仅保留核心配置，适合极简爬虫',
     'distributed': '分布式模板 - 针对分布式爬取优化',
     'high-performance': '高性能模板 - 针对大规模高并发优化',
-    'gentle': '温和模板 - 低负载配置，对目标网站友好'
+    'gentle': '温和模板 - 低负载配置，对目标网站友好',
 }
 
 # Optional module components
@@ -63,7 +68,7 @@ OPTIONAL_MODULES = {
     'dedup': 'Deduplication',
     'httpx': 'HttpX downloader',
     'aiohttp': 'AioHttp downloader',
-    'curl': 'CurlCffi downloader'
+    'curl': 'CurlCffi downloader',
 }
 
 
@@ -71,36 +76,39 @@ def _render_template(tmpl_path, context):
     """读取模板文件，替换 {{key}} 为 context 中的值"""
     with open(tmpl_path, 'r', encoding='utf-8') as f:
         content = f.read()
-    
+
     # 处理简单的过滤器语法 {{key|filter}}
     # 注意：re 已在文件顶部导入，无需重复导入
-    
+
     def apply_filter(value, filter_name):
         if filter_name == 'title':
             # 将 snake_case 转换为 TitleCase
             words = value.replace('_', ' ').split()
             return ''.join(word.capitalize() for word in words)
         return value
-    
+
     # 查找并替换 {{key|filter}} 格式的占位符
     pattern = r'\{\{([^}|]+)\|([^}]+)\}\}'
+
     def replace_filter_match(match):
         key = match.group(1).strip()
         filter_name = match.group(2).strip()
         if key in context:
             return str(apply_filter(context[key], filter_name))
         return match.group(0)  # 如果找不到key，保持原样
-    
+
     content = re.sub(pattern, replace_filter_match, content)
-    
+
     # 处理普通的 {{key}} 占位符
     for key, value in context.items():
         content = content.replace(f'{{{{{key}}}}}', str(value))
-    
+
     return content
 
 
-def _copytree_with_templates(src, dst, context, template_type='default', modules: List[str] = None):
+def _copytree_with_templates(
+    src, dst, context, template_type='default', modules: List[str] = None
+):
     """
     递归复制目录，将 .tmpl 文件渲染后复制（去除 .tmpl 后缀），其他文件直接复制。
     支持选择性模块复制。
@@ -134,7 +142,9 @@ def _copytree_with_templates(src, dst, context, template_type='default', modules
                         template_file_name = f'settings_{template_type}.py.tmpl'
                         template_file_path = src_path / template_file_name
                         if template_file_path.exists():
-                            rendered_content = _render_template(template_file_path, context)
+                            rendered_content = _render_template(
+                                template_file_path, context
+                            )
                         else:
                             # 如果特定模板不存在，使用默认模板
                             rendered_content = _render_template(item, context)
@@ -142,11 +152,13 @@ def _copytree_with_templates(src, dst, context, template_type='default', modules
                         # 使用默认模板
                         rendered_content = _render_template(item, context)
                 # 跳过其他以 settings_ 开头的模板文件，避免重复处理
-                elif item.name.startswith('settings_') and item.name.endswith('.py.tmpl'):
+                elif item.name.startswith('settings_') and item.name.endswith(
+                    '.py.tmpl'
+                ):
                     continue
                 else:
                     rendered_content = _render_template(item, context)
-                
+
                 # 确保设置文件始终命名为 settings.py
                 if item.name == 'settings.py.tmpl':
                     # 特殊处理设置模板文件，统一生成为 settings.py
@@ -156,7 +168,7 @@ def _copytree_with_templates(src, dst, context, template_type='default', modules
                     final_dst = dst_item.with_suffix('')  # 去掉.tmpl后缀
                 else:
                     final_dst = dst_item.with_suffix('')
-                    
+
                 final_dst.parent.mkdir(parents=True, exist_ok=True)
                 with open(final_dst, 'w', encoding='utf-8') as f:
                     f.write(rendered_content)
@@ -171,23 +183,23 @@ def _should_include_file(rel_path, modules: List[str]) -> bool:
     if modules is None:
         # 如果没有指定模块，则包含所有文件
         return True
-    
+
     # 基础文件始终包含
     basic_files = [
         '__init__.py.tmpl',
         'settings.py.tmpl',
         'spiders/__init__.py.tmpl',
         'items.py.tmpl',
-        'middlewares.py.tmpl'
+        'middlewares.py.tmpl',
         # 移除了'run.py.tmpl'，因为它现在在模板根目录
     ]
-    
+
     path_str = str(rel_path).replace('\\', '/')
-    
+
     # 始终包含基础文件
     if path_str in basic_files:
         return True
-    
+
     # 根据模块选择包含特定文件
     if 'mysql' in modules and 'mysql' in path_str:
         return True
@@ -207,7 +219,7 @@ def _should_include_file(rel_path, modules: List[str]) -> bool:
         return True
     if 'curl' in modules and 'cffi' in path_str:
         return True
-    
+
     # 默认不包含特定模块文件
     return False
 
@@ -215,58 +227,86 @@ def _should_include_file(rel_path, modules: List[str]) -> bool:
 def validate_project_name(project_name: str) -> tuple[bool, str]:
     """
     验证项目名称是否有效
-    
+
     Returns:
         tuple[bool, str]: (是否有效, 错误信息)
     """
     # 检查是否为空
     if not project_name or not project_name.strip():
         return False, "项目名称不能为空"
-    
+
     project_name = project_name.strip()
-    
+
     # 检查长度
     if len(project_name) > 50:
         return False, "项目名称太长（最多50个字符）"
-    
+
     # 检查是否为Python关键字
     python_keywords = {
-        'False', 'None', 'True', 'and', 'as', 'assert', 'break', 'class', 
-        'continue', 'def', 'del', 'elif', 'else', 'except', 'finally', 
-        'for', 'from', 'global', 'if', 'import', 'in', 'is', 'lambda', 
-        'nonlocal', 'not', 'or', 'pass', 'raise', 'return', 'try', 
-        'while', 'with', 'yield'
+        'False',
+        'None',
+        'True',
+        'and',
+        'as',
+        'assert',
+        'break',
+        'class',
+        'continue',
+        'def',
+        'del',
+        'elif',
+        'else',
+        'except',
+        'finally',
+        'for',
+        'from',
+        'global',
+        'if',
+        'import',
+        'in',
+        'is',
+        'lambda',
+        'nonlocal',
+        'not',
+        'or',
+        'pass',
+        'raise',
+        'return',
+        'try',
+        'while',
+        'with',
+        'yield',
     }
     if project_name in python_keywords:
         return False, f"'{project_name}' 是Python关键字，不能用作项目名称"
-    
+
     # 检查是否为有效的Python标识符
     if not project_name.isidentifier():
         return False, "项目名称必须是有效的Python标识符"
-    
+
     # 检查格式（建议使用snake_case）
     if not re.match(r'^[a-z][a-z0-9_]*$', project_name):
-        return False, (
-            "项目名称应以小写字母开头，只能包含小写字母、数字和下划线"
-        )
-    
+        return False, ("项目名称应以小写字母开头，只能包含小写字母、数字和下划线")
+
     # 检查是否以数字结尾（不推荐）
     if project_name[-1].isdigit():
         return False, "项目名称不应以数字结尾"
-    
+
     return True, ""
 
 
 def show_template_options():
     """显示可用的模板选项"""
     if RICH_AVAILABLE:
-        table = Table(title="可用模板类型", show_header=True, header_style="bold magenta")
+        table = Table(
+            title="可用模板类型", show_header=True, header_style="bold magenta"
+        )
         table.add_column("模板类型", style="cyan", no_wrap=True)
         table.add_column("描述", style="green")
-        
+
         for template_type, description in TEMPLATE_TYPES.items():
             table.add_row(template_type, description)
-        
+
         console.print(table)
     else:
         print("可用模板类型:")
@@ -277,13 +317,15 @@ def show_template_options():
 def show_module_options():
     """显示可用的模块选项"""
     if RICH_AVAILABLE:
-        table = Table(title="可选模块组件", show_header=True, header_style="bold magenta")
+        table = Table(
+            title="可选模块组件", show_header=True, header_style="bold magenta"
+        )
         table.add_column("模块", style="cyan", no_wrap=True)
         table.add_column("描述", style="green")
-        
+
         for module, description in OPTIONAL_MODULES.items():
             table.add_row(module, description)
-        
+
         console.print(table)
     else:
         print("可选模块组件:")
@@ -293,11 +335,15 @@ def show_module_options():
 
 def main(args):
     if len(args) < 1:
-        console.print("[bold red]错误:[/bold red] 用法: [blue]crawlo startproject[/blue] <项目名称> [模板类型] [--modules 模块1,模块2]")
+        console.print(
+            "[bold red]错误:[/bold red] 用法: [blue]crawlo startproject[/blue] <项目名称> [模板类型] [--modules 模块1,模块2]"
+        )
         console.print("示例:")
         console.print("   [blue]crawlo startproject[/blue] my_spider_project")
         console.print("   [blue]crawlo startproject[/blue] news_crawler simple")
-        console.print("   [blue]crawlo startproject[/blue] ecommerce_spider distributed --modules mysql,proxy")
+        console.print(
+            "   [blue]crawlo startproject[/blue] ecommerce_spider distributed --modules mysql,proxy"
+        )
         show_template_options()
         show_module_options()
         return 1
@@ -306,7 +352,7 @@ def main(args):
     project_name = args[0]
     template_type = 'default'
     modules = None
-    
+
     # 解析可选参数
     if len(args) > 1:
         for i, arg in enumerate(args[1:], 1):
@@ -320,38 +366,37 @@ def main(args):
                     modules = [m.strip() for m in modules_str.split(',') if m.strip()]
             elif not arg.startswith('--') and arg in TEMPLATE_TYPES:
                 template_type = arg
-    
+
     # 验证模板类型
     if template_type not in TEMPLATE_TYPES:
         show_error_panel(
-            "无效的模板类型",
-            f"不支持模板类型 '[cyan]{template_type}[/cyan]'。\n"
+            "无效的模板类型", f"不支持模板类型 '[cyan]{template_type}[/cyan]'。\n"
         )
         show_template_options()
         return 1
-    
+
     # 验证项目名称
     is_valid, error_msg = validate_project_name(project_name)
     if not is_valid:
         show_error_panel(
-            "无效的项目名称", 
+            "无效的项目名称",
             f"[cyan]{project_name}[/cyan] 不是有效的项目名称。\n"
             f"{error_msg}\n\n"
             "项目名称应:\n"
             "  • 以小写字母开头\n"
             "  • 只能包含小写字母、数字和下划线\n"
             "  • 是有效的Python标识符\n"
-            "  • 不能是Python关键字"
+            "  • 不能是Python关键字",
         )
         return 1
-    
+
     project_dir = Path(project_name)
 
     if project_dir.exists():
         show_error_panel(
             "目录已存在",
             f"目录 '[cyan]{project_dir}[/cyan]' 已存在。\n"
-            "请选择不同的项目名称或删除现有目录。"
+            "请选择不同的项目名称或删除现有目录。",
         )
         return 1
 
@@ -382,25 +427,33 @@ def main(args):
 
         # 4. 复制并渲染项目包内容
         package_dir = project_dir / project_name
-        _copytree_with_templates(template_dir, package_dir, context, template_type, modules)
+        _copytree_with_templates(
+            template_dir, package_dir, context, template_type, modules
+        )
         console.print(f"已创建项目包: [green]{package_dir}[/green]")
 
         # 5. 创建 logs 目录
         (project_dir / 'logs').mkdir(exist_ok=True)
         console.print("已创建 logs 目录")
-        
+
         # 6. 创建 output 目录（用于数据输出）
         (project_dir / 'output').mkdir(exist_ok=True)
         console.print("已创建 output 目录")
 
         # 成功面板
-        success_text = Text.from_markup(f"项目 '[bold cyan]{project_name}[/bold cyan]' 创建成功！")
-        console.print(Panel(success_text, title="成功", border_style="green", padding=(1, 2)))
-        
+        success_text = Text.from_markup(
+            f"项目 '[bold cyan]{project_name}[/bold cyan]' 创建成功！"
+        )
+        console.print(
+            Panel(success_text, title="成功", border_style="green", padding=(1, 2))
+        )
+
         # 显示使用的模板类型
         if template_type != 'default':
-            console.print(f"使用模板类型: [bold blue]{template_type}[/bold blue] - {TEMPLATE_TYPES[template_type]}")
-        
+            console.print(
+                f"使用模板类型: [bold blue]{template_type}[/bold blue] - {TEMPLATE_TYPES[template_type]}"
+            )
+
         # 显示选择的模块
         if modules:
             console.print(f"选择的模块: [bold blue]{', '.join(modules)}[/bold blue]")
@@ -422,14 +475,12 @@ def main(args):
         return 0
 
     except Exception as e:
-        show_error_panel(
-            "创建失败",
-            f"创建项目失败: {e}"
-        )
+        show_error_panel("创建失败", f"创建项目失败: {e}")
         if project_dir.exists():
             shutil.rmtree(project_dir, ignore_errors=True)
             console.print("[red]已清理部分创建的项目。[/red]")
         return 1
+
 
 if __name__ == "__main__":
     # sys 已在顶部导入

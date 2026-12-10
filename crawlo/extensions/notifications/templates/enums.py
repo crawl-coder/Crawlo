@@ -13,7 +13,7 @@ from typing import Dict, List
 
 class TemplateVariable(Enum):
     """模板变量枚举"""
-    
+
     # 任务相关变量
     TASK_NAME = "task_name"
     TARGET = "target"
@@ -22,7 +22,7 @@ class TemplateVariable(Enum):
     DURATION = "duration"
     PERCENTAGE = "percentage"
     CURRENT_COUNT = "current_count"
-    
+
     # 爬虫特定变量
     STATUS_CODE = "status_code"
     RESPONSE_TIME = "response_time"
@@ -39,7 +39,7 @@ class TemplateVariable(Enum):
     DATA_COUNT = "data_count"
     ERROR_TYPE = "error_type"
     REQUEST_METHOD = "request_method"
-    
+
     # 错误相关变量
     ERROR_MESSAGE = "error_message"
     ERROR_TIME = "error_time"
@@ -50,7 +50,7 @@ class TemplateVariable(Enum):
     METRIC_NAME = "metric_name"
     CURRENT_VALUE = "current_value"
     THRESHOLD = "threshold"
-    
+
     # 统计相关变量
     DATE = "date"
     NEW_COUNT = "new_count"
@@ -62,7 +62,7 @@ class TemplateVariable(Enum):
     MAX_RESPONSE_TIME = "max_response_time"
     MIN_RESPONSE_TIME = "min_response_time"
     THROUGHPUT = "throughput"
-    
+
     # 系统相关变量
     CONFIG_ITEM = "config_item"
     OLD_VALUE = "old_value"
@@ -74,7 +74,7 @@ class TemplateVariable(Enum):
     CPU_USAGE = "cpu_usage"
     DISK_USAGE = "disk_usage"
     NETWORK_STATUS = "network_status"
-    
+
     # 数据库相关变量
     DB_CONNECTION = "db_connection"
     DB_QUERY_TIME = "db_query_time"
@@ -84,7 +84,7 @@ class TemplateVariable(Enum):
     INSERT_COUNT = "insert_count"
     UPDATE_COUNT = "update_count"
     DELETE_COUNT = "delete_count"
-    
+
     # 资源相关变量
     CONNECTION_POOL = "connection_pool"
     ACTIVE_CONNECTIONS = "active_connections"
@@ -94,7 +94,7 @@ class TemplateVariable(Enum):
     FILE_HANDLE = "file_handle"
     THREAD_COUNT = "thread_count"
     PROCESS_COUNT = "process_count"
-    
+
     # 安全相关变量
     SECURITY_ALERT = "security_alert"
     AUTH_STATUS = "auth_status"
@@ -102,7 +102,7 @@ class TemplateVariable(Enum):
     ACCESS_DENIED = "access_denied"
     RATE_LIMIT = "rate_limit"
     BLOCKED_IP = "blocked_ip"
-    
+
     # 业务相关变量
     BUSINESS_TYPE = "business_type"
     DATA_SOURCE = "data_source"
@@ -112,7 +112,7 @@ class TemplateVariable(Enum):
     CONSISTENCY_RATE = "consistency_rate"
     FRESHNESS = "freshness"
     LAST_UPDATE = "last_update"
-    
+
     # 监控相关变量
     MONITOR_ITEM = "monitor_item"
     MONITOR_STATUS = "monitor_status"
@@ -121,7 +121,7 @@ class TemplateVariable(Enum):
     DOWNTIME = "downtime"
     AVAILABILITY = "availability"
     SLA_STATUS = "sla_status"
-    
+
     @classmethod
     def get_variable_info(cls) -> Dict[str, str]:
         """获取所有变量的详细信息"""
@@ -133,7 +133,6 @@ class TemplateVariable(Enum):
             cls.DURATION.value: "执行时长",
             cls.PERCENTAGE.value: "完成百分比",
             cls.CURRENT_COUNT.value: "当前数量",
-            
             cls.STATUS_CODE.value: "HTTP状态码",
             cls.RESPONSE_TIME.value: "响应时间(ms)",
             cls.URL.value: "请求URL",
@@ -149,7 +148,6 @@ class TemplateVariable(Enum):
             cls.DATA_COUNT.value: "数据条数",
             cls.ERROR_TYPE.value: "错误类型",
             cls.REQUEST_METHOD.value: "请求方法",
-            
             cls.ERROR_MESSAGE.value: "错误信息",
             cls.ERROR_TIME.value: "错误时间",
             cls.ERROR_DETAIL.value: "错误详情",
@@ -159,7 +157,6 @@ class TemplateVariable(Enum):
             cls.METRIC_NAME.value: "指标名称",
             cls.CURRENT_VALUE.value: "当前值",
             cls.THRESHOLD.value: "阈值",
-            
             cls.DATE.value: "日期",
             cls.NEW_COUNT.value: "新增数量",
             cls.TOTAL_COUNT.value: "总数量",
@@ -170,7 +167,6 @@ class TemplateVariable(Enum):
             cls.MAX_RESPONSE_TIME.value: "最大响应时间",
             cls.MIN_RESPONSE_TIME.value: "最小响应时间",
             cls.THROUGHPUT.value: "吞吐量",
-            
             cls.CONFIG_ITEM.value: "配置项",
             cls.OLD_VALUE.value: "原值",
             cls.NEW_VALUE.value: "新值",
@@ -181,7 +177,6 @@ class TemplateVariable(Enum):
             cls.CPU_USAGE.value: "CPU使用",
             cls.DISK_USAGE.value: "磁盘使用",
             cls.NETWORK_STATUS.value: "网络状态",
-            
             cls.DB_CONNECTION.value: "数据库连接",
             cls.DB_QUERY_TIME.value: "查询时间",
             cls.DB_ERROR.value: "数据库错误",
@@ -190,7 +185,6 @@ class TemplateVariable(Enum):
             cls.INSERT_COUNT.value: "插入数",
             cls.UPDATE_COUNT.value: "更新数",
             cls.DELETE_COUNT.value: "删除数",
-            
             cls.CONNECTION_POOL.value: "连接池",
             cls.ACTIVE_CONNECTIONS.value: "活跃连接",
             cls.IDLE_CONNECTIONS.value: "空闲连接",
@@ -199,14 +193,12 @@ class TemplateVariable(Enum):
             cls.FILE_HANDLE.value: "文件句柄",
             cls.THREAD_COUNT.value: "线程数",
             cls.PROCESS_COUNT.value: "进程数",
-            
             cls.SECURITY_ALERT.value: "安全告警",
             cls.AUTH_STATUS.value: "认证状态",
             cls.PERMISSION_LEVEL.value: "权限级别",
             cls.ACCESS_DENIED.value: "访问拒绝",
             cls.RATE_LIMIT.value: "速率限制",
             cls.BLOCKED_IP.value: "被阻止IP",
-            
             cls.BUSINESS_TYPE.value: "业务类型",
             cls.DATA_SOURCE.value: "数据源",
             cls.DATA_QUALITY.value: "数据质量",
@@ -215,69 +207,149 @@ class TemplateVariable(Enum):
             cls.CONSISTENCY_RATE.value: "一致性",
             cls.FRESHNESS.value: "数据新鲜度",
             cls.LAST_UPDATE.value: "最后更新",
-            
             cls.MONITOR_ITEM.value: "监控项",
             cls.MONITOR_STATUS.value: "监控状态",
             cls.ALERT_LEVEL.value: "告警级别",
             cls.RECOVERY_TIME.value: "恢复时间",
             cls.DOWNTIME.value: "停机时间",
             cls.AVAILABILITY.value: "可用性",
-            cls.SLA_STATUS.value: "SLA状态"
+            cls.SLA_STATUS.value: "SLA状态",
         }
-    
+
     @classmethod
     def get_category_variables(cls, category: str) -> List['TemplateVariable']:
         """根据类别获取变量列表"""
         categories = {
-            'task': [cls.TASK_NAME, cls.TARGET, cls.ESTIMATED_TIME, cls.SUCCESS_COUNT, 
-                    cls.DURATION, cls.PERCENTAGE, cls.CURRENT_COUNT],
-            'spider': [cls.STATUS_CODE, cls.RESPONSE_TIME, cls.URL, cls.USER_AGENT,
-                      cls.PROXY_USED, cls.RETRY_COUNT, cls.PROXY_STATUS, cls.LOGIN_STATUS,
-                      cls.COOKIE_STATUS, cls.SESSION_STATUS, cls.CAPTCHA_STATUS,
-                      cls.PARSE_SUCCESS, cls.DATA_COUNT, cls.ERROR_TYPE, cls.REQUEST_METHOD],
-            'error': [cls.ERROR_MESSAGE, cls.ERROR_TIME, cls.ERROR_DETAIL, cls.STACK_TRACE,
-                     cls.FAILED_URL, cls.EXCEPTION_TYPE, cls.METRIC_NAME, cls.CURRENT_VALUE,
-                     cls.THRESHOLD],
-            'stats': [cls.DATE, cls.NEW_COUNT, cls.TOTAL_COUNT, cls.SUCCESS_RATE, cls.PERIOD,
-                     cls.DAILY_AVG, cls.AVG_RESPONSE_TIME, cls.MAX_RESPONSE_TIME,
-                     cls.MIN_RESPONSE_TIME, cls.THROUGHPUT],
-            'system': [cls.CONFIG_ITEM, cls.OLD_VALUE, cls.NEW_VALUE, cls.UPDATE_TIME,
-                      cls.MAINTENANCE_TIME, cls.IMPACT_SCOPE, cls.MEMORY_USAGE, cls.CPU_USAGE,
-                      cls.DISK_USAGE, cls.NETWORK_STATUS],
-            'database': [cls.DB_CONNECTION, cls.DB_QUERY_TIME, cls.DB_ERROR, cls.TABLE_NAME,
-                        cls.RECORD_COUNT, cls.INSERT_COUNT, cls.UPDATE_COUNT, cls.DELETE_COUNT],
-            'resource': [cls.CONNECTION_POOL, cls.ACTIVE_CONNECTIONS, cls.IDLE_CONNECTIONS,
-                        cls.QUEUE_SIZE, cls.RESOURCE_LEAK, cls.FILE_HANDLE, cls.THREAD_COUNT,
-                        cls.PROCESS_COUNT],
-            'security': [cls.SECURITY_ALERT, cls.AUTH_STATUS, cls.PERMISSION_LEVEL,
-                        cls.ACCESS_DENIED, cls.RATE_LIMIT, cls.BLOCKED_IP],
-            'business': [cls.BUSINESS_TYPE, cls.DATA_SOURCE, cls.DATA_QUALITY,
-                        cls.COMPLETENESS_RATE, cls.ACCURACY_RATE, cls.CONSISTENCY_RATE,
-                        cls.FRESHNESS, cls.LAST_UPDATE],
-            'monitor': [cls.MONITOR_ITEM, cls.MONITOR_STATUS, cls.ALERT_LEVEL,
-                       cls.RECOVERY_TIME, cls.DOWNTIME, cls.AVAILABILITY, cls.SLA_STATUS]
+            'task': [
+                cls.TASK_NAME,
+                cls.TARGET,
+                cls.ESTIMATED_TIME,
+                cls.SUCCESS_COUNT,
+                cls.DURATION,
+                cls.PERCENTAGE,
+                cls.CURRENT_COUNT,
+            ],
+            'spider': [
+                cls.STATUS_CODE,
+                cls.RESPONSE_TIME,
+                cls.URL,
+                cls.USER_AGENT,
+                cls.PROXY_USED,
+                cls.RETRY_COUNT,
+                cls.PROXY_STATUS,
+                cls.LOGIN_STATUS,
+                cls.COOKIE_STATUS,
+                cls.SESSION_STATUS,
+                cls.CAPTCHA_STATUS,
+                cls.PARSE_SUCCESS,
+                cls.DATA_COUNT,
+                cls.ERROR_TYPE,
+                cls.REQUEST_METHOD,
+            ],
+            'error': [
+                cls.ERROR_MESSAGE,
+                cls.ERROR_TIME,
+                cls.ERROR_DETAIL,
+                cls.STACK_TRACE,
+                cls.FAILED_URL,
+                cls.EXCEPTION_TYPE,
+                cls.METRIC_NAME,
+                cls.CURRENT_VALUE,
+                cls.THRESHOLD,
+            ],
+            'stats': [
+                cls.DATE,
+                cls.NEW_COUNT,
+                cls.TOTAL_COUNT,
+                cls.SUCCESS_RATE,
+                cls.PERIOD,
+                cls.DAILY_AVG,
+                cls.AVG_RESPONSE_TIME,
+                cls.MAX_RESPONSE_TIME,
+                cls.MIN_RESPONSE_TIME,
+                cls.THROUGHPUT,
+            ],
+            'system': [
+                cls.CONFIG_ITEM,
+                cls.OLD_VALUE,
+                cls.NEW_VALUE,
+                cls.UPDATE_TIME,
+                cls.MAINTENANCE_TIME,
+                cls.IMPACT_SCOPE,
+                cls.MEMORY_USAGE,
+                cls.CPU_USAGE,
+                cls.DISK_USAGE,
+                cls.NETWORK_STATUS,
+            ],
+            'database': [
+                cls.DB_CONNECTION,
+                cls.DB_QUERY_TIME,
+                cls.DB_ERROR,
+                cls.TABLE_NAME,
+                cls.RECORD_COUNT,
+                cls.INSERT_COUNT,
+                cls.UPDATE_COUNT,
+                cls.DELETE_COUNT,
+            ],
+            'resource': [
+                cls.CONNECTION_POOL,
+                cls.ACTIVE_CONNECTIONS,
+                cls.IDLE_CONNECTIONS,
+                cls.QUEUE_SIZE,
+                cls.RESOURCE_LEAK,
+                cls.FILE_HANDLE,
+                cls.THREAD_COUNT,
+                cls.PROCESS_COUNT,
+            ],
+            'security': [
+                cls.SECURITY_ALERT,
+                cls.AUTH_STATUS,
+                cls.PERMISSION_LEVEL,
+                cls.ACCESS_DENIED,
+                cls.RATE_LIMIT,
+                cls.BLOCKED_IP,
+            ],
+            'business': [
+                cls.BUSINESS_TYPE,
+                cls.DATA_SOURCE,
+                cls.DATA_QUALITY,
+                cls.COMPLETENESS_RATE,
+                cls.ACCURACY_RATE,
+                cls.CONSISTENCY_RATE,
+                cls.FRESHNESS,
+                cls.LAST_UPDATE,
+            ],
+            'monitor': [
+                cls.MONITOR_ITEM,
+                cls.MONITOR_STATUS,
+                cls.ALERT_LEVEL,
+                cls.RECOVERY_TIME,
+                cls.DOWNTIME,
+                cls.AVAILABILITY,
+                cls.SLA_STATUS,
+            ],
         }
-        
+
         return categories.get(category, [])
-    
+
     @classmethod
     def search_variables(cls, keyword: str) -> List['TemplateVariable']:
         """根据关键字搜索变量"""
         keyword = keyword.lower()
         results = []
         info = cls.get_variable_info()
-        
+
         for var in cls:
             if keyword in var.value.lower() or keyword in info[var.value].lower():
                 results.append(var)
-        
+
         return results
 
 
 # 便捷的变量访问方式
 class TemplateVar:
     """模板变量便捷访问类"""
-    
+
     # 直接提供常用变量的便捷访问
     task_name = TemplateVariable.TASK_NAME
     target = TemplateVariable.TARGET
@@ -286,7 +358,7 @@ class TemplateVar:
     duration = TemplateVariable.DURATION
     percentage = TemplateVariable.PERCENTAGE
     current_count = TemplateVariable.CURRENT_COUNT
-    
+
     # 爬虫相关变量
     status_code = TemplateVariable.STATUS_CODE
     response_time = TemplateVariable.RESPONSE_TIME
@@ -303,7 +375,7 @@ class TemplateVar:
     data_count = TemplateVariable.DATA_COUNT
     error_type = TemplateVariable.ERROR_TYPE
     request_method = TemplateVariable.REQUEST_METHOD
-    
+
     # 错误相关变量
     error_message = TemplateVariable.ERROR_MESSAGE
     error_time = TemplateVariable.ERROR_TIME
@@ -319,24 +391,24 @@ class TemplateVar:
 # 预定义模板名称枚举
 class TemplateName(Enum):
     """预定义模板名称枚举"""
-    
+
     # 任务相关模板
     TASK_STARTUP = "task_startup"
     TASK_COMPLETION = "task_completion"
     TASK_PROGRESS = "task_progress"
-    
+
     # 错误告警模板
     ERROR_ALERT = "error_alert"
     PERFORMANCE_WARNING = "performance_warning"
-    
+
     # 统计报告模板
     DAILY_REPORT = "daily_report"
     WEEKLY_REPORT = "weekly_report"
-    
+
     # 系统通知模板
     CONFIG_UPDATE = "config_update"
     SYSTEM_MAINTENANCE = "system_maintenance"
-    
+
     # 爬虫特定模板
     HTTP_ERROR = "http_error"
     LOGIN_FAILED = "login_failed"
@@ -346,7 +418,7 @@ class TemplateName(Enum):
     RESOURCE_MONITOR = "resource_monitor"
     DB_CONNECTION_ERROR = "db_connection_error"
     SECURITY_ALERT = "security_alert"
-    
+
     @classmethod
     def get_template_descriptions(cls) -> Dict[str, str]:
         """获取模板描述信息"""
@@ -367,31 +439,31 @@ class TemplateName(Enum):
             cls.PARSE_FAILURE.value: "数据解析失败",
             cls.RESOURCE_MONITOR.value: "资源监控告警",
             cls.DB_CONNECTION_ERROR.value: "数据库连接异常",
-            cls.SECURITY_ALERT.value: "安全告警"
+            cls.SECURITY_ALERT.value: "安全告警",
         }
 
 
 # 便捷的模板名称访问方式
 class Template:
     """模板名称便捷访问类"""
-    
+
     # 任务相关模板
     task_startup = TemplateName.TASK_STARTUP.value
     task_completion = TemplateName.TASK_COMPLETION.value
     task_progress = TemplateName.TASK_PROGRESS.value
-    
+
     # 错误告警模板
     error_alert = TemplateName.ERROR_ALERT.value
     performance_warning = TemplateName.PERFORMANCE_WARNING.value
-    
+
     # 统计报告模板
     daily_report = TemplateName.DAILY_REPORT.value
     weekly_report = TemplateName.WEEKLY_REPORT.value
-    
+
     # 系统通知模板
     config_update = TemplateName.CONFIG_UPDATE.value
     system_maintenance = TemplateName.SYSTEM_MAINTENANCE.value
-    
+
     # 爬虫特定模板
     http_error = TemplateName.HTTP_ERROR.value
     login_failed = TemplateName.LOGIN_FAILED.value
@@ -404,9 +476,4 @@ class Template:
 
 
 # 导出主要类
-__all__ = [
-    'TemplateVariable',
-    'TemplateVar',
-    'TemplateName',
-    'Template'
-]
+__all__ = ['TemplateVariable', 'TemplateVar', 'TemplateName', 'Template']

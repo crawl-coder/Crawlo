@@ -20,22 +20,23 @@ from ..settings import HEADERS, STOCKS
 class SeniorExecutivesSpider(Spider):
     """
     爬虫：senior_e0xecutives
-    
+
     功能说明：
     - 支持并发爬取
     - 自动去重过滤
     - 错误重试机制
     - 数据管道处理
     """
+
     name = 'senior_executives'
     allowed_domains = ['datacenter.eastmoney.com', 'datapc.eastmoney.com']
     # start_urls = ['300080.SZ']
-    
+
     # 高级配置（可选）
     custom_settings = {
         'DOWNLOAD_DELAY': 3,
         'CONCURRENCY': 8,
-        'MYSQL_TABLE': 'listed_senior_executives'
+        'MYSQL_TABLE': 'listed_senior_executives',
     }
 
     def __init__(self, *args, **kwargs):
@@ -45,7 +46,7 @@ class SeniorExecutivesSpider(Spider):
     def start_requests(self):
         """
         生成初始请求。
-        
+
         支持自定义请求头、代理、优先级等。
         """
         url = "https://datacenter.eastmoney.com/securities/api/data/v1/get"
@@ -61,7 +62,7 @@ class SeniorExecutivesSpider(Spider):
                 "sortColumns": "",
                 "source": "HSF10",
                 "client": "PC",
-                "v": "04693675080409824"
+                "v": "04693675080409824",
             }
             v_value = get_v_params(params)
             params['v'] = v_value
@@ -70,16 +71,16 @@ class SeniorExecutivesSpider(Spider):
                 callback=self.parse,
                 headers=HEADERS,
                 params=params,
-                meta={'stock_code': stock_code}
+                meta={'stock_code': stock_code},
             )
 
     def parse(self, response):
         """
         解析响应的主方法。
-        
+
         Args:
             response: 响应对象，包含页面内容和元数据
-            
+
         Yields:
             Request: 新的请求对象（用于深度爬取）
             Item: 数据项对象（用于数据存储）
@@ -114,12 +115,11 @@ class SeniorExecutivesSpider(Spider):
                 item['tenure_end_date'] = date_info.get('tenure_end_date')
                 # item['incumbent_time'] = row.get('INCUMBENT_TIME')
                 item['introduction'] = row.get('RESUME')
-                item['pmid'] = generate_pmid(stock_code=stock_code, report_date=person_name)
+                item['pmid'] = generate_pmid(
+                    stock_code=stock_code, report_date=person_name
+                )
 
                 yield item
 
         except Exception:
             pass
-
-
-

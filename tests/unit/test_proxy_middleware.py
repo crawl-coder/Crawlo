@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
@@ -21,6 +22,7 @@ from crawlo.settings.setting_manager import SettingManager
 
 class MockLogger:
     """Mock Logger 类，用于测试日志输出"""
+
     def __init__(self, name, level=None):
         self.name = name
         self.level = level
@@ -46,7 +48,7 @@ class TestProxyMiddleware(unittest.TestCase):
         """测试前准备"""
         # 创建设置管理器
         self.settings = SettingManager()
-        
+
         # 创建爬虫模拟对象
         self.crawler = Mock()
         self.crawler.settings = self.settings
@@ -57,9 +59,9 @@ class TestProxyMiddleware(unittest.TestCase):
         # 不再需要 PROXY_ENABLED，只要不配置 PROXY_API_URL 就会禁用
         self.settings.set('PROXY_API_URL', None)
         self.settings.set('LOG_LEVEL', 'INFO')
-        
+
         mock_get_logger.return_value = MockLogger('ProxyMiddleware')
-        
+
         # 应该正常创建实例，但会禁用
         middleware = ProxyMiddleware.create_instance(self.crawler)
         self.assertIsInstance(middleware, ProxyMiddleware)
@@ -71,9 +73,9 @@ class TestProxyMiddleware(unittest.TestCase):
         # 不再需要 PROXY_ENABLED，只要不配置 PROXY_API_URL 就会禁用
         self.settings.set('PROXY_API_URL', None)
         self.settings.set('LOG_LEVEL', 'INFO')
-        
+
         mock_get_logger.return_value = MockLogger('ProxyMiddleware')
-        
+
         # 应该正常创建实例，但会禁用
         middleware = ProxyMiddleware.create_instance(self.crawler)
         self.assertIsInstance(middleware, ProxyMiddleware)
@@ -85,9 +87,9 @@ class TestProxyMiddleware(unittest.TestCase):
         # 不再需要 PROXY_ENABLED，只要配置了 PROXY_API_URL 就会启用
         self.settings.set('PROXY_API_URL', 'http://proxy-api.example.com')
         self.settings.set('LOG_LEVEL', 'INFO')
-        
+
         mock_get_logger.return_value = MockLogger('ProxyMiddleware')
-        
+
         # 应该正常创建实例并启用
         middleware = ProxyMiddleware.create_instance(self.crawler)
         self.assertIsInstance(middleware, ProxyMiddleware)
@@ -117,7 +119,7 @@ class TestProxyMiddleware(unittest.TestCase):
         self.settings.set('PROXY_API_URL', '')
         middleware = ProxyMiddleware(self.settings)
         self.assertFalse(middleware.enabled)
-        
+
     def test_middleware_disabled_explicitly(self):
         """测试显式禁用中间件（通过不配置API URL）"""
         # 不配置 PROXY_API_URL
@@ -128,10 +130,10 @@ class TestProxyMiddleware(unittest.TestCase):
         """测试字段名提取方式"""
         self.settings.set('PROXY_API_URL', 'http://test.api/proxy')
         self.settings.set('PROXY_EXTRACTOR', 'data')  # 从data字段提取
-        
+
         middleware = ProxyMiddleware(self.settings)
         self.assertEqual(middleware.proxy_extractor, 'data')
-        
+
         # 测试提取逻辑
         data = {'data': 'http://proxy-from-data:8080'}
         proxy = middleware._extract_proxy_from_data(data)
@@ -154,11 +156,14 @@ class TestProxyMiddleware(unittest.TestCase):
 
     def test_proxy_extractor_custom_function(self):
         """测试自定义函数提取方式（当前实现不支持，回退到默认proxy字段）"""
+
         def custom_extractor(data):
             return data.get('custom_proxy')
 
         self.settings.set('PROXY_API_URL', 'http://test.api/proxy')
-        self.settings.set('PROXY_EXTRACTOR', {'type': 'custom', 'function': custom_extractor})
+        self.settings.set(
+            'PROXY_EXTRACTOR', {'type': 'custom', 'function': custom_extractor}
+        )
 
         middleware = ProxyMiddleware(self.settings)
         # 自定义函数提取器被原样存储（作为字典）
@@ -171,6 +176,7 @@ class TestProxyMiddleware(unittest.TestCase):
 
     def test_proxy_extractor_callable(self):
         """测试直接函数提取方式（当前实现不支持，回退到默认proxy字段）"""
+
         def direct_extractor(data):
             return data.get('direct_proxy')
 
@@ -191,8 +197,10 @@ class TestProxyMiddleware(unittest.TestCase):
         # 不设置 PROXY_LIST 或设置为空列表
         self.settings.set('PROXY_LIST', [])
         from crawlo.middleware.proxy import ProxyMiddleware
+
         middleware = ProxyMiddleware(self.settings)
         self.assertFalse(middleware.enabled)
+
 
 if __name__ == '__main__':
     unittest.main()

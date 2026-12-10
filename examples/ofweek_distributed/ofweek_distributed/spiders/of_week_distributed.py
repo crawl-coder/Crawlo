@@ -15,6 +15,7 @@ class OfWeekDistributedSpider(Spider):
 
     分布式爬虫配置
     """
+
     name = 'of_week_distributed'
     allowed_domains = ['ee.ofweek.com']
     start_urls = ['https://ee.ofweek.com/']
@@ -36,7 +37,7 @@ class OfWeekDistributedSpider(Spider):
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
             "sec-ch-ua": "\"Not;A=Brand\";v=\"99\", \"Google Chrome\";v=\"139\", \"Chromium\";v=\"139\"",
             "sec-ch-ua-mobile": "?0",
-            "sec-ch-ua-platform": "\"Windows\""
+            "sec-ch-ua-platform": "\"Windows\"",
         }
         cookies = {
             "__utmz": "57425525.1730117117.1.1.utmcsr=(direct)|utmccn=(direct)|utmcmd=(none)",
@@ -50,7 +51,7 @@ class OfWeekDistributedSpider(Spider):
             "__utmt": "1",
             "__utmb": "57425525.2.10.1757477622",
             "Hm_lpvt_28a416fcfc17063eb9c4f9bb1a1f5cda": "1757477628",
-            "index_burying_point": "c64d6c31e69d560efe319cc9f8be279f"
+            "index_burying_point": "c64d6c31e69d560efe319cc9f8be279f",
         }
 
         # 生产环境：网站约 1851 页列表，每页约 10 个详情
@@ -67,10 +68,7 @@ class OfWeekDistributedSpider(Spider):
         for url in start_urls:
             try:
                 yield Request(
-                    url=url,
-                    callback=self.parse,
-                    headers=headers,
-                    cookies=cookies
+                    url=url, callback=self.parse, headers=headers, cookies=cookies
                 )
             except Exception as e:
                 self.logger.error(f"创建请求失败: {url}, 错误: {e}")
@@ -80,7 +78,9 @@ class OfWeekDistributedSpider(Spider):
         self.logger.info(f'正在解析页面: {response.url}')
 
         if response.status != 200:
-            self.logger.warning(f"页面返回非200状态码: {response.status}, URL: {response.url}")
+            self.logger.warning(
+                f"页面返回非200状态码: {response.status}, URL: {response.url}"
+            )
             return
 
         if not response.text or len(response.text.strip()) == 0:
@@ -89,7 +89,8 @@ class OfWeekDistributedSpider(Spider):
 
         try:
             rows = response.xpath(
-                '//div[@class="main_left"]/div[@class="list_model"]/div[@class="model_right model_right2"]')
+                '//div[@class="main_left"]/div[@class="list_model"]/div[@class="model_right model_right2"]'
+            )
             self.logger.info(f"在页面 {response.url} 中找到 {len(rows)} 个条目")
 
             for row in rows:
@@ -116,9 +117,9 @@ class OfWeekDistributedSpider(Spider):
                         url=absolute_url,
                         meta={
                             "title": title.strip() if title else '',
-                            "parent_url": response.url
+                            "parent_url": response.url,
                         },
-                        callback=self.parse_detail
+                        callback=self.parse_detail,
                     )
                 except Exception as e:
                     self.logger.error(f"处理条目时出错: {e}, 条目内容: {row.get()}")
@@ -132,7 +133,9 @@ class OfWeekDistributedSpider(Spider):
         self.logger.info(f'正在解析详情页: {response.url}')
 
         if response.status != 200:
-            self.logger.warning(f"详情页返回非200状态码: {response.status}, URL: {response.url}")
+            self.logger.warning(
+                f"详情页返回非200状态码: {response.status}, URL: {response.url}"
+            )
             return
 
         if not response.text or len(response.text.strip()) == 0:
@@ -142,7 +145,9 @@ class OfWeekDistributedSpider(Spider):
         try:
             title = response.meta.get('title', '')
 
-            content_elements = response.xpath('//div[@class="TRS_Editor"]|//*[@id="articleC"]')
+            content_elements = response.xpath(
+                '//div[@class="TRS_Editor"]|//*[@id="articleC"]'
+            )
             if content_elements:
                 content = content_elements.xpath('.//text()').extract()
                 content = '\n'.join([text.strip() for text in content if text.strip()])
@@ -150,11 +155,15 @@ class OfWeekDistributedSpider(Spider):
                 content = ''
                 self.logger.warning(f"未找到内容区域: {response.url}")
 
-            publish_time = response.xpath('//div[@class="time fl"]/text()').extract_first()
+            publish_time = response.xpath(
+                '//div[@class="time fl"]/text()'
+            ).extract_first()
             if publish_time:
                 publish_time = publish_time.strip()
 
-            source = response.xpath('//div[@class="source-name"]/text()').extract_first()
+            source = response.xpath(
+                '//div[@class="source-name"]/text()'
+            ).extract_first()
 
             item = NewsItem()
             item['title'] = title.strip() if title else ''

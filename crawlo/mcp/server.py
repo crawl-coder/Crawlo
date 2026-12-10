@@ -21,6 +21,7 @@ Claude Desktop 配置:
   }
 }
 """
+
 import logging
 import base64
 from typing import Optional, Dict, List
@@ -32,16 +33,19 @@ from crawlo.mcp.quick_fetcher import QuickFetcher, FetchResult
 # 创建 FastMCP 实例
 mcp = FastMCP("Crawlo", json_response=True)
 
+
 def _resolve_runtime_context():
     """优先从容器拿 RuntimeContext，否则 fallback ctx.runtime。"""
     try:
         from crawlo.core.application import default_container
         from crawlo.core.application import RuntimeContext
+
         if default_container.is_registered(RuntimeContext):
             return default_container.resolve(RuntimeContext)
     except Exception as _exc:  # nosec B110
         logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     from crawlo.core.application import get_global_context
+
     return get_global_context().runtime
 
 
@@ -49,6 +53,7 @@ async def _get_fetcher() -> QuickFetcher:
     """获取全局 Fetcher 实例（DI 容器优先 + RuntimeContext fallback；实例在 mcp_fetcher 与 quick_fetcher 间共享）。"""
     try:
         from crawlo.core.application import default_container
+
         if default_container.is_registered(QuickFetcher):
             return default_container.resolve(QuickFetcher)
     except Exception as _exc:  # nosec B110
@@ -65,6 +70,7 @@ async def _get_fetcher() -> QuickFetcher:
                 rctx.quick_fetcher = inst
             try:
                 from crawlo.core.application import default_container as _c
+
                 _c.register_instance(QuickFetcher, inst)
             except Exception as _exc:  # nosec B110
                 logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
@@ -73,14 +79,14 @@ async def _get_fetcher() -> QuickFetcher:
 
 # 错误分类映射（帮助 AI 理解错误类型并决策下一步操作）
 _ERROR_HINTS = {
-    "TIMEOUT":         "Suggest: retry or switch to stealth mode.",
+    "TIMEOUT": "Suggest: retry or switch to stealth mode.",
     "CONNECTION_ERROR": "Suggest: check URL or retry later.",
-    "STEALTH_UNAVAILABLE":   "Suggest: pip install DrissionPage.",
+    "STEALTH_UNAVAILABLE": "Suggest: pip install DrissionPage.",
     "MAX_STEALTH_UNAVAILABLE": "Suggest: pip install camoufox.",
-    "INVALID_URL":     "Check the URL format and try again.",
-    "INVALID_SCHEME":  "URL must use http:// or https://.",
-    "EMPTY_RESPONSE":  "Server returned no content.",
-    "INVALID_MODE":    "Use basic, stealth, or max-stealth.",
+    "INVALID_URL": "Check the URL format and try again.",
+    "INVALID_SCHEME": "URL must use http:// or https://.",
+    "EMPTY_RESPONSE": "Server returned no content.",
+    "INVALID_MODE": "Use basic, stealth, or max-stealth.",
 }
 
 
@@ -94,7 +100,7 @@ def _format_result(result: FetchResult, max_length: int = 0) -> str:
     lines = [
         f"URL: {result.url}",
         f"Status: {result.status_code}",
-        f"Size: {result.size:,} bytes ({result.size/1024:.1f} KB)",
+        f"Size: {result.size:,} bytes ({result.size / 1024:.1f} KB)",
         f"Duration: {result.duration:.2f}s",
     ]
 
@@ -108,13 +114,18 @@ def _format_result(result: FetchResult, max_length: int = 0) -> str:
 
     if result.cookies:
         cookie_names = list(result.cookies.keys())[:3]
-        lines.append(f"Cookies: {', '.join(cookie_names)}{'...' if len(result.cookies) > 3 else ''}")
+        lines.append(
+            f"Cookies: {', '.join(cookie_names)}{'...' if len(result.cookies) > 3 else ''}"
+        )
 
     lines.append("=" * 60)
 
     content = result.content
     if max_length > 0 and len(content) > max_length:
-        content = content[:max_length] + f"\n\n... (truncated, {len(result.content):,} total chars)"
+        content = (
+            content[:max_length]
+            + f"\n\n... (truncated, {len(result.content):,} total chars)"
+        )
 
     lines.append(content)
     return "\n".join(lines)
@@ -123,6 +134,7 @@ def _format_result(result: FetchResult, max_length: int = 0) -> str:
 # ============================================================
 # MCP 工具定义
 # ============================================================
+
 
 @mcp.tool()
 async def fetch(
@@ -156,11 +168,11 @@ async def fetch(
     try:
         fetcher = await _get_fetcher()
         result = await fetcher.fetch(
-            url, 
-            mode=mode, 
-            format=format, 
+            url,
+            mode=mode,
+            format=format,
             cookies=cookies,
-            persist_session=persist_session
+            persist_session=persist_session,
         )
         return _format_result(result, max_length)
     except Exception as e:
@@ -283,7 +295,7 @@ async def spider(
             f"URLs requested: {len(urls)}",
             f"Successful: {success}",
             f"Failed: {failed}",
-            f"Total content: {total_size:,} bytes ({total_size/1024:.1f} KB)",
+            f"Total content: {total_size:,} bytes ({total_size / 1024:.1f} KB)",
             f"Mode: {mode}",
             f"Concurrency: {concurrency}",
             "=" * 60,
@@ -299,7 +311,9 @@ async def spider(
                 # 截断内容
                 content = result.content[:2000]
                 if len(result.content) > 2000:
-                    content += f"\n\n... (truncated, {len(result.content):,} total chars)"
+                    content += (
+                        f"\n\n... (truncated, {len(result.content):,} total chars)"
+                    )
                 lines.append(content)
 
         return "\n".join(lines)
@@ -426,6 +440,7 @@ async def status() -> str:
 # MCP Prompts
 # ============================================================
 
+
 @mcp.prompt()
 def scrape_prompt() -> str:
     """Scraping workflow prompt"""
@@ -436,6 +451,7 @@ def scrape_prompt() -> str:
 4. For bulk URLs, use spider() with concurrency=2 and delay=1.0
 5. Use evaluate() to run JavaScript for dynamic content extraction
 6. Use screenshot() for visual analysis when needed"""
+
 
 @mcp.prompt()
 def data_collection_prompt() -> str:

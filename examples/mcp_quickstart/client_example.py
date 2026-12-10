@@ -18,7 +18,9 @@ from mcp.client.stdio import stdio_client
 
 async def main() -> int:
     # 使用当前 Python 解释器启动服务器，避免 PATH 中的旧入口指向其他环境
-    params = StdioServerParameters(command=sys.executable, args=["-m", "crawlo.mcp.server"])
+    params = StdioServerParameters(
+        command=sys.executable, args=["-m", "crawlo.mcp.server"]
+    )
 
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:

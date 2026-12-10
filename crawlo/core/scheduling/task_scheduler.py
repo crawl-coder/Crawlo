@@ -5,6 +5,7 @@ Scheduler — 请求调度器
 
 负责请求队列管理、去重过滤、Redis/Memory 双模式自动切换。
 """
+
 import traceback
 from typing import Optional, Callable
 
@@ -125,7 +126,9 @@ class Scheduler:
             getattr(crawler, 'settings', None), 'FILTER_CLASS', _DEFAULT_FILTER_CLASS
         )
         priority = safe_get_config(
-            getattr(crawler, 'settings', None), 'DEPTH_PRIORITY', _DEFAULT_DEPTH_PRIORITY
+            getattr(crawler, 'settings', None),
+            'DEPTH_PRIORITY',
+            _DEFAULT_DEPTH_PRIORITY,
         )
         filter_cls = load_object(filter_class)
         return cls(
@@ -152,7 +155,9 @@ class Scheduler:
 
             # 2. 统一解析并应用配置模式
             queue_type_setting = self._get_setting('QUEUE_TYPE', _DEFAULT_QUEUE_TYPE)
-            await self._resolve_and_apply_config(needs_config_update, queue_type_setting)
+            await self._resolve_and_apply_config(
+                needs_config_update, queue_type_setting
+            )
 
             # 3. 输出初始化摘要
             self._log_open_summary(queue_type_setting)
@@ -175,7 +180,9 @@ class Scheduler:
     # 配置模式解析（从 open() 中提取，消除 140 行长方法）
     # ============================
 
-    async def _resolve_and_apply_config(self, needs_config_update: bool, queue_type_setting: str):
+    async def _resolve_and_apply_config(
+        self, needs_config_update: bool, queue_type_setting: str
+    ):
         """
         一次性完成模式检测和配置切换，替代原来分散的多个私有方法。
 
@@ -195,7 +202,9 @@ class Scheduler:
             return  # 配置正确，无需切换
 
         if needs_config_update:
-            original_mode = "standalone" if 'memory_filter' in current_filter else "distributed"
+            original_mode = (
+                "standalone" if 'memory_filter' in current_filter else "distributed"
+            )
 
         # 执行配置切换
         switched = self._switch_to_correct_mode(current_filter)
@@ -220,7 +229,9 @@ class Scheduler:
         if self._is_redis_queue():  # includes REDIS and REDIS_STREAM
             return 'memory_filter' in current_filter
         elif self._is_memory_queue():
-            return 'aioredis_filter' in current_filter or 'redis_filter' in current_filter
+            return (
+                'aioredis_filter' in current_filter or 'redis_filter' in current_filter
+            )
         return False
 
     def _switch_to_correct_mode(self, current_filter: str) -> bool:
@@ -251,7 +262,9 @@ class Scheduler:
         switched = False
 
         # 切换过滤器
-        if any(pattern in current_filter for pattern in config['source_filter_patterns']):
+        if any(
+            pattern in current_filter for pattern in config['source_filter_patterns']
+        ):
             self._set_setting('FILTER_CLASS', config['filter_class'])
             switched = True
 
@@ -281,7 +294,11 @@ class Scheduler:
 
     def _log_open_summary(self, queue_type_setting: str):
         """输出调度器初始化完成摘要"""
-        status = self.queue_manager.get_status() if self.queue_manager else {'type': 'unknown', 'health': 'unknown'}
+        status = (
+            self.queue_manager.get_status()
+            if self.queue_manager
+            else {'type': 'unknown', 'health': 'unknown'}
+        )
         updated_filter = self._get_setting('FILTER_CLASS', _DEFAULT_FILTER_CLASS)
         self.logger.info(f"enabled filters: {updated_filter}")
         self.logger.debug(
@@ -291,7 +308,11 @@ class Scheduler:
     # ---- 向后兼容别名（废弃，内部使用） ----
     def _check_filter_config(self):
         """[deprecated] kept for backward compatibility only"""
-        return self._detect_mode_mismatch(self._get_setting('FILTER_CLASS', '')) if self.queue_manager else False
+        return (
+            self._detect_mode_mismatch(self._get_setting('FILTER_CLASS', ''))
+            if self.queue_manager
+            else False
+        )
 
     async def _process_filter_updates(self, needs_config_update, updated_configs):
         """[deprecated] no-op, logic merged into _resolve_and_apply_config"""
@@ -312,7 +333,9 @@ class Scheduler:
         """[deprecated] use _apply_mode_config instead"""
         type_map = {'redis': QueueType.REDIS, 'memory': QueueType.MEMORY}
         if target_type in type_map:
-            self._apply_mode_config(type_map[target_type], self._get_setting('FILTER_CLASS', ''))
+            self._apply_mode_config(
+                type_map[target_type], self._get_setting('FILTER_CLASS', '')
+            )
 
     # ============================
     # 队列操作
@@ -327,7 +350,11 @@ class Scheduler:
             # notify 逻辑已下沉到 QueueManager.get（_notify_space_available）
             return self._restore_request(request)
         except Exception as e:
-            self.error_handler.handle_error(e, context=ErrorContext(context="Failed to get next request"), raise_error=False)
+            self.error_handler.handle_error(
+                e,
+                context=ErrorContext(context="Failed to get next request"),
+                raise_error=False,
+            )
             return None
 
     def _restore_request(self, request):
@@ -336,7 +363,9 @@ class Scheduler:
             return request
         try:
             spider = getattr(self.crawler, 'spider', None)
-            return self.request_serializer.restore_after_deserialization(request, spider)
+            return self.request_serializer.restore_after_deserialization(
+                request, spider
+            )
         except Exception as deser_error:
             self.logger.error(
                 f"[队列] 请求反序列化失败: {deser_error} | 请求数据: {repr(request)}"
@@ -430,7 +459,9 @@ class Scheduler:
             return self._get_setting('ENQUEUE_BLOCK_TIMEOUT', None)
         return self._get_setting('ENQUEUE_DROP_TIMEOUT', 50.0)
 
-    async def _handle_queue_full_timeout(self, error: QueueFullTimeout, request, policy: str) -> bool:
+    async def _handle_queue_full_timeout(
+        self, error: QueueFullTimeout, request, policy: str
+    ) -> bool:
         """按 ENQUEUE_FULL_POLICY 处理队列满超时。
 
         - ``block``            : 理论上不应超时（除非 ENQUEUE_BLOCK_TIMEOUT 非 None），按 drop 兜底
@@ -489,12 +520,18 @@ class Scheduler:
                 self.logger.info(
                     f"Filtered {self._duplicate_filtered_count} duplicate request(s) in total"
                 )
-            if isinstance(closed := getattr(self.dupe_filter, 'closed', None), Callable):
+            if isinstance(
+                closed := getattr(self.dupe_filter, 'closed', None), Callable
+            ):
                 await closed()
             if self.queue_manager:
                 await self.queue_manager.close()
         except Exception as e:
-            self.error_handler.handle_error(e, context=ErrorContext(context="Failed to close scheduler"), raise_error=False)
+            self.error_handler.handle_error(
+                e,
+                context=ErrorContext(context="Failed to close scheduler"),
+                raise_error=False,
+            )
 
     async def next_request_with_ack(self):
         """
@@ -516,11 +553,13 @@ class Scheduler:
                     if request:
                         try:
                             spider = getattr(self.crawler, 'spider', None)
-                            request = self.request_serializer.restore_after_deserialization(request, spider)
-                        except Exception as deser_error:
-                            self.logger.error(
-                                f"[队列] 请求反序列化失败: {deser_error}"
+                            request = (
+                                self.request_serializer.restore_after_deserialization(
+                                    request, spider
+                                )
                             )
+                        except Exception as deser_error:
+                            self.logger.error(f"[队列] 请求反序列化失败: {deser_error}")
                             return (None, None)
                         return (request, message_id)
                 return (None, None)
@@ -545,11 +584,15 @@ class Scheduler:
                     await self.queue_manager._queue.ack(request_or_receipt)
             elif hasattr(request_or_receipt, 'url'):
                 # 老式 Request 对象，尝试从 meta 获取 message_id
-                message_id = getattr(request_or_receipt, 'meta', {}).get('__stream_message_id')
+                message_id = getattr(request_or_receipt, 'meta', {}).get(
+                    '__stream_message_id'
+                )
                 if message_id and hasattr(self.queue_manager._queue, 'ack'):
                     await self.queue_manager._queue.ack(message_id)
 
-    async def nack_request(self, receipt, reason: str = 'failed', result: TaskResult = TaskResult.RETRY):
+    async def nack_request(
+        self, receipt, reason: str = 'failed', result: TaskResult = TaskResult.RETRY
+    ):
         """
         确认请求处理失败。
 

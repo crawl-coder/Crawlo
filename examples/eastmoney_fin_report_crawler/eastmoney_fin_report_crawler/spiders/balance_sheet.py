@@ -22,6 +22,7 @@ class BalanceSheetSpider(Spider):
     - 错误重试机制
     - 数据管道处理
     """
+
     name = 'bs'
     allowed_domains = ['datacenter.eastmoney.com', 'datapc.eastmoney.com']
     start_urls = STOCKS
@@ -84,7 +85,9 @@ class BalanceSheetSpider(Spider):
 
             if not rows:
                 stock_code = response.meta.get('stock_code', '未知')
-                self.logger.info(f"股票 {stock_code} 无资产负债表数据返回，URL: {response.url}")
+                self.logger.info(
+                    f"股票 {stock_code} 无资产负债表数据返回，URL: {response.url}"
+                )
                 return None  # 返回None，不产生空数据
 
             for idx, row in enumerate(rows, 1):
@@ -114,21 +117,23 @@ class BalanceSheetSpider(Spider):
                         continue  # 跳过不符合报告期要求的数据
 
                     # 第三步：生成 pmid
-                    item['pmid'] = generate_pmid(stock_code=stock_code, report_date=report_date)
+                    item['pmid'] = generate_pmid(
+                        stock_code=stock_code, report_date=report_date
+                    )
 
                     yield item
 
                 except Exception as row_e:
                     self.logger.error(
                         f"处理第 {idx} 条数据失败: {row_e}, 数据: {row}, URL: {response.url}",
-                        exc_info=True
+                        exc_info=True,
                     )
                     continue
 
         except Exception as e:
             self.logger.error(
                 f"❌ 响应解析失败 - URL: {response.url}, 状态码: {response.status}, 错误: {e}",
-                exc_info=True
+                exc_info=True,
             )
             return None  # 解析失败时返回None
 
@@ -141,4 +146,3 @@ class BalanceSheetSpider(Spider):
             self.logger.info("失败股票列表已保存至: balance_sheet_failed_stocks.txt")
         else:
             self.logger.info("✅ 所有股票数据采集成功！")
-

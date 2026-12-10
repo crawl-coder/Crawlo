@@ -4,7 +4,9 @@
 Memory Monitor Extension
 Monitor process memory usage and memory leak trends
 """
+
 import asyncio
+
 try:
     import psutil
 except ImportError:  # psutil 属于 monitoring extra
@@ -28,11 +30,19 @@ class MemoryMonitorExtension(BaseMonitorExtension):
         super().__init__(crawler)
 
         self.interval = self.settings.get_int('MEMORY_MONITOR_INTERVAL', 60)
-        self.warning_threshold = self.settings.get_float('MEMORY_WARNING_THRESHOLD', 80.0)
-        self.critical_threshold = self.settings.get_float('MEMORY_CRITICAL_THRESHOLD', 90.0)
+        self.warning_threshold = self.settings.get_float(
+            'MEMORY_WARNING_THRESHOLD', 80.0
+        )
+        self.critical_threshold = self.settings.get_float(
+            'MEMORY_CRITICAL_THRESHOLD', 90.0
+        )
         self.min_trend_points = self.settings.get_int('MEMORY_MIN_TREND_POINTS', 3)
-        self.leak_threshold_mb = self.settings.get_float('MEMORY_LEAK_THRESHOLD_MB', 5.0)
-        self.stable_threshold_pct = self.settings.get_float('MEMORY_STABLE_THRESHOLD_PCT', 2.0)
+        self.leak_threshold_mb = self.settings.get_float(
+            'MEMORY_LEAK_THRESHOLD_MB', 5.0
+        )
+        self.stable_threshold_pct = self.settings.get_float(
+            'MEMORY_STABLE_THRESHOLD_PCT', 2.0
+        )
 
         # 内存使用趋势追踪
         self.memory_history: list = []
@@ -78,19 +88,27 @@ class MemoryMonitorExtension(BaseMonitorExtension):
 
                 if self.initial_memory is None:
                     self.initial_memory = process_rss
-                    self.logger.info(f"Initial memory recorded: {process_rss / 1024 / 1024:.2f}MB")
+                    self.logger.info(
+                        f"Initial memory recorded: {process_rss / 1024 / 1024:.2f}MB"
+                    )
 
-                self.memory_history.append({
-                    'timestamp': asyncio.get_event_loop().time(),
-                    'rss': process_rss, 'vms': process_vms,
-                    'percent': process_percent, 'threads': thread_count,
-                })
+                self.memory_history.append(
+                    {
+                        'timestamp': asyncio.get_event_loop().time(),
+                        'rss': process_rss,
+                        'vms': process_vms,
+                        'percent': process_percent,
+                        'threads': thread_count,
+                    }
+                )
                 if len(self.memory_history) > self.max_history_points:
                     self.memory_history.pop(0)
 
                 self._establish_baseline(process_rss)
 
-                trend_slope, is_increasing, trend_status = self._calculate_memory_trend()
+                trend_slope, is_increasing, trend_status = (
+                    self._calculate_memory_trend()
+                )
 
                 # 将内存指标写入 StatsCollector，供 Prometheus 等后端暴露
                 try:
@@ -105,9 +123,23 @@ class MemoryMonitorExtension(BaseMonitorExtension):
                     self.logger.debug("Suppressed exception: %s", e)
 
                 if system_percent > 0 or process_percent > 0:
-                    issues = self._detect_issues(process_percent, process_rss, is_increasing, trend_slope, thread_count)
-                    self._log_memory_status(process_rss, process_vms, process_percent, thread_count,
-                                            system_percent, trend_slope, trend_status, issues)
+                    issues = self._detect_issues(
+                        process_percent,
+                        process_rss,
+                        is_increasing,
+                        trend_slope,
+                        thread_count,
+                    )
+                    self._log_memory_status(
+                        process_rss,
+                        process_vms,
+                        process_percent,
+                        thread_count,
+                        system_percent,
+                        trend_slope,
+                        trend_status,
+                        issues,
+                    )
 
                 await asyncio.sleep(self.interval)
             except asyncio.CancelledError:
@@ -129,7 +161,9 @@ class MemoryMonitorExtension(BaseMonitorExtension):
             if fluctuation < self.stable_threshold_pct:
                 self.baseline_memory = avg_rss
                 self.baseline_established = True
-                self.logger.info(f"Memory baseline established: {self.baseline_memory / 1024 / 1024:.2f}MB")
+                self.logger.info(
+                    f"Memory baseline established: {self.baseline_memory / 1024 / 1024:.2f}MB"
+                )
 
     def _calculate_memory_trend(self) -> tuple:
         """计算内存使用趋势（线性回归）"""
@@ -161,9 +195,14 @@ class MemoryMonitorExtension(BaseMonitorExtension):
 
         return slope, is_increasing, trend_status
 
-    def _detect_issues(self, process_percent: float, process_rss: int,
-                       is_increasing: bool, trend_slope: float,
-                       thread_count: int) -> list:
+    def _detect_issues(
+        self,
+        process_percent: float,
+        process_rss: int,
+        is_increasing: bool,
+        trend_slope: float,
+        thread_count: int,
+    ) -> list:
         """检测内存相关问题"""
         issues = []
 
@@ -181,7 +220,9 @@ class MemoryMonitorExtension(BaseMonitorExtension):
             else:
                 initial_increase = (process_rss - self.initial_memory) / (1024 * 1024)  # type: ignore
                 if initial_increase > 50:
-                    self.logger.info(f"Initial memory growth: +{initial_increase:.2f}MB (establishing baseline)")
+                    self.logger.info(
+                        f"Initial memory growth: +{initial_increase:.2f}MB (establishing baseline)"
+                    )
 
         if len(self.memory_history) > 1:
             initial_threads = self.memory_history[0]['threads']
@@ -190,17 +231,24 @@ class MemoryMonitorExtension(BaseMonitorExtension):
 
         return issues
 
-    def _log_memory_status(self, process_rss: int, process_vms: int,
-                           process_percent: float, thread_count: int,
-                           system_percent: float, trend_slope: float,
-                           trend_status: str, issues: list) -> None:
+    def _log_memory_status(
+        self,
+        process_rss: int,
+        process_vms: int,
+        process_percent: float,
+        thread_count: int,
+        system_percent: float,
+        trend_slope: float,
+        trend_status: str,
+        issues: list,
+    ) -> None:
         """记录内存状态日志"""
         issue_status = f" [ISSUES: {', '.join(issues)}]" if issues else " [OK]"
 
         if trend_status == "GROWING":
-            trend_desc = f"GROWING({trend_slope/(1024*1024):+.2f}MB/check)"
+            trend_desc = f"GROWING({trend_slope / (1024 * 1024):+.2f}MB/check)"
         elif trend_status == "DECREASING":
-            trend_desc = f"DECREASING({trend_slope/(1024*1024):+.2f}MB/check)"
+            trend_desc = f"DECREASING({trend_slope / (1024 * 1024):+.2f}MB/check)"
         else:
             trend_desc = "STABLE"
 

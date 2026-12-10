@@ -10,6 +10,7 @@ HTTP Request 封装模块
 - 安全的深拷贝操作
 - 灵活的请求配置
 """
+
 import json
 from copy import deepcopy
 from enum import IntEnum
@@ -24,14 +25,14 @@ _Request = TypeVar("_Request", bound="Request")
 class RequestPriority(IntEnum):
     """
     请求优先级枚举。
-    
+
     数值越大，优先级越高（用户传入正值，更符合直觉）。
     内部存储时会自动取反，确保队列按值小的先出队。
-    
+
     Examples:
         >>> request = Request(url, priority=RequestPriority.HIGH)
         >>> request.priority = RequestPriority.URGENT
-    
+
     优先级映射：
         用户传入值 → 存储值 → 出队顺序
         URGENT(200)    → -200   → 最先出队
@@ -39,21 +40,22 @@ class RequestPriority(IntEnum):
         NORMAL(0)      → 0      → 正常出队
         LOW(-100)      → 100    → 较后出队
         BACKGROUND(-200) → 200  → 最后出队
-    
+
     注意：
         内部存储使用负值是为了兼容 Python 的 heapq（最小堆）。
         用户只需关注传入的正值，框架会自动处理取反逻辑。
-    
+
     分布式双档映射（Redis Stream 模式）：
         URGENT(200) / HIGH(100)   → 高优 Stream（tasks:high）
         NORMAL / LOW / BACKGROUND → 普通 Stream（tasks）
         单机模式下五档全部生效；分布式下仅两档物理隔离，
         同一 Stream 内部仍按优先级顺序出队。
     """
-    URGENT = 200       # 紧急任务（最高优先级）
-    HIGH = 100         # 高优先级  
-    NORMAL = 0         # 正常优先级(默认)
-    LOW = -100         # 低优先级
+
+    URGENT = 200  # 紧急任务（最高优先级）
+    HIGH = 100  # 高优先级
+    NORMAL = 0  # 正常优先级(默认)
+    LOW = -100  # 低优先级
     BACKGROUND = -200  # 后台任务（最低优先级）
 
 
@@ -112,8 +114,8 @@ class Request:
         auth: Optional[tuple] = None,
         verify: bool = True,
         flags: Optional[List[str]] = None,
-        encoding: Optional[str] = None,  
-        use_dynamic_loader: bool = False
+        encoding: Optional[str] = None,
+        use_dynamic_loader: bool = False,
     ) -> None:
         """
         初始化请求对象。
@@ -145,7 +147,7 @@ class Request:
         # Basic URL validation
         if not url or not isinstance(url, str) or url.strip() == '':
             raise ValueError("URL cannot be empty")
-        
+
         self.callback = callback
         self.errback = errback
         self.method = str(method).upper()
@@ -154,19 +156,23 @@ class Request:
         # Internal: negate priority for min-heap queue (smaller values = higher priority)
         # User passes positive values (URGENT=200), we store as -200 for correct queue ordering
         self.priority = -priority  # Internal storage: negated for heapq compatibility
-        
+
         # 安全处理 meta，移除 logger 后再 deepcopy
         self._meta = self._safe_deepcopy_meta(meta) if meta is not None else {}
-        
+
         # Save callback info to meta for serialization
-        if callback is not None and hasattr(callback, '__self__') and hasattr(callback, '__name__'):
+        if (
+            callback is not None
+            and hasattr(callback, '__self__')
+            and hasattr(callback, '__name__')
+        ):
             spider_instance = getattr(callback, '__self__', None)
             if spider_instance is not None:
                 self._meta['_callback_info'] = {
                     'spider_class': spider_instance.__class__.__name__,
-                    'method_name': callback.__name__
+                    'method_name': callback.__name__,
                 }
-        
+
         self.timeout = self._meta.get('download_timeout', timeout)
         self.proxy = proxy
         self.allow_redirects = allow_redirects
@@ -177,7 +183,7 @@ class Request:
         self.cb_kwargs = cb_kwargs or {}
         self.body = body
         self.use_dynamic_loader = use_dynamic_loader
-        
+
         # 保存高层语义参数（用于 copy）
         self._json_body = json_body
         self._form_data = form_data
@@ -195,7 +201,9 @@ class Request:
         if json_body is not None:
             if 'Content-Type' not in self.headers:
                 self.headers['Content-Type'] = 'application/json'
-            self.body = json.dumps(json_body, ensure_ascii=False).encode(encoding or 'utf-8')
+            self.body = json.dumps(json_body, ensure_ascii=False).encode(
+                encoding or 'utf-8'
+            )
             if self.method == 'GET':
                 self.method = 'POST'
 
@@ -210,13 +218,14 @@ class Request:
                 query_str = urlencode(form_data)
                 self.body = query_str.encode(encoding or 'utf-8')  # 显式编码为 bytes
 
-
         else:
             # 处理原始 body
             if isinstance(self.body, dict):
                 if 'Content-Type' not in self.headers:
                     self.headers['Content-Type'] = 'application/json'
-                self.body = json.dumps(self.body, ensure_ascii=False).encode(encoding or 'utf-8')
+                self.body = json.dumps(self.body, ensure_ascii=False).encode(
+                    encoding or 'utf-8'
+                )
             elif isinstance(self.body, str):
                 self.body = self.body.encode(encoding or 'utf-8')
 
@@ -224,26 +233,28 @@ class Request:
         self._set_url(self._url)
 
     @staticmethod
-    def _add_params_to_url(url: str, params: Dict[str, Any], replace: bool = True) -> str:
+    def _add_params_to_url(
+        url: str, params: Dict[str, Any], replace: bool = True
+    ) -> str:
         """
         将参数添加到 URL 中
-            
+
         Args:
             url: 原始 URL
             params: 参数字典
             replace: 是否覆盖已有参数（默认 True）
-                
+
         Returns:
             str: 添加参数后的 URL
         """
         if not params:
             return url
-                
+
         # 解析 URL
         parsed = urlparse(url)
         # 解析现有查询参数
         query_params = dict(parse_qsl(parsed.query, keep_blank_values=True))
-            
+
         # 添加新参数
         if replace:
             # 覆盖模式：新参数替换旧参数
@@ -254,34 +265,36 @@ class Request:
                 key_str = str(key)
                 if key_str not in query_params:
                     query_params[key_str] = str(value)
-            
+
         # 重新构建查询字符串
         new_query = urlencode(query_params)
         # 构建新的 URL
-        return urlunparse((
-            parsed.scheme,
-            parsed.netloc,
-            parsed.path,
-            parsed.params,
-            new_query,
-            parsed.fragment
-        ))
+        return urlunparse(
+            (
+                parsed.scheme,
+                parsed.netloc,
+                parsed.path,
+                parsed.params,
+                new_query,
+                parsed.fragment,
+            )
+        )
 
     @staticmethod
     def _safe_deepcopy_meta(meta: Dict[str, Any]) -> Dict[str, Any]:
         """
         安全地 deepcopy meta，移除 logger 后再复制
-        
+
         Args:
             meta: 元数据字典
-            
+
         Returns:
             Dict[str, Any]: 深拷贝后的元数据字典
         """
         import logging
-        
+
         MAX_DEPTH = 50  # 最大递归深度
-        
+
         def clean_logger_recursive(obj: Any, depth: int = 0) -> Any:
             """递归移除 logger 对象（带深度限制）"""
             # 深度检查
@@ -290,7 +303,7 @@ class Request:
                     f"Meta nesting too deep (>{MAX_DEPTH} levels). "
                     f"Check for circular references or excessive nesting."
                 )
-            
+
             if isinstance(obj, logging.Logger):
                 return None
             elif isinstance(obj, dict):
@@ -308,7 +321,7 @@ class Request:
                 return type(obj)(cleaned_list)
             else:
                 return obj
-        
+
         try:
             # 先清理 logger，再 deepcopy
             cleaned_meta = clean_logger_recursive(meta)
@@ -322,6 +335,7 @@ class Request:
         except Exception as e:
             # 其他异常降级为浅拷贝（延迟导入，避免 http 模块与 logging 的循环依赖）
             from crawlo.logging import get_logger
+
             get_logger('Request').warning(
                 f"Failed to deep copy meta: {e}, falling back to shallow copy"
             )
@@ -330,9 +344,9 @@ class Request:
     def copy(self: _Request) -> _Request:
         """
         创建当前请求的副本，保留所有高层语义（json_body/form_data/params）。
-        
+
         注意：使用原始 URL（不含查询参数），由 params 重新拼接，避免参数重复。
-        
+
         Returns:
             Request: 请求副本
         """
@@ -343,7 +357,9 @@ class Request:
             headers=self.headers.copy(),
             # json_body / form_data 存在时由它们重新生成 body；否则保留原始 body
             # （此前一律传 None，原始 body 的 POST 在重试 / 绕过副本中变成空请求）
-            body=None if (self._json_body is not None or self._form_data is not None) else self.body,
+            body=None
+            if (self._json_body is not None or self._form_data is not None)
+            else self.body,
             form_data=self._form_data,
             json_body=self._json_body,
             params=self._params,
@@ -360,15 +376,15 @@ class Request:
             verify=self.verify,
             flags=self.flags.copy(),
             encoding=self.encoding,
-            use_dynamic_loader=self.use_dynamic_loader
+            use_dynamic_loader=self.use_dynamic_loader,
         )
-    
+
     def __copy__(self: _Request) -> _Request:
         """
         Shallow copy optimization (for performance-critical scenarios).
-        
+
         Note: This is a shallow copy, use copy() for deep copy.
-        
+
         Returns:
             Request: Shallow copy of request
         """
@@ -380,10 +396,10 @@ class Request:
     def to_dict(self) -> Dict[str, Any]:
         """
         Serialize Request to dict (for queue storage, distributed transfer).
-        
+
         Returns:
             Dict[str, Any]: Serialized request dictionary
-            
+
         Example:
             >>> request = Request('http://example.com', params={'page': 1})
             >>> data = request.to_dict()
@@ -393,7 +409,9 @@ class Request:
             'url': self._original_url,
             'method': self.method,
             'headers': self.headers.copy(),
-            'body': self.body.decode('utf-8', errors='replace') if isinstance(self.body, bytes) else self.body,
+            'body': self.body.decode('utf-8', errors='replace')
+            if isinstance(self.body, bytes)
+            else self.body,
             'form_data': self._form_data,
             'json_body': self._json_body,
             'params': self._params,
@@ -411,18 +429,18 @@ class Request:
             'encoding': self.encoding,
             'use_dynamic_loader': self.use_dynamic_loader,
         }
-    
+
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'Request':
         """
         Deserialize Request from dict.
-        
+
         Args:
             data: Serialized request dictionary
-            
+
         Returns:
             Request: Deserialized request object
-            
+
         Example:
             >>> data = {'url': 'http://example.com', 'method': 'GET', ...}
             >>> request = Request.from_dict(data)
@@ -433,7 +451,7 @@ class Request:
                 f"Invalid URL in request data: {repr(url)}. "
                 f"Full data keys: {list(data.keys()) if isinstance(data, dict) else 'N/A'}"
             )
-        
+
         return cls(
             url=url,
             method=data.get('method', 'GET'),
@@ -461,31 +479,31 @@ class Request:
     def get(cls, url: str, **kwargs) -> 'Request':
         """
         Create a GET request.
-        
+
         Args:
             url: Request URL
             **kwargs: Additional request parameters
-            
+
         Returns:
             Request: GET request object
-            
+
         Example:
             >>> request = Request.get('http://example.com', params={'page': 1})
         """
         return cls(url, method='GET', **kwargs)
-    
+
     @classmethod
     def post(cls, url: str, **kwargs) -> 'Request':
         """
         Create a POST request.
-        
+
         Args:
             url: Request URL
             **kwargs: Additional request parameters (json_body, form_data, etc.)
-            
+
         Returns:
             Request: POST request object
-            
+
         Example:
             >>> request = Request.post('http://example.com/api', json_body={'key': 'value'})
         """
@@ -494,106 +512,108 @@ class Request:
     def set_meta(self, key: str, value: Any) -> 'Request':
         """
         设置 meta 中的某个键值，支持链式调用。
-        
+
         Args:
             key: 键名
             value: 键值
-            
+
         Returns:
             Request: 支持链式调用
         """
         self._meta[key] = value
         return self
-    
+
     def add_header(self, key: str, value: str) -> 'Request':
         """
         添加请求头，支持链式调用。
-        
+
         Args:
             key: 请求头键名
             value: 请求头值
-            
+
         Returns:
             Request: 支持链式调用
         """
         self.headers[key] = value
         return self
-    
+
     def add_headers(self, headers: Dict[str, str]) -> 'Request':
         """
         批量添加请求头，支持链式调用。
-        
+
         Args:
             headers: 请求头字典
-            
+
         Returns:
             Request: 支持链式调用
         """
         self.headers.update(headers)
         return self
-    
+
     def set_proxy(self, proxy: str) -> 'Request':
         """
         设置代理，支持链式调用。
-        
+
         Args:
             proxy: 代理地址
-            
+
         Returns:
             Request: 支持链式调用
         """
         self.proxy = proxy
         return self
-    
+
     def set_timeout(self, timeout: float) -> 'Request':
         """
         设置超时时间，支持链式调用。
-        
+
         Args:
             timeout: 超时时间（秒）
-            
+
         Returns:
             Request: 支持链式调用
         """
         self.timeout = timeout
         return self
-    
+
     def add_flag(self, flag: str) -> 'Request':
         """
         添加标记，支持链式调用。
-        
+
         Args:
             flag: 标记
-            
+
         Returns:
             Request: 支持链式调用
         """
         if flag not in self.flags:
             self.flags.append(flag)
         return self
-    
+
     def remove_flag(self, flag: str) -> 'Request':
         """
         移除标记，支持链式调用。
-        
+
         Args:
             flag: 标记
-            
+
         Returns:
             Request: 支持链式调用
         """
         if flag in self.flags:
             self.flags.remove(flag)
         return self
-    
-    def set_dynamic_loader(self, use_dynamic: bool = True, options: Optional[Dict[str, Any]] = None) -> 'Request':
+
+    def set_dynamic_loader(
+        self, use_dynamic: bool = True, options: Optional[Dict[str, Any]] = None
+    ) -> 'Request':
         """
         设置使用动态加载器，支持链式调用。
-        
+
         Args:
             use_dynamic: 是否使用动态加载器
             options: 动态加载器选项
-            
+
         Returns:
             Request: 支持链式调用
         """
@@ -601,11 +621,11 @@ class Request:
         # 同时在meta中设置标记，供混合下载器使用
         self._meta['use_dynamic_loader'] = use_dynamic
         return self
-    
+
     def set_protocol_loader(self) -> 'Request':
         """
         强制使用协议加载器，支持链式调用。
-        
+
         Returns:
             Request: 支持链式调用
         """
@@ -617,16 +637,16 @@ class Request:
     def _set_url(self, url: str) -> None:
         """
         安全设置 URL，确保格式正确。
-        
+
         Args:
             url: URL字符串
         """
         if not isinstance(url, str):
             raise TypeError(f"Request url 必须为字符串，当前类型: {type(url).__name__}")
-        
+
         if not url.strip():
             raise ValueError("URL 不能为空")
-        
+
         # 检查危险的 URL scheme
         dangerous_schemes = ['file://', 'ftp://', 'javascript:', 'data:']
         if any(url.lower().startswith(scheme) for scheme in dangerous_schemes):
@@ -636,21 +656,21 @@ class Request:
         url_encoding = self.encoding if self.encoding else 'utf-8'
         s = safe_url_string(url, url_encoding)
         escaped_url = escape_ajax(s)
-        
+
         if not escaped_url.startswith(('http://', 'https://')):
             raise ValueError(f"URL 缺少 HTTP(S) scheme: {escaped_url[:50]}...")
-        
+
         # 检查 URL 长度
         if len(escaped_url) > 8192:  # 大多数服务器支持的最大 URL 长度
             raise ValueError(f"URL 过长 (超过 8192 字符): {len(escaped_url)} 字符")
-        
+
         self._url = escaped_url
 
     @property
     def url(self) -> str:
         """
         获取URL
-        
+
         Returns:
             str: URL字符串
         """
@@ -660,7 +680,7 @@ class Request:
     def meta(self) -> Dict[str, Any]:
         """
         获取元数据
-        
+
         Returns:
             Dict[str, Any]: 元数据字典
         """
@@ -675,14 +695,15 @@ class Request:
     def __lt__(self, other: _Request) -> bool:
         """
         用于按优先级排序
-        
+
         Args:
             other: 另一个请求对象
-            
+
         Returns:
             bool: 是否优先级更高
         """
         return self.priority < other.priority
+
 
 def escape_ajax(url: str) -> str:
     """
@@ -705,10 +726,10 @@ def escape_ajax(url: str) -> str:
     非AJAX可爬取的URL（无#!）原样返回：
     >>> escape_ajax("www.example.com/ajax.html#normal")
     'www.example.com/ajax.html#normal'
-    
+
     Args:
         url: 原始URL
-        
+
     Returns:
         str: 转换后的URL
     """

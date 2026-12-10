@@ -17,6 +17,7 @@ Crawlo Component Factory System
 4. 顶层延迟注册 _ensure_components_registered + get_component_registry / register_component / get_component / create_component
 5. deprecated re-export：对已迁出符号，仍可通过本模块 import，行为一致但会在访问符号时触发 DeprecationWarning（通过 ``__getattr__`` 延迟触发，避免 import 期刷屏）。
 """
+
 from __future__ import annotations
 
 import warnings
@@ -41,13 +42,19 @@ from crawlo.core.component_utils import (
 # —— 已迁移符号清单：当外部代码 ``from crawlo.core.factories import ComponentSpec``
 #    触发 __getattr__ 时，给出 DeprecationWarning 并返回同引用对象（保证身份相等）。
 _MIGRATED_SYMBOLS: dict[str, tuple[str, str]] = {
-    "ComponentSpec":               ("crawlo.core.component_base",     "基类与规格定义"),
-    "ComponentFactory":            ("crawlo.core.component_base",     "基类与规格定义"),
-    "DefaultComponentFactory":     ("crawlo.core.component_base",     "基类与规格定义"),
-    "ComponentRegistry":           ("crawlo.core.component_registry", "组件注册表与全局解析"),
-    "register_components":         ("crawlo.core.component_utils",    "组件注册 / 工厂构建工具"),
-    "create_component_factory":    ("crawlo.core.component_utils",    "组件注册 / 工厂构建工具"),
-    "create_crawler_component_factory": ("crawlo.core.component_utils", "组件注册 / 工厂构建工具"),
+    "ComponentSpec": ("crawlo.core.component_base", "基类与规格定义"),
+    "ComponentFactory": ("crawlo.core.component_base", "基类与规格定义"),
+    "DefaultComponentFactory": ("crawlo.core.component_base", "基类与规格定义"),
+    "ComponentRegistry": ("crawlo.core.component_registry", "组件注册表与全局解析"),
+    "register_components": ("crawlo.core.component_utils", "组件注册 / 工厂构建工具"),
+    "create_component_factory": (
+        "crawlo.core.component_utils",
+        "组件注册 / 工厂构建工具",
+    ),
+    "create_crawler_component_factory": (
+        "crawlo.core.component_utils",
+        "组件注册 / 工厂构建工具",
+    ),
 }
 
 
@@ -89,6 +96,7 @@ def __getattr__(name: str):
             stacklevel=2,
         )
         import sys as _sys
+
         mod = _sys.modules[new_module]
         value = getattr(mod, name)
         globals()[name] = value
@@ -106,7 +114,11 @@ class CrawlerComponentFactory(_ComponentFactoryBase):
 
     def create(self, spec: _ComponentSpec, **kwargs) -> Any:
         """Create Crawler-related components"""
-        if spec.dependencies and 'crawler' in spec.dependencies and 'crawler' not in kwargs:
+        if (
+            spec.dependencies
+            and 'crawler' in spec.dependencies
+            and 'crawler' not in kwargs
+        ):
             raise ValueError(f"Crawler instance required for component {spec.name}")
 
         return spec.factory_func(**kwargs)
@@ -120,34 +132,42 @@ class CrawlerComponentFactory(_ComponentFactoryBase):
         from crawlo.extensions import ExtensionManager
 
         supported_types = (
-            Engine, Scheduler, StatsCollector,
-            Subscriber, ExtensionManager,
+            Engine,
+            Scheduler,
+            StatsCollector,
+            Subscriber,
+            ExtensionManager,
         )
         return issubclass(component_type, supported_types)
 
 
 def create_engine(crawler, **kwargs):
     from crawlo.core.engine import Engine
+
     return Engine(crawler)
 
 
 def create_scheduler(crawler, **kwargs):
     from crawlo.core.scheduling.task_scheduler import Scheduler
+
     return Scheduler.create_instance(crawler)
 
 
 def create_stats(crawler, **kwargs):
     from crawlo.stats.collector import StatsCollector
+
     return StatsCollector(crawler)
 
 
 def create_subscriber(**kwargs):
     from crawlo.event import Subscriber
+
     return Subscriber()
 
 
 def create_extension_manager(crawler, **kwargs):
     from crawlo.extensions import ExtensionManager
+
     return ExtensionManager.create_instance(crawler)
 
 
@@ -158,11 +178,36 @@ def register_crawler_components():
     registry.register_factory(CrawlerComponentFactory())
 
     component_list = [
-        {'name': 'engine',            'component_type': 'Engine',           'factory_func': create_engine,            'dependencies': ['crawler']},
-        {'name': 'scheduler',         'component_type': 'Scheduler',        'factory_func': create_scheduler,         'dependencies': ['crawler']},
-        {'name': 'stats',             'component_type': 'StatsCollector',   'factory_func': create_stats,             'dependencies': ['crawler']},
-        {'name': 'subscriber',        'component_type': 'Subscriber',       'factory_func': create_subscriber,        'dependencies': []},
-        {'name': 'extension_manager', 'component_type': 'ExtensionManager', 'factory_func': create_extension_manager, 'dependencies': ['crawler']},
+        {
+            'name': 'engine',
+            'component_type': 'Engine',
+            'factory_func': create_engine,
+            'dependencies': ['crawler'],
+        },
+        {
+            'name': 'scheduler',
+            'component_type': 'Scheduler',
+            'factory_func': create_scheduler,
+            'dependencies': ['crawler'],
+        },
+        {
+            'name': 'stats',
+            'component_type': 'StatsCollector',
+            'factory_func': create_stats,
+            'dependencies': ['crawler'],
+        },
+        {
+            'name': 'subscriber',
+            'component_type': 'Subscriber',
+            'factory_func': create_subscriber,
+            'dependencies': [],
+        },
+        {
+            'name': 'extension_manager',
+            'component_type': 'ExtensionManager',
+            'factory_func': create_extension_manager,
+            'dependencies': ['crawler'],
+        },
     ]
     _batch_register(component_list)
 
@@ -182,6 +227,7 @@ def _ensure_components_registered():
     try:
         from crawlo.core.application import default_container
         from crawlo.core.application import RegistryContext
+
         if default_container.is_registered(RegistryContext):
             reg_ctx = default_container.resolve(RegistryContext)
     except Exception:  # noqa: S110
@@ -189,6 +235,7 @@ def _ensure_components_registered():
 
     if reg_ctx is None:
         from crawlo.core.application import get_global_context
+
         reg_ctx = get_global_context().registries
 
     if not reg_ctx.components_registered:

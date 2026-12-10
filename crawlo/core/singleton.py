@@ -5,6 +5,7 @@
 =============
 提供同步单例元类 ``SingletonMeta`` 和装饰器 ``singleton``。
 """
+
 import threading
 from typing import Any, Dict, Type
 
@@ -17,6 +18,7 @@ class SingletonMeta(type):
     2. 类型提示和 IDE 自动补全不受影响
     3. 类的 __name__, __doc__ 等属性保持不变
     """
+
     _instances: Dict[Type, Any] = {}
     _lock = threading.Lock()
 

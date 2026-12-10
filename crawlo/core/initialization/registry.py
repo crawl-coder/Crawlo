@@ -7,6 +7,7 @@
 - InitializerRegistry: 管理注册与执行
 - get_global_registry: 全局注册表解析（DI 容器优先 + RegistryContext fallback）
 """
+
 import logging
 import threading
 from typing import Any, Callable, Dict, List, Optional
@@ -36,14 +37,19 @@ class BaseInitializer(Initializer):
     def __init__(self, phase: InitializationPhase):
         super().__init__(phase)
 
-    def _create_result(self, success: bool, duration: float = 0.0,
-                      artifacts: Optional[Dict[str, Any]] = None, error: Optional[Exception] = None):
+    def _create_result(
+        self,
+        success: bool,
+        duration: float = 0.0,
+        artifacts: Optional[Dict[str, Any]] = None,
+        error: Optional[Exception] = None,
+    ):
         return create_initialization_result(
             phase=self.phase,
             success=success,
             duration=duration,
             artifacts=artifacts,
-            error=error
+            error=error,
         )
 
 
@@ -61,8 +67,11 @@ class InitializerRegistry:
                 raise ValueError(f"Initializer for phase {phase} already registered")
             self._initializers[phase] = initializer
 
-    def register_function(self, phase: InitializationPhase,
-                         init_func: Callable[[InitializationContext], 'PhaseResult']):
+    def register_function(
+        self,
+        phase: InitializationPhase,
+        init_func: Callable[[InitializationContext], 'PhaseResult'],
+    ):
 
         class FunctionInitializer(Initializer):
             def __init__(self, phase: InitializationPhase, func: Callable):
@@ -90,38 +99,33 @@ class InitializerRegistry:
         with self._lock:
             self._initializers.clear()
 
-    def execute_phase(self, phase: InitializationPhase,
-                     context: InitializationContext):
+    def execute_phase(self, phase: InitializationPhase, context: InitializationContext):
         initializer = self.get_initializer(phase)
         if not initializer:
             error = ValueError(f"No initializer registered for phase {phase}")
             from crawlo.core.initialization.phases import PhaseResult
-            return PhaseResult(
-                phase=phase,
-                success=False,
-                error=error
-            )
+
+            return PhaseResult(phase=phase, success=False, error=error)
 
         try:
             return initializer.initialize(context)
         except Exception as e:
             from crawlo.core.initialization.phases import PhaseResult
-            return PhaseResult(
-                phase=phase,
-                success=False,
-                error=e
-            )
+
+            return PhaseResult(phase=phase, success=False, error=e)
 
 
 def _resolve_registry_context():
     """优先从容器拿 RegistryContext，否则 fallback ctx.registries。"""
     try:
         from crawlo.core.application import default_container, RegistryContext
+
         if default_container.is_registered(RegistryContext):
             return default_container.resolve(RegistryContext)
     except Exception as _exc:  # nosec B110
         logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     from crawlo.core.application import get_global_context
+
     return get_global_context().registries
 
 
@@ -129,6 +133,7 @@ def get_global_registry() -> InitializerRegistry:
     """获取全局初始化器注册表（DI 容器优先 + RegistryContext fallback）。"""
     try:
         from crawlo.core.application import default_container
+
         if default_container.is_registered(InitializerRegistry):
             return default_container.resolve(InitializerRegistry)
     except Exception as _exc:  # nosec B110
@@ -140,6 +145,7 @@ def get_global_registry() -> InitializerRegistry:
         rctx.initializer_registry = inst
         try:
             from crawlo.core.application import default_container as _c
+
             _c.register_instance(InitializerRegistry, inst)
         except Exception as _exc:  # nosec B110
             logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
@@ -151,8 +157,10 @@ def register_initializer(initializer: Initializer):
     get_global_registry().register(initializer)
 
 
-def register_phase_function(phase: InitializationPhase,
-                            init_func: Callable[[InitializationContext], 'PhaseResult']):
+def register_phase_function(
+    phase: InitializationPhase,
+    init_func: Callable[[InitializationContext], 'PhaseResult'],
+):
     """注册函数式初始化器到全局注册表"""
     get_global_registry().register_function(phase, init_func)
 

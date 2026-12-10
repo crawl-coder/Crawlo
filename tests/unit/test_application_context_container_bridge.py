@@ -24,12 +24,14 @@ def _restore_global_ctx(monkeypatch):
     方式：通过 application.reset_global_context() / set_global_context 维护。
     """
     from crawlo.core import application as app_mod
+
     # Before
     original = app_mod._global_context
     app_mod.reset_global_context()
     yield
     # After：清 default_container 非构造器状态
     from crawlo.core.application import default_container
+
     default_container.clear()
     # 恢复原来的全局 ctx 哨兵（若有）
     if original is None:

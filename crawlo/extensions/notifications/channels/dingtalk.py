@@ -16,7 +16,11 @@ import httpx
 
 from crawlo.logging import get_logger
 from crawlo.extensions.notifications.channels.base import NotificationChannel
-from crawlo.extensions.notifications.core.models import NotificationMessage, NotificationResponse, ChannelType
+from crawlo.extensions.notifications.core.models import (
+    NotificationMessage,
+    NotificationResponse,
+    ChannelType,
+)
 
 
 logger = get_logger(__name__)
@@ -28,9 +32,9 @@ _HTTP_CLIENT = httpx.Client(timeout=10)
 class DingTalkChannel(NotificationChannel):
     """
     钉钉通知渠道
-    
+
     支持向钉钉群机器人发送通知消息。
-    
+
     配置要求：
     - DINGTALK_WEBHOOK: 钉钉机器人 Webhook 地址
     - DINGTALK_SECRET: 钉钉机器人密钥（可选，用于签名）
@@ -39,7 +43,7 @@ class DingTalkChannel(NotificationChannel):
     - DINGTALK_AT_USERIDS: 需要@的用户ID列表（可选）
     - DINGTALK_IS_AT_ALL: 是否@所有人（可选，默认False）
     """
-    
+
     def __init__(self):
         # 初始化配置为 None，通过 set_config() 或配置加载器设置
         self.webhook_url = None
@@ -53,12 +57,18 @@ class DingTalkChannel(NotificationChannel):
     def channel_type(self) -> ChannelType:
         return ChannelType.DINGTALK
 
-    def set_config(self, webhook_url: str, secret: Optional[str] = None, keywords: Optional[list] = None, 
-                   at_mobiles: Optional[list] = None, at_userids: Optional[list] = None, 
-                   is_at_all: bool = False):
+    def set_config(
+        self,
+        webhook_url: str,
+        secret: Optional[str] = None,
+        keywords: Optional[list] = None,
+        at_mobiles: Optional[list] = None,
+        at_userids: Optional[list] = None,
+        is_at_all: bool = False,
+    ):
         """
         设置钉钉机器人配置
-        
+
         Args:
             webhook_url: 钉钉机器人 Webhook 地址
             secret: 钉钉机器人密钥（可选）
@@ -77,29 +87,31 @@ class DingTalkChannel(NotificationChannel):
     def _get_signed_url(self) -> str:
         """
         获取带签名的 URL（如果配置了密钥）
-        
+
         Returns:
             带签名的 Webhook URL
         """
         if not self.secret:
             return self.webhook_url
-        
+
         timestamp = str(round(time.time() * 1000))
         secret_enc = self.secret.encode('utf-8')
         string_to_sign = f"{timestamp}\n{self.secret}"
         string_to_sign_enc = string_to_sign.encode('utf-8')
-        hmac_code = hmac.new(secret_enc, string_to_sign_enc, digestmod=hashlib.sha256).digest()
+        hmac_code = hmac.new(
+            secret_enc, string_to_sign_enc, digestmod=hashlib.sha256
+        ).digest()
         sign = base64.b64encode(hmac_code).decode('utf-8')
-        
+
         return f"{self.webhook_url}&timestamp={timestamp}&sign={sign}"
 
     def send(self, message: NotificationMessage) -> NotificationResponse:
         """
         发送通知到钉钉
-        
+
         Args:
             message: 通知消息
-            
+
         Returns:
             通知响应
         """
@@ -107,28 +119,27 @@ class DingTalkChannel(NotificationChannel):
             error_msg = "钉钉 Webhook URL 未配置"
             logger.error(f"[DingTalk] {error_msg}")
             return NotificationResponse.error_response(error_msg)
-        
+
         try:
             # 构建钉钉消息格式
             dingtalk_message = self._build_dingtalk_message(message)
-            
+
             # 获取带签名的 URL
             url = self._get_signed_url()
-            
+
             # 发送请求
             response = _HTTP_CLIENT.post(
                 url=url,
                 json=dingtalk_message,
                 headers={'Content-Type': 'application/json'},
-                timeout=10
+                timeout=10,
             )
-            
+
             if response.status_code == 200:
                 result = response.json()
                 if result.get('errcode') == 0:
                     return NotificationResponse.success_response(
-                        message="发送成功",
-                        sent_count=1
+                        message="发送成功", sent_count=1
                     )
                 else:
                     error_msg = f"钉钉返回错误: {result.get('errmsg', '未知错误')}, 错误码: {result.get('errcode')}"
@@ -138,7 +149,7 @@ class DingTalkChannel(NotificationChannel):
                 error_msg = f"HTTP请求失败: {response.status_code}"
                 logger.error(f"[DingTalk] {error_msg}")
                 return NotificationResponse.error_response(error_msg)
-                
+
         except Exception as e:
             error_msg = f"发送异常: {str(e)}"
             logger.error(f"[DingTalk] {error_msg}")
@@ -148,10 +159,10 @@ class DingTalkChannel(NotificationChannel):
     def _build_dingtalk_message(self, message: NotificationMessage) -> Dict[str, Any]:
         """
         构建钉钉消息格式
-        
+
         Args:
             message: 通知消息
-            
+
         Returns:
             钉钉格式的消息
         """
@@ -159,38 +170,30 @@ class DingTalkChannel(NotificationChannel):
         keyword_prefix = ""
         if self.keywords:
             keyword_prefix = f"{self.keywords[0]} "  # 使用第一个关键词
-        
+
         # 根据通知类型选择消息格式
         message.notification_type.value.title()
-        
+
         if message.notification_type.value == "alert":
             # 告警类型使用 markdown 格式突出显示
             content = f"{keyword_prefix}**{message.title}**\n\n{message.content}"
             msg_dict = {
                 "msgtype": "markdown",
-                "markdown": {
-                    "title": f"{message.title}",
-                    "text": content
-                }
+                "markdown": {"title": f"{message.title}", "text": content},
             }
         else:
             # 其他类型使用文本格式
             content = f"{keyword_prefix}{message.title}\n\n{message.content}"
-            msg_dict = {
-                "msgtype": "text",
-                "text": {
-                    "content": content
-                }
-            }
-        
+            msg_dict = {"msgtype": "text", "text": {"content": content}}
+
         # 添加@信息
         if self.at_mobiles or self.at_userids or self.is_at_all:
             msg_dict["at"] = {
                 "atMobiles": self.at_mobiles,
                 "atUserIds": self.at_userids,
-                "isAtAll": self.is_at_all
+                "isAtAll": self.is_at_all,
             }
-        
+
         return msg_dict
 
 
@@ -199,11 +202,13 @@ def _resolve_notification_context():
     try:
         from crawlo.core.application import default_container
         from crawlo.core.application import NotificationContext
+
         if default_container.is_registered(NotificationContext):
             return default_container.resolve(NotificationContext)
     except Exception as e:
         logger.debug("Suppressed exception: %s", e)
     from crawlo.core.application import get_global_context
+
     return get_global_context().notifications
 
 
@@ -211,6 +216,7 @@ def get_dingtalk_channel() -> DingTalkChannel:
     """获取钉钉通知渠道实例（DI 容器优先 + NotificationContext fallback）。"""
     try:
         from crawlo.core.application import default_container
+
         if default_container.is_registered(DingTalkChannel):
             return default_container.resolve(DingTalkChannel)
     except Exception as e:
@@ -221,6 +227,7 @@ def get_dingtalk_channel() -> DingTalkChannel:
         nctx.dingtalk_channel = inst
         try:
             from crawlo.core.application import default_container
+
             default_container.register_instance(DingTalkChannel, inst)
         except Exception as e:
             logger.debug("Suppressed exception: %s", e)

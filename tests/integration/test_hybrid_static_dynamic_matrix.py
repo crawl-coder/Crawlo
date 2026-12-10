@@ -34,6 +34,7 @@ pytestmark = pytest.mark.browser
 # Mock 站点：static 服务端直出 / dynamic 仅 JS 注入（协议抓取看到空壳）
 # ----------------------------------------------------------------------
 
+
 def _static_list(target: str) -> str:
     links = "".join(
         f'<a class="detail-link" href="/{target}-detail/{i}">item {i}</a>'
@@ -120,6 +121,7 @@ def matrix_site():
     # 清理测试写入 Redis 的去重指纹（AioRedisFilter 跨进程持久）
     try:
         import redis as sync_redis
+
         client = sync_redis.from_url("redis://127.0.0.1:6379/0")
         for key in client.scan_iter("crawlo:*hybrid_matrix*"):
             client.delete(key)
@@ -213,6 +215,7 @@ def _write_modules(tmp_path: Path) -> None:
 def _load(tmp_path: Path, name: str):
     import importlib
     import sys
+
     sys.path.insert(0, str(tmp_path))
     try:
         return importlib.import_module(name)
@@ -230,7 +233,13 @@ SCENARIOS = {
     # 2 列表动态/详情静态：列表必须被渲染才能发现链接（拿不到链接=item 为 0=失败）
     2: {"list": "d", "detail": "s", "patterns": [r"/d-"], "expect_prefix": "STATIC-"},
     # 3 全动态
-    3: {"list": "d", "detail": "d", "patterns": [r"/d-"], "expect_prefix": "DYN-", "concurrency": 1},
+    3: {
+        "list": "d",
+        "detail": "d",
+        "patterns": [r"/d-"],
+        "expect_prefix": "DYN-",
+        "concurrency": 1,
+    },
     # 4 全静态：无 pattern，纯协议通道
     4: {"list": "s", "detail": "s", "patterns": [], "expect_prefix": "STATIC-"},
 }
@@ -257,14 +266,14 @@ def _run_scenario(tmp_path, monkeypatch, base_url, scenario: dict) -> list:
     from crawlo.crawler import CrawlerProcess
 
     settings = {
-        "DOWNLOADER_TYPE": "hybrid",          # 短名走 DOWNLOADER_MAP
+        "DOWNLOADER_TYPE": "hybrid",  # 短名走 DOWNLOADER_MAP
         # 注意：不关闭 DynamicRenderMiddleware（保持默认 enabled=True）。
         # 它只在 DYNAMIC_RENDER_* 显式配置命中时才打 meta 标记，未配置时
         # 不打标、交由本测试要验证的 HYBRID_DYNAMIC_URL_PATTERNS 生效
         # （修复前它会无条件打 use_protocol_loader 短路 HYBRID 规则）。
         "HYBRID_DEFAULT_PROTOCOL_DOWNLOADER": "httpx",
         "HYBRID_DEFAULT_DYNAMIC_DOWNLOADER": "playwright",
-        "PLAYWRIGHT_REAL_CHROME": True,       # 复用系统 Chrome，免下载二进制
+        "PLAYWRIGHT_REAL_CHROME": True,  # 复用系统 Chrome，免下载二进制
         "PLAYWRIGHT_SINGLE_BROWSER_MODE": True,
         "PLAYWRIGHT_SCROLL_COUNT": 1,
         "ROBOTSTXT_OBEY": False,
@@ -272,24 +281,31 @@ def _run_scenario(tmp_path, monkeypatch, base_url, scenario: dict) -> list:
         "DOWNLOAD_DELAY": 0,
         "HYBRID_DYNAMIC_URL_PATTERNS": scenario["patterns"],
         # 队列类型：memory / redis（显式指定；不传则走框架 auto 探测）
-        **({"QUEUE_TYPE": scenario["queue_type"]} if scenario.get("queue_type") else {}),
+        **(
+            {"QUEUE_TYPE": scenario["queue_type"]} if scenario.get("queue_type") else {}
+        ),
         "PIPELINES": {"matrix_pipeline.CollectPipeline": 100},
     }
     asyncio.run(
-        asyncio.wait_for(CrawlerProcess().crawl(MatrixSpider, settings=settings), timeout=240)
+        asyncio.wait_for(
+            CrawlerProcess().crawl(MatrixSpider, settings=settings), timeout=240
+        )
     )
     # 场景间强制清理全局连接池：上一场景遗留的坏连接（event loop 已关闭的
     # Redis 连接）会让下一场景的去重过滤在 await 重连窗口内，触发引擎
     # idle 误判提前退出 → 详情请求静默丢失（真实框架问题，已单独记录）。
     try:
         from crawlo.utils.redis.pool import close_all_pools
+
         asyncio.run(close_all_pools())
     except Exception:
         pass
 
     assert out.exists(), "JSONL 输出缺失"
     print(f"[matrix] server hits: {_HIT_LOGS}", flush=True)
-    records = [json.loads(x) for x in out.read_text(encoding="utf-8").strip().splitlines()]
+    records = [
+        json.loads(x) for x in out.read_text(encoding="utf-8").strip().splitlines()
+    ]
     return records
 
 
@@ -297,12 +313,15 @@ def _run_scenario(tmp_path, monkeypatch, base_url, scenario: dict) -> list:
 # 四种场景
 # ----------------------------------------------------------------------
 
+
 def test_scenario_1_static_list_dynamic_detail(matrix_site, tmp_path, monkeypatch):
     """场景 1：列表静态直出、详情需浏览器渲染。"""
     recs = _run_scenario(tmp_path, monkeypatch, matrix_site, SCENARIOS[1])
     assert len(recs) == 3, f"期望 3 条 item，实际 {len(recs)}: {recs}"
     for r in recs:
-        assert r["title"].startswith("DYN-"), f"详情应经浏览器渲染，实际 title={r['title']!r}"
+        assert r["title"].startswith("DYN-"), (
+            f"详情应经浏览器渲染，实际 title={r['title']!r}"
+        )
         assert "/d-detail/" in r["url"]
 
 
@@ -314,7 +333,9 @@ def test_scenario_2_dynamic_list_static_detail(matrix_site, tmp_path, monkeypatc
         "若为 0 说明动态列表被误交给协议下载器（JS 链接未发现）"
     )
     for r in recs:
-        assert r["title"].startswith("STATIC-"), f"详情应走协议通道，实际 title={r['title']!r}"
+        assert r["title"].startswith("STATIC-"), (
+            f"详情应走协议通道，实际 title={r['title']!r}"
+        )
         assert "/s-detail/" in r["url"]
 
 
@@ -349,7 +370,9 @@ _QUEUE_TYPES = ["memory", "redis"]
     [1, 2, 3, 4],
     ids=["s1_static_dyn", "s2_dyn_static", "s3_both_dyn", "s4_both_static"],
 )
-def test_hybrid_matrix_on_queue(scenario_key, queue_type, matrix_site, tmp_path, monkeypatch):
+def test_hybrid_matrix_on_queue(
+    scenario_key, queue_type, matrix_site, tmp_path, monkeypatch
+):
     """同一场景分别在内存队列与 Redis 队列下跑，结果与耗时均记录。"""
     import time
 
@@ -358,9 +381,13 @@ def test_hybrid_matrix_on_queue(scenario_key, queue_type, matrix_site, tmp_path,
     t0 = time.perf_counter()
     recs = _run_scenario(tmp_path, monkeypatch, matrix_site, scenario)
     elapsed = time.perf_counter() - t0
-    print(f"[matrix] s{scenario_key} queue={queue_type} "
-          f"elapsed={elapsed:.2f}s items={len(recs)}", flush=True)
+    print(
+        f"[matrix] s{scenario_key} queue={queue_type} "
+        f"elapsed={elapsed:.2f}s items={len(recs)}",
+        flush=True,
+    )
     assert len(recs) == 3, f"期望 3 条 item，实际 {len(recs)}: {recs}"
     for r in recs:
-        assert r["title"].startswith(scenario["expect_prefix"]), \
+        assert r["title"].startswith(scenario["expect_prefix"]), (
             f"title={r['title']!r} expect_prefix={scenario['expect_prefix']}"
+        )

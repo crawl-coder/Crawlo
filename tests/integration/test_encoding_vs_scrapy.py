@@ -12,8 +12,10 @@ Crawlo EncodingDetector vs Scrapy 编码检测对比测试
 - 对于 4096 边界截断：Crawlo 能检测 gbk，Scrapy 回退到 utf-8
 - 对于 Latin-1 西欧页面：Crawlo 正确检测，Scrapy 回退到 utf-8
 """
+
 import sys
 import os
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 import pytest
@@ -267,8 +269,16 @@ class TestRealWorldOFWeek(unittest.TestCase):
                 print(f"    Scrapy: enc={scrapy_enc:12s} mojibake={scrapy_moji}")
                 print(f"    Crawlo: enc={crawlo_enc:12s} mojibake={crawlo_moji}")
 
-                scrapy_ok = '数说商业' in scrapy_body or '半导体' in scrapy_body or 'OFweek' in scrapy_body
-                crawlo_ok = '数说商业' in crawlo_body or '半导体' in crawlo_body or 'OFweek' in crawlo_body
+                scrapy_ok = (
+                    '数说商业' in scrapy_body
+                    or '半导体' in scrapy_body
+                    or 'OFweek' in scrapy_body
+                )
+                crawlo_ok = (
+                    '数说商业' in crawlo_body
+                    or '半导体' in crawlo_body
+                    or 'OFweek' in crawlo_body
+                )
                 return scrapy_ok, crawlo_ok
 
         loop = asyncio.new_event_loop()
@@ -287,19 +297,21 @@ class TestRealWorldOFWeek(unittest.TestCase):
             ("30687039", "https://ee.ofweek.com/2026-05/ART-8420-2816-30687039.html"),
             ("30687360", "https://ee.ofweek.com/2026-05/ART-8210-2800-30687360.html"),
         ]
-        print(f"\n{'='*70}")
+        print(f"\n{'=' * 70}")
         print("  真实 OFWeek 页面对比")
-        print(f"{'='*70}")
+        print(f"{'=' * 70}")
 
         scrapy_ok = crawlo_ok = 0
         for label, url in urls:
             sh, ch = self._compare_url(label, url)
-            if sh: scrapy_ok += 1
-            if ch: crawlo_ok += 1
+            if sh:
+                scrapy_ok += 1
+            if ch:
+                crawlo_ok += 1
 
-        print(f"\n{'='*70}")
+        print(f"\n{'=' * 70}")
         print(f"  汇总: Scrapy 正确={scrapy_ok}/6, Crawlo 正确={crawlo_ok}/6")
-        print(f"{'='*70}")
+        print(f"{'=' * 70}")
         self.assertEqual(crawlo_ok, 6)
         self.assertEqual(scrapy_ok, 6)
 

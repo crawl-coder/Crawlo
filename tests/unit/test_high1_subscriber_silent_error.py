@@ -10,6 +10,7 @@
 4. 普通事件仍使用 ERROR 级别
 5. 向后兼容：notify() 仍返回 List[Any]
 """
+
 import asyncio
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -22,7 +23,9 @@ class TestNotifyResultDataclass:
 
     def test_notify_result_has_errors(self):
         """has_errors 正确反映错误状态"""
-        result = NotifyResult(results=[1, 2], errors=[("func", ValueError("test"))], event="test")
+        result = NotifyResult(
+            results=[1, 2], errors=[("func", ValueError("test"))], event="test"
+        )
         assert result.has_errors is True
 
     def test_notify_result_no_errors(self):
@@ -35,7 +38,7 @@ class TestNotifyResultDataclass:
         result = NotifyResult(
             results=["ok", ValueError("err"), "ok2"],
             errors=[("func1", ValueError("err"))],
-            event="test"
+            event="test",
         )
         assert result.success_count == 2
         assert result.error_count == 1
@@ -57,14 +60,14 @@ class TestCriticalEventLogging:
         with patch('crawlo.event.get_logger') as mock_get_logger:
             mock_logger = MagicMock()
             mock_get_logger.return_value = mock_logger
-            
+
             results = await sub.notify("spider_closed")
-            
+
             # 验证关键事件有 WARNING 日志
             warning_calls = [str(call) for call in mock_logger.warning.call_args_list]
-            assert any("spider_closed" in call and "关键事件" in call for call in warning_calls), (
-                f"Expected WARNING log for critical event, got: {warning_calls}"
-            )
+            assert any(
+                "spider_closed" in call and "关键事件" in call for call in warning_calls
+            ), f"Expected WARNING log for critical event, got: {warning_calls}"
 
     @pytest.mark.asyncio
     async def test_normal_event_uses_error_level(self):
@@ -79,14 +82,15 @@ class TestCriticalEventLogging:
         with patch('crawlo.event.get_logger') as mock_get_logger:
             mock_logger = MagicMock()
             mock_get_logger.return_value = mock_logger
-            
+
             results = await sub.notify("request_scheduled")
-            
+
             # 验证普通事件有 ERROR 日志
             error_calls = [str(call) for call in mock_logger.error.call_args_list]
-            assert any("request_scheduled" in call or "执行失败" in call for call in error_calls), (
-                f"Expected ERROR log for normal event, got: {error_calls}"
-            )
+            assert any(
+                "request_scheduled" in call or "执行失败" in call
+                for call in error_calls
+            ), f"Expected ERROR log for normal event, got: {error_calls}"
 
 
 class TestLastNotifyResult:

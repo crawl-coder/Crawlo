@@ -10,6 +10,7 @@ Crawlo 组件注册表（从 factories.py 迁出）
 4. 解析"全局注册表实例"——优先 DI 容器 default_container，其次 fallback 到
    RegistryContext.component_registry，确保与 Application 体系一致。
 """
+
 from __future__ import annotations
 import logging
 
@@ -140,11 +141,13 @@ def _resolve_registry_context():
     try:
         from crawlo.core.application import default_container
         from crawlo.core.application import RegistryContext
+
         if default_container.is_registered(RegistryContext):
             return default_container.resolve(RegistryContext)
     except Exception as _exc:  # nosec B110
         logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     from crawlo.core.application import get_global_context
+
     return get_global_context().registries
 
 
@@ -161,6 +164,7 @@ def get_component_registry() -> ComponentRegistry:
     """
     try:
         from crawlo.core.application import default_container
+
         if default_container.is_registered(ComponentRegistry):
             return default_container.resolve(ComponentRegistry)
     except Exception as _exc:  # nosec B110
@@ -173,6 +177,7 @@ def get_component_registry() -> ComponentRegistry:
         rctx.component_registry = inst
         try:
             from crawlo.core.application import default_container as _c
+
             _c.register_instance(ComponentRegistry, inst)
         except Exception as _exc:  # nosec B110
             logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)

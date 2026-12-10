@@ -22,25 +22,25 @@ class MySQLDedupPipeline(DedupPipeline):
     """基于 MySQL 的数据项去重管道"""
 
     def __init__(  # nosec B107
-            self,
-            crawler,
-            db_host: str = 'localhost',
-            db_port: int = 3306,
-            db_user: str = 'root',
-            db_password: str = '',
-            db_name: str = 'crawlo',
-            table_name: str = 'item_fingerprints',
-            log_level: str = "INFO"
+        self,
+        crawler,
+        db_host: str = 'localhost',
+        db_port: int = 3306,
+        db_user: str = 'root',
+        db_password: str = '',
+        db_name: str = 'crawlo',
+        table_name: str = 'item_fingerprints',
+        log_level: str = "INFO",
     ):
         super().__init__(crawler)
-        
+
         self.db_config = {
             'host': db_host,
             'port': db_port,
             'user': db_user,
             'password': db_password,
             'db': db_name,
-            'autocommit': False
+            'autocommit': False,
         }
         self.table_name = table_name
         self.connection = None
@@ -57,16 +57,14 @@ class MySQLDedupPipeline(DedupPipeline):
             db_password=settings.get('DB_PASSWORD', ''),
             db_name=settings.get('DB_NAME', 'crawlo'),
             table_name=settings.get('DB_DEDUP_TABLE', 'item_fingerprints'),
-            log_level=settings.get('LOG_LEVEL', 'INFO')
+            log_level=settings.get('LOG_LEVEL', 'INFO'),
         )
 
     async def open_spider(self, spider: Spider) -> None:
         """爬虫启动时初始化数据库连接"""
         try:
             self.pool = await asyncmy.create_pool(
-                **self.db_config,
-                minsize=2,
-                maxsize=10
+                **self.db_config, minsize=2, maxsize=10
             )
             await self._create_dedup_table()
             self.logger.info(
@@ -96,9 +94,7 @@ class MySQLDedupPipeline(DedupPipeline):
         """初始化资源"""
         if self.pool:
             self.register_resource(
-                resource=self.pool,
-                cleanup_func=self._close_pool,
-                name="db_pool"
+                resource=self.pool, cleanup_func=self._close_pool, name="db_pool"
             )
         await super()._initialize_resources()
 
@@ -114,7 +110,9 @@ class MySQLDedupPipeline(DedupPipeline):
     # _cleanup_resources: 无需重写，直接继承 DedupPipeline 默认实现
 
     async def _check_fingerprint_exists(self, fingerprint: str) -> bool:
-        check_sql = f"SELECT 1 FROM `{self.table_name}` WHERE `fingerprint` = %s LIMIT 1"  # nosec B608
+        check_sql = (
+            f"SELECT 1 FROM `{self.table_name}` WHERE `fingerprint` = %s LIMIT 1"  # nosec B608
+        )
         async with self.pool.acquire() as conn:
             async with conn.cursor() as cursor:
                 await cursor.execute(check_sql, (fingerprint,))
@@ -122,7 +120,9 @@ class MySQLDedupPipeline(DedupPipeline):
                 return result is not None
 
     async def _record_fingerprint(self, fingerprint: str) -> None:
-        insert_sql = f"INSERT IGNORE INTO `{self.table_name}` (`fingerprint`) VALUES (%s)"
+        insert_sql = (
+            f"INSERT IGNORE INTO `{self.table_name}` (`fingerprint`) VALUES (%s)"
+        )
         async with self.pool.acquire() as conn:
             async with conn.cursor() as cursor:
                 try:

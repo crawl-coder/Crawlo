@@ -12,6 +12,7 @@ EventloopLagProbe 扩展单元测试
 5. spider_opened / spider_closed 生命周期（后台任务启停干净）
 6. 空样本时不写入指标、不触发告警
 """
+
 import asyncio
 import unittest
 from unittest.mock import MagicMock, patch
@@ -22,6 +23,7 @@ from crawlo.utils.ring_buffer import RingBuffer, percentile, percentiles
 # ==================================================================
 # 辅助：Mock settings（复用 test_prometheus_backend 的模式）
 # ==================================================================
+
 
 class MockSettings(dict):
     """模拟 Settings 对象，支持 get_int/get_bool/get_float/get_dict"""
@@ -75,6 +77,7 @@ def _make_mock_crawler(settings_dict=None):
 # ==================================================================
 # 1. RingBuffer + percentile 工具函数
 # ==================================================================
+
 
 class TestRingBuffer(unittest.TestCase):
     """RingBuffer 基础功能测试"""
@@ -158,11 +161,13 @@ class TestRingBuffer(unittest.TestCase):
 # 2. EventloopLagProbe 初始化
 # ==================================================================
 
+
 class TestEventloopLagProbeInit(unittest.TestCase):
     """EventloopLagProbe 初始化配置测试"""
 
     def test_default_config(self):
         from crawlo.extensions.eventloop_lag import EventloopLagProbe
+
         crawler = _make_mock_crawler()
         probe = EventloopLagProbe(crawler)
         self.assertEqual(probe._sample_interval, 1.0)
@@ -174,6 +179,7 @@ class TestEventloopLagProbeInit(unittest.TestCase):
 
     def test_custom_config(self):
         from crawlo.extensions.eventloop_lag import EventloopLagProbe
+
         settings = {
             'EVENTLOOP_LAG_SAMPLE_INTERVAL': 0.5,
             'EVENTLOOP_LAG_PUBLISH_INTERVAL': 2.0,
@@ -190,11 +196,12 @@ class TestEventloopLagProbeInit(unittest.TestCase):
     def test_min_clamp(self):
         """配置值过低时被 clamp 到最小值"""
         from crawlo.extensions.eventloop_lag import EventloopLagProbe
+
         settings = {
             'EVENTLOOP_LAG_SAMPLE_INTERVAL': 0.01,  # < 0.1 → clamped
-            'EVENTLOOP_LAG_PUBLISH_INTERVAL': 0.1,   # < 1.0 → clamped
-            'EVENTLOOP_LAG_WARN_THRESHOLD_MS': 0,    # < 1 → clamped
-            'EVENTLOOP_LAG_WARN_CONSECUTIVE': 0,     # < 1 → clamped
+            'EVENTLOOP_LAG_PUBLISH_INTERVAL': 0.1,  # < 1.0 → clamped
+            'EVENTLOOP_LAG_WARN_THRESHOLD_MS': 0,  # < 1 → clamped
+            'EVENTLOOP_LAG_WARN_CONSECUTIVE': 0,  # < 1 → clamped
         }
         crawler = _make_mock_crawler(settings)
         probe = EventloopLagProbe(crawler)
@@ -205,6 +212,7 @@ class TestEventloopLagProbeInit(unittest.TestCase):
 
     def test_from_crawler(self):
         from crawlo.extensions.eventloop_lag import EventloopLagProbe
+
         crawler = _make_mock_crawler()
         probe = EventloopLagProbe.from_crawler(crawler)
         self.assertIsInstance(probe, EventloopLagProbe)
@@ -214,15 +222,19 @@ class TestEventloopLagProbeInit(unittest.TestCase):
 # 3. P50/P95/P99 指标写入
 # ==================================================================
 
+
 class TestEventloopLagProbePublish(unittest.TestCase):
     """EventloopLagProbe 指标发布测试"""
 
     def test_publish_writes_p50_p95_p99(self):
         """_publish_loop 计算并写入 P50/P95/P99 到 stats"""
         from crawlo.extensions.eventloop_lag import EventloopLagProbe
-        crawler = _make_mock_crawler({
-            'EVENTLOOP_LAG_PUBLISH_INTERVAL': 0.1,  # 快速发布
-        })
+
+        crawler = _make_mock_crawler(
+            {
+                'EVENTLOOP_LAG_PUBLISH_INTERVAL': 0.1,  # 快速发布
+            }
+        )
         probe = EventloopLagProbe(crawler)
         # 手动注入样本
         for v in [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]:
@@ -258,6 +270,7 @@ class TestEventloopLagProbePublish(unittest.TestCase):
     def test_publish_empty_samples_no_write(self):
         """空样本时不写入指标"""
         from crawlo.extensions.eventloop_lag import EventloopLagProbe
+
         crawler = _make_mock_crawler()
         probe = EventloopLagProbe(crawler)
         # 不注入任何样本，len(_lag_samples) == 0
@@ -271,16 +284,20 @@ class TestEventloopLagProbePublish(unittest.TestCase):
 # 4. 阈值告警
 # ==================================================================
 
+
 class TestEventloopLagProbeAlert(unittest.TestCase):
     """EventloopLagProbe 阈值告警测试"""
 
     def test_consecutive_warn_triggers(self):
         """P99 >= threshold 连续 N 次后 _consecutive_warn >= N"""
         from crawlo.extensions.eventloop_lag import EventloopLagProbe
-        crawler = _make_mock_crawler({
-            'EVENTLOOP_LAG_WARN_THRESHOLD_MS': 200,
-            'EVENTLOOP_LAG_WARN_CONSECUTIVE': 3,
-        })
+
+        crawler = _make_mock_crawler(
+            {
+                'EVENTLOOP_LAG_WARN_THRESHOLD_MS': 200,
+                'EVENTLOOP_LAG_WARN_CONSECUTIVE': 3,
+            }
+        )
         probe = EventloopLagProbe(crawler)
 
         # 模拟 3 次超阈值
@@ -295,9 +312,12 @@ class TestEventloopLagProbeAlert(unittest.TestCase):
     def test_warn_resets_on_recovery(self):
         """P99 恢复到阈值以下时 _consecutive_warn 重置为 0"""
         from crawlo.extensions.eventloop_lag import EventloopLagProbe
-        crawler = _make_mock_crawler({
-            'EVENTLOOP_LAG_WARN_THRESHOLD_MS': 200,
-        })
+
+        crawler = _make_mock_crawler(
+            {
+                'EVENTLOOP_LAG_WARN_THRESHOLD_MS': 200,
+            }
+        )
         probe = EventloopLagProbe(crawler)
 
         # 先累积 2 次超阈值
@@ -312,9 +332,12 @@ class TestEventloopLagProbeAlert(unittest.TestCase):
     def test_no_warn_below_threshold(self):
         """P99 < threshold 时不增加 _consecutive_warn"""
         from crawlo.extensions.eventloop_lag import EventloopLagProbe
-        crawler = _make_mock_crawler({
-            'EVENTLOOP_LAG_WARN_THRESHOLD_MS': 200,
-        })
+
+        crawler = _make_mock_crawler(
+            {
+                'EVENTLOOP_LAG_WARN_THRESHOLD_MS': 200,
+            }
+        )
         probe = EventloopLagProbe(crawler)
 
         p99 = 50.0  # < 200
@@ -328,6 +351,7 @@ class TestEventloopLagProbeAlert(unittest.TestCase):
 # 5. 生命周期（spider_opened / spider_closed）
 # ==================================================================
 
+
 class TestEventloopLagProbeLifecycle(unittest.TestCase):
     """EventloopLagProbe 后台任务启停测试"""
 
@@ -336,10 +360,12 @@ class TestEventloopLagProbeLifecycle(unittest.TestCase):
         from crawlo.extensions.eventloop_lag import EventloopLagProbe
 
         async def _test():
-            crawler = _make_mock_crawler({
-                'EVENTLOOP_LAG_SAMPLE_INTERVAL': 0.1,
-                'EVENTLOOP_LAG_PUBLISH_INTERVAL': 0.2,
-            })
+            crawler = _make_mock_crawler(
+                {
+                    'EVENTLOOP_LAG_SAMPLE_INTERVAL': 0.1,
+                    'EVENTLOOP_LAG_PUBLISH_INTERVAL': 0.2,
+                }
+            )
             probe = EventloopLagProbe(crawler)
             # 模拟未注册到 MonitorManager（from_crawler 路径）
             with patch('crawlo.extensions.monitor.base.get_monitor_manager') as mock_mm:
@@ -371,10 +397,12 @@ class TestEventloopLagProbeLifecycle(unittest.TestCase):
         from crawlo.extensions.eventloop_lag import EventloopLagProbe
 
         async def _test():
-            crawler = _make_mock_crawler({
-                'EVENTLOOP_LAG_SAMPLE_INTERVAL': 0.1,
-                'EVENTLOOP_LAG_PUBLISH_INTERVAL': 0.2,
-            })
+            crawler = _make_mock_crawler(
+                {
+                    'EVENTLOOP_LAG_SAMPLE_INTERVAL': 0.1,
+                    'EVENTLOOP_LAG_PUBLISH_INTERVAL': 0.2,
+                }
+            )
             probe = EventloopLagProbe(crawler)
             with patch('crawlo.extensions.monitor.base.get_monitor_manager') as mock_mm:
                 mock_mm.return_value.get_monitor.return_value = None
@@ -384,7 +412,9 @@ class TestEventloopLagProbeLifecycle(unittest.TestCase):
             self.assertFalse(probe._sample_task.done())
 
             # 关闭
-            with patch('crawlo.extensions.monitor.base.get_monitor_manager') as mock_mm2:
+            with patch(
+                'crawlo.extensions.monitor.base.get_monitor_manager'
+            ) as mock_mm2:
                 mock_mm2.return_value.get_monitor.return_value = None
                 await probe.spider_closed()
 
@@ -412,6 +442,7 @@ class TestEventloopLagProbeLifecycle(unittest.TestCase):
 # 6. 集成测试：完整采样→发布→stats 写入流程
 # ==================================================================
 
+
 class TestEventloopLagProbeIntegration(unittest.TestCase):
     """端到端集成测试：短周期采样 + 发布 + stats 验证"""
 
@@ -420,10 +451,12 @@ class TestEventloopLagProbeIntegration(unittest.TestCase):
         from crawlo.extensions.eventloop_lag import EventloopLagProbe
 
         async def _test():
-            crawler = _make_mock_crawler({
-                'EVENTLOOP_LAG_SAMPLE_INTERVAL': 0.1,
-                'EVENTLOOP_LAG_PUBLISH_INTERVAL': 0.3,
-            })
+            crawler = _make_mock_crawler(
+                {
+                    'EVENTLOOP_LAG_SAMPLE_INTERVAL': 0.1,
+                    'EVENTLOOP_LAG_PUBLISH_INTERVAL': 0.3,
+                }
+            )
             probe = EventloopLagProbe(crawler)
             with patch('crawlo.extensions.monitor.base.get_monitor_manager') as mock_mm:
                 mock_mm.return_value.get_monitor.return_value = None
@@ -459,10 +492,12 @@ class TestEventloopLagProbeIntegration(unittest.TestCase):
         from crawlo.extensions.eventloop_lag import EventloopLagProbe
 
         async def _test():
-            crawler = _make_mock_crawler({
-                'EVENTLOOP_LAG_SAMPLE_INTERVAL': 0.1,
-                'EVENTLOOP_LAG_PUBLISH_INTERVAL': 0.3,
-            })
+            crawler = _make_mock_crawler(
+                {
+                    'EVENTLOOP_LAG_SAMPLE_INTERVAL': 0.1,
+                    'EVENTLOOP_LAG_PUBLISH_INTERVAL': 0.3,
+                }
+            )
             probe = EventloopLagProbe(crawler)
             with patch('crawlo.extensions.monitor.base.get_monitor_manager') as mock_mm:
                 mock_mm.return_value.get_monitor.return_value = None
@@ -481,13 +516,10 @@ class TestEventloopLagProbeIntegration(unittest.TestCase):
 
             # EventloopLagProbe 负责的 3 个 key
             raw_stats = crawler.stats.get_stats()
-            eventloop_keys = [
-                k for k in raw_stats if 'eventloop_lag' in k
-            ]
+            eventloop_keys = [k for k in raw_stats if 'eventloop_lag' in k]
             # 至少 p99 被写入
             self.assertTrue(
-                len(eventloop_keys) > 0,
-                f"No eventloop_lag keys in stats: {raw_stats}"
+                len(eventloop_keys) > 0, f"No eventloop_lag keys in stats: {raw_stats}"
             )
 
         asyncio.run(_test())
@@ -507,12 +539,14 @@ class TestEventloopLagProbeIntegration(unittest.TestCase):
         from crawlo.extensions.eventloop_lag import EventloopLagProbe
 
         async def _test():
-            crawler = _make_mock_crawler({
-                'EVENTLOOP_LAG_SAMPLE_INTERVAL': 0.05,
-                'EVENTLOOP_LAG_PUBLISH_INTERVAL': 0.15,
-                'EVENTLOOP_LAG_WARN_THRESHOLD_MS': 200,
-                'EVENTLOOP_LAG_WARN_CONSECUTIVE': 3,
-            })
+            crawler = _make_mock_crawler(
+                {
+                    'EVENTLOOP_LAG_SAMPLE_INTERVAL': 0.05,
+                    'EVENTLOOP_LAG_PUBLISH_INTERVAL': 0.15,
+                    'EVENTLOOP_LAG_WARN_THRESHOLD_MS': 200,
+                    'EVENTLOOP_LAG_WARN_CONSECUTIVE': 3,
+                }
+            )
             probe = EventloopLagProbe(crawler)
 
             # 拦截 logger.warning 以验证告警被触发
@@ -544,7 +578,9 @@ class TestEventloopLagProbeIntegration(unittest.TestCase):
 
             loop.call_later = _patched_call_later
             try:
-                with patch('crawlo.extensions.monitor.base.get_monitor_manager') as mock_mm:
+                with patch(
+                    'crawlo.extensions.monitor.base.get_monitor_manager'
+                ) as mock_mm:
                     mock_mm.return_value.get_monitor.return_value = None
                     await probe.spider_opened()
 
@@ -568,21 +604,23 @@ class TestEventloopLagProbeIntegration(unittest.TestCase):
             samples = probe._lag_samples.snapshot()
             high_lag = [s for s in samples if s >= 200.0]
             self.assertGreater(
-                len(high_lag), 0,
-                f"Expected >= 1 sample >= 200ms after blocking, got: {samples}"
+                len(high_lag),
+                0,
+                f"Expected >= 1 sample >= 200ms after blocking, got: {samples}",
             )
 
             # 断言 2：consecutive_warn >= 3（3 个 publish 周期都看到 P99 > 200ms）
             self.assertGreaterEqual(
-                probe._consecutive_warn, 3,
-                f"Expected _consecutive_warn >= 3, got {probe._consecutive_warn}"
+                probe._consecutive_warn,
+                3,
+                f"Expected _consecutive_warn >= 3, got {probe._consecutive_warn}",
             )
 
             # 断言 3：logger.warning 被调用（"Event loop lag HIGH"）
             self.assertTrue(
                 len(warn_messages) > 0,
                 f"Expected logger.warning to be called, but it wasn't. "
-                f"consecutive_warn={probe._consecutive_warn}, samples={samples}"
+                f"consecutive_warn={probe._consecutive_warn}, samples={samples}",
             )
 
         asyncio.run(_test())

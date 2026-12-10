@@ -5,6 +5,7 @@
 # @Author  : crawl-coder
 # @Desc    : 命令行入口：crawlo genspider baidu，创建爬虫。
 """
+
 import re
 from pathlib import Path
 import importlib
@@ -15,7 +16,7 @@ from .utils import (
     validate_project_environment,
     show_error_panel,
     validate_spider_name,
-    is_valid_domain
+    is_valid_domain,
 )
 
 # 初始化 rich 控制台
@@ -44,14 +45,14 @@ def generate_class_name(spider_name):
     """
     # 如果名称已包含 'spider' 后缀，先去除
     name_clean = spider_name
-    
+
     # 定义要移除的后缀列表
     spider_suffixes = ['_spider', 'spider']
-    
+
     # 检查并移除后缀
     for suffix in spider_suffixes:
         if spider_name.endswith(suffix):
-            name_clean = spider_name[:-len(suffix)]
+            name_clean = spider_name[: -len(suffix)]
             break
 
     # 按分隔符拆分单词
@@ -68,10 +69,14 @@ def generate_class_name(spider_name):
 
 def main(args):
     if len(args) < 2:
-        console.print("[bold red]错误:[/bold red] 用法: [blue]crawlo genspider[/blue] <爬虫名称> <域名>")
+        console.print(
+            "[bold red]错误:[/bold red] 用法: [blue]crawlo genspider[/blue] <爬虫名称> <域名>"
+        )
         console.print("示例:")
         console.print("   [blue]crawlo genspider[/blue] news_spider news.example.com")
-        console.print("   [blue]crawlo genspider[/blue] product_spider shop.example.com")
+        console.print(
+            "   [blue]crawlo genspider[/blue] product_spider shop.example.com"
+        )
         return 1
 
     spider_name = args[0]
@@ -85,7 +90,7 @@ def main(args):
             "爬虫名称应:\n"
             "  • 以小写字母开头\n"
             "  • 只能包含小写字母、数字和下划线\n"
-            "  • 是有效的Python标识符"
+            "  • 是有效的Python标识符",
         )
         return 1
 
@@ -94,7 +99,7 @@ def main(args):
         show_error_panel(
             "无效的域名",
             f"域名 '[cyan]{domain}[/cyan]' 格式无效。\n"
-            "请提供有效的域名，如 'example.com'"
+            "请提供有效的域名，如 'example.com'",
         )
         return 1
 
@@ -115,7 +120,8 @@ def main(args):
         items_module = importlib.import_module(items_module_path)
         # 获取模块中所有大写开头的类
         item_classes = [
-            cls for cls in items_module.__dict__.values()
+            cls
+            for cls in items_module.__dict__.values()
             if isinstance(cls, type)
             and cls.__name__[0].isupper()  # 首字母大写
             and cls.__module__ == items_module.__name__  # 仅本项目定义的类
@@ -125,10 +131,13 @@ def main(args):
             default_item_class = item_classes[0].__name__
         else:
             console.print(
-                "[yellow]警告:[/yellow] 在 [cyan]items.py[/cyan] 中未找到项目类，使用 [green]ExampleItem[/green]。")
+                "[yellow]警告:[/yellow] 在 [cyan]items.py[/cyan] 中未找到项目类，使用 [green]ExampleItem[/green]。"
+            )
 
     except ImportError as e:
-        console.print(f"[yellow]警告:[/yellow] 导入 [cyan]{items_module_path}[/cyan] 失败: {e}")
+        console.print(
+            f"[yellow]警告:[/yellow] 导入 [cyan]{items_module_path}[/cyan] 失败: {e}"
+        )
         # 仍使用默认 ExampleItem，不中断流程
 
     # 创建爬虫文件
@@ -139,17 +148,14 @@ def main(args):
     if spider_file.exists():
         show_error_panel(
             "爬虫已存在",
-            f"爬虫 '[cyan]{spider_name}[/cyan]' 已存在于\n[green]{spider_file}[/green]"
+            f"爬虫 '[cyan]{spider_name}[/cyan]' 已存在于\n[green]{spider_file}[/green]",
         )
         return 1
 
     # 模板路径
     tmpl_path = TEMPLATES_DIR / 'spider' / 'spider.py.tmpl'
     if not tmpl_path.exists():
-        show_error_panel(
-            "模板未找到",
-            f"模板文件未找到于 [cyan]{tmpl_path}[/cyan]"
-        )
+        show_error_panel("模板未找到", f"模板文件未找到于 [cyan]{tmpl_path}[/cyan]")
         return 1
 
     # 生成类名（使用新的转换函数）
@@ -160,7 +166,7 @@ def main(args):
         'domain': domain,
         'project_name': project_package,
         'item_class': default_item_class,
-        'class_name': class_name
+        'class_name': class_name,
     }
 
     try:
@@ -179,8 +185,5 @@ def main(args):
         return 0
 
     except Exception as e:
-        show_error_panel(
-            "创建失败",
-            f"创建爬虫失败: {e}"
-        )
+        show_error_panel("创建失败", f"创建爬虫失败: {e}")
         return 1

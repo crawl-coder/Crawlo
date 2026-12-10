@@ -5,6 +5,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
@@ -31,34 +32,38 @@ def test_pipeline_fingerprint_consistency():
         title="Test Title",
         url="https://example.com",
         content="Test content",
-        price=99.99
+        price=99.99,
     )
-    
+
     # 使用指纹生成器生成指纹
     expected_fingerprint = FingerprintGenerator.item_fingerprint(test_item)
-    
+
     print(f"Expected fingerprint: {expected_fingerprint}")
-    
+
     # 验证指纹生成的稳定性
     for i in range(5):
         fingerprint = FingerprintGenerator.item_fingerprint(test_item)
-        print(f"Generated fingerprint {i+1}: {fingerprint}")
-        assert fingerprint == expected_fingerprint, f"Fingerprint mismatch at iteration {i+1}"
-    
+        print(f"Generated fingerprint {i + 1}: {fingerprint}")
+        assert fingerprint == expected_fingerprint, (
+            f"Fingerprint mismatch at iteration {i + 1}"
+        )
+
     print("\n✓ 所有指纹生成一致")
-    
+
     # 测试不同数据生成不同指纹
     test_item2 = MockItem(
         title="Test Title 2",
         url="https://example.com",
         content="Test content",
-        price=99.99
+        price=99.99,
     )
-    
+
     fingerprint2 = FingerprintGenerator.item_fingerprint(test_item2)
     print(f"\nDifferent item fingerprint: {fingerprint2}")
-    assert fingerprint2 != expected_fingerprint, "Different items should generate different fingerprints"
-    
+    assert fingerprint2 != expected_fingerprint, (
+        "Different items should generate different fingerprints"
+    )
+
     print("✓ 不同数据生成不同指纹")
 
 
@@ -68,13 +73,15 @@ def test_data_fingerprint_variants():
     dict_data = {"name": "test", "value": 123}
     dict_fingerprint = FingerprintGenerator.data_fingerprint(dict_data)
     print(f"\nDict fingerprint: {dict_fingerprint}")
-    
+
     # 测试相同内容的字典（不同顺序）
     dict_data2 = {"value": 123, "name": "test"}
     dict_fingerprint2 = FingerprintGenerator.data_fingerprint(dict_data2)
     print(f"Reordered dict fingerprint: {dict_fingerprint2}")
-    assert dict_fingerprint == dict_fingerprint2, "Reordered dict should generate same fingerprint"
-    
+    assert dict_fingerprint == dict_fingerprint2, (
+        "Reordered dict should generate same fingerprint"
+    )
+
     print("✓ 字典顺序不影响指纹生成")
 
 

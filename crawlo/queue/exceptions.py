@@ -7,6 +7,7 @@
 
 与 queue/interfaces.py 同目录，供 IQueue 实现类使用。
 """
+
 from crawlo.errors import ScheduleException
 
 

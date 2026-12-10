@@ -17,6 +17,7 @@ Phase 4 — 覆盖率门槛架构守护测试
     # 验收 — 必须带 --cov 且报告存在
     pytest tests/arch/test_coverage_gate.py --cov=crawlo
 """
+
 from __future__ import annotations
 
 import os
@@ -35,14 +36,14 @@ import pytest
 #
 # Phase 5 已达成：crawler→30% / engine→40% / coordinator→25%
 # 每次手动上调 GATE_*_PCT 常量 2-3pp，保证"门槛只增不减"。
-GATE_CRAWLER_PCT     = 30.0
-GATE_ENGINE_PCT      = 40.0
+GATE_CRAWLER_PCT = 30.0
+GATE_ENGINE_PCT = 40.0
 GATE_COORDINATOR_PCT = 25.0
 
 
 ROOT = Path(__file__).resolve().parents[2]
 COVERAGE_SQLITE = ROOT / ".coverage"
-COVERAGE_XML     = ROOT / "coverage.xml"
+COVERAGE_XML = ROOT / "coverage.xml"
 
 
 def _coverage_available() -> bool:
@@ -50,6 +51,7 @@ def _coverage_available() -> bool:
     .coverage sqlite / coverage.xml artifact is already present next to pyproject.toml."""
     try:
         from coverage import Coverage
+
         cov = Coverage.current()
         if cov is not None and getattr(cov, "_collector", None) is not None:
             return True
@@ -69,7 +71,9 @@ def _run_coverage_json() -> dict:
     try:
         from coverage import Coverage
     except ImportError:
-        pytest.skip("coverage package unavailable; install pytest-cov and run with --cov=crawlo")
+        pytest.skip(
+            "coverage package unavailable; install pytest-cov and run with --cov=crawlo"
+        )
         return {}  # pragma: no cover
 
     cov: Optional[Coverage] = None
@@ -106,7 +110,9 @@ def _run_coverage_json() -> dict:
     for abs_path in data.measured_files():
         rel = os.path.relpath(abs_path, str(ROOT)).replace(os.sep, "/")
         try:
-            _fn, stmts_present, stmts_missing, _excl, _miss_str = cov.analysis2(abs_path)
+            _fn, stmts_present, stmts_missing, _excl, _miss_str = cov.analysis2(
+                abs_path
+            )
             denom = len(stmts_present)
             covered = denom - len(stmts_missing)
             pct = round(100.0 * covered / denom, 2) if denom else 0.0
@@ -136,7 +142,10 @@ def _pick(report: dict, rel_path: str) -> float:
 # Tests
 # ---------------------------------------------------------------------------
 
-@pytest.mark.skipif(not _coverage_available(), reason="Need --cov=crawlo to enable coverage gate")
+
+@pytest.mark.skipif(
+    not _coverage_available(), reason="Need --cov=crawlo to enable coverage gate"
+)
 class TestCoverageGates:
     """核心模块覆盖率门槛（Phase 4，分阶段收紧）"""
 
@@ -176,14 +185,16 @@ class TestCoverageGates:
         )
 
 
-@pytest.mark.skipif(not _coverage_available(), reason="Need --cov=crawlo to enable coverage gate")
+@pytest.mark.skipif(
+    not _coverage_available(), reason="Need --cov=crawlo to enable coverage gate"
+)
 def test_coverage_gate_summary(request):
     """控制台输出当前 3 文件覆盖率（非断言，仅展示辅助）。"""
     report = _run_coverage_json()
     lines = []
-    for (name, path, gate) in [
-        ("crawler",     "crawlo/crawler.py",           GATE_CRAWLER_PCT),
-        ("engine",      "crawlo/core/engine.py",       GATE_ENGINE_PCT),
+    for name, path, gate in [
+        ("crawler", "crawlo/crawler.py", GATE_CRAWLER_PCT),
+        ("engine", "crawlo/core/engine.py", GATE_ENGINE_PCT),
         ("coordinator", "crawlo/cluster/coordinator.py", GATE_COORDINATOR_PCT),
     ]:
         pct = _pick(report, path)

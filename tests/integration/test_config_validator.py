@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
@@ -41,9 +42,9 @@ class TestConfigValidator(unittest.TestCase):
             ],
             'PIPELINES': [
                 'crawlo.pipelines.console.ConsolePipeline',
-            ]
+            ],
         }
-        
+
         is_valid, errors, warnings = self.validator.validate(config)
         self.assertTrue(is_valid)
         self.assertEqual(len(errors), 0)
@@ -70,9 +71,9 @@ class TestConfigValidator(unittest.TestCase):
             ],
             'EXTENSIONS': [
                 'crawlo.extensions.monitor.memory.MemoryMonitorExtension',
-            ]
+            ],
         }
-        
+
         is_valid, errors, warnings = self.validator.validate(config)
         self.assertTrue(is_valid)
         self.assertEqual(len(errors), 0)
@@ -83,9 +84,9 @@ class TestConfigValidator(unittest.TestCase):
             'PROJECT_NAME': '',  # 空项目名称
             'QUEUE_TYPE': 'memory',
             'CONCURRENCY': 8,
-            'LOG_LEVEL': 'INFO'
+            'LOG_LEVEL': 'INFO',
         }
-        
+
         is_valid, errors, warnings = self.validator.validate(config)
         self.assertFalse(is_valid)
         self.assertIn("PROJECT_NAME 必须是非空字符串", errors)
@@ -96,12 +97,15 @@ class TestConfigValidator(unittest.TestCase):
             'PROJECT_NAME': 'test_project',
             'QUEUE_TYPE': 'invalid_type',  # 无效队列类型
             'CONCURRENCY': 8,
-            'LOG_LEVEL': 'INFO'
+            'LOG_LEVEL': 'INFO',
         }
-        
+
         is_valid, errors, warnings = self.validator.validate(config)
         self.assertFalse(is_valid)
-        self.assertIn("QUEUE_TYPE 必须是以下值之一: ['memory', 'redis', 'redis_stream', 'auto']", errors)
+        self.assertIn(
+            "QUEUE_TYPE 必须是以下值之一: ['memory', 'redis', 'redis_stream', 'auto']",
+            errors,
+        )
 
     def test_invalid_concurrency(self):
         """测试无效的并发数"""
@@ -109,9 +113,9 @@ class TestConfigValidator(unittest.TestCase):
             'PROJECT_NAME': 'test_project',
             'QUEUE_TYPE': 'memory',
             'CONCURRENCY': -1,  # 负数并发数
-            'LOG_LEVEL': 'INFO'
+            'LOG_LEVEL': 'INFO',
         }
-        
+
         is_valid, errors, warnings = self.validator.validate(config)
         self.assertFalse(is_valid)
         self.assertIn("CONCURRENCY 必须是正整数", errors)
@@ -122,12 +126,15 @@ class TestConfigValidator(unittest.TestCase):
             'PROJECT_NAME': 'test_project',
             'QUEUE_TYPE': 'memory',
             'CONCURRENCY': 8,
-            'LOG_LEVEL': 'INVALID_LEVEL'  # 无效日志级别
+            'LOG_LEVEL': 'INVALID_LEVEL',  # 无效日志级别
         }
-        
+
         is_valid, errors, warnings = self.validator.validate(config)
         self.assertFalse(is_valid)
-        self.assertIn("LOG_LEVEL 必须是以下值之一: ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL']", errors)
+        self.assertIn(
+            "LOG_LEVEL 必须是以下值之一: ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL']",
+            errors,
+        )
 
     def test_convenience_function(self):
         """测试便利函数"""
@@ -135,10 +142,11 @@ class TestConfigValidator(unittest.TestCase):
             'PROJECT_NAME': 'test_project',
             'QUEUE_TYPE': 'memory',
             'CONCURRENCY': 8,
-            'LOG_LEVEL': 'INFO'
+            'LOG_LEVEL': 'INFO',
         }
-        
+
         from crawlo.core.config.compat import validate_config
+
         is_valid, errors, warnings = validate_config(config)
         self.assertTrue(is_valid)
         self.assertEqual(len(errors), 0)
@@ -148,10 +156,10 @@ def main():
     """主测试函数"""
     print("开始配置验证器测试...")
     print("=" * 50)
-    
+
     # 运行测试
     unittest.main(argv=['first-arg-is-ignored'], exit=False, verbosity=2)
-    
+
     print("=" * 50)
     print("配置验证器测试完成")
 

@@ -11,6 +11,7 @@ develop 分支修复验证测试
 5. 种子锁 Lua 脚本存在
 6. 代码质量清理（无 or True / 无 print）
 """
+
 import asyncio
 import os
 import sys
@@ -27,6 +28,7 @@ if PROJECT_ROOT not in sys.path:
 # ============================================================================
 # 1. Item 动态字段类级污染 Bug 修复验证
 # ============================================================================
+
 
 def test_item_dynamic_field_no_class_pollution():
     """动态字段不应污染类级 FIELDS"""
@@ -81,9 +83,11 @@ def test_item_dynamic_field_values_isolated():
 # 2. pickle 默认序列化 RCE 风险修复验证
 # ============================================================================
 
+
 def test_default_serialization_is_safe():
     """默认序列化格式应为 msgpack，不是 pickle"""
     from crawlo.settings.default_settings import QUEUE_SERIALIZATION_FORMAT
+
     assert QUEUE_SERIALIZATION_FORMAT == 'msgpack', (
         f"默认序列化应为 msgpack，实际为 {QUEUE_SERIALIZATION_FORMAT}"
     )
@@ -95,6 +99,7 @@ def test_default_serialization_is_safe():
 # 3. ACK/NACK 不再静默吞错验证
 # ============================================================================
 
+
 @pytest.mark.asyncio
 async def test_ack_message_logs_on_failure():
     """_ack_message 失败时应记录日志而非静默吞错"""
@@ -104,6 +109,7 @@ async def test_ack_message_logs_on_failure():
     class FakeStats:
         def __init__(self):
             self.counts = {}
+
         def inc_value(self, key):
             self.counts[key] = self.counts.get(key, 0) + 1
 
@@ -114,14 +120,24 @@ async def test_ack_message_logs_on_failure():
     class FakeEngine:
         def __init__(self):
             from crawlo.cluster import ClusterState
+
             self._cluster_state = ClusterState(worker_id='worker_1')
             self.scheduler = None  # 触发早期返回路径
             self.crawler = FakeCrawler()
+
             class _L:
-                def warning(self, *a, **k): pass
-                def debug(self, *a, **k): pass
-                def info(self, *a, **k): pass
-                def error(self, *a, **k): pass
+                def warning(self, *a, **k):
+                    pass
+
+                def debug(self, *a, **k):
+                    pass
+
+                def info(self, *a, **k):
+                    pass
+
+                def error(self, *a, **k):
+                    pass
+
             self.logger = _L()
 
     class FakeRequest:
@@ -152,6 +168,7 @@ async def test_ack_message_logs_on_failure():
 # 4. 信号量 release 对称性验证
 # ============================================================================
 
+
 @pytest.mark.asyncio
 async def test_semaphore_released_on_invalid_dequeue():
     """反序列化失败返回 None 时，信号量应仍被释放"""
@@ -164,6 +181,7 @@ async def test_semaphore_released_on_invalid_dequeue():
     class FakeSettings:
         def get(self, key, default=None):
             return default
+
         def get_int(self, key, default=0):
             return default
 
@@ -199,6 +217,7 @@ async def test_semaphore_released_on_invalid_dequeue():
 # 5. 种子锁 Lua 脚本存在验证
 # ============================================================================
 
+
 def test_seed_lock_lua_script_exists():
     """Engine 应有种子锁的 Lua 脚本和原子获取方法"""
     from crawlo.core.engine import Engine
@@ -218,6 +237,7 @@ def test_seed_lock_lua_script_exists():
 # ============================================================================
 # 6. 代码质量清理验证
 # ============================================================================
+
 
 def test_no_or_true_in_queue_manager():
     """queue_manager.py 不应再有 `or True` 调试残留"""
@@ -285,6 +305,7 @@ def test_no_emoji_in_engine_log():
 
     # 检查 logger 调用中是否含 emoji（⚠️ 等）
     import re
+
     # 匹配 logger.xxx("...emoji...") 或 logger.xxx('...emoji...')
     emoji_pattern = re.compile(r'[\U0001F000-\U0001FAFF\u2600-\u27BF]')
     lines = content.split('\n')
@@ -297,6 +318,7 @@ def test_no_emoji_in_engine_log():
 # ============================================================================
 # 运行所有测试
 # ============================================================================
+
 
 def run_all():
     tests = [

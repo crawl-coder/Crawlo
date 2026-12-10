@@ -24,16 +24,16 @@ from crawlo.core.singleton import SingletonMeta
 class LogManager(metaclass=SingletonMeta):
     """
     Log Manager - Singleton Pattern
-    
+
     Responsibilities:
     1. Global log configuration management
     2. Configuration state tracking
     3. Thread-safe configuration updates
     """
-    
+
     # Constants
     SECONDS_PER_DAY = 86400
-    
+
     # Module-level logger
     logger = logging.getLogger(__name__)
 
@@ -56,11 +56,11 @@ class LogManager(metaclass=SingletonMeta):
     def configure(self, settings=None, **kwargs) -> LogConfig:
         """
         配置日志系统
-        
+
         Args:
             settings: 配置对象或None
             **kwargs: 关键字参数配置
-            
+
         Returns:
             LogConfig: 生效的配置对象
         """

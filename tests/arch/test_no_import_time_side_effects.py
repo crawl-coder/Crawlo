@@ -20,6 +20,7 @@ SpiderMeta 在 import 期会触发注册（写 proxy）。proxy 必须在 ctx �
 本测试用子进程在干净 Python 解释器中执行 import 序列，检查
 ``crawlo.core.application._global_context`` 是否仍为 None。
 """
+
 import subprocess
 import sys
 import textwrap
@@ -121,7 +122,10 @@ class TestNoImportTimeSideEffects:
             f"SpiderMeta 注册触发了 ctx 创建。\n"
             f"stdout: {result.stdout}\nstderr: {result.stderr}"
         )
-        assert "OK: SpiderMeta registration did not create ctx, fallback used" in result.stdout
+        assert (
+            "OK: SpiderMeta registration did not create ctx, fallback used"
+            in result.stdout
+        )
 
     def test_proxy_syncs_fallback_to_ctx_on_first_access(self):
         """首次 ``get_global_context(create_if_missing=True)`` 后，
@@ -161,4 +165,6 @@ class TestNoImportTimeSideEffects:
             f"fallback → ctx 同步失败。\n"
             f"stdout: {result.stdout}\nstderr: {result.stderr}"
         )
-        assert "OK: fallback synced to ctx on first get_global_context()" in result.stdout
+        assert (
+            "OK: fallback synced to ctx on first get_global_context()" in result.stdout
+        )

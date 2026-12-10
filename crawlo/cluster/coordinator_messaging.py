@@ -1,6 +1,7 @@
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
 """ClusterMixin 消息/故障子 Mixin（P2-6 从 coordinator.py 拆分）"""
+
 from __future__ import annotations
 
 import asyncio
@@ -12,6 +13,7 @@ if TYPE_CHECKING:
 
 try:
     from crawlo.extensions.notifications import async_send_crawler_alert, ChannelType
+
     _NOTIFY_AVAILABLE = True
 except ImportError:
     async_send_crawler_alert = None
@@ -53,6 +55,7 @@ class ClusterMessagingMixin:
             urls = await self._cluster_state.dynamic_config.pop_seed_urls(count=100)
             for url in urls:
                 from crawlo.http.request import Request
+
                 await self.scheduler.enqueue_request(Request(url=url))
 
     # ========================================================================
@@ -65,7 +68,9 @@ class ClusterMessagingMixin:
             try:
                 stats = await self._cluster_state.failover.check_and_recover()
                 # cluster/worker/heartbeat_lost Counter
-                dead_n = int(stats.get("dead_workers", 0)) if isinstance(stats, dict) else 0
+                dead_n = (
+                    int(stats.get("dead_workers", 0)) if isinstance(stats, dict) else 0
+                )
                 if dead_n > 0:
                     self._inc_stats_counter("cluster/worker/heartbeat_lost", dead_n)
                     # P4 钉钉告警规则 #3：HeartbeatLost — Worker 心跳丢失触发故障转移
@@ -80,7 +85,9 @@ class ClusterMessagingMixin:
                                 channel=ChannelType.DINGTALK,
                             )
                         except Exception as e:
-                            self._logger.debug(f"Failed to send heartbeat lost alert: {e}")
+                            self._logger.debug(
+                                f"Failed to send heartbeat lost alert: {e}"
+                            )
                 await asyncio.sleep(self._cluster_state.failover.failover_interval)
             except asyncio.CancelledError:
                 break

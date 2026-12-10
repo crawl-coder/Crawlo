@@ -19,6 +19,7 @@ Usage:
     # Or explicitly specify in request
     yield Request(url, meta={'use_dynamic_loader': True})
 """
+
 import re
 from typing import Optional, Set, Dict, Any
 from urllib.parse import urlparse
@@ -90,8 +91,12 @@ class DynamicRenderMiddleware(BaseMiddleware):
 
         # 从配置加载设置
         instance.enabled = crawler.settings.get_bool("DYNAMIC_RENDER_ENABLED", True)
-        instance.cache_enabled = crawler.settings.get_bool("DYNAMIC_RENDER_CACHE_ENABLED", True)
-        instance.default_dynamic = crawler.settings.get_bool("DYNAMIC_RENDER_DEFAULT_DYNAMIC", False)
+        instance.cache_enabled = crawler.settings.get_bool(
+            "DYNAMIC_RENDER_CACHE_ENABLED", True
+        )
+        instance.default_dynamic = crawler.settings.get_bool(
+            "DYNAMIC_RENDER_DEFAULT_DYNAMIC", False
+        )
 
         # 加载 URL 模式（用户显式配置）
         instance.dynamic_url_patterns = crawler.settings.get_list(
@@ -103,8 +108,12 @@ class DynamicRenderMiddleware(BaseMiddleware):
         )
 
         # 加载域名配置
-        instance.dynamic_domains = set(crawler.settings.get_list("DYNAMIC_RENDER_DOMAINS", []))
-        instance.static_domains = set(crawler.settings.get_list("DYNAMIC_RENDER_STATIC_DOMAINS", []))
+        instance.dynamic_domains = set(
+            crawler.settings.get_list("DYNAMIC_RENDER_DOMAINS", [])
+        )
+        instance.static_domains = set(
+            crawler.settings.get_list("DYNAMIC_RENDER_STATIC_DOMAINS", [])
+        )
 
         # 编译正则模式
         instance._compile_patterns()
@@ -141,7 +150,10 @@ class DynamicRenderMiddleware(BaseMiddleware):
             return None
 
         # 检查用户是否已显式指定（用户显式标记优先级最高，不覆盖）
-        if 'use_dynamic_loader' in request.meta or 'use_protocol_loader' in request.meta:
+        if (
+            'use_dynamic_loader' in request.meta
+            or 'use_protocol_loader' in request.meta
+        ):
             return None
 
         channel = self._resolve_channel(request)

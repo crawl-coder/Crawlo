@@ -10,6 +10,7 @@ Key 设计：
     crawlo:{project}:{spider}:rate:{domain}     String  令牌计数
     crawlo:{project}:{spider}:rate:{domain}:ts  String  上次补充时间戳
 """
+
 import asyncio
 import time
 from typing import Dict, Optional
@@ -117,16 +118,23 @@ class DistributedRateLimiter:
         if effective_rate <= 0:
             return True  # 不限速
 
-        effective_capacity = capacity or self._domain_capacities.get(domain, self._default_capacity)
+        effective_capacity = capacity or self._domain_capacities.get(
+            domain, self._default_capacity
+        )
 
         key = f"{self._ns}:rate:{domain}"
         ts_key = f"{key}:ts"
 
         try:
             result = await self._redis.eval(
-                _TOKEN_BUCKET_LUA, 2,
-                key, ts_key,
-                effective_rate, effective_capacity, time.time(), count,
+                _TOKEN_BUCKET_LUA,
+                2,
+                key,
+                ts_key,
+                effective_rate,
+                effective_capacity,
+                time.time(),
+                count,
             )
             return result[0] == 1
         except Exception as e:
@@ -161,7 +169,9 @@ class DistributedRateLimiter:
         if effective_rate <= 0:
             return True
 
-        effective_capacity = capacity or self._domain_capacities.get(domain, self._default_capacity)
+        effective_capacity = capacity or self._domain_capacities.get(
+            domain, self._default_capacity
+        )
         key = f"{self._ns}:rate:{domain}"
         ts_key = f"{key}:ts"
 
@@ -170,9 +180,14 @@ class DistributedRateLimiter:
         while True:
             try:
                 result = await self._redis.eval(
-                    _TOKEN_BUCKET_LUA, 2,
-                    key, ts_key,
-                    effective_rate, effective_capacity, time.time(), count,
+                    _TOKEN_BUCKET_LUA,
+                    2,
+                    key,
+                    ts_key,
+                    effective_rate,
+                    effective_capacity,
+                    time.time(),
+                    count,
                 )
                 if result[0] == 1:
                     return True

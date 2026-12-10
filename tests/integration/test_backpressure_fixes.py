@@ -1,14 +1,24 @@
 """Backpressure fixes verification tests"""
+
 import asyncio
 
-from crawlo.queue.backpressure.strategies import QueueSizeStrategy, AdaptiveStrategy, CompositeStrategy
-from crawlo.queue.backpressure.interfaces import BackpressureStrategyConfig, BackpressureMetrics, PressureLevel
+from crawlo.queue.backpressure.strategies import (
+    QueueSizeStrategy,
+    AdaptiveStrategy,
+    CompositeStrategy,
+)
+from crawlo.queue.backpressure.interfaces import (
+    BackpressureStrategyConfig,
+    BackpressureMetrics,
+    PressureLevel,
+)
 from crawlo.queue.backpressure.metrics_collector import QueueMetrics
 from crawlo.queue.backpressure import BackpressureController
 
 
 class _MockQueue:
     """Simple mock queue that supports the IQueue interface"""
+
     def __init__(self, size: int = 0, max_size: int = 100):
         self._size = size
         self.max_size = max_size
@@ -41,6 +51,7 @@ async def _run_all_tests():
 
     # 3. Engine EngineBackpressureAdapter delegates to unified module
     from crawlo.core.engine import EngineBackpressureAdapter as EngineBC
+
     ebc = EngineBC(max_queue_size=200, backpressure_ratio=0.9)
     assert hasattr(ebc, "_unified")
     stats = ebc.get_stats()
@@ -70,7 +81,9 @@ async def _run_all_tests():
     assert active is True
     assert delay > 0
     assert metrics2.level == PressureLevel.CRITICAL
-    print(f"5. PASS - High utilization triggers backpressure (delay={delay:.2f}s, level={metrics2.level.value})")
+    print(
+        f"5. PASS - High utilization triggers backpressure (delay={delay:.2f}s, level={metrics2.level.value})"
+    )
     passed += 1
 
     # 6. Low utilization (40%) NO backpressure
@@ -84,7 +97,7 @@ async def _run_all_tests():
     print(f"6. PASS - Low utilization no backpressure (active={active2})")
     passed += 1
 
-    print(f"\n{'='*40}")
+    print(f"\n{'=' * 40}")
     print(f"ALL {passed} TESTS PASSED, 0 FAILED")
     return passed
 

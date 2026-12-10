@@ -5,9 +5,16 @@
 # @Author  :   crawl-coder
 # @Desc    :   None
 """
+
 import pymysql
 
-from eastmoney_fin_report_crawler.settings import MYSQL_HOST, MYSQL_DB, MYSQL_USER, MYSQL_PASSWORD, MYSQL_PORT
+from eastmoney_fin_report_crawler.settings import (
+    MYSQL_HOST,
+    MYSQL_DB,
+    MYSQL_USER,
+    MYSQL_PASSWORD,
+    MYSQL_PORT,
+)
 
 # === 请按实际修改数据库配置 ===
 DB_CONFIG = {
@@ -16,7 +23,7 @@ DB_CONFIG = {
     'user': MYSQL_USER,
     'password': MYSQL_PASSWORD,
     'database': MYSQL_DB,
-    'charset': 'utf8mb4'
+    'charset': 'utf8mb4',
 }
 
 

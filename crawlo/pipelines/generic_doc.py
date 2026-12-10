@@ -75,7 +75,9 @@ class GenericDocumentPipeline(ResourceManagedPipeline):
         self.retry_delay = self.settings.get_float(f'{prefix}_EXECUTE_RETRY_DELAY', 0.5)
 
         # 降级阈值
-        self.fallback_threshold = self.settings.get_int(f'{prefix}_FALLBACK_THRESHOLD', 10)
+        self.fallback_threshold = self.settings.get_int(
+            f'{prefix}_FALLBACK_THRESHOLD', 10
+        )
 
     # ═══════════════════════════════════════════════
     # 生命周期
@@ -92,7 +94,9 @@ class GenericDocumentPipeline(ResourceManagedPipeline):
                 f"spider={spider.name}"
             )
         except Exception as e:
-            self.logger.error(f"{self.__class__.__name__} init failed on spider open: {e}")
+            self.logger.error(
+                f"{self.__class__.__name__} init failed on spider open: {e}"
+            )
             raise
 
     async def process_item(self, item: Item, spider, **kwargs) -> Item:
@@ -232,7 +236,9 @@ class GenericDocumentPipeline(ResourceManagedPipeline):
             elapsed = time.time() - start_time
 
             self.crawler.stats.inc_value(f'{self._PREFIX.lower()}/batch_success')
-            self.crawler.stats.inc_value(f'{self._PREFIX.lower()}/batch_docs', batch_size)
+            self.crawler.stats.inc_value(
+                f'{self._PREFIX.lower()}/batch_docs', batch_size
+            )
             self.crawler.stats.inc_value(f'{self._PREFIX.lower()}/rows', rowcount or 0)
             self.crawler.stats.inc_value(f'{self._PREFIX.lower()}/batch_time', elapsed)
             self._fallback_failures = 0
@@ -291,7 +297,9 @@ class GenericDocumentPipeline(ResourceManagedPipeline):
         )
 
         if failed > 0:
-            await self._save_failed_batch(docs, RuntimeError(f"{failed} docs failed in fallback"))
+            await self._save_failed_batch(
+                docs, RuntimeError(f"{failed} docs failed in fallback")
+            )
 
     async def _save_failed_batch(self, docs: list, error: Exception):
         """保存失败的批量数据到文件"""
@@ -300,7 +308,9 @@ class GenericDocumentPipeline(ResourceManagedPipeline):
             error_dir.mkdir(parents=True, exist_ok=True)
 
             timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-            error_file = error_dir / f"{self._PREFIX.lower()}_failed_batch_{timestamp}.json"
+            error_file = (
+                error_dir / f"{self._PREFIX.lower()}_failed_batch_{timestamp}.json"
+            )
 
             error_data = {
                 'error': str(error),
@@ -314,9 +324,11 @@ class GenericDocumentPipeline(ResourceManagedPipeline):
             await loop.run_in_executor(
                 None,
                 lambda: json.dump(
-                    error_data, open(error_file, 'w', encoding='utf-8'),
-                    ensure_ascii=False, indent=2
-                )
+                    error_data,
+                    open(error_file, 'w', encoding='utf-8'),
+                    ensure_ascii=False,
+                    indent=2,
+                ),
             )
 
             self.logger.info(f"Failed docs saved to: {error_file}")

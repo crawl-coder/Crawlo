@@ -49,8 +49,10 @@ def test_get_redis_pool_shared_writes_to_runtime_connection_pools():
     assert pool_a is pool_b
     assert len(ctx.runtime.connection_pools) == 1
     # ApplicationContext 顶栏没有 connection_pools 这个属性（完全委托 runtime）
-    assert not hasattr(ctx, "connection_pools") or getattr(ctx, "connection_pools", None) is None or ctx.runtime.connection_pools is getattr(
-        ctx, "connection_pools"
+    assert (
+        not hasattr(ctx, "connection_pools")
+        or getattr(ctx, "connection_pools", None) is None
+        or ctx.runtime.connection_pools is getattr(ctx, "connection_pools")
     )
 
 

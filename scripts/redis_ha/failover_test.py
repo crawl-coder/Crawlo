@@ -38,16 +38,31 @@ def _docker(*args: str) -> str:
 
 def _sentinel_master() -> str:
     """通过 sentinel-1 查当前 master 地址。"""
-    out = subprocess.run(  # nosec B607, B603
-        ["docker", "exec", "crawlo-redis-sentinel-1",
-         "redis-cli", "-p", "26379", "sentinel", "get-master-addr-by-name", "mymaster"],
-        capture_output=True,
-        text=True,
-    ).stdout.strip().splitlines()
+    out = (
+        subprocess.run(  # nosec B607, B603
+            [
+                "docker",
+                "exec",
+                "crawlo-redis-sentinel-1",
+                "redis-cli",
+                "-p",
+                "26379",
+                "sentinel",
+                "get-master-addr-by-name",
+                "mymaster",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        .stdout.strip()
+        .splitlines()
+    )
     return f"{out[0]}:{out[1]}" if len(out) >= 2 else "unknown"
 
 
-async def _crawl_forever(base_url: str, results: dict, rounds: int = 5, interval: float = 3.0):
+async def _crawl_forever(
+    base_url: str, results: dict, rounds: int = 5, interval: float = 3.0
+):
     """分布式爬虫持续多轮抓取，跨越故障切换窗口。"""
     sys.path.insert(0, str(ROOT / "examples"))
     os_env = {
@@ -59,11 +74,13 @@ async def _crawl_forever(base_url: str, results: dict, rounds: int = 5, interval
         "REDIS_SENTINEL_SERVICE": "mymaster",
     }
     import os
+
     for k, v in os_env.items():
         os.environ[k] = v
     os.chdir(ROOT / "examples" / "real_world_catalog")
 
     from crawlo.core.initialization.core import CoreInitializer
+
     CoreInitializer().reset()
     from crawlo.crawler import CrawlerProcess
 
@@ -77,13 +94,17 @@ async def _crawl_forever(base_url: str, results: dict, rounds: int = 5, interval
             status = "ok"
         except Exception as exc:
             status = f"error:{type(exc).__name__}"
-        results["rounds"].append({
-            "round": i,
-            "status": status,
-            "duration_s": round(time.monotonic() - r0, 2),
-            "at": time.strftime("%H:%M:%S"),
-        })
-        print(f"   [crawl R{i}] {status} ({round(time.monotonic() - r0, 2)}s)", flush=True)
+        results["rounds"].append(
+            {
+                "round": i,
+                "status": status,
+                "duration_s": round(time.monotonic() - r0, 2),
+                "at": time.strftime("%H:%M:%S"),
+            }
+        )
+        print(
+            f"   [crawl R{i}] {status} ({round(time.monotonic() - r0, 2)}s)", flush=True
+        )
         if i < rounds:
             await asyncio.sleep(interval)
     results["crawl_finished"] = time.strftime("%H:%M:%S")
@@ -93,7 +114,9 @@ async def _crawl_forever(base_url: str, results: dict, rounds: int = 5, interval
 async def main():
     parser = argparse.ArgumentParser(description="Redis Sentinel 故障切换实测")
     parser.add_argument("--base-url", default="http://127.0.0.1:9300")
-    parser.add_argument("--failover-after", type=float, default=8.0, help="启动爬虫后多久杀 master")
+    parser.add_argument(
+        "--failover-after", type=float, default=8.0, help="启动爬虫后多久杀 master"
+    )
     parser.add_argument("--report", default="/tmp/redis_ha_failover_report.json")  # nosec B108
     args = parser.parse_args()
 
@@ -117,7 +140,9 @@ async def main():
     await asyncio.sleep(15)  # Sentinel 探测 + 选举 + 提升
     results["new_master"] = _sentinel_master()
     results["failover_detected_s"] = round(time.monotonic() - t_kill, 1)
-    print(f"   新 master: {results['new_master']}（{results['failover_detected_s']}s 内完成切换）")
+    print(
+        f"   新 master: {results['new_master']}（{results['failover_detected_s']}s 内完成切换）"
+    )
 
     print("4. 等待爬虫完成...")
     await crawler_task
@@ -125,7 +150,9 @@ async def main():
     print("5. 恢复 master 并输出报告")
     _docker("start", "crawlo-redis-master")
     report_path = Path(args.report)
-    report_path.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
+    report_path.write_text(
+        json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
     print(json.dumps(results, indent=2, ensure_ascii=False))
     print(f"报告: {report_path}")
 

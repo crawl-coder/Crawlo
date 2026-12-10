@@ -18,6 +18,7 @@
 - 二次确认 30s 后才正式回收
 - 去重过滤器 + 幂等下载作为最后防线
 """
+
 import time
 
 from crawlo.logging import get_logger
@@ -127,8 +128,12 @@ class FailoverManager:
             heartbeats_key = self._registry.heartbeats_key
             stale = await self._redis.zrangebyscore(heartbeats_key, 0, deadline)
             for field in stale or []:
-                field_str = field.decode("utf-8") if isinstance(field, bytes) else str(field)
-                if not await self._redis.hexists(self._registry._workers_key, field_str):
+                field_str = (
+                    field.decode("utf-8") if isinstance(field, bytes) else str(field)
+                )
+                if not await self._redis.hexists(
+                    self._registry._workers_key, field_str
+                ):
                     await self._redis.zrem(heartbeats_key, field_str)
         except Exception as e:
             self.logger.debug(f"Failed to clean up stale heartbeats: {e}")
@@ -195,7 +200,9 @@ class FailoverManager:
             回收的任务数量
         """
         if not hasattr(self._stream_queue, 'claim_pending'):
-            self.logger.warning("Stream queue does not support claim_pending, cannot recover tasks")
+            self.logger.warning(
+                "Stream queue does not support claim_pending, cannot recover tasks"
+            )
             return 0
 
         total_claimed = 0
@@ -204,7 +211,10 @@ class FailoverManager:
 
         try:
             # 回收两个 Stream 的 pending 消息：高优 + 普通
-            for stream_key in (self._stream_queue.high_stream, self._stream_queue.stream):
+            for stream_key in (
+                self._stream_queue.high_stream,
+                self._stream_queue.stream,
+            ):
                 while True:
                     claimed_messages = await self._stream_queue.claim_pending(
                         min_idle_ms=self._stream_queue.consumer_idle_timeout,
@@ -218,11 +228,16 @@ class FailoverManager:
                         try:
                             if retry_count >= self._stream_queue.delivery_count_limit:
                                 await self._stream_queue._escalate_to_dead_letter(
-                                    msg_id, f"Worker {dead_worker_id} crashed, max retries exceeded"
+                                    msg_id,
+                                    f"Worker {dead_worker_id} crashed, max retries exceeded",
                                 )
-                                self.logger.debug(f"Message {msg_id} escalated to dead letter (retries={retry_count})")
+                                self.logger.debug(
+                                    f"Message {msg_id} escalated to dead letter (retries={retry_count})"
+                                )
                             else:
-                                msgs = await self._redis.xrange(stream_key, min=msg_id, max=msg_id, count=1)
+                                msgs = await self._redis.xrange(
+                                    stream_key, min=msg_id, max=msg_id, count=1
+                                )
                                 if not msgs:
                                     await self._redis.xack(stream_key, group, msg_id)
                                     continue
@@ -232,14 +247,27 @@ class FailoverManager:
                                 await self._redis.xack(stream_key, group, msg_id)
                                 await self._redis.xdel(stream_key, msg_id)
 
-                                new_fields = {k: v for k, v in fields.items() if k != b"retry_count"}
-                                new_fields[b"retry_count"] = str(retry_count + 1).encode()
+                                new_fields = {
+                                    k: v
+                                    for k, v in fields.items()
+                                    if k != b"retry_count"
+                                }
+                                new_fields[b"retry_count"] = str(
+                                    retry_count + 1
+                                ).encode()
                                 new_fields[b"reenqueued_at"] = str(time.time()).encode()
                                 new_fields[b"failover_from"] = dead_worker_id.encode()
-                                await self._redis.xadd(stream_key, new_fields, maxlen=max_len, approximate=True)
+                                await self._redis.xadd(
+                                    stream_key,
+                                    new_fields,
+                                    maxlen=max_len,
+                                    approximate=True,
+                                )
                                 total_claimed += 1
                         except Exception as e:
-                            self.logger.warning(f"Failed to re-enqueue claimed message {msg_id}: {e}")
+                            self.logger.warning(
+                                f"Failed to re-enqueue claimed message {msg_id}: {e}"
+                            )
                             total_claimed += 1
 
         except Exception as e:

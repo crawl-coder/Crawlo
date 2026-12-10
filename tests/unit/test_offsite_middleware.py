@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
@@ -22,6 +23,7 @@ from crawlo.core.errors import NotConfiguredError
 
 class MockStats:
     """Mock Stats 类，用于测试统计信息"""
+
     def __init__(self):
         self.stats = {}
 
@@ -34,6 +36,7 @@ class MockStats:
 
 class MockLogger:
     """Mock Logger 类，用于测试日志输出"""
+
     def __init__(self, name, level=None):
         self.name = name
         self.level = level
@@ -59,7 +62,7 @@ class TestOffsiteMiddleware(unittest.TestCase):
         """测试前准备"""
         # 创建设置管理器
         self.settings = SettingManager()
-        
+
         # 创建爬虫模拟对象
         self.crawler = Mock()
         self.crawler.settings = self.settings
@@ -74,7 +77,7 @@ class TestOffsiteMiddleware(unittest.TestCase):
             # 应该抛出NotConfiguredError异常
             with self.assertRaises(NotConfiguredError) as context:
                 OffsiteMiddleware.create_instance(self.crawler)
-            
+
             self.assertIn("ALLOWED_DOMAINS not configured", str(context.exception))
 
     def test_middleware_initialization_with_global_domains(self):
@@ -82,7 +85,7 @@ class TestOffsiteMiddleware(unittest.TestCase):
         # 设置全局ALLOWED_DOMAINS
         self.settings.set('ALLOWED_DOMAINS', ['ee.ofweek.com', 'www.baidu.com'])
         self.settings.set('LOG_LEVEL', 'DEBUG')
-        
+
         logger = MockLogger('OffsiteMiddleware')
         with patch('crawlo.middleware.offsite.get_logger', return_value=logger):
             # 应该正常创建实例
@@ -97,10 +100,10 @@ class TestOffsiteMiddleware(unittest.TestCase):
         # 设置Spider实例的allowed_domains
         spider = Mock()
         spider.allowed_domains = ['ee.ofweek.com', 'www.baidu.com']
-        
+
         self.crawler.spider = spider
         self.settings.set('LOG_LEVEL', 'DEBUG')
-        
+
         logger = MockLogger('OffsiteMiddleware')
         with patch('crawlo.middleware.offsite.get_logger', return_value=logger):
             # 应该正常创建实例，使用Spider的allowed_domains
@@ -115,18 +118,18 @@ class TestOffsiteMiddleware(unittest.TestCase):
         # 设置ALLOWED_DOMAINS
         self.settings.set('ALLOWED_DOMAINS', ['ee.ofweek.com', 'www.baidu.com'])
         self.settings.set('LOG_LEVEL', 'DEBUG')
-        
+
         logger = MockLogger('OffsiteMiddleware')
         with patch('crawlo.middleware.offsite.get_logger', return_value=logger):
             middleware = OffsiteMiddleware.create_instance(self.crawler)
-            
+
             # 创建允许的请求
             request1 = Mock()
             request1.url = 'https://ee.ofweek.com/news/article1.html'
-            
+
             request2 = Mock()
             request2.url = 'https://www.baidu.com/s?wd=test'
-            
+
             # 这些请求应该不被认为是站外请求
             self.assertFalse(middleware._is_offsite_request(request1))
             self.assertFalse(middleware._is_offsite_request(request2))
@@ -136,18 +139,18 @@ class TestOffsiteMiddleware(unittest.TestCase):
         # 设置ALLOWED_DOMAINS
         self.settings.set('ALLOWED_DOMAINS', ['ofweek.com', 'baidu.com'])
         self.settings.set('LOG_LEVEL', 'DEBUG')
-        
+
         logger = MockLogger('OffsiteMiddleware')
         with patch('crawlo.middleware.offsite.get_logger', return_value=logger):
             middleware = OffsiteMiddleware.create_instance(self.crawler)
-            
+
             # 创建子域名的请求
             request1 = Mock()
             request1.url = 'https://news.ofweek.com/article1.html'
-            
+
             request2 = Mock()
             request2.url = 'https://map.baidu.com/location'
-            
+
             # 这些请求应该不被认为是站外请求（因为允许了根域名）
             self.assertFalse(middleware._is_offsite_request(request1))
             self.assertFalse(middleware._is_offsite_request(request2))
@@ -157,18 +160,18 @@ class TestOffsiteMiddleware(unittest.TestCase):
         # 设置ALLOWED_DOMAINS
         self.settings.set('ALLOWED_DOMAINS', ['ee.ofweek.com', 'www.baidu.com'])
         self.settings.set('LOG_LEVEL', 'DEBUG')
-        
+
         logger = MockLogger('OffsiteMiddleware')
         with patch('crawlo.middleware.offsite.get_logger', return_value=logger):
             middleware = OffsiteMiddleware.create_instance(self.crawler)
-            
+
             # 创建不允许的请求
             request1 = Mock()
             request1.url = 'https://www.google.com/search?q=test'
-            
+
             request2 = Mock()
             request2.url = 'https://github.com/user/repo'
-            
+
             # 这些请求应该被认为是站外请求
             self.assertTrue(middleware._is_offsite_request(request1))
             self.assertTrue(middleware._is_offsite_request(request2))
@@ -178,20 +181,20 @@ class TestOffsiteMiddleware(unittest.TestCase):
         # 设置ALLOWED_DOMAINS
         self.settings.set('ALLOWED_DOMAINS', ['ee.ofweek.com', 'www.baidu.com'])
         self.settings.set('LOG_LEVEL', 'DEBUG')
-        
+
         logger = MockLogger('OffsiteMiddleware')
         with patch('crawlo.middleware.offsite.get_logger', return_value=logger):
             middleware = OffsiteMiddleware.create_instance(self.crawler)
-            
+
             # 创建允许的请求
             request = Mock()
             request.url = 'https://ee.ofweek.com/news/article1.html'
             spider = Mock()
-            
+
             # 处理请求，应该不抛出异常
             result = asyncio.run(middleware.process_request(request, spider))
             self.assertIsNone(result)  # 应该返回None，表示请求被允许
-            
+
             # 检查没有增加统计计数
             self.assertNotIn('offsite_request_count', self.crawler.stats.stats)
 
@@ -200,16 +203,16 @@ class TestOffsiteMiddleware(unittest.TestCase):
         # 设置ALLOWED_DOMAINS
         self.settings.set('ALLOWED_DOMAINS', ['ee.ofweek.com', 'www.baidu.com'])
         self.settings.set('LOG_LEVEL', 'DEBUG')
-        
+
         logger = MockLogger('OffsiteMiddleware')
         with patch('crawlo.middleware.offsite.get_logger', return_value=logger):
             middleware = OffsiteMiddleware.create_instance(self.crawler)
-            
+
             # 创建不允许的请求
             request = Mock()
             request.url = 'https://www.google.com/search?q=test'
             spider = Mock()
-            
+
             # 处理请求，应该抛出IgnoreRequestError异常
             with self.assertRaises(IgnoreRequestError) as context:
                 asyncio.run(middleware.process_request(request, spider))
@@ -219,23 +222,25 @@ class TestOffsiteMiddleware(unittest.TestCase):
             # 检查增加了统计计数
             self.assertIn('offsite_request_count', self.crawler.stats.stats)
             self.assertEqual(self.crawler.stats.stats['offsite_request_count'], 1)
-            self.assertIn('offsite_request_count/www.google.com', self.crawler.stats.stats)
+            self.assertIn(
+                'offsite_request_count/www.google.com', self.crawler.stats.stats
+            )
 
     def test_process_request_with_invalid_url(self):
         """测试处理无效URL的请求"""
         # 设置ALLOWED_DOMAINS
         self.settings.set('ALLOWED_DOMAINS', ['ee.ofweek.com', 'www.baidu.com'])
         self.settings.set('LOG_LEVEL', 'DEBUG')
-        
+
         logger = MockLogger('OffsiteMiddleware')
         with patch('crawlo.middleware.offsite.get_logger', return_value=logger):
             middleware = OffsiteMiddleware.create_instance(self.crawler)
-            
+
             # 创建无效URL的请求
             request = Mock()
             request.url = 'not_a_valid_url'
             spider = Mock()
-            
+
             # 处理请求，应该抛出IgnoreRequestError异常
             with self.assertRaises(IgnoreRequestError) as context:
                 asyncio.run(middleware.process_request(request, spider))

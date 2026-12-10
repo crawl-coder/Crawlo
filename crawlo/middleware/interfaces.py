@@ -5,9 +5,8 @@
 ================
 IMiddleware（中间件接口）。
 """
-from typing import (
-    Optional, Protocol, runtime_checkable, TYPE_CHECKING
-)
+
+from typing import Optional, Protocol, runtime_checkable, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from crawlo.http.request import Request
@@ -16,6 +15,7 @@ if TYPE_CHECKING:
 
 
 # ==================== 中间件接口 ====================
+
 
 @runtime_checkable
 class IMiddleware(Protocol):
@@ -55,7 +55,9 @@ class IMiddleware(Protocol):
         """
         ...
 
-    async def process_response(self, request: 'Request', response: 'Response') -> 'Response':
+    async def process_response(
+        self, request: 'Request', response: 'Response'
+    ) -> 'Response':
         """
         处理响应（接收后）
 
@@ -72,7 +74,9 @@ class IMiddleware(Protocol):
         """
         ...
 
-    async def process_exception(self, request: 'Request', exception: Exception) -> 'Optional[Response]':
+    async def process_exception(
+        self, request: 'Request', exception: Exception
+    ) -> 'Optional[Response]':
         """
         处理异常
 

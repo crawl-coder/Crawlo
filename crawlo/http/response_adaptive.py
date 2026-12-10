@@ -11,6 +11,7 @@ Response 自适应选择器 Mixin
 - _is_adaptive_enabled / _cleanup_adaptive / configure_adaptive
 - find_similar / _save / _retrieve / _relocate
 """
+
 import atexit
 from typing import Any, Optional
 
@@ -82,11 +83,18 @@ class ResponseAdaptiveMixin:
             return True
 
         try:
-            from crawlo.utils.adaptive_selector import FingerprintStorage, SimilarityMatcher
+            from crawlo.utils.adaptive_selector import (
+                FingerprintStorage,
+                SimilarityMatcher,
+            )
+
             cls._adaptive_storage = FingerprintStorage(
-                backend=backend, storage_file=sqlite_path,
-                redis_host=redis_host, redis_port=redis_port,
-                redis_password=redis_password, redis_db=redis_db,
+                backend=backend,
+                storage_file=sqlite_path,
+                redis_host=redis_host,
+                redis_port=redis_port,
+                redis_password=redis_password,
+                redis_db=redis_db,
             )
             cls._adaptive_matcher = SimilarityMatcher(threshold=threshold)
             cls._adaptive_max_fingerprint_elements = max_elements
@@ -131,9 +139,13 @@ class ResponseAdaptiveMixin:
         cls._cleanup_adaptive()
 
     @classmethod
-    def configure_adaptive(cls, backend: str = 'sqlite',
-                           storage_file: str = 'adaptive_fingerprints.db',
-                           threshold: float = 0.0, **kwargs) -> None:
+    def configure_adaptive(
+        cls,
+        backend: str = 'sqlite',
+        storage_file: str = 'adaptive_fingerprints.db',
+        threshold: float = 0.0,
+        **kwargs,
+    ) -> None:
         """手动配置自适应选择器（不依赖 settings，方便独立使用）
 
         Args:
@@ -142,6 +154,7 @@ class ResponseAdaptiveMixin:
             threshold: 最低相似度阈值
         """
         from crawlo.utils.adaptive_selector import FingerprintStorage, SimilarityMatcher
+
         cls._adaptive_enabled_global = True
         cls._adaptive_storage = FingerprintStorage(
             backend=backend, storage_file=storage_file, **kwargs
@@ -173,9 +186,12 @@ class ResponseAdaptiveMixin:
             if existing is not None:
                 return
 
-            root = selector_item.root if hasattr(selector_item, 'root') else selector_item
+            root = (
+                selector_item.root if hasattr(selector_item, 'root') else selector_item
+            )
             if isinstance(root, HtmlElement):
                 from crawlo.utils.adaptive_selector import ElementFingerprint
+
                 fp = ElementFingerprint.from_element(root)
                 self.__class__._adaptive_storage.save(self.url, identifier, fp)
         except Exception as e:
@@ -213,6 +229,7 @@ class ResponseAdaptiveMixin:
 
         try:
             from crawlo.utils.adaptive_selector import ElementFingerprint
+
             target_fp = ElementFingerprint.from_dict(element_data)
             root = self._selector.root
             if not isinstance(root, HtmlElement):
@@ -229,9 +246,14 @@ class ResponseAdaptiveMixin:
     # 自适应选择器执行流程（xpath/css 中调用）
     # ========================================================================
 
-    def _handle_adaptive_result(self, result: SelectorList, query: str,
-                                 adaptive: bool, identifier: str,
-                                 percentage: float) -> SelectorList:
+    def _handle_adaptive_result(
+        self,
+        result: SelectorList,
+        query: str,
+        adaptive: bool,
+        identifier: str,
+        percentage: float,
+    ) -> SelectorList:
         """统一处理 xpath/css 的自适应结果（保存 or 恢复）
 
         Args:
@@ -260,8 +282,9 @@ class ResponseAdaptiveMixin:
             for i in range(max_elems):
                 if i == 0:
                     # 单结果保存为 base_id，多结果保存为 base_id_0..n，两种都查
-                    element_data = (self._retrieve_element_fingerprint(base_id)
-                                    or self._retrieve_element_fingerprint(f'{base_id}_0'))
+                    element_data = self._retrieve_element_fingerprint(
+                        base_id
+                    ) or self._retrieve_element_fingerprint(f'{base_id}_0')
                 else:
                     element_data = self._retrieve_element_fingerprint(f'{base_id}_{i}')
                 if not element_data:
@@ -277,9 +300,9 @@ class ResponseAdaptiveMixin:
                     f"Adaptive matched {len(saved_elements)} element(s) "
                     f"for selector '{query}'"
                 )
-                return SelectorList([
-                    Selector(root=el, type='html') for el in saved_elements
-                ])
+                return SelectorList(
+                    [Selector(root=el, type='html') for el in saved_elements]
+                )
         elif adaptive:
             get_logger('Response').warning(
                 "Adaptive selector argument ignored because "
@@ -317,8 +340,9 @@ class ResponseAdaptiveMixin:
             return SelectorList([])
 
         # 多结果命中时指纹保存为 identifier_0..n，以第一个作为参照
-        element_data = (self._retrieve_element_fingerprint(identifier)
-                        or self._retrieve_element_fingerprint(f'{identifier}_0'))
+        element_data = self._retrieve_element_fingerprint(
+            identifier
+        ) or self._retrieve_element_fingerprint(f'{identifier}_0')
         if not element_data:
             get_logger('Response').warning(
                 f"find_similar: no fingerprint found for identifier '{identifier}'"

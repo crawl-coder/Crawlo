@@ -29,6 +29,7 @@ from crawlo.core.errors import Failure
 # 辅助函数：构造最小 Engine 实例（绕过真实 __init__）
 # ========================================================================
 
+
 def _make_minimal_engine(settings=None):
     """
     构造最小化 Engine，__new__ + 手动挂属性。
@@ -84,6 +85,7 @@ def _make_minimal_engine(settings=None):
 # ========================================================================
 # 1. _check_components_idle 测试
 # ========================================================================
+
 
 class TestCheckComponentsIdle:
     """Engine._check_components_idle 多场景测试"""
@@ -182,6 +184,7 @@ class TestCheckComponentsIdle:
 # 2. _exit 测试
 # ========================================================================
 
+
 class TestEngineExit:
     """Engine._exit 快速退出检查测试"""
 
@@ -231,6 +234,7 @@ class TestEngineExit:
 # ========================================================================
 # 3. _should_exit 测试
 # ========================================================================
+
 
 class TestEngineShouldExit:
     """Engine._should_exit 测试（standalone vs distributed）"""
@@ -290,6 +294,7 @@ class TestEngineShouldExit:
 # 4. _fetch 测试
 # ========================================================================
 
+
 class TestEngineFetch:
     """Engine._fetch 各种 guard 分支测试"""
 
@@ -319,9 +324,7 @@ class TestEngineFetch:
         # 只需保证两个属性之一是 RuntimeError，另一个是 request 即可
         attrs = [result.value, result.request]
         has_request = any(a is fake_request for a in attrs)
-        has_runtime_error = any(
-            isinstance(a, RuntimeError) for a in attrs
-        )
+        has_runtime_error = any(isinstance(a, RuntimeError) for a in attrs)
         assert has_request, "Failure 应包含原始 request"
         assert has_runtime_error, "Failure 应包含 RuntimeError"
         # 错误信息包含 URL
@@ -368,6 +371,7 @@ class TestEngineFetch:
 # ========================================================================
 # 5. enqueue_request 测试
 # ========================================================================
+
 
 class TestEngineEnqueueRequest:
     """Engine.enqueue_request / _schedule_request 测试"""
@@ -427,6 +431,7 @@ class TestEngineEnqueueRequest:
 # 6. close_spider 幂等 guard 测试
 # ========================================================================
 
+
 class TestEngineCloseSpider:
     """Engine.close_spider 幂等测试"""
 
@@ -471,6 +476,7 @@ class TestEngineCloseSpider:
 # ========================================================================
 # has_pending_enqueues / safe_queue_size 辅助函数测试
 # ========================================================================
+
 
 class TestHelperFunctions:
     """has_pending_enqueues / safe_queue_size 单元测试"""

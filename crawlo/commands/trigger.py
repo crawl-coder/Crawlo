@@ -10,7 +10,9 @@ from datetime import datetime, timedelta
 class TimeTrigger:
     """时间触发器，处理 cron 表达式和时间间隔"""
 
-    def __init__(self, cron: Optional[str] = None, interval: Optional[Dict[str, int]] = None):
+    def __init__(
+        self, cron: Optional[str] = None, interval: Optional[Dict[str, int]] = None
+    ):
         self.cron = cron
         self.interval = interval
         self._cron_parts = None
@@ -106,9 +108,7 @@ class TimeTrigger:
                 # N/S 表示从 N 开始到最大值、每 S 一次
                 end = max_val if '/' in sub else start
             if start < min_val or end > max_val:
-                raise ValueError(
-                    f"value out of range [{min_val}-{max_val}] in '{sub}'"
-                )
+                raise ValueError(f"value out of range [{min_val}-{max_val}] in '{sub}'")
             values.update(range(start, end + 1, step))
         if max_val == 7 and 7 in values:
             values.discard(7)
@@ -139,7 +139,9 @@ class TimeTrigger:
             and self._match_day(day_set, weekday_set, dt)
         )
 
-    def _match_cron_field(self, cron_field: str, actual_value: int, min_val: int, max_val: int) -> bool:
+    def _match_cron_field(
+        self, cron_field: str, actual_value: int, min_val: int, max_val: int
+    ) -> bool:
         """检查单个cron字段是否匹配"""
         try:
             return actual_value in self._expand_cron_field(cron_field, min_val, max_val)
@@ -184,7 +186,9 @@ class TimeTrigger:
 
         # 最多扫描 8 年（覆盖 2 月 29 日等稀疏日期，以及跨世纪非闰年）
         for day_offset in range(366 * 8 + 1):
-            target_date = dt.replace(hour=0, minute=0, second=0) + timedelta(days=day_offset)
+            target_date = dt.replace(hour=0, minute=0, second=0) + timedelta(
+                days=day_offset
+            )
 
             if target_date.month not in month_set:
                 continue

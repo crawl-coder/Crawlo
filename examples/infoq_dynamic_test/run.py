@@ -7,6 +7,7 @@ InfoQ 动态下载器测试项目
 
 测试目标：https://www.infoq.cn/zones/harmonyos/latest
 """
+
 import os
 import sys
 import asyncio
@@ -26,6 +27,7 @@ def main():
     # 检查是否启动定时任务模式
     if len(sys.argv) > 1 and sys.argv[1] == '--schedule':
         from crawlo.commands.scheduler import start_scheduler
+
         start_scheduler(project_root)
         return
 
@@ -34,24 +36,25 @@ def main():
 
     # 设置环境变量来控制测试模式
     os.environ['TEST_MODE'] = test_mode
-    
-    print(f"\n{'='*60}")
+
+    print(f"\n{'=' * 60}")
     print(f"InfoQ 动态下载器测试")
     print(f"测试模式: {test_mode}")
-    print(f"{'='*60}\n")
-    
+    print(f"{'=' * 60}\n")
+
     try:
         asyncio.run(CrawlerProcess().crawl('infoq_spider'))
     except Exception as e:
         print(f"运行失败: {e}")
         import traceback
+
         traceback.print_exc()
         sys.exit(1)
 
 
 if __name__ == '__main__':
     main()
-    
+
     """
     使用方法：
     

@@ -5,6 +5,7 @@
 # @Author  : crawl-coder
 # @Desc    : 命令行入口：crawlo stats，查看最近运行的爬虫统计信息。
 """
+
 import json
 from pathlib import Path
 from typing import Dict, Any
@@ -43,6 +44,7 @@ def get_stats_dir() -> Path:
 def record_stats(crawler):
     """记录爬虫结束后的统计信息到 JSON 文件（`crawlo run` 已自动记录，见 STATS_RECORD_DIR）"""
     from crawlo.stats.collector import write_stats_record
+
     spider_name = getattr(crawler.spider, "name", "unknown")
     stats = crawler.stats.get_stats() if crawler.stats else {}
     try:
@@ -62,7 +64,9 @@ def load_all_stats() -> Dict[str, list]:
         return {}
 
     result = {}
-    json_files = sorted(stats_dir.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True)
+    json_files = sorted(
+        stats_dir.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True
+    )
 
     for file in json_files:
         try:
@@ -87,7 +91,9 @@ def format_value(v: Any) -> str:
 
 def display_stats_table(stats_data: dict, title: str = "统计信息"):
     """通用函数：用 rich.table 展示统计数据"""
-    table = Table(title=title, box=box.ROUNDED, show_header=True, header_style="bold magenta")
+    table = Table(
+        title=title, box=box.ROUNDED, show_header=True, header_style="bold magenta"
+    )
     table.add_column("键", style="cyan", no_wrap=True)
     table.add_column("值", style="green")
 
@@ -106,7 +112,9 @@ def main(args):
         crawlo stats myspider --all  → 显示所有历史（同上）
     """
     if len(args) > 2:
-        console.print("[bold red]错误:[/bold red] 用法: [blue]crawlo stats[/blue] [爬虫名称] [--all]")
+        console.print(
+            "[bold red]错误:[/bold red] 用法: [blue]crawlo stats[/blue] [爬虫名称] [--all]"
+        )
         return 1
 
     spider_name = None
@@ -119,26 +127,30 @@ def main(args):
     all_stats = load_all_stats()
 
     if not all_stats:
-        console.print(Panel(
-            Text.from_markup(
-                "[bold]未找到统计信息。[/bold]\n"
-                "先运行一个爬虫以生成统计信息。\n"
-                f"统计目录: [cyan]{get_stats_dir()}[/cyan]"
-            ),
-            title="统计信息",
-            border_style="yellow",
-            padding=(1, 2)
-        ))
+        console.print(
+            Panel(
+                Text.from_markup(
+                    "[bold]未找到统计信息。[/bold]\n"
+                    "先运行一个爬虫以生成统计信息。\n"
+                    f"统计目录: [cyan]{get_stats_dir()}[/cyan]"
+                ),
+                title="统计信息",
+                border_style="yellow",
+                padding=(1, 2),
+            )
+        )
         return 0
 
     # 显示所有爬虫最近一次运行
     if not spider_name:
-        console.print(Panel(
-            "[bold]最近的爬虫统计信息（上次运行）[/bold]",
-            title="爬虫统计概览",
-            border_style="green",
-            padding=(0, 1)
-        ))
+        console.print(
+            Panel(
+                "[bold]最近的爬虫统计信息（上次运行）[/bold]",
+                title="爬虫统计概览",
+                border_style="green",
+                padding=(0, 1),
+            )
+        )
 
         for name, runs in all_stats.items():
             latest = runs[0]
@@ -151,7 +163,9 @@ def main(args):
 
     # 显示指定爬虫的历史
     if spider_name not in all_stats:
-        console.print(f"[bold red]未找到爬虫 '[cyan]{spider_name}[/cyan]' 的统计信息[/bold red]")
+        console.print(
+            f"[bold red]未找到爬虫 '[cyan]{spider_name}[/cyan]' 的统计信息[/bold red]"
+        )
         available = ', '.join(all_stats.keys())
         if available:
             console.print(f"可用爬虫: [green]{available}[/green]")
@@ -159,7 +173,9 @@ def main(args):
 
     runs = all_stats[spider_name]
     if show_all:
-        console.print(f"[bold]'[cyan]{spider_name}[/cyan]' 的所有运行记录 ({len(runs)} 次):[/bold]")
+        console.print(
+            f"[bold]'[cyan]{spider_name}[/cyan]' 的所有运行记录 ({len(runs)} 次):[/bold]"
+        )
     else:
         runs = runs[:1]
         console.print(f"[bold]'[cyan]{spider_name}[/cyan]' 的上次运行:[/bold]")
@@ -167,7 +183,9 @@ def main(args):
     for i, run in enumerate(runs, 1):
         ts = run['timestamp']
         subtitle = f"运行 #{i} · {ts}" if show_all else f"上次运行 · {ts}"
-        display_stats_table(run["stats"], title=f"{spider_name} 的统计信息 — {subtitle}")
+        display_stats_table(
+            run["stats"], title=f"{spider_name} 的统计信息 — {subtitle}"
+        )
         if i < len(runs):
             console.print("─" * 60)
 

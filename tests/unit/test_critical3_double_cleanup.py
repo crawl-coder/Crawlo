@@ -8,6 +8,7 @@
 2. Crawler._cleanup() 不再重复调用 _cleanup_engine()
 3. StatsCollector.close() 是幂等的
 """
+
 import asyncio
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch, PropertyMock
@@ -25,6 +26,7 @@ class TestEngineCloseSpiderIdempotent:
     @pytest.fixture
     def engine(self, mock_crawler):
         from crawlo.core.engine import Engine
+
         with patch.object(Engine, '__init__', lambda self, crawler: None):
             eng = Engine.__new__(Engine)
             eng.running = False
@@ -42,7 +44,9 @@ class TestEngineCloseSpiderIdempotent:
             eng.task_manager = None
             eng.days = 1
             eng.checkpoint_save_on_signal = False
-            eng._checkpoint = AsyncMock()  # Phase 3 组合对象（clear_checkpoint / save_checkpoint）
+            eng._checkpoint = (
+                AsyncMock()
+            )  # Phase 3 组合对象（clear_checkpoint / save_checkpoint）
             eng._shutdown_cluster = AsyncMock(return_value=None)
             return eng
 
@@ -109,7 +113,7 @@ class TestCrawlerCleanupNoDoubleEngine:
         # 解析 _cleanup 的 AST，确保没有 _cleanup_engine 的调用
         source = textwrap.dedent(inspect.getsource(Crawler._cleanup))
         tree = ast.parse(source)
-        
+
         call_names = []
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
@@ -117,7 +121,7 @@ class TestCrawlerCleanupNoDoubleEngine:
                     call_names.append(node.func.attr)
                 elif isinstance(node.func, ast.Name):
                     call_names.append(node.func.id)
-        
+
         assert '_cleanup_engine' not in call_names, (
             "_cleanup() should not call _cleanup_engine() since "
             "Engine.close_spider() is already called in Engine.crawl() finally block"
@@ -128,16 +132,18 @@ class TestCrawlerCleanupNoDoubleEngine:
         """验证 _cleanup 仍然调用 _cleanup_stats"""
         from crawlo.crawler import Crawler, CrawlerState
 
-        with patch('crawlo.crawler.initialize_framework'), \
-             patch('crawlo.crawler.is_framework_ready', return_value=True), \
-             patch('crawlo.crawler.get_logger', return_value=MagicMock()):
+        with (
+            patch('crawlo.crawler.initialize_framework'),
+            patch('crawlo.crawler.is_framework_ready', return_value=True),
+            patch('crawlo.crawler.get_logger', return_value=MagicMock()),
+        ):
             crawler = Crawler.__new__(Crawler)
             crawler._state = CrawlerState.RUNNING
             crawler._state_lock = asyncio.Lock()
             crawler._resource_manager = MagicMock()
-            crawler._resource_manager.cleanup_all = AsyncMock(return_value={
-                'success': 0, 'errors': 0, 'duration': 0.0
-            })
+            crawler._resource_manager.cleanup_all = AsyncMock(
+                return_value={'success': 0, 'errors': 0, 'duration': 0.0}
+            )
             crawler._engine = None
             crawler._stats = MagicMock()
             crawler._stats.close_spider = MagicMock()

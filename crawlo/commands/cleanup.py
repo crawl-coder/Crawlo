@@ -59,8 +59,7 @@ class ResourceCleanup:
             self.logger.info(f"等待 {len(running_tasks)} 个任务完成...")
             try:
                 await asyncio.wait_for(
-                    asyncio.gather(*running_tasks, return_exceptions=True),
-                    timeout=30.0
+                    asyncio.gather(*running_tasks, return_exceptions=True), timeout=30.0
                 )
                 self.logger.info("所有任务已完成")
             except asyncio.TimeoutError:
@@ -81,6 +80,7 @@ class ResourceCleanup:
         """清理监控管理器"""
         try:
             from crawlo.extensions.monitor.monitor_manager import monitor_manager
+
             monitor_manager.cleanup()
             self.logger.info("监控管理器清理完成")
         except Exception as e:

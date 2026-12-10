@@ -28,6 +28,7 @@ class CashFlowStatementSpider(Spider):
     - 错误重试机制
     - 数据管道处理
     """
+
     name = 'cash_flow_statement'
     allowed_domains = ['datacenter.eastmoney.com']
     # start_urls = STOCKS
@@ -51,23 +52,18 @@ class CashFlowStatementSpider(Spider):
             params = {
                 "type": "RPT_F10_FINANCE_GCASHFLOW",
                 "sty": "APP_F10_GCASHFLOW",
-                "filter": filter_str,#f"(SECUCODE=\"{stock_code}\")(REPORT_DATE in ('2025-03-31','2024-12-31','2024-09-30','2024-06-30','2024-03-31'))",
+                "filter": filter_str,  # f"(SECUCODE=\"{stock_code}\")(REPORT_DATE in ('2025-03-31','2024-12-31','2024-09-30','2024-06-30','2024-03-31'))",
                 "p": "1",
                 "ps": "200",
                 "sr": "-1",
                 "st": "REPORT_DATE",
                 "source": "HSF10",
                 "client": "PC",
-                "v": "016633324830707397"
+                "v": "016633324830707397",
             }
             v_value = get_v_params(params)
             params['v'] = v_value
-            yield Request(
-                url=url,
-                callback=self.parse,
-                headers=HEADERS,
-                params=params
-            )
+            yield Request(url=url, callback=self.parse, headers=HEADERS, params=params)
 
     def parse(self, response):
         try:
@@ -84,7 +80,10 @@ class CashFlowStatementSpider(Spider):
                     item = CashflowStatementItem()
 
                     # 第一步：填充所有字段
-                    for field_name, original_key in CASHFLOW_STATEMENT_FIELD_MAPPING.items():
+                    for (
+                        field_name,
+                        original_key,
+                    ) in CASHFLOW_STATEMENT_FIELD_MAPPING.items():
                         # item[field_name] = row.get(original_key)
 
                         raw_value = row.get(original_key)
@@ -108,7 +107,9 @@ class CashFlowStatementSpider(Spider):
                         continue  # 跳过不符合报告期要求的数据
 
                     # 第三步：生成 pmid（此时字段已填充，安全）
-                    item['pmid'] = generate_pmid(stock_code=stock_code, report_date=report_date)
+                    item['pmid'] = generate_pmid(
+                        stock_code=stock_code, report_date=report_date
+                    )
 
                     yield item
 
@@ -116,7 +117,7 @@ class CashFlowStatementSpider(Spider):
                     # 单行数据错误，记录并跳过，不影响其他行
                     self.logger.error(
                         f"处理第 {idx} 条数据失败: {row_e}, 数据: {row}, URL: {response.url}",
-                        exc_info=True
+                        exc_info=True,
                     )
                     continue  # 跳过当前行，继续处理下一条
 
@@ -124,7 +125,7 @@ class CashFlowStatementSpider(Spider):
             # 整体解析失败（如 JSON 格式错误）
             self.logger.error(
                 f"❌ 响应解析失败 - URL: {response.url}, 状态码: {response.status}, 错误: {e}",
-                exc_info=True
+                exc_info=True,
             )
 
     def parse_detail(self, response):
@@ -144,4 +145,3 @@ class CashFlowStatementSpider(Spider):
         #     'parent_url': parent_url,
         #     'publish_time': response.xpath('//time/@datetime').get(),
         # }
-

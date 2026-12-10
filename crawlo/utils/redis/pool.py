@@ -15,6 +15,7 @@ import redis.asyncio as aioredis
 try:
     from redis.asyncio.cluster import RedisCluster
     from redis.asyncio.cluster import ClusterNode
+
     REDIS_CLUSTER_AVAILABLE = True
 except ImportError:
     RedisCluster = None
@@ -51,10 +52,16 @@ class RedisConnectionPool:
     CLUSTER_UNSUPPORTED_CONFIG = {
         'retry_on_timeout',
         'health_check_interval',
-        'socket_keepalive'
+        'socket_keepalive',
     }
 
-    def __init__(self, redis_url: str, is_cluster: bool = False, cluster_nodes: Optional[List[str]] = None, **kwargs):
+    def __init__(
+        self,
+        redis_url: str,
+        is_cluster: bool = False,
+        cluster_nodes: Optional[List[str]] = None,
+        **kwargs,
+    ):
         self.redis_url = redis_url
         self.is_cluster = is_cluster
         self.cluster_nodes = cluster_nodes
@@ -77,6 +84,7 @@ class RedisConnectionPool:
         """延迟初始化logger"""
         if self._logger is None:
             from crawlo.logging import get_logger
+
             self._logger = get_logger(self.__class__.__name__)
         return self._logger
 
@@ -94,11 +102,19 @@ class RedisConnectionPool:
             return True
         if ',' in self.redis_url:
             return True
-        if 'redis-cluster://' in self.redis_url or 'rediss-cluster://' in self.redis_url:
+        if (
+            'redis-cluster://' in self.redis_url
+            or 'rediss-cluster://' in self.redis_url
+        ):
             return True
         return False
 
-    _CLUSTER_SCHEMES = ('rediss-cluster://', 'redis-cluster://', 'rediss://', 'redis://')
+    _CLUSTER_SCHEMES = (
+        'rediss-cluster://',
+        'redis-cluster://',
+        'rediss://',
+        'redis://',
+    )
 
     @classmethod
     def _split_cluster_entry(cls, entry: str):
@@ -114,7 +130,7 @@ class RedisConnectionPool:
         for prefix in cls._CLUSTER_SCHEMES:
             if entry.lower().startswith(prefix):
                 scheme = prefix
-                entry = entry[len(prefix):]
+                entry = entry[len(prefix) :]
                 break
         username = password = None
         if '@' in entry:
@@ -138,7 +154,9 @@ class RedisConnectionPool:
         first = sources[0].split(',')[0] if sources else ''
         _, scheme, username, password = self._split_cluster_entry(first)
         if not (username or password) and self.redis_url and self.cluster_nodes:
-            _, scheme2, username, password = self._split_cluster_entry(self.redis_url.split(',')[0])
+            _, scheme2, username, password = self._split_cluster_entry(
+                self.redis_url.split(',')[0]
+            )
             scheme = scheme or scheme2
         if username:
             auth['username'] = username
@@ -163,17 +181,11 @@ class RedisConnectionPool:
             if ':' in node:
                 host, port = node.rsplit(':', 1)
                 try:
-                    nodes.append({
-                        'host': str(host.strip()),
-                        'port': int(port.strip())
-                    })
+                    nodes.append({'host': str(host.strip()), 'port': int(port.strip())})
                 except ValueError:
                     self.logger.warning(f"无效的节点格式: {redact_url(raw_node)}")
             else:
-                nodes.append({
-                    'host': str(node.strip()),
-                    'port': 6379
-                })
+                nodes.append({'host': str(node.strip()), 'port': 6379})
         return nodes
 
     def _get_cluster_config(self) -> Dict[str, Any]:
@@ -191,7 +203,12 @@ class RedisConnectionPool:
         try:
             should_use_cluster = self.is_cluster or self._is_cluster_url()
 
-            if should_use_cluster and REDIS_CLUSTER_AVAILABLE and RedisCluster is not None and ClusterNode is not None:
+            if (
+                should_use_cluster
+                and REDIS_CLUSTER_AVAILABLE
+                and RedisCluster is not None
+                and ClusterNode is not None
+            ):
                 nodes = self._parse_cluster_nodes()
                 cluster_config = self._get_cluster_config()
 
@@ -200,19 +217,20 @@ class RedisConnectionPool:
                         self._redis_client = RedisCluster(
                             host=str(nodes[0]['host']),
                             port=int(nodes[0]['port']),
-                            **cluster_config
+                            **cluster_config,
                         )
                     else:
-                        cluster_node_objects = [ClusterNode(str(node['host']), int(node['port'])) for node in nodes]
+                        cluster_node_objects = [
+                            ClusterNode(str(node['host']), int(node['port']))
+                            for node in nodes
+                        ]
                         self._redis_client = RedisCluster(
-                            startup_nodes=cluster_node_objects,
-                            **cluster_config
+                            startup_nodes=cluster_node_objects, **cluster_config
                         )
                     self.logger.info(f"Redis集群连接池初始化成功: {len(nodes)} 个节点")
                 else:
                     self._connection_pool = aioredis.ConnectionPool.from_url(
-                        self.redis_url,
-                        **self.config
+                        self.redis_url, **self.config
                     )
                     self._redis_client = aioredis.Redis(
                         connection_pool=self._connection_pool
@@ -221,13 +239,18 @@ class RedisConnectionPool:
             else:
                 try:
                     self._connection_pool = aioredis.ConnectionPool.from_url(
-                        self.redis_url,
-                        **self.config
+                        self.redis_url, **self.config
                     )
                 except Exception as e:
-                    if 'AUTH' in str(e).upper() or 'PASSWORD' in str(e).upper() or 'INVALID PASSWORD' in str(e).upper():
+                    if (
+                        'AUTH' in str(e).upper()
+                        or 'PASSWORD' in str(e).upper()
+                        or 'INVALID PASSWORD' in str(e).upper()
+                    ):
                         self.logger.warning(f"Redis认证失败，可能密码不正确: {e}")
-                        self.logger.warning(f"请检查Redis密码配置: {redact_url(self.redis_url)}")
+                        self.logger.warning(
+                            f"请检查Redis密码配置: {redact_url(self.redis_url)}"
+                        )
                         raise
                     else:
                         raise
@@ -237,7 +260,9 @@ class RedisConnectionPool:
                 )
 
             if should_use_cluster and REDIS_CLUSTER_AVAILABLE:
-                self.logger.debug(f"Redis集群连接池初始化成功: {redact_url(self.redis_url)}")
+                self.logger.debug(
+                    f"Redis集群连接池初始化成功: {redact_url(self.redis_url)}"
+                )
             else:
                 msg = f"Redis connection pool initialized successfully: {redact_url(self.redis_url)}"
                 if not RedisConnectionPool._init_logged:
@@ -250,11 +275,7 @@ class RedisConnectionPool:
         except Exception as e:
             # ErrorContext 已在顶部导入
             error_context = ErrorContext(context="Redis连接池初始化失败")
-            self.error_handler.handle_error(
-                e,
-                context=error_context,
-                raise_error=True
-            )
+            self.error_handler.handle_error(e, context=error_context, raise_error=True)
 
     async def _test_connection(self):
         """测试Redis连接"""
@@ -262,12 +283,22 @@ class RedisConnectionPool:
             try:
                 await self._redis_client.ping()
                 self._connection_tested = True
-                if REDIS_CLUSTER_AVAILABLE and RedisCluster is not None and isinstance(self._redis_client, RedisCluster):
-                    self.logger.debug(f"Redis集群连接测试成功: {redact_url(self.redis_url)}")
+                if (
+                    REDIS_CLUSTER_AVAILABLE
+                    and RedisCluster is not None
+                    and isinstance(self._redis_client, RedisCluster)
+                ):
+                    self.logger.debug(
+                        f"Redis集群连接测试成功: {redact_url(self.redis_url)}"
+                    )
                 else:
-                    self.logger.debug(f"Redis连接测试成功: {redact_url(self.redis_url)}")
+                    self.logger.debug(
+                        f"Redis连接测试成功: {redact_url(self.redis_url)}"
+                    )
             except Exception as e:
-                self.logger.error(f"Redis连接测试失败: {redact_url(self.redis_url)} - {e}")
+                self.logger.error(
+                    f"Redis连接测试失败: {redact_url(self.redis_url)} - {e}"
+                )
                 raise
 
     async def get_connection(self):
@@ -305,19 +336,21 @@ class RedisConnectionPool:
         except Exception as e:
             # ErrorContext 已在顶部导入
             error_context = ErrorContext(context="关闭Redis连接池失败")
-            self.error_handler.handle_error(
-                e,
-                context=error_context,
-                raise_error=False
-            )
+            self.error_handler.handle_error(e, context=error_context, raise_error=False)
 
     def get_stats(self) -> Dict[str, Any]:
         """获取连接池统计信息"""
         if self._connection_pool and hasattr(self._connection_pool, 'max_connections'):
             return {
                 'max_connections': self._connection_pool.max_connections,
-                'available_connections': len(self._connection_pool._available_connections) if hasattr(self._connection_pool, '_available_connections') else 0,
-                'in_use_connections': len(self._connection_pool._in_use_connections) if hasattr(self._connection_pool, '_in_use_connections') else 0,
+                'available_connections': len(
+                    self._connection_pool._available_connections
+                )
+                if hasattr(self._connection_pool, '_available_connections')
+                else 0,
+                'in_use_connections': len(self._connection_pool._in_use_connections)
+                if hasattr(self._connection_pool, '_in_use_connections')
+                else 0,
             }
         return {}
 
@@ -333,25 +366,41 @@ def _resolve_runtime_context():
     try:
         from crawlo.core.application import default_container
         from crawlo.core.application import RuntimeContext
+
         if default_container.is_registered(RuntimeContext):
             return default_container.resolve(RuntimeContext)
     except Exception as e:
         get_logger(__name__).debug("Suppressed exception: %s", e)
     from crawlo.core.application import get_global_context
+
     return get_global_context().runtime
 
 
-def get_redis_pool(redis_url: str, is_cluster: bool = False, cluster_nodes: Optional[List[str]] = None, shared: bool = True, **kwargs) -> RedisConnectionPool:
+def get_redis_pool(
+    redis_url: str,
+    is_cluster: bool = False,
+    cluster_nodes: Optional[List[str]] = None,
+    shared: bool = True,
+    **kwargs,
+) -> RedisConnectionPool:
     """获取Redis连接池实例（通过 RuntimeContext.connection_pools 管理）"""
     if shared:
         runtime_ctx = _resolve_runtime_context()
         pools = runtime_ctx.connection_pools
-        pool_key = f"{redis_url}:{is_cluster}:{cluster_nodes}" if cluster_nodes else f"{redis_url}:{is_cluster}"
+        pool_key = (
+            f"{redis_url}:{is_cluster}:{cluster_nodes}"
+            if cluster_nodes
+            else f"{redis_url}:{is_cluster}"
+        )
         if pool_key not in pools:
-            pools[pool_key] = RedisConnectionPool(redis_url, is_cluster=is_cluster, cluster_nodes=cluster_nodes, **kwargs)
+            pools[pool_key] = RedisConnectionPool(
+                redis_url, is_cluster=is_cluster, cluster_nodes=cluster_nodes, **kwargs
+            )
         return pools[pool_key]
     else:
-        return RedisConnectionPool(redis_url, is_cluster=is_cluster, cluster_nodes=cluster_nodes, **kwargs)
+        return RedisConnectionPool(
+            redis_url, is_cluster=is_cluster, cluster_nodes=cluster_nodes, **kwargs
+        )
 
 
 async def close_all_pools():
@@ -412,7 +461,9 @@ class CrawloRedisManager:
         await self.close_all()
 
 
-def get_isolated_redis_pool(crawler_id: str, redis_url: str, **kwargs) -> RedisConnectionPool:
+def get_isolated_redis_pool(
+    crawler_id: str, redis_url: str, **kwargs
+) -> RedisConnectionPool:
     """
     获取隔离的 Redis 连接池（推荐用于多爬虫场景）
 
@@ -466,6 +517,7 @@ def get_redis_manager() -> GlobalRedisManager:
     """获取全局 Redis 管理器单例（DI 容器优先 + RuntimeContext fallback）。"""
     try:
         from crawlo.core.application import default_container
+
         if default_container.is_registered(GlobalRedisManager):
             return default_container.resolve(GlobalRedisManager)
     except Exception as e:
@@ -476,6 +528,7 @@ def get_redis_manager() -> GlobalRedisManager:
         rctx.redis_manager = inst
         try:
             from crawlo.core.application import default_container as _c
+
             _c.register_instance(GlobalRedisManager, inst)
         except Exception as e:
             get_logger(__name__).debug("Suppressed exception: %s", e)

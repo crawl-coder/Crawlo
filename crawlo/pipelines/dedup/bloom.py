@@ -10,24 +10,27 @@
 
 try:
     from pybloom_live import BloomFilter
+
     BLOOM_FILTER_AVAILABLE = True
 except ImportError:
     BLOOM_FILTER_AVAILABLE = False
-    
+
     class BloomFilter:
         """BloomFilter 回退实现（使用 set，与 MemoryDedupPipeline 功能重叠）"""
+
         def __init__(self, capacity, error_rate):
             self._data = set()
-        
+
         def add(self, item):
             if item in self._data:
                 return False
             else:
                 self._data.add(item)
                 return True
-        
+
         def __contains__(self, item):
             return item in self._data
+
 
 from crawlo.pipelines.base_pipeline import DedupPipeline
 
@@ -36,14 +39,14 @@ class BloomDedupPipeline(DedupPipeline):
     """基于 Bloom Filter 的数据项去重管道"""
 
     def __init__(
-            self,
-            crawler,
-            capacity: int = 1000000,
-            error_rate: float = 0.001,
-            log_level: str = "INFO"
+        self,
+        crawler,
+        capacity: int = 1000000,
+        error_rate: float = 0.001,
+        log_level: str = "INFO",
     ):
         super().__init__(crawler)
-        
+
         # 初始化 Bloom Filter
         try:
             self.bloom_filter = BloomFilter(capacity=capacity, error_rate=error_rate)
@@ -66,7 +69,7 @@ class BloomDedupPipeline(DedupPipeline):
             crawler=crawler,
             capacity=settings.get_int('BLOOM_FILTER_CAPACITY', 1000000),
             error_rate=settings.get_float('BLOOM_FILTER_ERROR_RATE', 0.001),
-            log_level=settings.get('LOG_LEVEL', 'INFO')
+            log_level=settings.get('LOG_LEVEL', 'INFO'),
         )
 
     async def _cleanup_resources(self):
@@ -81,7 +84,9 @@ class BloomDedupPipeline(DedupPipeline):
                 f"  capacity={self.capacity}, error_rate={self.error_rate}"
             )
         else:
-            self.logger.warning("  pybloom_live not installed, using memory set fallback")
+            self.logger.warning(
+                "  pybloom_live not installed, using memory set fallback"
+            )
         await super()._cleanup_resources()
 
     async def _check_fingerprint_exists(self, fingerprint: str) -> bool:

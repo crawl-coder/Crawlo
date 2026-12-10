@@ -11,6 +11,7 @@ v1.7.4 代理中间件缺陷修复回归测试（dev/V1.7.4_PLAN.md M2）
 - B5 日志凭据脱敏
 - B6 直连降级 stats 指标
 """
+
 import asyncio
 import time
 from unittest.mock import Mock
@@ -47,8 +48,8 @@ def make_response(request, status=200) -> Response:
 # 基础行为
 # ----------------------------------------------------------------------
 
-class TestBasics:
 
+class TestBasics:
     def test_static_mode_enabled(self):
         mw = make_middleware(PROXY_LIST=["http://p1:8080"])
         assert mw.enabled and mw.mode == "static"
@@ -62,11 +63,15 @@ class TestBasics:
 
     def test_extractor_string_field(self):
         mw = make_middleware(PROXY_API_URL="http://api.example", PROXY_EXTRACTOR="data")
-        assert mw._extract_proxy_from_data({"data": "http://ip:port"}) == "http://ip:port"
+        assert (
+            mw._extract_proxy_from_data({"data": "http://ip:port"}) == "http://ip:port"
+        )
 
     def test_extractor_falls_back_to_default_field(self):
         mw = make_middleware(PROXY_API_URL="http://api.example")
-        assert mw._extract_proxy_from_data({"proxy": "http://ip:port"}) == "http://ip:port"
+        assert (
+            mw._extract_proxy_from_data({"proxy": "http://ip:port"}) == "http://ip:port"
+        )
         assert mw._extract_proxy_from_data({"other": "x"}) is None
 
 
@@ -74,15 +79,18 @@ class TestBasics:
 # B5 凭据脱敏
 # ----------------------------------------------------------------------
 
-class TestCredentialMasking:
 
+class TestCredentialMasking:
     def test_mask_proxy_hides_credentials(self):
         masked = mask_proxy("http://user:secret@proxy.example.com:8080")
         assert "user" not in masked and "secret" not in masked
         assert masked == "http://***:***@proxy.example.com:8080"
 
     def test_mask_proxy_keeps_plain_url(self):
-        assert mask_proxy("http://proxy.example.com:8080") == "http://proxy.example.com:8080"
+        assert (
+            mask_proxy("http://proxy.example.com:8080")
+            == "http://proxy.example.com:8080"
+        )
 
     def test_assign_log_masked(self):
         mw = make_middleware(PROXY_LIST=["http://user:secret@p1:8080"])
@@ -102,10 +110,9 @@ class TestCredentialMasking:
         mw.logger = Mock()
         request = make_request(proxy="http://user:secret@p1:8080")
         asyncio.run(mw.process_exception(request, asyncio.TimeoutError(), None))
-        all_logged = (
-            " ".join(str(c.args) for c in mw.logger.warning.call_args_list)
-            + " ".join(str(c.args) for c in mw.logger.info.call_args_list)
-        )
+        all_logged = " ".join(
+            str(c.args) for c in mw.logger.warning.call_args_list
+        ) + " ".join(str(c.args) for c in mw.logger.info.call_args_list)
         assert "secret" not in all_logged
         assert "***:***@p1:8080" in all_logged
 
@@ -114,8 +121,8 @@ class TestCredentialMasking:
 # B1 降级副本绕过去重 + 防环
 # ----------------------------------------------------------------------
 
-class TestDowngradeRetryB1:
 
+class TestDowngradeRetryB1:
     def _downgrade_once(self, mw, request, attempts=1):
         mw.max_failed_attempts = attempts
         mw.proxy_failure_count[request.proxy] = attempts - 1
@@ -134,14 +141,18 @@ class TestDowngradeRetryB1:
     def test_downgrade_budget_exhausted_gives_up(self):
         mw = make_middleware(PROXY_LIST=["http://p1:8080"], PROXY_MAX_FAILED_ATTEMPTS=1)
         request = make_request(proxy="http://p1:8080", proxy_retry_count=1)
-        result = asyncio.run(mw.process_exception(request, asyncio.TimeoutError(), None))
+        result = asyncio.run(
+            mw.process_exception(request, asyncio.TimeoutError(), None)
+        )
         assert result is None
 
     def test_non_blacklisting_failure_returns_none(self):
         """未达阈值：只计数，不做任何重试动作"""
         mw = make_middleware(PROXY_LIST=["http://p1:8080"], PROXY_MAX_FAILED_ATTEMPTS=5)
         request = make_request(proxy="http://p1:8080")
-        result = asyncio.run(mw.process_exception(request, asyncio.TimeoutError(), None))
+        result = asyncio.run(
+            mw.process_exception(request, asyncio.TimeoutError(), None)
+        )
         assert result is None
         assert mw.proxy_failure_count["http://p1:8080"] == 1
 
@@ -150,8 +161,8 @@ class TestDowngradeRetryB1:
 # B2 失败代理 TTL 恢复
 # ----------------------------------------------------------------------
 
-class TestFailedTtlRecoveryB2:
 
+class TestFailedTtlRecoveryB2:
     def test_blacklisted_proxy_excluded_then_recovered_after_ttl(self):
         mw = make_middleware(
             PROXY_LIST=["http://p1:8080"],
@@ -192,8 +203,8 @@ class TestFailedTtlRecoveryB2:
 # B3 动态模式跳过已知失败代理
 # ----------------------------------------------------------------------
 
-class TestDynamicSkipsBlacklistedB3:
 
+class TestDynamicSkipsBlacklistedB3:
     def test_api_returning_blacklisted_proxy_falls_back_direct(self):
         mw = make_middleware(
             PROXY_API_URL="http://api.example/get",
@@ -230,8 +241,8 @@ class TestDynamicSkipsBlacklistedB3:
 # B4 失败归因收窄
 # ----------------------------------------------------------------------
 
-class TestFailureAttributionB4:
 
+class TestFailureAttributionB4:
     def test_connection_exception_counts_toward_proxy(self):
         mw = make_middleware(PROXY_LIST=["http://p1:8080"])
         request = make_request(proxy="http://p1:8080")
@@ -243,7 +254,9 @@ class TestFailureAttributionB4:
     def test_application_exception_not_attributed(self):
         mw = make_middleware(PROXY_LIST=["http://p1:8080"])
         request = make_request(proxy="http://p1:8080")
-        result = asyncio.run(mw.process_exception(request, ValueError("bad data"), None))
+        result = asyncio.run(
+            mw.process_exception(request, ValueError("bad data"), None)
+        )
         assert result is None
         assert mw.proxy_failure_count.get("http://p1:8080", 0) == 0
         assert mw.failed_proxies == {}
@@ -251,9 +264,13 @@ class TestFailureAttributionB4:
     def test_ban_status_codes_count_as_failures(self):
         mw = make_middleware(PROXY_LIST=["http://p1:8080"], PROXY_MAX_FAILED_ATTEMPTS=3)
         request = make_request(proxy="http://p1:8080")
-        asyncio.run(mw.process_response(request, make_response(request, status=403), None))
+        asyncio.run(
+            mw.process_response(request, make_response(request, status=403), None)
+        )
         assert mw.proxy_failure_count["http://p1:8080"] == 1
-        asyncio.run(mw.process_response(request, make_response(request, status=429), None))
+        asyncio.run(
+            mw.process_response(request, make_response(request, status=429), None)
+        )
         assert mw.proxy_failure_count["http://p1:8080"] == 2
         assert "http://p1:8080" not in mw.failed_proxies
 
@@ -261,14 +278,20 @@ class TestFailureAttributionB4:
         mw = make_middleware(PROXY_LIST=["http://p1:8080"])
         mw.proxy_failure_count["http://p1:8080"] = 2
         request = make_request(proxy="http://p1:8080")
-        asyncio.run(mw.process_response(request, make_response(request, status=200), None))
+        asyncio.run(
+            mw.process_response(request, make_response(request, status=200), None)
+        )
         assert mw.proxy_failure_count.get("http://p1:8080", 0) == 0
 
     def test_threshold_reached_via_ban_signals_blacklists(self):
         mw = make_middleware(PROXY_LIST=["http://p1:8080"], PROXY_MAX_FAILED_ATTEMPTS=2)
         request = make_request(proxy="http://p1:8080")
-        asyncio.run(mw.process_response(request, make_response(request, status=403), None))
-        asyncio.run(mw.process_response(request, make_response(request, status=407), None))
+        asyncio.run(
+            mw.process_response(request, make_response(request, status=403), None)
+        )
+        asyncio.run(
+            mw.process_response(request, make_response(request, status=407), None)
+        )
         assert "http://p1:8080" in mw.failed_proxies
 
 
@@ -276,8 +299,8 @@ class TestFailureAttributionB4:
 # B6 直连降级指标
 # ----------------------------------------------------------------------
 
-class TestDirectDowngradeMetricB6:
 
+class TestDirectDowngradeMetricB6:
     def test_all_blacklisted_emits_metric(self):
         mw = make_middleware(
             PROXY_LIST=["http://p1:8080"],
@@ -294,8 +317,8 @@ class TestDirectDowngradeMetricB6:
 # 静态模式随机选择排除失败项
 # ----------------------------------------------------------------------
 
-class TestStaticSelection:
 
+class TestStaticSelection:
     def test_selection_excludes_blacklisted(self):
         mw = make_middleware(
             PROXY_LIST=["http://p1:8080", "http://p2:8080"],

@@ -11,38 +11,39 @@ from ..items import NewsItem
 class OfWeekSpider(Spider):
     """
     爬虫：of_week
-    
+
     功能说明：
     - 支持并发爬取
     - 自动去重过滤
     - 错误重试机制
     - 数据管道处理
-    
+
     运行模式演进说明：
-    
+
     阶段1：基础单机模式
     - 使用内存队列和内存去重过滤器
     - 适合开发测试和小规模数据采集
     - 配置简单，无需额外依赖
-    
+
     阶段2：单机模式增强
     - 增加持久化去重机制（如文件存储）
     - 优化内存使用，处理大数据量
-    
+
     阶段3：分布式模式
     - 使用 Redis 队列和去重过滤器
     - 支持多节点协同工作
     - 需要 Redis 环境支持
-    
+
     阶段4：分布式模式优化
     - 配置 Redis 连接池
     - 优化去重性能
     - 增加监控和故障恢复机制
     """
+
     name = 'of_week'
     allowed_domains = ['ee.ofweek.com']
     start_urls = ['https://ee.ofweek.com/']
-    
+
     # 高级配置（可选）
     # custom_settings = {
     #     'DOWNLOAD_DELAY': 1.0,
@@ -69,7 +70,7 @@ class OfWeekSpider(Spider):
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
             "sec-ch-ua": "\"Not;A=Brand\";v=\"99\", \"Google Chrome\";v=\"139\", \"Chromium\";v=\"139\"",
             "sec-ch-ua-mobile": "?0",
-            "sec-ch-ua-platform": "\"Windows\""
+            "sec-ch-ua-platform": "\"Windows\"",
         }
         cookies = {
             "__utmz": "57425525.1730117117.1.1.utmcsr=(direct)|utmccn=(direct)|utmcmd=(none)",
@@ -83,7 +84,7 @@ class OfWeekSpider(Spider):
             "__utmt": "1",
             "__utmb": "57425525.2.10.1757477622",
             "Hm_lpvt_28a416fcfc17063eb9c4f9bb1a1f5cda": "1757477628",
-            "index_burying_point": "c64d6c31e69d560efe319cc9f8be279f"
+            "index_burying_point": "c64d6c31e69d560efe319cc9f8be279f",
         }
 
         max_page = 100
@@ -98,10 +99,7 @@ class OfWeekSpider(Spider):
             self.logger.info(f"添加起始URL: {url}")
             try:
                 yield Request(
-                    url=url,
-                    callback=self.parse,
-                    headers=headers,
-                    cookies=cookies
+                    url=url, callback=self.parse, headers=headers, cookies=cookies
                 )
             except Exception as e:
                 self.logger.error(f"创建请求失败: {url}, 错误: {e}")
@@ -111,7 +109,9 @@ class OfWeekSpider(Spider):
         self.logger.info(f'正在解析页面: {response.url}')
 
         if response.status != 200:
-            self.logger.warning(f"页面返回非200状态码: {response.status}, URL: {response.url}")
+            self.logger.warning(
+                f"页面返回非200状态码: {response.status}, URL: {response.url}"
+            )
             return
 
         if not response.text or len(response.text.strip()) == 0:
@@ -120,7 +120,8 @@ class OfWeekSpider(Spider):
 
         try:
             rows = response.xpath(
-                '//div[@class="main_left"]/div[@class="list_model"]/div[@class="model_right model_right2"]')
+                '//div[@class="main_left"]/div[@class="list_model"]/div[@class="model_right model_right2"]'
+            )
             self.logger.info(f"在页面 {response.url} 中找到 {len(rows)} 个条目")
 
             for row in rows:
@@ -147,9 +148,9 @@ class OfWeekSpider(Spider):
                         url=absolute_url,
                         meta={
                             "title": title.strip() if title else '',
-                            "parent_url": response.url
+                            "parent_url": response.url,
                         },
-                        callback=self.parse_detail
+                        callback=self.parse_detail,
                     )
                 except Exception as e:
                     self.logger.error(f"处理条目时出错: {e}, 条目内容: {row.get()}")
@@ -163,7 +164,9 @@ class OfWeekSpider(Spider):
         self.logger.info(f'正在解析详情页: {response.url}')
 
         if response.status != 200:
-            self.logger.warning(f"详情页返回非200状态码: {response.status}, URL: {response.url}")
+            self.logger.warning(
+                f"详情页返回非200状态码: {response.status}, URL: {response.url}"
+            )
             return
 
         if not response.text or len(response.text.strip()) == 0:
@@ -173,7 +176,9 @@ class OfWeekSpider(Spider):
         try:
             title = response.meta.get('title', '')
 
-            content_elements = response.xpath('//div[@class="TRS_Editor"]|//*[@id="articleC"]')
+            content_elements = response.xpath(
+                '//div[@class="TRS_Editor"]|//*[@id="articleC"]'
+            )
             if content_elements:
                 content = content_elements.xpath('.//text()').extract()
                 content = '\n'.join([text.strip() for text in content if text.strip()])
@@ -181,11 +186,15 @@ class OfWeekSpider(Spider):
                 content = ''
                 self.logger.warning(f"未找到内容区域: {response.url}")
 
-            publish_time = response.xpath('//div[@class="time fl"]/text()').extract_first()
+            publish_time = response.xpath(
+                '//div[@class="time fl"]/text()'
+            ).extract_first()
             if publish_time:
                 publish_time = publish_time.strip()
 
-            source = response.xpath('//div[@class="source-name"]/text()').extract_first()
+            source = response.xpath(
+                '//div[@class="source-name"]/text()'
+            ).extract_first()
 
             item = NewsItem()
             item['title'] = title.strip() if title else ''

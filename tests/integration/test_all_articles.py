@@ -21,7 +21,9 @@ import os
 import asyncio
 from unittest.mock import MagicMock, AsyncMock
 
-_proj_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_proj_root = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
 sys.path.insert(0, _proj_root)
 os.chdir(_proj_root)
 
@@ -48,24 +50,33 @@ def test_cli_commands():
     print("=" * 60)
 
     from crawlo.commands import _commands
+
     commands = set(_commands.keys())
 
-    expected = {'startproject', 'genspider', 'run', 'check',
-                'list', 'stats', 'help', 'schedule', 'shell'}
+    expected = {
+        'startproject',
+        'genspider',
+        'run',
+        'check',
+        'list',
+        'stats',
+        'help',
+        'schedule',
+        'shell',
+    }
     for cmd in sorted(expected):
-        ck(f"命令 '{cmd}' 已注册",
-           cmd in commands,
-           f"已注册: {commands}")
+        ck(f"命令 '{cmd}' 已注册", cmd in commands, f"已注册: {commands}")
 
     # 验证 startproject 命令可导入
     import crawlo.commands.startproject as sp
+
     ck("startproject 模块可导入", sp is not None)
 
     # 验证 genspider 命令可导入
     import crawlo.commands.genspider as gs
+
     ck("genspider 模块可导入", gs is not None)
-    ck("genspider 有 main 函数",
-       hasattr(gs, 'main') and callable(gs.main))
+    ck("genspider 有 main 函数", hasattr(gs, 'main') and callable(gs.main))
 
 
 def test_spider_structure():
@@ -78,10 +89,8 @@ def test_spider_structure():
 
     ck("Spider 类存在", Spider is not None)
     # Spider.name 是实例属性，需要实例化才能验证
-    ck("Spider 有 start_requests 方法",
-       hasattr(Spider, 'start_requests'))
-    ck("Spider 有 parse 方法",
-       hasattr(Spider, 'parse'))
+    ck("Spider 有 start_requests 方法", hasattr(Spider, 'start_requests'))
+    ck("Spider 有 parse 方法", hasattr(Spider, 'parse'))
 
     # 验证支持的配置项
     from crawlo.settings.default_settings import (
@@ -89,12 +98,10 @@ def test_spider_structure():
         HYBRID_DEFAULT_PROTOCOL_DOWNLOADER,
         BACKPRESSURE_STRATEGY,
     )
-    ck("CHECKPOINT_ENABLED 默认 False",
-       CHECKPOINT_ENABLED is False)
-    ck("默认下载器为 'httpx'",
-       HYBRID_DEFAULT_PROTOCOL_DOWNLOADER == 'httpx')
-    ck("BACKPRESSURE_STRATEGY 默认 'queue_size'",
-       BACKPRESSURE_STRATEGY == 'queue_size')
+
+    ck("CHECKPOINT_ENABLED 默认 False", CHECKPOINT_ENABLED is False)
+    ck("默认下载器为 'httpx'", HYBRID_DEFAULT_PROTOCOL_DOWNLOADER == 'httpx')
+    ck("BACKPRESSURE_STRATEGY 默认 'queue_size'", BACKPRESSURE_STRATEGY == 'queue_size')
 
 
 # ============================================================
@@ -117,18 +124,21 @@ def test_downloaders():
 
     for key, cls_name in sorted(expected_downloaders.items()):
         present = key in DOWNLOADER_MAP
-        ck(f"DOWNLOADER_MAP 包含 '{key}' → {cls_name}",
-           present,
-           f"已注册: {list(DOWNLOADER_MAP.keys())}")
+        ck(
+            f"DOWNLOADER_MAP 包含 '{key}' → {cls_name}",
+            present,
+            f"已注册: {list(DOWNLOADER_MAP.keys())}",
+        )
         if present:
             actual_cls = DOWNLOADER_MAP[key]
-            ck(f"  {key} 指向 {actual_cls.__name__}",
-               actual_cls.__name__ == cls_name,
-               f"期望 {cls_name}, 实际 {actual_cls.__name__}")
+            ck(
+                f"  {key} 指向 {actual_cls.__name__}",
+                actual_cls.__name__ == cls_name,
+                f"期望 {cls_name}, 实际 {actual_cls.__name__}",
+            )
 
     # 验证可用下载器数量
-    ck(f"可用下载器总数: {len(DOWNLOADER_MAP)}",
-       len(DOWNLOADER_MAP) >= 4)
+    ck(f"可用下载器总数: {len(DOWNLOADER_MAP)}", len(DOWNLOADER_MAP) >= 4)
 
 
 # ============================================================
@@ -144,27 +154,42 @@ def test_pipelines():
         MYSQL_BATCH_SIZE,
         MYSQL_BATCH_TIMEOUT,
     )
-    ck(f"MYSQL_BATCH_SIZE 默认 {MYSQL_BATCH_SIZE}",
-       MYSQL_BATCH_SIZE == 500)
-    ck(f"MYSQL_BATCH_TIMEOUT 默认 {MYSQL_BATCH_TIMEOUT}",
-       MYSQL_BATCH_TIMEOUT == 90)
+
+    ck(f"MYSQL_BATCH_SIZE 默认 {MYSQL_BATCH_SIZE}", MYSQL_BATCH_SIZE == 500)
+    ck(f"MYSQL_BATCH_TIMEOUT 默认 {MYSQL_BATCH_TIMEOUT}", MYSQL_BATCH_TIMEOUT == 90)
 
     try:
         from crawlo.pipelines import __all__ as pipeline_all
-        ck(f"导出 Pipeline 总数: {len(pipeline_all)}",
-           len(pipeline_all) >= 10)
+
+        ck(f"导出 Pipeline 总数: {len(pipeline_all)}", len(pipeline_all) >= 10)
         # 无外部依赖的核心管道应在 __all__ 中
-        core_pipelines = ['CsvPipeline', 'ConsolePipeline', 'MemoryDedupPipeline',
-                          'RedisDedupPipeline', 'GenericSQLPipeline', 'GenericDocumentPipeline']
+        core_pipelines = [
+            'CsvPipeline',
+            'ConsolePipeline',
+            'MemoryDedupPipeline',
+            'RedisDedupPipeline',
+            'GenericSQLPipeline',
+            'GenericDocumentPipeline',
+        ]
         for name in core_pipelines:
-            ck(f"Pipeline '{name}' 在 __all__ 中",
-               name in pipeline_all,
-               f"已导出: {pipeline_all}")
+            ck(
+                f"Pipeline '{name}' 在 __all__ 中",
+                name in pipeline_all,
+                f"已导出: {pipeline_all}",
+            )
         # 依赖数据库驱动的管道通过惰性导入可用
-        lazy_pipelines = ['MySQLPipeline', 'MongoPipeline', 'PostgreSQLPipeline',
-                          'ClickHousePipeline', 'ElasticsearchPipeline',
-                          'SQLitePipeline', 'HBasePipeline', 'BloomDedupPipeline',
-                          'MySQLDedupPipeline', 'DatabaseDedupPipeline']
+        lazy_pipelines = [
+            'MySQLPipeline',
+            'MongoPipeline',
+            'PostgreSQLPipeline',
+            'ClickHousePipeline',
+            'ElasticsearchPipeline',
+            'SQLitePipeline',
+            'HBasePipeline',
+            'BloomDedupPipeline',
+            'MySQLDedupPipeline',
+            'DatabaseDedupPipeline',
+        ]
         for name in lazy_pipelines:
             mod = __import__('crawlo.pipelines', fromlist=[name])
             cls = getattr(mod, name)
@@ -185,10 +210,8 @@ def test_engine():
     from crawlo.core.engine import Engine
 
     ck("Engine 类存在", Engine is not None)
-    ck("Engine 有 engine_start 方法",
-       hasattr(Engine, 'engine_start'))
-    ck("Engine 有 close_spider 方法",
-       hasattr(Engine, 'close_spider'))
+    ck("Engine 有 engine_start 方法", hasattr(Engine, 'engine_start'))
+    ck("Engine 有 close_spider 方法", hasattr(Engine, 'close_spider'))
 
     # 验证核心设置
     from crawlo.settings.default_settings import (
@@ -196,15 +219,17 @@ def test_engine():
         SCHEDULER_ENABLED,
         SCHEDULER_RESOURCE_CHECK_INTERVAL,
     )
-    ck("CONCURRENCY 默认 8",
-       CONCURRENCY == 8)
-    ck("SCHEDULER_ENABLED 默认 False",
-       SCHEDULER_ENABLED is False)
-    ck("SCHEDULER_RESOURCE_CHECK_INTERVAL 默认 300",
-       SCHEDULER_RESOURCE_CHECK_INTERVAL == 300)
+
+    ck("CONCURRENCY 默认 8", CONCURRENCY == 8)
+    ck("SCHEDULER_ENABLED 默认 False", SCHEDULER_ENABLED is False)
+    ck(
+        "SCHEDULER_RESOURCE_CHECK_INTERVAL 默认 300",
+        SCHEDULER_RESOURCE_CHECK_INTERVAL == 300,
+    )
 
     # 验证引擎核心组件
     from crawlo.core.scheduling.task_scheduler import Scheduler
+
     ck("Scheduler 存在", Scheduler is not None)
 
 
@@ -218,20 +243,25 @@ def test_mcp():
 
     try:
         from crawlo.mcp.server import mcp
+
         ck("MCP 服务器实例存在", mcp is not None)
 
         import inspect
         from crawlo.mcp.server import fetch, extract, spider, status
 
-        for name, func in [('fetch', fetch), ('extract', extract),
-                           ('spider', spider), ('status', status)]:
-            ck(f"MCP 工具 '{name}' 已定义",
-               callable(func),
-               f"类型: {type(func)}")
+        for name, func in [
+            ('fetch', fetch),
+            ('extract', extract),
+            ('spider', spider),
+            ('status', status),
+        ]:
+            ck(f"MCP 工具 '{name}' 已定义", callable(func), f"类型: {type(func)}")
             if callable(func):
                 sig = inspect.signature(func)
-                ck(f"  {name} 参数: {list(sig.parameters.keys())}",
-                   len(sig.parameters) >= 1)
+                ck(
+                    f"  {name} 参数: {list(sig.parameters.keys())}",
+                    len(sig.parameters) >= 1,
+                )
     except ImportError as e:
         ck(f"MCP 依赖 (python mcp 包) 未安装: {e}", True)
 
@@ -248,23 +278,22 @@ def test_config_modes():
 
     # standalone
     config_s = CrawloConfig.standalone(project_name='test')
-    ck("standalone() 返回 CrawloConfig",
-       isinstance(config_s, CrawloConfig))
+    ck("standalone() 返回 CrawloConfig", isinstance(config_s, CrawloConfig))
     settings_s = config_s.to_dict()
-    ck("standalone 模式 RUN_MODE='standalone'",
-       settings_s.get('RUN_MODE') == 'standalone')
+    ck(
+        "standalone 模式 RUN_MODE='standalone'",
+        settings_s.get('RUN_MODE') == 'standalone',
+    )
 
     # auto
     config_a = CrawloConfig.auto(project_name='test')
-    ck("auto() 返回 CrawloConfig",
-       isinstance(config_a, CrawloConfig))
+    ck("auto() 返回 CrawloConfig", isinstance(config_a, CrawloConfig))
 
     # distributed 已在前一篇测试通过
 
     # 验证链式调用
     config_chain = CrawloConfig.standalone().set('LOG_LEVEL', 'DEBUG')
-    ck("链式 .set() 返回 CrawloConfig",
-       isinstance(config_chain, CrawloConfig))
+    ck("链式 .set() 返回 CrawloConfig", isinstance(config_chain, CrawloConfig))
 
 
 # ============================================================
@@ -280,25 +309,27 @@ def test_scheduling_extended():
     import time
 
     # 验证所有 interval 单位
-    for unit, mult, label in [('seconds', 30, '秒'),
-                               ('minutes', 15, '分钟'),
-                               ('hours', 1, '小时'),
-                               ('days', 1, '天')]:
+    for unit, mult, label in [
+        ('seconds', 30, '秒'),
+        ('minutes', 15, '分钟'),
+        ('hours', 1, '小时'),
+        ('days', 1, '天'),
+    ]:
         trigger = TimeTrigger(interval={unit: mult})
         now = time.time()
         nxt = trigger.get_next_time(now)
         secs_per = {'seconds': 1, 'minutes': 60, 'hours': 3600, 'days': 86400}
         expected_min = now + mult * secs_per[unit]
-        ck(f"Interval {mult}{label} 首次执行时间正确",
-           nxt >= expected_min,
-           f"next={nxt:.0f}, expected_min={expected_min:.0f}")
+        ck(
+            f"Interval {mult}{label} 首次执行时间正确",
+            nxt >= expected_min,
+            f"next={nxt:.0f}, expected_min={expected_min:.0f}",
+        )
 
     # 验证 cron 支持 5 位和 6 位表达式
-    for cron_expr, desc in [('*/5 * * * *', '5位标准'),
-                             ('0 */2 * * * *', '6位带秒')]:
+    for cron_expr, desc in [('*/5 * * * *', '5位标准'), ('0 */2 * * * *', '6位带秒')]:
         t = TimeTrigger(cron=cron_expr)
-        ck(f"Cron {desc} 解析成功: {cron_expr}",
-           t.cron == cron_expr)
+        ck(f"Cron {desc} 解析成功: {cron_expr}", t.cron == cron_expr)
 
     # 验证 job 配置中 args 和 kwargs 传递
     job = ScheduledJob(

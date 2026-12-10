@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
@@ -9,7 +10,15 @@ sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 Response URL 处理方法测试
 """
 import unittest
-from urllib.parse import urlparse, urlsplit, parse_qs, urlencode, quote, unquote, urldefrag
+from urllib.parse import (
+    urlparse,
+    urlsplit,
+    parse_qs,
+    urlencode,
+    quote,
+    unquote,
+    urldefrag,
+)
 
 
 class TestUrlMethods(unittest.TestCase):
@@ -60,7 +69,7 @@ class TestUrlMethods(unittest.TestCase):
         original = "hello world 你好"
         quoted = quote(original)
         self.assertEqual(quoted, "hello%20world%20%E4%BD%A0%E5%A5%BD")
-        
+
         # 测试 unquote
         unquoted = unquote(quoted)
         self.assertEqual(unquoted, original)
@@ -68,7 +77,9 @@ class TestUrlMethods(unittest.TestCase):
     def test_urldefrag(self):
         """测试 urldefrag 方法"""
         url_without_frag, fragment = urldefrag(self.test_url)
-        self.assertEqual(url_without_frag, "https://example.com/test?param1=value1&param2=value2")
+        self.assertEqual(
+            url_without_frag, "https://example.com/test?param1=value1&param2=value2"
+        )
         self.assertEqual(fragment, "section1")
 
 

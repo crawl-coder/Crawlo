@@ -45,6 +45,7 @@
 基线快照日期：2026-08-07（Phase 0）
 ApplicationContext.__init__ 更新：2026-08-07（Phase 4 Step 1，组合三子上下文）
 """
+
 import hashlib
 import inspect
 
@@ -171,7 +172,9 @@ def _public_members(cls):
                 continue
             if name.startswith('__') and name.endswith('__') and name != '__init__':
                 continue
-            if callable(attr) or isinstance(attr, (property, staticmethod, classmethod)):
+            if callable(attr) or isinstance(
+                attr, (property, staticmethod, classmethod)
+            ):
                 members[name] = attr
     return members
 

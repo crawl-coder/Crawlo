@@ -19,7 +19,7 @@ class QueueStatusMixin:
             "type": self._queue_type.value if self._queue_type else "unknown",  # type: ignore
             "health": self._health_status,  # type: ignore
             "config": self._get_queue_info(),
-            "initialized": self._queue is not None  # type: ignore
+            "initialized": self._queue is not None,  # type: ignore
         }
 
         # 添加性能统计信息
@@ -44,7 +44,7 @@ class QueueStatusMixin:
             'current_queue_size': 0,
             'max_queue_size': self.config.max_queue_size,  # type: ignore
             'backpressure_status': {},
-            'priority_calculator_stats': {}
+            'priority_calculator_stats': {},
         }
 
         # 获取队列大小
@@ -52,7 +52,9 @@ class QueueStatusMixin:
             if self._queue:  # type: ignore
                 if hasattr(self._queue, 'size'):  # type: ignore
                     # 使用异步 API（但这里同步上下文，只能标记）
-                    stats['current_queue_size'] = 'async_required'  # 需要在异步上下文中获取
+                    stats['current_queue_size'] = (
+                        'async_required'  # 需要在异步上下文中获取
+                    )
                 elif hasattr(self._queue, '__len__'):  # type: ignore
                     stats['current_queue_size'] = len(self._queue)  # type: ignore
         except Exception:
@@ -65,11 +67,19 @@ class QueueStatusMixin:
         # 获取优先级计算器统计信息
         if hasattr(self, '_priority_calculator'):  # type: ignore
             stats['priority_calculator_stats'] = {
-                'domain_count': len(getattr(self._priority_calculator, 'domain_stats', {})),  # type: ignore
+                'domain_count': len(
+                    getattr(self._priority_calculator, 'domain_stats', {})
+                ),  # type: ignore
                 'url_count': len(getattr(self._priority_calculator, 'url_stats', {})),  # type: ignore
-                'response_time_count': len(getattr(self._priority_calculator, 'response_times', {})),  # type: ignore
-                'error_count': len(getattr(self._priority_calculator, 'error_counts', {})),  # type: ignore
-                'crawl_frequency_count': len(getattr(self._priority_calculator, 'crawl_frequency', {}))  # type: ignore
+                'response_time_count': len(
+                    getattr(self._priority_calculator, 'response_times', {})
+                ),  # type: ignore
+                'error_count': len(
+                    getattr(self._priority_calculator, 'error_counts', {})
+                ),  # type: ignore
+                'crawl_frequency_count': len(
+                    getattr(self._priority_calculator, 'crawl_frequency', {})
+                ),  # type: ignore
             }
 
         # 如果队列是Redis队列，获取其统计信息
@@ -88,8 +98,12 @@ class QueueStatusMixin:
                     'current_threshold': self._backpressure_controller.backpressure_ratio,  # type: ignore
                     'max_concurrency': self._backpressure_controller.concurrency_limit,  # type: ignore
                     'current_concurrency': self._backpressure_controller.current_concurrency,  # type: ignore
-                    'last_adjustment_time': getattr(self._backpressure_controller, 'last_check_time', 0),  # type: ignore
-                    'pressure_level': 'high' if self._backpressure_controller.backpressure_active else 'normal'  # type: ignore
+                    'last_adjustment_time': getattr(
+                        self._backpressure_controller, 'last_check_time', 0
+                    ),  # type: ignore
+                    'pressure_level': 'high'
+                    if self._backpressure_controller.backpressure_active
+                    else 'normal',  # type: ignore
                 }
             }
             stats.update(back_pressure_stats)
@@ -98,12 +112,24 @@ class QueueStatusMixin:
         if hasattr(self, '_priority_calculator'):  # type: ignore
             intelligent_stats = {
                 'priority_calculator_stats_detail': {
-                    'domain_frequencies': dict(getattr(self._priority_calculator, 'domain_stats', {})),  # type: ignore
-                    'url_patterns': dict(getattr(self._priority_calculator, 'url_stats', {})),  # type: ignore
+                    'domain_frequencies': dict(
+                        getattr(self._priority_calculator, 'domain_stats', {})
+                    ),  # type: ignore
+                    'url_patterns': dict(
+                        getattr(self._priority_calculator, 'url_stats', {})
+                    ),  # type: ignore
                     'crawl_depths': {},  # 爬取深度统计（如果有的话）
-                    'response_times': dict(getattr(self._priority_calculator, 'response_times', {})),  # type: ignore
-                    'error_counts': dict(getattr(self._priority_calculator, 'error_counts', {})),  # type: ignore
-                    'content_type_preferences': dict(getattr(self._priority_calculator, 'content_type_preferences', {}))  # type: ignore
+                    'response_times': dict(
+                        getattr(self._priority_calculator, 'response_times', {})
+                    ),  # type: ignore
+                    'error_counts': dict(
+                        getattr(self._priority_calculator, 'error_counts', {})
+                    ),  # type: ignore
+                    'content_type_preferences': dict(
+                        getattr(
+                            self._priority_calculator, 'content_type_preferences', {}
+                        )
+                    ),  # type: ignore
                 }
             }
             stats.update(intelligent_stats)
@@ -114,14 +140,16 @@ class QueueStatusMixin:
         """Get queue configuration information"""
         info = {
             "queue_name": self.config.queue_name,  # type: ignore
-            "max_queue_size": self.config.max_queue_size  # type: ignore
+            "max_queue_size": self.config.max_queue_size,  # type: ignore
         }
 
         if self._queue_type == QueueType.REDIS:  # type: ignore
-            info.update({
-                "redis_url": self.config.redis_url,  # type: ignore
-                "max_retries": self.config.max_retries,  # type: ignore
-                "timeout": self.config.timeout  # type: ignore
-            })
+            info.update(
+                {
+                    "redis_url": self.config.redis_url,  # type: ignore
+                    "max_retries": self.config.max_retries,  # type: ignore
+                    "timeout": self.config.timeout,  # type: ignore
+                }
+            )
 
         return info

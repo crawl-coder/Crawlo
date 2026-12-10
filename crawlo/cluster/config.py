@@ -13,6 +13,7 @@ Key 设计：
     crawlo:{project}:config:rate_limits    HASH     域名级速率覆盖
     crawlo:{project}:config:seed_urls      LIST     动态种子 URL
 """
+
 import json
 from typing import Dict, Optional, List
 
@@ -148,11 +149,15 @@ class DynamicConfig:
                 f"stream_preserved=True, registry_preserved=True)"
             )
         except Exception as e:
-            self.logger.warning(f"Cleanup failed (data will persist until TTL expires): {e}")
+            self.logger.warning(
+                f"Cleanup failed (data will persist until TTL expires): {e}"
+            )
 
     # ---- 限速调整（双通道） ----
 
-    async def set_rate_limit(self, domain: str, rate: float, capacity: Optional[int] = None):
+    async def set_rate_limit(
+        self, domain: str, rate: float, capacity: Optional[int] = None
+    ):
         """
         动态调整域名级速率限制。
 
@@ -166,12 +171,15 @@ class DynamicConfig:
 
         await self._redis.hset(self._rate_key, domain, json.dumps(data))
 
-        await self._publish("config", {
-            "action": "rate_limit",
-            "domain": domain,
-            "rate": rate,
-            "capacity": capacity,
-        })
+        await self._publish(
+            "config",
+            {
+                "action": "rate_limit",
+                "domain": domain,
+                "rate": rate,
+                "capacity": capacity,
+            },
+        )
 
         # 同步到限流器
         if self._rate_limiter:
@@ -207,10 +215,13 @@ class DynamicConfig:
         for url in urls:
             await self._redis.rpush(self._seed_key, url)
 
-        await self._publish("config", {
-            "action": "seed_urls",
-            "count": len(urls),
-        })
+        await self._publish(
+            "config",
+            {
+                "action": "seed_urls",
+                "count": len(urls),
+            },
+        )
         self.logger.info(f"{len(urls)} seed URLs added dynamically")
 
     async def pop_seed_urls(self, count: int = 10) -> List[str]:
@@ -229,11 +240,14 @@ class DynamicConfig:
     async def set_concurrency(self, worker_id: str, concurrency: int):
         """调整指定 Worker 的并发度"""
         await self._redis.hset(self._concurrency_key, worker_id, concurrency)
-        await self._publish("config", {
-            "action": "concurrency",
-            "worker_id": worker_id,
-            "concurrency": concurrency,
-        })
+        await self._publish(
+            "config",
+            {
+                "action": "concurrency",
+                "worker_id": worker_id,
+                "concurrency": concurrency,
+            },
+        )
 
     async def get_concurrency(self, worker_id: str) -> int:
         """获取 Worker 的并发度配置"""

@@ -1,4 +1,5 @@
 """Backpressure: slow website / queue saturation tests (instant version)"""
+
 import asyncio
 
 from crawlo.queue.backpressure.strategies import QueueSizeStrategy
@@ -147,5 +148,5 @@ if __name__ == "__main__":
         except Exception as e:
             print(f"FAILED: {e}")
 
-    print(f"\n{'='*40}")
+    print(f"\n{'=' * 40}")
     print(f"PIPELINE: {passed}/{len(tests)} PASSED")

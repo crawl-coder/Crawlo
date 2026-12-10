@@ -24,6 +24,7 @@ from crawlo.commands.trigger import TimeTrigger
 # 辅助函数：手动 dict 往返（语义等价 to_dict/from_dict）
 # ========================================================================
 
+
 def _job_to_dict(job: ScheduledJob) -> dict:
     """语义等价 to_dict：提取可构造属性"""
     return {
@@ -46,6 +47,7 @@ def _job_from_dict(d: dict) -> ScheduledJob:
 # ========================================================================
 # Tests 1-3: ScheduledJob
 # ========================================================================
+
 
 class TestScheduledJobPhase4:
     """ScheduledJob 3 个核心测试"""
@@ -142,6 +144,7 @@ class TestScheduledJobPhase4:
 # ========================================================================
 # Tests 4-5: TimeTrigger
 # ========================================================================
+
 
 class TestTimeTriggerPhase4:
     """TimeTrigger 2 个核心测试"""

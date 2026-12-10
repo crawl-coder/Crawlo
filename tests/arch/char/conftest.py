@@ -8,6 +8,7 @@ Characterization tests 局部 collection 配置
 通过 ``pytest_collect_file`` 钩子让 pytest 识别这些文件为可收集模块。
 文件内仍使用标准 ``Test*`` 类与 ``test_*`` 方法命名。
 """
+
 import pytest
 
 

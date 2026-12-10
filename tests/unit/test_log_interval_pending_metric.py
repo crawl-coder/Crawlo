@@ -57,7 +57,9 @@ def _make_extension(pending_count: int, queue_size: int):
     # mock 队列查询
     ext._get_queue_size = AsyncMock(return_value=queue_size)
     ext._get_pending_count = AsyncMock(return_value=pending_count)
-    ext._get_backpressure_info = AsyncMock(return_value=(False, 0.0, 0.0, 0.0, 'normal'))
+    ext._get_backpressure_info = AsyncMock(
+        return_value=(False, 0.0, 0.0, 0.0, 'normal')
+    )
     return ext
 
 
@@ -103,4 +105,7 @@ async def test_prometheus_metric_name():
     """Prometheus 后端暴露的指标名必须为 crawlo_queue_pending_count。"""
     from crawlo.stats.prometheus_backend import _sanitize_metric_name
 
-    assert _sanitize_metric_name('queue/pending_count', 'crawlo') == 'crawlo_queue_pending_count'
+    assert (
+        _sanitize_metric_name('queue/pending_count', 'crawlo')
+        == 'crawlo_queue_pending_count'
+    )

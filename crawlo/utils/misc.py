@@ -5,6 +5,7 @@
 - walk_modules / iter_spider_classes / load_object：真正的杂项，保留原位
 - safe_get_config / get_browser_config* / ConfigUtils：配置主题，v2.0 迁入 settings/ 或 config/
 """
+
 import importlib
 import pkgutil
 from typing import Iterator, Any, List, Type, Union, Dict, TypeVar, overload, Optional
@@ -15,20 +16,20 @@ from crawlo.spider import Spider
 def walk_modules(module_path: str) -> Iterator[Any]:
     """
     加载模块并递归遍历其所有子模块
-    
+
     Args:
         module_path: 模块路径
-        
+
     Yields:
         导入的模块对象
-        
+
     Raises:
         ImportError: 如果模块无法导入
     """
     # 导入模块
     module = importlib.import_module(module_path)
     yield module
-    
+
     # 如果是包，则递归导入子模块
     if hasattr(module, '__path__'):
         for loader, submodule_name, is_pkg in pkgutil.walk_packages(module.__path__):
@@ -36,7 +37,7 @@ def walk_modules(module_path: str) -> Iterator[Any]:
                 submodule_path = f"{module_path}.{submodule_name}"
                 submodule = importlib.import_module(submodule_path)
                 yield submodule
-                
+
                 # 如果子模块也是包，递归遍历
                 if is_pkg:
                     yield from walk_modules(submodule_path)
@@ -48,35 +49,38 @@ def walk_modules(module_path: str) -> Iterator[Any]:
 def iter_spider_classes(module) -> Iterator[Type[Spider]]:
     """
     遍历模块中的所有Spider子类
-    
+
     Args:
         module: 要遍历的模块
-        
+
     Yields:
         Spider子类
     """
     for attr_name in dir(module):
         attr_value = getattr(module, attr_name)
-        if (isinstance(attr_value, type) and
-                issubclass(attr_value, Spider) and
-                attr_value != Spider and
-                hasattr(attr_value, 'name')):
+        if (
+            isinstance(attr_value, type)
+            and issubclass(attr_value, Spider)
+            and attr_value != Spider
+            and hasattr(attr_value, 'name')
+        ):
             yield attr_value
 
 
 def load_object(path: str):
     """
     从路径加载对象
-    
+
     Args:
         path: 对象路径，格式为 module.submodule:object_name 或 module.submodule.object_name；
               或已注册插件短名称（P1-B1：middleware / pipeline / extension 注册表兜底）
-        
+
     Returns:
         加载的对象
     """
     # P1-B1 插件注册表优先：短名称 / 类型前缀（middleware:name / pipeline:name / extension:name）
     from crawlo.plugin import resolve_plugin
+
     obj = resolve_plugin(path)
     if obj is not None:
         return obj
@@ -106,39 +110,55 @@ T = TypeVar('T')
 
 
 @overload
-def safe_get_config(settings, key: str, default: None = None, value_type: type[bool] = ...) -> bool: ...
+def safe_get_config(
+    settings, key: str, default: None = None, value_type: type[bool] = ...
+) -> bool: ...
+
 
 @overload
-def safe_get_config(settings, key: str, default: None = None, value_type: type[int] = ...) -> int: ...
+def safe_get_config(
+    settings, key: str, default: None = None, value_type: type[int] = ...
+) -> int: ...
+
 
 @overload
-def safe_get_config(settings, key: str, default: None = None, value_type: type[float] = ...) -> float: ...
+def safe_get_config(
+    settings, key: str, default: None = None, value_type: type[float] = ...
+) -> float: ...
+
 
 @overload
-def safe_get_config(settings, key: str, default: None = None, value_type: type[str] = ...) -> str: ...
+def safe_get_config(
+    settings, key: str, default: None = None, value_type: type[str] = ...
+) -> str: ...
+
 
 @overload
 def safe_get_config(settings, key: str, default: T, value_type: type = ...) -> T: ...
 
+
 @overload
-def safe_get_config(settings, key: str, default: None = None, value_type: None = None) -> Any: ...
+def safe_get_config(
+    settings, key: str, default: None = None, value_type: None = None
+) -> Any: ...
+
 
 def safe_get_config(settings, key, default=None, value_type=None):
     """
     安全获取配置值的辅助函数
-    
+
     Args:
         settings: 配置对象
         key: 配置键名
         default: 默认值
         value_type: 值类型（int, float, bool等）
-        
+
     Returns:
         配置值或默认值
     """
     if settings is None:
         return default
-        
+
     try:
         # 优先使用配置对象的方法
         if hasattr(settings, 'get') and callable(getattr(settings, 'get', None)):
@@ -149,7 +169,7 @@ def safe_get_config(settings, key, default=None, value_type=None):
         # 最后尝试直接属性访问
         else:
             value = getattr(settings, key, default)
-        
+
         # 如果指定了类型，进行类型转换
         if value_type and value is not None:
             if value_type is int:
@@ -164,7 +184,7 @@ def safe_get_config(settings, key, default=None, value_type=None):
                     return bool(value)
                 else:
                     return bool(value)
-        
+
         return value
     except Exception:
         return default
@@ -213,21 +233,22 @@ def safe_get_path(settings, key: str, default: Optional[str] = None) -> Optional
 
 _SENTINEL = object()
 
+
 def get_browser_config(settings, prefix: str, key: str, default: Any = None) -> Any:
     """
     浏览器配置三级优先级回退读取。
-    
+
     优先级：
     1. {PREFIX}_{KEY}   — 下载器特有覆盖（如 CLOAKBROWSER_HEADLESS）
     2. BROWSER_{KEY}    — 浏览器通用配置（如 BROWSER_HEADLESS）
     3. default          — 硬编码默认值
-    
+
     Args:
         settings: 配置对象（SettingManager）
         prefix: 下载器前缀（如 "PLAYWRIGHT", "CLOAKBROWSER"）
         key: 参数名（如 "HEADLESS", "TIMEOUT"）
         default: 默认值
-        
+
     Returns:
         按优先级解析后的配置值
     """
@@ -256,7 +277,9 @@ def get_browser_config_int(settings, prefix: str, key: str, default: int = 0) ->
         return default
 
 
-def get_browser_config_bool(settings, prefix: str, key: str, default: bool = False) -> bool:
+def get_browser_config_bool(
+    settings, prefix: str, key: str, default: bool = False
+) -> bool:
     """get_browser_config 的 bool 类型安全变体（兼容 '0'/'1'/'true'/'false' 字符串）"""
     value = get_browser_config(settings, prefix, key, default)
     if isinstance(value, bool):
@@ -268,7 +291,9 @@ def get_browser_config_bool(settings, prefix: str, key: str, default: bool = Fal
     return bool(value)
 
 
-def get_browser_config_list(settings, prefix: str, key: str, default: list = None) -> list:
+def get_browser_config_list(
+    settings, prefix: str, key: str, default: list = None
+) -> list:
     """get_browser_config 的 list 类型安全变体（兼容逗号分隔字符串）"""
     value = get_browser_config(settings, prefix, key, default)
     if value is None:
@@ -289,7 +314,7 @@ class ConfigUtils:
         config_sources: List[Union[Dict, Any]],
         key: str,
         default: Any = None,
-        value_type: type = str
+        value_type: type = str,
     ) -> Any:
         """
         从多个配置源中获取配置值

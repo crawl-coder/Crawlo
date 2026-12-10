@@ -5,6 +5,7 @@ Phase 0 建立基线，Phase 3 收紧阈值。
 Phase 3.2：engine 子包合并为单文件 engine.py，基线相应更新。
 重构期间 engine.py 行数只减不增，__init__ 顶层赋值数只减不增。
 """
+
 import ast
 import os
 
@@ -40,12 +41,19 @@ def _count_init_assigns(path):
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef) and node.name == "Engine":
             for item in node.body:
-                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == "__init__":
+                if (
+                    isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and item.name == "__init__"
+                ):
                     count = 0
                     for stmt in item.body:
                         if isinstance(stmt, ast.Assign):
                             for target in stmt.targets:
-                                if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id == "self":
+                                if (
+                                    isinstance(target, ast.Attribute)
+                                    and isinstance(target.value, ast.Name)
+                                    and target.value.id == "self"
+                                ):
                                     count += 1
                     return count
     return 0

@@ -5,6 +5,7 @@ Redis Streams 工具函数
 
 提供版本检测、Consumer Group 管理、单 Stream 读取等辅助功能。
 """
+
 import logging
 import asyncio
 import time as _time
@@ -46,11 +47,7 @@ async def get_version_str(redis_client) -> str:
 
 
 async def create_consumer_group_safe(
-    redis_client,
-    stream: str,
-    group: str,
-    consumer: str,
-    mkstream: bool = True
+    redis_client, stream: str, group: str, consumer: str, mkstream: bool = True
 ) -> bool:
     """
     安全地创建 Consumer Group（处理 BUSYGROUP 竞态）。
@@ -60,9 +57,7 @@ async def create_consumer_group_safe(
         False: 创建失败（非 BUSYGROUP 错误）
     """
     try:
-        await redis_client.xgroup_create(
-            stream, group, id="0", mkstream=mkstream
-        )
+        await redis_client.xgroup_create(stream, group, id="0", mkstream=mkstream)
         return True
     except Exception as e:
         if "BUSYGROUP" in str(e):
@@ -191,6 +186,7 @@ async def dual_stream_read(
     当 high_stream == low_stream 时，等同于单 Stream 读取。
     """
     import warnings
+
     warnings.warn(
         "dual_stream_read is deprecated, use stream_read instead",
         DeprecationWarning,
@@ -198,13 +194,14 @@ async def dual_stream_read(
     )
     # 如果 high == low，直接单 stream 读取
     if high_stream == low_stream:
-        return await stream_read(redis_client, group, consumer, high_stream, count=count, block=block)
+        return await stream_read(
+            redis_client, group, consumer, high_stream, count=count, block=block
+        )
 
     # 兼容旧逻辑：先非阻塞读 high，再读 low
     try:
         msgs = await redis_client.xreadgroup(
-            group, consumer,
-            {high_stream: ">"}, count=count
+            group, consumer, {high_stream: ">"}, count=count
         )
         if msgs:
             return msgs
@@ -214,13 +211,11 @@ async def dual_stream_read(
     try:
         if block and block > 0:
             msgs = await redis_client.xreadgroup(
-                group, consumer,
-                {low_stream: ">"}, count=count, block=block
+                group, consumer, {low_stream: ">"}, count=count, block=block
             )
         else:
             msgs = await redis_client.xreadgroup(
-                group, consumer,
-                {low_stream: ">"}, count=count
+                group, consumer, {low_stream: ">"}, count=count
             )
         if msgs:
             return msgs
@@ -273,7 +268,9 @@ async def claim_pending_manual(
 
         # XCLAIM 转移所有权
         claimed_msgs = await redis_client.xclaim(
-            stream, group, consumer,
+            stream,
+            group,
+            consumer,
             min_idle_time=min_idle_ms,
             message_ids=timed_out_ids,
         )
@@ -285,7 +282,6 @@ async def claim_pending_manual(
                 claimed.append((msg_id, msg_data))
 
     except Exception as _exc:  # nosec B110
-
         logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
 
     return claimed

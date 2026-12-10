@@ -33,6 +33,7 @@ class TestImportCorrectness(unittest.TestCase):
     def test_configutils_from_misc(self):
         """ConfigUtils 可从 crawlo.utils.misc 导入"""
         from crawlo.utils.misc import ConfigUtils
+
         self.assertTrue(isinstance(ConfigUtils, type))
         self.assertEqual(ConfigUtils.__name__, 'ConfigUtils')
         self.assertTrue(hasattr(ConfigUtils, 'get_config_value'))
@@ -42,6 +43,7 @@ class TestImportCorrectness(unittest.TestCase):
     def test_envconfigmanager_from_setting_manager(self):
         """EnvConfigManager 可从 crawlo.settings.setting_manager 导入"""
         from crawlo.settings.setting_manager import EnvConfigManager
+
         self.assertTrue(isinstance(EnvConfigManager, type))
         self.assertEqual(EnvConfigManager.__name__, 'EnvConfigManager')
         self.assertTrue(hasattr(EnvConfigManager, 'get_env_var'))
@@ -64,6 +66,7 @@ class TestConfigUtilsFunctionality(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from crawlo.utils.misc import ConfigUtils
+
         cls.ConfigUtils = ConfigUtils
 
     # ---- get_config_value ----
@@ -76,8 +79,10 @@ class TestConfigUtilsFunctionality(unittest.TestCase):
 
     def test_get_config_value_from_object(self):
         """从对象源获取配置值"""
+
         class MockConfig:
             LOG_LEVEL = 'WARNING'
+
         sources = [MockConfig()]
         result = self.ConfigUtils.get_config_value(sources, 'LOG_LEVEL')
         self.assertEqual(result, 'WARNING')
@@ -85,13 +90,17 @@ class TestConfigUtilsFunctionality(unittest.TestCase):
     def test_get_config_value_default_fallback(self):
         """键不存在时返回默认值"""
         sources = [{}]
-        result = self.ConfigUtils.get_config_value(sources, 'MISSING_KEY', default='FALLBACK')
+        result = self.ConfigUtils.get_config_value(
+            sources, 'MISSING_KEY', default='FALLBACK'
+        )
         self.assertEqual(result, 'FALLBACK')
 
     def test_get_config_value_type_int(self):
         """类型转换 — int"""
         sources = [{'CONCURRENCY': '16'}]
-        result = self.ConfigUtils.get_config_value(sources, 'CONCURRENCY', value_type=int)
+        result = self.ConfigUtils.get_config_value(
+            sources, 'CONCURRENCY', value_type=int
+        )
         self.assertIsInstance(result, int)
         self.assertEqual(result, 16)
 
@@ -106,7 +115,9 @@ class TestConfigUtilsFunctionality(unittest.TestCase):
         """类型转换 — bool（真值）"""
         for val in ['1', 'true', 'True', 'yes', 'YES', 'on', 'ON']:
             sources = [{'ENABLED': val}]
-            result = self.ConfigUtils.get_config_value(sources, 'ENABLED', value_type=bool)
+            result = self.ConfigUtils.get_config_value(
+                sources, 'ENABLED', value_type=bool
+            )
             self.assertTrue(result, f"'{val}' should be True")
 
     def test_get_config_value_type_bool_false(self):
@@ -153,18 +164,22 @@ class TestConfigUtilsFunctionality(unittest.TestCase):
 
     def test_has_config_prefix_from_object(self):
         """从对象检查前缀（实例属性位于 __dict__ 中）"""
+
         class MockConfig:
             def __init__(self):
                 self.LOG_LEVEL = 'INFO'
                 self.NOT_LOG = 'val'
+
         source = MockConfig()
         self.assertTrue(self.ConfigUtils.has_config_prefix(source, 'LOG_'))
 
     def test_has_config_prefix_from_class_attrs(self):
         """从对象检查前缀（类属性通过 dir() 检测——修复后可达）"""
+
         class MockConfig:
             LOG_LEVEL = 'INFO'
             NOT_LOG = 'val'
+
         source = MockConfig()
         self.assertTrue(self.ConfigUtils.has_config_prefix(source, 'LOG_'))
 
@@ -201,10 +216,12 @@ class TestConfigUtilsFunctionality(unittest.TestCase):
 
     def test_merge_config_sources_object(self):
         """合并对象类型源"""
+
         class MockConfig:
             A = 1
             B = 2
             lower = 3
+
         result = self.ConfigUtils.merge_config_sources([MockConfig])
         self.assertIn('A', result)
         self.assertNotIn('lower', result)
@@ -219,6 +236,7 @@ class TestEnvConfigManagerFunctionality(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from crawlo.settings.setting_manager import EnvConfigManager
+
         cls.EnvConfigManager = EnvConfigManager
 
     # ---- get_env_var ----
@@ -234,7 +252,9 @@ class TestEnvConfigManagerFunctionality(unittest.TestCase):
 
     def test_get_env_var_default_for_missing(self):
         """不存在的环境变量返回默认值"""
-        result = self.EnvConfigManager.get_env_var('_CRAWLO_NONEXISTENT_VAR', default='default_val')
+        result = self.EnvConfigManager.get_env_var(
+            '_CRAWLO_NONEXISTENT_VAR', default='default_val'
+        )
         self.assertEqual(result, 'default_val')
 
     def test_get_env_var_type_int(self):
@@ -251,7 +271,9 @@ class TestEnvConfigManagerFunctionality(unittest.TestCase):
         """类型转换 — float"""
         os.environ['_CRAWLO_TEST_FLOAT'] = '3.14'
         try:
-            result = self.EnvConfigManager.get_env_var('_CRAWLO_TEST_FLOAT', var_type=float)
+            result = self.EnvConfigManager.get_env_var(
+                '_CRAWLO_TEST_FLOAT', var_type=float
+            )
             self.assertIsInstance(result, float)
             self.assertEqual(result, 3.14)
         finally:
@@ -261,14 +283,18 @@ class TestEnvConfigManagerFunctionality(unittest.TestCase):
         """类型转换 — bool"""
         os.environ['_CRAWLO_TEST_BOOL'] = 'true'
         try:
-            result = self.EnvConfigManager.get_env_var('_CRAWLO_TEST_BOOL', var_type=bool)
+            result = self.EnvConfigManager.get_env_var(
+                '_CRAWLO_TEST_BOOL', var_type=bool
+            )
             self.assertTrue(result)
         finally:
             del os.environ['_CRAWLO_TEST_BOOL']
 
         os.environ['_CRAWLO_TEST_BOOL'] = '0'
         try:
-            result = self.EnvConfigManager.get_env_var('_CRAWLO_TEST_BOOL', var_type=bool)
+            result = self.EnvConfigManager.get_env_var(
+                '_CRAWLO_TEST_BOOL', var_type=bool
+            )
             self.assertFalse(result)
         finally:
             del os.environ['_CRAWLO_TEST_BOOL']
@@ -277,7 +303,9 @@ class TestEnvConfigManagerFunctionality(unittest.TestCase):
         """类型转换失败时返回默认值"""
         os.environ['_CRAWLO_TEST_BAD'] = 'not_a_number'
         try:
-            result = self.EnvConfigManager.get_env_var('_CRAWLO_TEST_BAD', default=999, var_type=int)
+            result = self.EnvConfigManager.get_env_var(
+                '_CRAWLO_TEST_BAD', default=999, var_type=int
+            )
             self.assertEqual(result, 999)
         finally:
             del os.environ['_CRAWLO_TEST_BAD']
@@ -331,6 +359,7 @@ class TestEnvConfigManagerFunctionality(unittest.TestCase):
         self.assertTrue(len(version) > 0)
         # 应该匹配语义化版本格式
         import re
+
         self.assertTrue(re.match(r'\d+\.\d+\.\d+', version), f"版本格式不符: {version}")
 
 
@@ -343,22 +372,26 @@ class TestBackwardCompatibility(unittest.TestCase):
     def test_configutils_identity(self):
         """v2.0: ConfigUtils 从新路径 crawlo.utils.misc 导入正常"""
         from crawlo.utils.misc import ConfigUtils
+
         self.assertTrue(isinstance(ConfigUtils, type))
 
     def test_envconfigmanager_identity(self):
         """v2.0: EnvConfigManager 从新路径 crawlo.settings.setting_manager 导入正常"""
         from crawlo.settings.setting_manager import EnvConfigManager
+
         self.assertTrue(isinstance(EnvConfigManager, type))
 
     def test_configutils_methods_accessible_from_new_path(self):
         """新路径的 ConfigUtils 方法可调用"""
         from crawlo.utils.misc import ConfigUtils
+
         result = ConfigUtils.get_config_value([{'A': 'hello'}], 'A')
         self.assertEqual(result, 'hello')
 
     def test_envconfigmanager_methods_accessible_from_new_path(self):
         """新路径的 EnvConfigManager 方法可调用"""
         from crawlo.settings.setting_manager import EnvConfigManager
+
         version = EnvConfigManager.get_version()
         self.assertIsInstance(version, str)
 
@@ -372,6 +405,7 @@ class TestSettingManagerIntegration(unittest.TestCase):
     def test_default_settings_loaded(self):
         """SettingManager 加载默认配置"""
         from crawlo.settings.setting_manager import SettingManager
+
         settings = SettingManager()
         # 核心配置项存在
         self.assertIsNotNone(settings.get('PROJECT_NAME'))
@@ -381,17 +415,18 @@ class TestSettingManagerIntegration(unittest.TestCase):
     def test_project_name_from_env(self):
         """PROJECT_NAME 来源于 EnvConfigManager 环境变量"""
         from crawlo.settings.setting_manager import EnvConfigManager
+
         # default_settings 模块顶层已执行 get_runtime_config()，不再 reload
         from crawlo.settings import default_settings
+
         expected = EnvConfigManager.get_env_var('CRAWLO_PROJECT_NAME', 'crawlo', str)
         self.assertEqual(default_settings.PROJECT_NAME, expected)
 
     def test_middleware_merge_with_user_config(self):
         """中间件合并：用户配置追加到默认配置"""
         from crawlo.settings.setting_manager import SettingManager
-        user_config = {
-            'MIDDLEWARES': ['myproject.middlewares.CustomMiddleware']
-        }
+
+        user_config = {'MIDDLEWARES': ['myproject.middlewares.CustomMiddleware']}
         settings = SettingManager(user_config)
         middlewares = settings.get('MIDDLEWARES')
         self.assertIn('crawlo.middleware.RequestIgnoreMiddleware', middlewares)
@@ -400,16 +435,23 @@ class TestSettingManagerIntegration(unittest.TestCase):
     def test_pipeline_merge_with_dedup_first(self):
         """管道合并：去重管道存在并有序"""
         from crawlo.settings.setting_manager import SettingManager
+
         settings = SettingManager()
         pipelines = settings.get('PIPELINES')
         # 去重管道必须存在
-        dedup = settings.get('DEFAULT_DEDUP_PIPELINE', 'crawlo.pipelines.dedup.memory.MemoryDedupPipeline')
+        dedup = settings.get(
+            'DEFAULT_DEDUP_PIPELINE',
+            'crawlo.pipelines.dedup.memory.MemoryDedupPipeline',
+        )
         self.assertIn(dedup, pipelines, "去重管道必须存在于 PIPELINES 中")
 
     def test_setting_manager_get_int_bool_float(self):
         """SettingManager 类型化获取方法正常"""
         from crawlo.settings.setting_manager import SettingManager
-        settings = SettingManager({'TEST_INT': '42', 'TEST_BOOL': 'true', 'TEST_FLOAT': '3.14'})
+
+        settings = SettingManager(
+            {'TEST_INT': '42', 'TEST_BOOL': 'true', 'TEST_FLOAT': '3.14'}
+        )
         self.assertEqual(settings.get_int('TEST_INT'), 42)
         self.assertTrue(settings.get_bool('TEST_BOOL'))
         self.assertAlmostEqual(settings.get_float('TEST_FLOAT'), 3.14)
@@ -417,6 +459,7 @@ class TestSettingManagerIntegration(unittest.TestCase):
     def test_setting_manager_sentinel_none(self):
         """显式设置 None 与未设置的区别（哨兵值）"""
         from crawlo.settings.setting_manager import SettingManager
+
         settings = SettingManager({'EXPLICIT_NONE': None})
         self.assertIsNone(settings.get('EXPLICIT_NONE'))
         self.assertEqual(settings.get('UNSET_KEY', 'default'), 'default')
@@ -436,15 +479,20 @@ class TestRegistryNoDeprecationWarning(unittest.TestCase):
         def factory(**kwargs):
             return object()
 
-        spec = ComponentSpec(name="test_item", component_type=object, factory_func=factory)
+        spec = ComponentSpec(
+            name="test_item", component_type=object, factory_func=factory
+        )
         registry = ComponentRegistry()
 
         with warnings.catch_warnings(record=True) as w:
             warnings.simplefilter("always")  # 捕获所有警告
             registry.register(spec)
-            deprecation_warnings = [x for x in w if issubclass(x.category, DeprecationWarning)]
-            self.assertEqual(len(deprecation_warnings), 0,
-                             "register() 不应发出 DeprecationWarning")
+            deprecation_warnings = [
+                x for x in w if issubclass(x.category, DeprecationWarning)
+            ]
+            self.assertEqual(
+                len(deprecation_warnings), 0, "register() 不应发出 DeprecationWarning"
+            )
 
     def test_register_async_still_works(self):
         """register_async() 仍然可用"""
@@ -454,7 +502,9 @@ class TestRegistryNoDeprecationWarning(unittest.TestCase):
         def factory(**kwargs):
             return object()
 
-        spec = ComponentSpec(name="async_item", component_type=object, factory_func=factory)
+        spec = ComponentSpec(
+            name="async_item", component_type=object, factory_func=factory
+        )
         registry = ComponentRegistry()
 
         async def do_register():
@@ -472,7 +522,9 @@ class TestRegistryNoDeprecationWarning(unittest.TestCase):
         def factory(**kwargs):
             return object()
 
-        spec = ComponentSpec(name="stored_item", component_type=object, factory_func=factory)
+        spec = ComponentSpec(
+            name="stored_item", component_type=object, factory_func=factory
+        )
         registry = ComponentRegistry()
         registry.register(spec)
 
@@ -491,6 +543,7 @@ class TestCrossModuleImportVerification(unittest.TestCase):
     def test_built_in_imports_configutils_from_misc(self):
         """built_in.py 从 crawlo.utils.misc 导入 ConfigUtils"""
         import crawlo.core.initialization.built_in as bu
+
         # 检查模块源码中的 import 语句（不实际运行，避免上下文依赖）
         source = open(bu.__file__, encoding='utf-8').read()
         self.assertNotIn('from crawlo.utils.config_manager import ConfigUtils', source)
@@ -499,26 +552,41 @@ class TestCrossModuleImportVerification(unittest.TestCase):
     def test_help_imports_envconfigmanager_from_setting_manager(self):
         """help.py 从 crawlo.settings.setting_manager 导入 EnvConfigManager"""
         import crawlo.commands.help as hp
+
         source = open(hp.__file__, encoding='utf-8').read()
-        self.assertNotIn('from crawlo.utils.config_manager import EnvConfigManager', source)
-        self.assertIn('from crawlo.settings.setting_manager import EnvConfigManager', source)
+        self.assertNotIn(
+            'from crawlo.utils.config_manager import EnvConfigManager', source
+        )
+        self.assertIn(
+            'from crawlo.settings.setting_manager import EnvConfigManager', source
+        )
 
     def test_default_settings_imports_from_setting_manager(self):
         """default_settings.py 从无依赖的 crawlo.settings._env_config 导入 EnvConfigManager
         （从 setting_manager 导入会形成循环导入，CLU-B10），且与 setting_manager 导出的是同一个类"""
         import crawlo.settings.default_settings as ds
         from crawlo.settings import setting_manager, _env_config
+
         source = open(ds.__file__, encoding='utf-8').read()
-        self.assertNotIn('from crawlo.utils.config_manager import EnvConfigManager', source)
-        self.assertIn('from crawlo.settings._env_config import EnvConfigManager', source)
+        self.assertNotIn(
+            'from crawlo.utils.config_manager import EnvConfigManager', source
+        )
+        self.assertIn(
+            'from crawlo.settings._env_config import EnvConfigManager', source
+        )
         self.assertIs(setting_manager.EnvConfigManager, _env_config.EnvConfigManager)
 
     def test_cli_imports_from_setting_manager(self):
         """cli.py 从 crawlo.settings.setting_manager 导入 EnvConfigManager"""
         import crawlo.cli as cli
+
         source = open(cli.__file__, encoding='utf-8').read()
-        self.assertNotIn('from crawlo.utils.config_manager import EnvConfigManager', source)
-        self.assertIn('from crawlo.settings.setting_manager import EnvConfigManager', source)
+        self.assertNotIn(
+            'from crawlo.utils.config_manager import EnvConfigManager', source
+        )
+        self.assertIn(
+            'from crawlo.settings.setting_manager import EnvConfigManager', source
+        )
 
 
 # ============================================================================

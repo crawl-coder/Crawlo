@@ -12,7 +12,7 @@ class OfweekSpiderMiddleware:
     """
     ofweek_spider 项目的中间件
     """
-    
+
     def __init__(self):
         self.logger = get_logger(self.__class__.__name__)
 

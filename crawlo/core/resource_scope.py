@@ -157,6 +157,7 @@ def capture_pool_snapshot() -> PoolSnapshot:
     snap = PoolSnapshot()
     try:
         from crawlo.utils.db.mysql_connection_pool import MySQLConnectionPoolManager
+
         stats = MySQLConnectionPoolManager.get_pool_stats()
         snap.mysql_pools = stats.get('total_pools', 0)
         for info in stats.get('pools', {}).values():
@@ -165,12 +166,14 @@ def capture_pool_snapshot() -> PoolSnapshot:
         get_logger(__name__).debug("Suppressed exception: %s", e)
     try:
         from crawlo.utils.redis.pool import _resolve_runtime_context
+
         ctx = _resolve_runtime_context()
         snap.redis_pools = len(ctx.connection_pools)
     except Exception as e:
         get_logger(__name__).debug("Suppressed exception: %s", e)
     try:
         from crawlo.utils.db.mongo_connection_pool import MongoConnectionPoolManager
+
         m_stats = MongoConnectionPoolManager.get_pool_stats()
         snap.mongo_pools = m_stats.get('total_clients', 0)
         snap.mongo_clients = m_stats.get('total_clients', 0)
@@ -187,6 +190,7 @@ def capture_pool_snapshot() -> PoolSnapshot:
 def rss_mb(pid: Optional[int] = None) -> float:
     try:
         import psutil  # type: ignore
+
         return psutil.Process(pid or os.getpid()).memory_info().rss / (1024 * 1024)
     except Exception:
         return 0.0
@@ -250,10 +254,17 @@ class ResourceScope:
 
         # ObjectCounter baseline (scheduler 模式每轮会更新快照)
         default_watch = {
-            'Crawler', 'CrawlerProcess', 'PipelineManager',
-            'MySQLPipeline', 'AioHttpDownloader', 'AioRedisFilter',
-            'SchedulerDaemon', 'MySQLExistsChecker', 'BaseMonitorExtension',
-            'EventloopLagProbe', 'HealthCheckExtension',
+            'Crawler',
+            'CrawlerProcess',
+            'PipelineManager',
+            'MySQLPipeline',
+            'AioHttpDownloader',
+            'AioRedisFilter',
+            'SchedulerDaemon',
+            'MySQLExistsChecker',
+            'BaseMonitorExtension',
+            'EventloopLagProbe',
+            'HealthCheckExtension',
         }
         if watch_types:
             default_watch |= set(watch_types)
@@ -301,7 +312,7 @@ class ResourceScope:
             f"release_all({self.mode}/{self.name}): "
             f"MySQLP={after.mysql_pools}(Δ{delta.mysql_pools:+}) MySQLC={after.mysql_conns}(Δ{delta.mysql_conns:+}) "
             f"RedisP={after.redis_pools}(Δ{delta.redis_pools:+}) "
-            f"RSS={rss_now:.0f}MB(Δ{rss_now-self._rss_baseline_mb:+.0f}MB)"
+            f"RSS={rss_now:.0f}MB(Δ{rss_now - self._rss_baseline_mb:+.0f}MB)"
         )
         if force_close_pools:
             await self._force_close_all_pools()
@@ -312,16 +323,19 @@ class ResourceScope:
         errors: list[str] = []
         try:
             from crawlo.utils.db.mysql_connection_pool import close_all_mysql_pools
+
             await close_all_mysql_pools()
         except Exception as e:
             errors.append(f"mysql: {e}")
         try:
             from crawlo.utils.redis import close_all_pools
+
             await close_all_pools()
         except Exception as e:
             errors.append(f"redis: {e}")
         try:
             from crawlo.utils.db.mongo_connection_pool import close_all_mongo_clients
+
             await close_all_mongo_clients()
         except Exception as e:
             # pymongo/pyopenssl 版本不兼容（例如 cryptography 42+ vs pyopenssl<23.2 导致
@@ -329,6 +343,7 @@ class ResourceScope:
             # 连接不阻塞退出，记 warning 即可，不要 raise 影响正常收尾。
             errors.append(f"mongo: {e}")
             import logging as _logging
+
             _logging.getLogger('ResourceScope').warning(
                 f"force_close_all_pools: mongo skipped: {e}"
             )
@@ -336,6 +351,7 @@ class ResourceScope:
             # 其它模块错误也记 warning。force_close 语义是「尽最大努力释放」，它的异常
             # 不应该影响上层。
             import logging as _logging2
+
             _logging2.getLogger('ResourceScope').warning(
                 f"force_close_all_pools: {errors}"
             )
@@ -381,9 +397,7 @@ class ResourceScope:
             s = slopes.get(t, 0.0)
             d = deltas.get(t, 0)
             if s > threshold or d > max(5, threshold * 10):
-                warn_msgs.append(
-                    f"{t}: slope={s:+.3f}/轮(阈值 {threshold}) Δ={d:+}"
-                )
+                warn_msgs.append(f"{t}: slope={s:+.3f}/轮(阈值 {threshold}) Δ={d:+}")
         # pool 增量告警
         if pool_delta.mysql_pools > 2:
             warn_msgs.append(f"MySQL pools Δ={pool_delta.mysql_pools:+} (>2)")
@@ -396,7 +410,7 @@ class ResourceScope:
             and (rss_now - self._rss_baseline_mb) / self._iteration_count > 3.0
         ):
             warn_msgs.append(
-                f"RSS 平均增长 {(rss_now-self._rss_baseline_mb)/self._iteration_count:+.1f}MB/轮 (>3MB)"
+                f"RSS 平均增长 {(rss_now - self._rss_baseline_mb) / self._iteration_count:+.1f}MB/轮 (>3MB)"
             )
 
         report: Dict[str, Any] = {
@@ -407,12 +421,16 @@ class ResourceScope:
             'delta_baseline': deltas,
             'slopes_per_iter': slopes,
             'pools_now': {
-                'mysql_pools': pool_now.mysql_pools, 'mysql_conns': pool_now.mysql_conns,
-                'redis_pools': pool_now.redis_pools, 'mongo_clients': pool_now.mongo_clients,
+                'mysql_pools': pool_now.mysql_pools,
+                'mysql_conns': pool_now.mysql_conns,
+                'redis_pools': pool_now.redis_pools,
+                'mongo_clients': pool_now.mongo_clients,
             },
             'pools_delta_baseline': {
-                'mysql_pools': pool_delta.mysql_pools, 'mysql_conns': pool_delta.mysql_conns,
-                'redis_pools': pool_delta.redis_pools, 'mongo_clients': pool_delta.mongo_clients,
+                'mysql_pools': pool_delta.mysql_pools,
+                'mysql_conns': pool_delta.mysql_conns,
+                'redis_pools': pool_delta.redis_pools,
+                'mongo_clients': pool_delta.mongo_clients,
             },
             'rss_now_mb': round(rss_now, 1),
             'rss_delta_baseline_mb': round(rss_now - self._rss_baseline_mb, 1),
@@ -428,7 +446,7 @@ class ResourceScope:
                 f"RssΔ={report['rss_delta_baseline_mb']:+}MB "
                 f"MySQLC={report['pools_now']['mysql_conns']} "
                 f"(Δ{report['pools_delta_baseline']['mysql_conns']:+}) "
-                f"CrawlerΔ={deltas.get('Crawler',0):+} PipeMgrΔ={deltas.get('PipelineManager',0):+}"
+                f"CrawlerΔ={deltas.get('Crawler', 0):+} PipeMgrΔ={deltas.get('PipelineManager', 0):+}"
             )
         # 调用自定义 hooks
         for fn in list(self._hooks_after_iteration):
@@ -457,6 +475,7 @@ class ResourceScope:
 
 class _MissingSettings:
     """settings 缺失/不可弱引用时的哨兵（可弱引用，用于 weakref.ref）。"""
+
     __slots__ = ('__weakref__',)
 
 

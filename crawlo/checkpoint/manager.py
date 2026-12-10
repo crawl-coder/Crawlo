@@ -11,6 +11,7 @@
 注意：Redis 队列模式下请求天然持久化（已在 Redis 中），
 检查点主要解决单机模式（Memory 队列）的持久化问题。
 """
+
 import json
 import time
 from typing import Any, Dict, List, Optional, Set, TYPE_CHECKING
@@ -39,15 +40,21 @@ class CheckpointManager:
         self.spider_name = spider_name
         self.settings = settings
         self.logger = get_logger('CheckpointManager')
-        self._storage: Optional[BaseStorage] = None  # 延迟初始化，避免未启用时创建 .checkpoints 目录
+        self._storage: Optional[BaseStorage] = (
+            None  # 延迟初始化，避免未启用时创建 .checkpoints 目录
+        )
 
     @property
     def storage(self) -> Optional[BaseStorage]:
         """延迟获取存储后端（仅当检查点启用时才创建目录）"""
         if self._storage is None and self.enabled:
-            storage_type = safe_get_config(self.settings, 'CHECKPOINT_STORAGE', 'json', str)
+            storage_type = safe_get_config(
+                self.settings, 'CHECKPOINT_STORAGE', 'json', str
+            )
             checkpoint_dir = safe_get_config(self.settings, 'CHECKPOINT_DIR', None, str)
-            project_name = safe_get_config(self.settings, 'PROJECT_NAME', 'default', str)
+            project_name = safe_get_config(
+                self.settings, 'PROJECT_NAME', 'default', str
+            )
             self._storage = self._create_storage(
                 storage_type=storage_type,
                 spider_name=self.spider_name,
@@ -82,7 +89,11 @@ class CheckpointManager:
         """检查点是否启用"""
         return safe_get_config(self.settings, 'CHECKPOINT_ENABLED', False, bool)
 
-    async def save(self, scheduler: Optional['SchedulerDaemon'] = None, stats: Optional['StatsCollector'] = None) -> bool:
+    async def save(
+        self,
+        scheduler: Optional['SchedulerDaemon'] = None,
+        stats: Optional['StatsCollector'] = None,
+    ) -> bool:
         """保存检查点：队列请求 + 去重指纹 + 统计信息
 
         Args:
@@ -106,7 +117,9 @@ class CheckpointManager:
             stats_data = self._extract_stats(stats)
 
             # 4. 获取项目名称
-            project_name = safe_get_config(self.settings, 'PROJECT_NAME', 'default', str)
+            project_name = safe_get_config(
+                self.settings, 'PROJECT_NAME', 'default', str
+            )
 
             # 5. 写入存储
             data = {
@@ -169,7 +182,9 @@ class CheckpointManager:
         try:
             success = self.storage.clear()
             if success:
-                self.logger.info(f"Checkpoint cleared -> {self.storage.filepath} (normal finish)")
+                self.logger.info(
+                    f"Checkpoint cleared -> {self.storage.filepath} (normal finish)"
+                )
             return success
         except Exception as e:
             self.logger.error(f"Failed to clear checkpoint: {e}")
@@ -177,7 +192,9 @@ class CheckpointManager:
 
     # ==================== 内部方法 ====================
 
-    async def _extract_pending_requests(self, scheduler: Optional['SchedulerDaemon']) -> List[Dict[str, Any]]:
+    async def _extract_pending_requests(
+        self, scheduler: Optional['SchedulerDaemon']
+    ) -> List[Dict[str, Any]]:
         """从调度器中提取所有待处理请求
 
         注意：此方法会临时从队列中取出请求，序列化后再放回。
@@ -236,11 +253,13 @@ class CheckpointManager:
                     else:
                         # 回退到旧版方法
                         req_dict = self._serialize_request(request)
-                    
+
                     if req_dict:
                         requests_data.append(req_dict)
                 except Exception as e:
-                    self.logger.debug(f"Failed to serialize request {getattr(request, 'url', '?')}: {e}")
+                    self.logger.debug(
+                        f"Failed to serialize request {getattr(request, 'url', '?')}: {e}"
+                    )
                     # 尝试最简序列化
                     try:
                         requests_data.append({'url': str(getattr(request, 'url', ''))})
@@ -251,7 +270,9 @@ class CheckpointManager:
             returned_count = 0
             for request in extracted:
                 try:
-                    await queue_manager.put(request, priority=getattr(request, 'priority', 0))
+                    await queue_manager.put(
+                        request, priority=getattr(request, 'priority', 0)
+                    )
                     returned_count += 1
                 except Exception as e:
                     self.logger.debug("Suppressed exception: %s", e)
@@ -279,6 +300,7 @@ class CheckpointManager:
         """
         try:
             from crawlo.utils.request.request import request_to_dict
+
             return request_to_dict(request)
         except ImportError:
             pass
@@ -302,7 +324,9 @@ class CheckpointManager:
                     if callable(val):
                         # callback/err_back 只保存函数路径
                         if hasattr(val, '__self__') and hasattr(val, '__name__'):
-                            d[attr] = f"{val.__self__.__class__.__name__}.{val.__name__}"
+                            d[attr] = (
+                                f"{val.__self__.__class__.__name__}.{val.__name__}"
+                            )
                         elif hasattr(val, '__name__'):
                             d[attr] = val.__name__
                     else:
@@ -343,12 +367,15 @@ class CheckpointManager:
 
             # Redis 过滤器：无法直接提取（数据在 Redis 中）
             # 检查是否是 Redis 过滤器
-            if hasattr(dupe_filter, 'redis_client') or 'redis' in type(dupe_filter).__name__.lower():
+            if (
+                hasattr(dupe_filter, 'redis_client')
+                or 'redis' in type(dupe_filter).__name__.lower()
+            ):
                 self.logger.warning(
                     "Redis dedup filter detected: fingerprints not saved in checkpoint. "
                     "Ensure Redis persistence is enabled (AOF/RDB) to prevent data loss."
                 )
-            
+
             return set()
 
         except Exception as e:
@@ -398,6 +425,7 @@ class CheckpointManager:
         if not any(k in request_data for k in ('_class', '_callback', 'callback')):
             try:
                 from crawlo.utils.request.request_serializer import RequestSerializer
+
                 return RequestSerializer().restore_after_deserialization(
                     dict(request_data), spider
                 )
@@ -407,6 +435,7 @@ class CheckpointManager:
         try:
             # 优先使用框架的 request_from_dict
             from crawlo.utils.request.request import request_from_dict
+
             request = request_from_dict(dict(request_data), spider)
 
             # request_from_dict 不处理的部分，手动恢复
@@ -422,7 +451,9 @@ class CheckpointManager:
         except ImportError:
             pass
         except Exception as e:
-            self.logger.debug(f"request_from_dict failed: {e}, falling back to manual restore")
+            self.logger.debug(
+                f"request_from_dict failed: {e}, falling back to manual restore"
+            )
 
         # 手动恢复
         url = request_data.get('url', '')
@@ -507,6 +538,7 @@ class CheckpointManager:
                 # 尝试通过模块导入
                 try:
                     import importlib
+
                     module = importlib.import_module(prefix)
                     return getattr(module, method_name, None)
                 except (ImportError, AttributeError):
@@ -521,7 +553,9 @@ class CheckpointManager:
 
         return None
 
-    def restore_fingerprints(self, fingerprints: Set[str], scheduler: Optional['SchedulerDaemon']) -> bool:
+    def restore_fingerprints(
+        self, fingerprints: Set[str], scheduler: Optional['SchedulerDaemon']
+    ) -> bool:
         """恢复去重指纹到过滤器
 
         Args:

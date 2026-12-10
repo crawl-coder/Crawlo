@@ -180,7 +180,9 @@ class TestCheckpointExtremeScenarios:
         def writer(thread_id):
             try:
                 urls = [f'http://example.com/{thread_id}/{i}' for i in range(50)]
-                data = self._save_load(spider=f'spider_{thread_id}', scheduler=_make_scheduler(urls))
+                data = self._save_load(
+                    spider=f'spider_{thread_id}', scheduler=_make_scheduler(urls)
+                )
                 assert data['pending_count'] == 50
             except Exception as e:  # pragma: no cover
                 errors.append(str(e))
@@ -198,7 +200,9 @@ class TestCheckpointExtremeScenarios:
         manager = CheckpointManager('test_spider', self.settings)
         scheduler = _make_scheduler([f'http://example.com/{i}' for i in range(100)])
 
-        with patch("os.fdopen", side_effect=OSError("[Errno 28] No space left on device")):
+        with patch(
+            "os.fdopen", side_effect=OSError("[Errno 28] No space left on device")
+        ):
             result = asyncio.run(manager.save(scheduler))
         assert result is False
 
@@ -227,7 +231,9 @@ class TestCheckpointExtremeScenarios:
         """测试: 海量 URL + 指纹压力 (10,000 条)"""
         urls = [f'http://example.com/page/{i % 5000}' for i in range(10000)]
         fingerprints = [f'fp_{i}' for i in range(10000)]
-        data = self._save_load(scheduler=_make_scheduler(urls, fingerprints=fingerprints))
+        data = self._save_load(
+            scheduler=_make_scheduler(urls, fingerprints=fingerprints)
+        )
         assert data['pending_count'] == 10000
         assert len(data['fingerprints']) == 10000
 
@@ -235,7 +241,10 @@ class TestCheckpointExtremeScenarios:
         """测试: 统计数据完整性"""
         scheduler = _make_scheduler([f'http://example.com/{i}' for i in range(100)])
         stats = Mock()
-        stats.get_stats.return_value = {'item_scraped_count': 100, 'downloader/response_count': 120}
+        stats.get_stats.return_value = {
+            'item_scraped_count': 100,
+            'downloader/response_count': 120,
+        }
         manager = CheckpointManager('test_spider', self.settings)
         result = asyncio.run(manager.save(scheduler, stats))
         assert result is True

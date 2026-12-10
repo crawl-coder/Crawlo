@@ -21,6 +21,7 @@ CLI 工具统一 Redis 地址解析（B5）。
     # cluster.py
     redis_url = resolve_redis_url(args)
 """
+
 from typing import List, Optional
 
 DEFAULT_REDIS_URL = "redis://127.0.0.1:6379/0"
@@ -47,6 +48,7 @@ def resolve_redis_url(
 
     # 2. Crawlo 专用环境变量（推荐用于项目/容器场景）
     import os
+
     url = os.environ.get("CRAWLO_REDIS_URL")
     if url:
         return url

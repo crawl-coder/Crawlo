@@ -14,7 +14,7 @@ headers = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36",
     "sec-ch-ua": "\"Not(A:Brand\";v=\"8\", \"Chromium\";v=\"144\", \"Google Chrome\";v=\"144\"",
     "sec-ch-ua-mobile": "?0",
-    "sec-ch-ua-platform": "\"Windows\""
+    "sec-ch-ua-platform": "\"Windows\"",
 }
 cookies = {
     "qgqp_b_id": "5c241885d8ccd533afa7498a73283abc",
@@ -39,7 +39,7 @@ cookies = {
     "st_inirUrl": "https%3A%2F%2Fwww.baidu.com%2Flink",
     "st_sn": "38",
     "st_psi": "20260119172452755-113300301070-8954250597",
-    "JSESSIONID": "EA212C5AF0C7508D10BD1154345C1E7B"
+    "JSESSIONID": "EA212C5AF0C7508D10BD1154345C1E7B",
 }
 url = "$https://datacenter-web.eastmoney.com/api/data/v1/get"
 params = {
@@ -50,7 +50,7 @@ params = {
     "pageNumber": "2",
     "reportName": "RPT_DMSK_FN_BALANCE",
     "columns": "ALL",
-    "filter": "(SECURITY_TYPE_CODE in (\"058001001\",\"058001008\"))(TRADE_MARKET_CODE\\u0021=\"069001017\")(REPORT_DATE='2025-09-30')"
+    "filter": "(SECURITY_TYPE_CODE in (\"058001001\",\"058001008\"))(TRADE_MARKET_CODE\\u0021=\"069001017\")(REPORT_DATE='2025-09-30')",
 }
 response = requests.get(url, headers=headers, cookies=cookies, params=params)
 

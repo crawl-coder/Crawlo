@@ -2,6 +2,7 @@
 """1.7.5 P1 缺陷回归测试（ext_cluster 组）：
 EXT-B2 / EXT-B5 / EXT-B7 / CLU-B1 / CLU-B3 / CLU-B6 / CLU-B10 / CLU-B16
 """
+
 import json
 import os
 import subprocess
@@ -32,6 +33,7 @@ class _Settings(dict):
 # EXT-B2：RequestRecorder 的 spider_closed 签名 / 不可序列化 meta
 # ---------------------------------------------------------------------------
 
+
 async def test_ext_b2_request_recorder_closes_on_spider_closed(tmp_path):
     from crawlo.extensions.request_recorder import RequestRecorderExtension
 
@@ -44,7 +46,9 @@ async def test_ext_b2_request_recorder_closes_on_spider_closed(tmp_path):
     ext = RequestRecorderExtension.create_instance(crawler)
 
     request = SimpleNamespace(
-        url="http://example.com/", method="GET", headers={},
+        url="http://example.com/",
+        method="GET",
+        headers={},
         meta={"obj": object()},  # 不可 JSON 序列化
     )
     await ext.request_scheduled(request, None)
@@ -56,13 +60,18 @@ async def test_ext_b2_request_recorder_closes_on_spider_closed(tmp_path):
 
     assert ext.current_file is None
     assert fh.closed
-    lines = [json.loads(x) for f in tmp_path.glob("*.jsonl") for x in f.read_text().splitlines()]
+    lines = [
+        json.loads(x)
+        for f in tmp_path.glob("*.jsonl")
+        for x in f.read_text().splitlines()
+    ]
     assert len(lines) == 1 and lines[0]["url"] == "http://example.com/"
 
 
 # ---------------------------------------------------------------------------
 # EXT-B5：EmailChannel 读 EMAIL_TO / EMAIL_USE_TLS，SMTP 有超时
 # ---------------------------------------------------------------------------
+
 
 class _FakeSMTP:
     instances = []
@@ -96,6 +105,7 @@ class _FakeSMTPSSL(_FakeSMTP):
 @pytest.fixture
 def fake_smtp(monkeypatch):
     import smtplib
+
     _FakeSMTP.instances = []
     monkeypatch.setattr(smtplib, "SMTP", _FakeSMTP)
     monkeypatch.setattr(smtplib, "SMTP_SSL", _FakeSMTPSSL)
@@ -103,15 +113,23 @@ def fake_smtp(monkeypatch):
 
 
 def _email_message(recipients=None):
-    from crawlo.extensions.notifications.core.models import NotificationMessage, NotificationType
+    from crawlo.extensions.notifications.core.models import (
+        NotificationMessage,
+        NotificationType,
+    )
+
     return NotificationMessage(
-        channel="email", title="t", content="c", notification_type=NotificationType.ALERT,
+        channel="email",
+        title="t",
+        content="c",
+        notification_type=NotificationType.ALERT,
         recipients=recipients or [],
     )
 
 
 def _email_channel(port=587):
     from crawlo.extensions.notifications.channels.email import EmailChannel
+
     ch = EmailChannel()
     ch.set_config("smtp.example.com", port, "u", "p", "from@example.com")
     return ch
@@ -147,8 +165,10 @@ def test_ext_b5_email_port_465_uses_smtps(fake_smtp):
 # EXT-B7：SMS 渠道不再假装发送成功
 # ---------------------------------------------------------------------------
 
+
 def test_ext_b7_sms_reports_failure_not_fake_success():
     from crawlo.extensions.notifications.channels.sms import SmsChannel
+
     ch = SmsChannel()
     ch.set_config("aliyun", "id", "secret", "sign")
     resp = ch.send(_email_message(["13800000000"]))
@@ -160,9 +180,11 @@ def test_ext_b7_sms_reports_failure_not_fake_success():
 # CLU-B1：种子锁（list_workers 不存在 / 字段名 / 锁不释放）
 # ---------------------------------------------------------------------------
 
+
 def _make_registry(redis, timeout=90):
     from crawlo.cluster.registry import WorkerRegistry
     from crawlo.utils.redis.keys import RedisKeyManager
+
     return WorkerRegistry(redis, RedisKeyManager("p", "s"), worker_timeout=timeout)
 
 
@@ -173,7 +195,9 @@ def _make_node(redis, registry, worker_id):
         pass
 
     node = _Node()
-    node._cluster_state = ClusterState(redis=redis, registry=registry, worker_id=worker_id)
+    node._cluster_state = ClusterState(
+        redis=redis, registry=registry, worker_id=worker_id
+    )
     node.logger = get_logger("test_seed")
     node.running = True
     node._seed_lock_key = None
@@ -237,6 +261,7 @@ async def test_clu_b1_release_does_not_delete_foreign_lock():
 # CLU-B3：failover 先清理 >2×timeout 心跳导致死节点永不被检测
 # ---------------------------------------------------------------------------
 
+
 async def test_clu_b3_very_stale_worker_is_still_detected():
     from crawlo.cluster.failover import FailoverManager
     from crawlo.cluster.lock import DistributedLock
@@ -263,8 +288,10 @@ async def test_clu_b3_very_stale_worker_is_still_detected():
 # CLU-B6：leader 锁 / registry / 高优 stream 键名
 # ---------------------------------------------------------------------------
 
+
 async def test_clu_b6_dynamic_config_cleanup_releases_real_leader_key():
     from crawlo.cluster.config import DynamicConfig
+
     redis = fakeredis.aioredis.FakeRedis()
     await redis.set("crawlo:p:s:lock:leader", "holder")
     dc = DynamicConfig(redis, messenger=None, namespace="crawlo:p:s", enabled=False)
@@ -275,9 +302,11 @@ async def test_clu_b6_dynamic_config_cleanup_releases_real_leader_key():
 @pytest.fixture
 def cli_redis(monkeypatch):
     import redis.asyncio as aioredis
+
     server = fakeredis.FakeServer()
     monkeypatch.setattr(
-        aioredis, "from_url",
+        aioredis,
+        "from_url",
         lambda *a, **kw: fakeredis.aioredis.FakeRedis(server=server),
     )
     return lambda: fakeredis.aioredis.FakeRedis(server=server)
@@ -285,6 +314,7 @@ def cli_redis(monkeypatch):
 
 async def test_clu_b6_cluster_reset_uses_real_keys(cli_redis, monkeypatch, capsys):
     from crawlo.commands import cluster as cmd
+
     r = cli_redis()
     await r.set("crawlo:p:s:lock:leader", "holder")
     await r.zadd("crawlo:p:s:registry:heartbeats", {"worker:w1": time.time()})
@@ -298,6 +328,7 @@ async def test_clu_b6_cluster_reset_uses_real_keys(cli_redis, monkeypatch, capsy
 
 async def test_clu_b6_cluster_state_counts_real_keys(cli_redis, capsys):
     from crawlo.commands import cluster as cmd
+
     r = cli_redis()
     await r.set("crawlo:p:s:lock:leader", "holder-id")
     await r.hset("crawlo:p:s:registry:workers", "worker:w1", "{}")
@@ -315,7 +346,10 @@ async def test_clu_b6_cluster_state_counts_real_keys(cli_redis, capsys):
 # CLU-B10：CRAWLO_* 环境变量在真实入口下被循环导入吞掉
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("entry", ["crawlo.cli", "crawlo.crawler", "crawlo.commands.run"])
+
+@pytest.mark.parametrize(
+    "entry", ["crawlo.cli", "crawlo.crawler", "crawlo.commands.run"]
+)
 def test_clu_b10_env_vars_honoured_through_real_entry_point(entry):
     code = (
         f"import {entry}, sys\n"
@@ -327,12 +361,18 @@ def test_clu_b10_env_vars_honoured_through_real_entry_point(entry):
     )
     env = dict(os.environ)
     env.update(
-        CRAWLO_CONCURRENCY="37", CRAWLO_MODE="distributed",
-        CRAWLO_PROJECT_NAME="envproj", PYTHONPATH=str(REPO_ROOT),
+        CRAWLO_CONCURRENCY="37",
+        CRAWLO_MODE="distributed",
+        CRAWLO_PROJECT_NAME="envproj",
+        PYTHONPATH=str(REPO_ROOT),
     )
     out = subprocess.run(
         [sys.executable, "-W", "ignore", "-c", code],
-        cwd=str(REPO_ROOT), env=env, capture_output=True, text=True, timeout=120,
+        cwd=str(REPO_ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
     )
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip().splitlines()[-1] == "37 distributed envproj True 37"
@@ -341,6 +381,7 @@ def test_clu_b10_env_vars_honoured_through_real_entry_point(entry):
 # ---------------------------------------------------------------------------
 # CLU-B16：MCP basic fetch 的 cookie 域匹配缺点边界
 # ---------------------------------------------------------------------------
+
 
 async def test_clu_b16_cookie_domain_match_has_dot_boundary(monkeypatch):
     import aiohttp

@@ -18,6 +18,7 @@
 
 1.8 将在此基础上补齐配置元数据（说明、引入版本、文档生成），2.0 起默认 strict。
 """
+
 import difflib
 import re
 from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
@@ -25,8 +26,13 @@ from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
 from crawlo.logging import get_logger
 
 __all__ = [
-    'validate_settings', 'collect_issues', 'settings_validation_mode', 'format_issues',
-    'SettingIssue', 'INEFFECTIVE_SETTINGS', 'EXTRA_KNOWN_SETTINGS',
+    'validate_settings',
+    'collect_issues',
+    'settings_validation_mode',
+    'format_issues',
+    'SettingIssue',
+    'INEFFECTIVE_SETTINGS',
+    'EXTRA_KNOWN_SETTINGS',
 ]
 
 _logger = get_logger(__name__)
@@ -34,24 +40,70 @@ _logger = get_logger(__name__)
 # 框架会读取、但 default_settings.py 中没有默认值的配置项
 # （由 tests/arch/test_settings_validation_registry.py 守护：代码新增读取点时必须登记到
 #  default_settings.py 或这里，否则架构测试失败）
-EXTRA_KNOWN_SETTINGS: FrozenSet[str] = frozenset({
-    'ALLOWED_RESPONSE_CODES', 'ATTACHMENT_ALLOWED_EXTENSIONS', 'ATTACHMENT_CREATE_DIRS',
-    'ATTACHMENT_MAX_FILE_SIZE', 'ATTACHMENT_RENAME_DUPLICATES', 'ATTACHMENT_VERIFY_CONTENT_TYPE',
-    'CRAWLO_MODE', 'CRAWLO_REDIS_URL', 'CSV_EXTRASACTION', 'CSV_FIELDNAMES', 'DEDUP_DEBUG',
-    'DENIED_RESPONSE_CODES', 'DOWNLOADER_TYPE', 'DOWNLOAD_DELAY_OVERRIDES', 'EMAIL_FROM',
-    'EMAIL_HOST', 'EMAIL_PASSWORD', 'EMAIL_PORT', 'EMAIL_TO', 'EMAIL_USERNAME', 'EMAIL_USE_TLS',
-    'EXTENSIONS_STRICT', 'HOST', 'LOG_DIR', 'LOG_ENABLE_CUSTOM', 'LOG_LEVEL_NUM',
-    'MEMORY_FILTER_CLEANUP_THRESHOLD', 'MEMORY_FILTER_MAX_CAPACITY', 'MEMORY_LEAK_THRESHOLD_MB',
-    'MEMORY_MIN_TREND_POINTS', 'MEMORY_STABLE_THRESHOLD_PCT', 'MONGO_DATABASE',
-    'PIPELINE_BATCH_SIZE', 'PIPELINE_USE_BATCH', 'PLAYWRIGHT_PROXY', 'PROCESSOR_BATCH_SIZE',
-    'PROCESSOR_TIMEOUT', 'REDIS_URL', 'REDIS_USERNAME', 'REQUEST_DIR', 'REQUEST_RECORDER_ENABLED',
-    'REQUEST_RECORDER_MAX_FILE_SIZE', 'SCHEDULER_QUEUE_NAME', 'SMS_ACCESS_KEY_ID',
-    'SMS_ACCESS_KEY_SECRET', 'SMS_PHONE_NUMBERS', 'SMS_PROVIDER', 'SMS_SIGN_NAME',
-    'SMS_TEMPLATE_CODE', 'SPIDER_BATCH_SIZE', 'SPIDER_NAME', 'STATS_REDIS_EXPIRE',
-    'STATS_REDIS_KEY', 'USER_AGENT_ROTATION', 'USER_AGENT_TYPE', 'WORKER_ID',
-    # 框架在初始化过程中写入的运行时配置
-    'PROJECT_NAME', 'RUN_MODE', 'QUEUE_TYPE',
-})
+EXTRA_KNOWN_SETTINGS: FrozenSet[str] = frozenset(
+    {
+        'ALLOWED_RESPONSE_CODES',
+        'ATTACHMENT_ALLOWED_EXTENSIONS',
+        'ATTACHMENT_CREATE_DIRS',
+        'ATTACHMENT_MAX_FILE_SIZE',
+        'ATTACHMENT_RENAME_DUPLICATES',
+        'ATTACHMENT_VERIFY_CONTENT_TYPE',
+        'CRAWLO_MODE',
+        'CRAWLO_REDIS_URL',
+        'CSV_EXTRASACTION',
+        'CSV_FIELDNAMES',
+        'DEDUP_DEBUG',
+        'DENIED_RESPONSE_CODES',
+        'DOWNLOADER_TYPE',
+        'DOWNLOAD_DELAY_OVERRIDES',
+        'EMAIL_FROM',
+        'EMAIL_HOST',
+        'EMAIL_PASSWORD',
+        'EMAIL_PORT',
+        'EMAIL_TO',
+        'EMAIL_USERNAME',
+        'EMAIL_USE_TLS',
+        'EXTENSIONS_STRICT',
+        'HOST',
+        'LOG_DIR',
+        'LOG_ENABLE_CUSTOM',
+        'LOG_LEVEL_NUM',
+        'MEMORY_FILTER_CLEANUP_THRESHOLD',
+        'MEMORY_FILTER_MAX_CAPACITY',
+        'MEMORY_LEAK_THRESHOLD_MB',
+        'MEMORY_MIN_TREND_POINTS',
+        'MEMORY_STABLE_THRESHOLD_PCT',
+        'MONGO_DATABASE',
+        'PIPELINE_BATCH_SIZE',
+        'PIPELINE_USE_BATCH',
+        'PLAYWRIGHT_PROXY',
+        'PROCESSOR_BATCH_SIZE',
+        'PROCESSOR_TIMEOUT',
+        'REDIS_URL',
+        'REDIS_USERNAME',
+        'REQUEST_DIR',
+        'REQUEST_RECORDER_ENABLED',
+        'REQUEST_RECORDER_MAX_FILE_SIZE',
+        'SCHEDULER_QUEUE_NAME',
+        'SMS_ACCESS_KEY_ID',
+        'SMS_ACCESS_KEY_SECRET',
+        'SMS_PHONE_NUMBERS',
+        'SMS_PROVIDER',
+        'SMS_SIGN_NAME',
+        'SMS_TEMPLATE_CODE',
+        'SPIDER_BATCH_SIZE',
+        'SPIDER_NAME',
+        'STATS_REDIS_EXPIRE',
+        'STATS_REDIS_KEY',
+        'USER_AGENT_ROTATION',
+        'USER_AGENT_TYPE',
+        'WORKER_ID',
+        # 框架在初始化过程中写入的运行时配置
+        'PROJECT_NAME',
+        'RUN_MODE',
+        'QUEUE_TYPE',
+    }
+)
 
 # 在 default_settings.py 中定义、但框架从未读取的配置项：用户设置了也不会生效。
 # 值为替代配置（无则为 None）。按弃用政策，2.0 之前不会删除这些键。
@@ -84,9 +136,21 @@ INEFFECTIVE_SETTINGS: Dict[str, Optional[str]] = {
 # 回退到 BROWSER_{KEY}（crawlo/utils/misc.py）
 _BROWSER_PREFIXES = ('PLAYWRIGHT', 'CAMOUFOX', 'CLOAKBROWSER', 'DRISSIONPAGE')
 _BROWSER_KEYS = (
-    'AUTO_SCROLL', 'BLOCK_RESOURCES', 'HEADLESS', 'HUMANIZE', 'LOAD_TIMEOUT', 'MAX_PAGES',
-    'PROXY', 'SCROLL_DELAY', 'STEALTH_LEVEL', 'TIMEOUT', 'VIEWPORT_HEIGHT', 'VIEWPORT_WIDTH',
-    'WAIT_FOR_ELEMENT', 'WAIT_STRATEGY', 'WAIT_TIMEOUT',
+    'AUTO_SCROLL',
+    'BLOCK_RESOURCES',
+    'HEADLESS',
+    'HUMANIZE',
+    'LOAD_TIMEOUT',
+    'MAX_PAGES',
+    'PROXY',
+    'SCROLL_DELAY',
+    'STEALTH_LEVEL',
+    'TIMEOUT',
+    'VIEWPORT_HEIGHT',
+    'VIEWPORT_WIDTH',
+    'WAIT_FOR_ELEMENT',
+    'WAIT_STRATEGY',
+    'WAIT_TIMEOUT',
 )
 _BROWSER_SETTINGS: FrozenSet[str] = frozenset(
     f"{prefix}_{key}" for prefix in _BROWSER_PREFIXES for key in _BROWSER_KEYS
@@ -113,7 +177,7 @@ class SettingIssue:
 
     def __init__(self, key: str, kind: str, message: str):
         self.key = key
-        self.kind = kind          # 'type' | 'typo' | 'ineffective'
+        self.kind = kind  # 'type' | 'typo' | 'ineffective'
         self.message = message
 
     def __repr__(self) -> str:
@@ -133,7 +197,7 @@ def _kind_of(default: Any) -> Optional[str]:
         return 'list'
     if isinstance(default, dict):
         return 'dict'
-    return None   # None / 类 / 其他：不推断
+    return None  # None / 类 / 其他：不推断
 
 
 def _is_float_str(value: str) -> bool:
@@ -147,21 +211,27 @@ def _is_float_str(value: str) -> bool:
 def _accepts(kind: str, value: Any) -> bool:
     """value 是否能被框架按 kind 正常读取"""
     if kind == 'bool':
-        return (isinstance(value, bool)
-                or (isinstance(value, int) and value in (0, 1))
-                or (isinstance(value, str) and value.strip().lower() in _BOOL_STRINGS))
+        return (
+            isinstance(value, bool)
+            or (isinstance(value, int) and value in (0, 1))
+            or (isinstance(value, str) and value.strip().lower() in _BOOL_STRINGS)
+        )
     if kind == 'int':
         if isinstance(value, bool):
             return False
-        return (isinstance(value, int)
-                or (isinstance(value, float) and value.is_integer())
-                or (isinstance(value, str) and bool(_INT_RE.match(value))))
+        return (
+            isinstance(value, int)
+            or (isinstance(value, float) and value.is_integer())
+            or (isinstance(value, str) and bool(_INT_RE.match(value)))
+        )
     if kind == 'float':
         if isinstance(value, bool):
             return False
-        return isinstance(value, (int, float)) or (isinstance(value, str) and _is_float_str(value))
+        return isinstance(value, (int, float)) or (
+            isinstance(value, str) and _is_float_str(value)
+        )
     if value is None:
-        return True   # str / list / dict 配置普遍以 None 表示"不启用"
+        return True  # str / list / dict 配置普遍以 None 表示"不启用"
     if kind == 'str':
         return isinstance(value, str)
     if kind == 'list':
@@ -171,17 +241,27 @@ def _accepts(kind: str, value: Any) -> bool:
     return True
 
 
-_KIND_NAMES = {'bool': '布尔值', 'int': '整数', 'float': '数字', 'str': '字符串',
-               'list': '列表', 'dict': '字典'}
+_KIND_NAMES = {
+    'bool': '布尔值',
+    'int': '整数',
+    'float': '数字',
+    'str': '字符串',
+    'list': '列表',
+    'dict': '字典',
+}
 
 
 def _defaults() -> Dict[str, Any]:
     from crawlo.settings import default_settings
-    return {k: getattr(default_settings, k) for k in dir(default_settings) if k.isupper()}
+
+    return {
+        k: getattr(default_settings, k) for k in dir(default_settings) if k.isupper()
+    }
 
 
-def collect_issues(settings: Mapping[str, Any],
-                   defaults: Optional[Dict[str, Any]] = None) -> List[SettingIssue]:
+def collect_issues(
+    settings: Mapping[str, Any], defaults: Optional[Dict[str, Any]] = None
+) -> List[SettingIssue]:
     """检查配置，返回问题列表（不记录日志、不抛异常）"""
     defaults = _defaults() if defaults is None else defaults
     known = set(defaults) | EXTRA_KNOWN_SETTINGS | _BROWSER_SETTINGS
@@ -196,13 +276,21 @@ def collect_issues(settings: Mapping[str, Any],
             if value != defaults.get(key):
                 replacement = INEFFECTIVE_SETTINGS[key]
                 hint = f"，请改用 {replacement}" if replacement else ""
-                issues.append(SettingIssue(key, 'ineffective', f"{key} 当前不会被框架读取，设置无效{hint}"))
+                issues.append(
+                    SettingIssue(
+                        key, 'ineffective', f"{key} 当前不会被框架读取，设置无效{hint}"
+                    )
+                )
             continue
 
         if key not in known:
             match = difflib.get_close_matches(key, known, n=1, cutoff=0.9)
             if match:
-                issues.append(SettingIssue(key, 'typo', f"未知配置项 {key}，是否想写 {match[0]}？"))
+                issues.append(
+                    SettingIssue(
+                        key, 'typo', f"未知配置项 {key}，是否想写 {match[0]}？"
+                    )
+                )
             continue
 
         allowed = _TYPE_OVERRIDES.get(key)
@@ -213,10 +301,13 @@ def collect_issues(settings: Mapping[str, Any],
             allowed = (kind,)
         if not any(_accepts(kind, value) for kind in allowed):
             expected = ' 或 '.join(_KIND_NAMES.get(k, k) for k in allowed)
-            issues.append(SettingIssue(
-                key, 'type',
-                f"{key} 期望{expected}，实际为 {type(value).__name__}: {value!r:.60}",
-            ))
+            issues.append(
+                SettingIssue(
+                    key,
+                    'type',
+                    f"{key} 期望{expected}，实际为 {type(value).__name__}: {value!r:.60}",
+                )
+            )
     return issues
 
 

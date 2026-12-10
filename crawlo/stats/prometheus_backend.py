@@ -19,6 +19,7 @@ Prometheus 统计后端
     - inc_value(key, count) -> Counter（累计型，首次出现时创建）
     - set_value(key, value) -> Gauge（仅数值；字符串值自动跳过）
 """
+
 import atexit
 import logging
 import re
@@ -30,6 +31,7 @@ from crawlo.stats.backends import StatsBackend
 try:
     from prometheus_client import Counter, Gauge, CollectorRegistry
     from prometheus_client.exposition import start_http_server
+
     PROMETHEUS_AVAILABLE = True
 except ImportError:
     PROMETHEUS_AVAILABLE = False
@@ -90,6 +92,7 @@ class PrometheusStatsBackend(StatsBackend):
         # 提前校验标签名合法性，避免创建 Counter/Gauge 时才崩溃
         # Prometheus 标签名必须匹配 [a-zA-Z_][a-zA-Z0-9_]*
         import re as _re
+
         for label_name in self._labels:
             if not _re.match(r'^[a-zA-Z_][a-zA-Z0-9_]*$', label_name):
                 raise ValueError(
@@ -140,6 +143,7 @@ class PrometheusStatsBackend(StatsBackend):
     def _find_free_port() -> int:
         """查找一个空闲端口（用于 port=0 自动分配场景）"""
         import socket as _socket
+
         with _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM) as s:
             s.bind(('', 0))
             return s.getsockname()[1]
@@ -153,8 +157,10 @@ class PrometheusStatsBackend(StatsBackend):
         if name not in self._counters:
             try:
                 self._counters[name] = Counter(
-                    name, f'Auto-generated from "{key}"',
-                    self._label_names(), registry=self._registry,
+                    name,
+                    f'Auto-generated from "{key}"',
+                    self._label_names(),
+                    registry=self._registry,
                 )
             except ValueError:
                 # 指标名仍不合法（_sanitize_metric_name 已处理，此处兜底）
@@ -167,8 +173,10 @@ class PrometheusStatsBackend(StatsBackend):
         if name not in self._gauges:
             try:
                 self._gauges[name] = Gauge(
-                    name, f'Auto-generated from "{key}"',
-                    self._label_names(), registry=self._registry,
+                    name,
+                    f'Auto-generated from "{key}"',
+                    self._label_names(),
+                    registry=self._registry,
                 )
             except ValueError:
                 logger.debug(f"Skip non-prometheus metric key (invalid name): {key}")
@@ -218,7 +226,9 @@ class PrometheusStatsBackend(StatsBackend):
                 'metrics_endpoint': f'http://localhost:{self._port}/metrics',
                 'port': self._port,
                 'labels': self._labels,
-                'counter_count': sum(1 for v in self._counters.values() if v is not None),
+                'counter_count': sum(
+                    1 for v in self._counters.values() if v is not None
+                ),
                 'gauge_count': sum(1 for v in self._gauges.values() if v is not None),
             }
 

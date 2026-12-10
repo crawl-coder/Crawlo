@@ -6,6 +6,7 @@ Crawlo 组件基类与规格定义（从 factories.py 迁出）
 本模块仅包含最基本的抽象定义，不依赖 registry / application 容器，
 确保可被任何需要"组件声明语义"的模块在 import 期安全引用。
 """
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

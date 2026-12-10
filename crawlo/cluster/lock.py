@@ -15,6 +15,7 @@
     finally:
         await lock.release(holder)
 """
+
 import asyncio
 import uuid
 from typing import Optional
@@ -120,7 +121,9 @@ class DistributedLock:
             if attempt < max_retries:
                 await asyncio.sleep(delay)
 
-        self.logger.debug(f"Lock acquire failed after {max_retries} retries: {self._lock_key}")
+        self.logger.debug(
+            f"Lock acquire failed after {max_retries} retries: {self._lock_key}"
+        )
         self._holder_id = None
         return None
 
@@ -165,7 +168,9 @@ class DistributedLock:
             end
             """
             ttl_ms = additional_time * 1000
-            result = await self._redis.eval(lua, 1, self._lock_key, self._holder_id, ttl_ms)
+            result = await self._redis.eval(
+                lua, 1, self._lock_key, self._holder_id, ttl_ms
+            )
             return bool(result)
         except Exception as e:
             self.logger.warning(f"Lock extend failed: {e}")

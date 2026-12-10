@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
@@ -38,11 +39,11 @@ class TestResponseImprovements(unittest.TestCase):
         </body>
         </html>
         """
-        
+
         self.response = Response(
             url="https://example.com/test",
             body=html_content.encode('utf-8'),
-            headers={"content-type": "text/html; charset=utf-8"}
+            headers={"content-type": "text/html; charset=utf-8"},
         )
 
     def test_extract_text_with_css(self):
@@ -127,8 +128,7 @@ class TestResponseImprovements(unittest.TestCase):
         """
 
         complex_response = Response(
-            url="https://example.com/complex",
-            body=complex_html.encode('utf-8')
+            url="https://example.com/complex", body=complex_html.encode('utf-8')
         )
 
         # 测试提取复杂元素的文本（新 API 无 join_str，用 getall + join 替代）
@@ -147,8 +147,7 @@ class TestResponseImprovements(unittest.TestCase):
         # 测试只包含空白字符的元素
         whitespace_html = "<div class='whitespace'>   </div>"
         whitespace_response = Response(
-            url="https://example.com/whitespace",
-            body=whitespace_html.encode('utf-8')
+            url="https://example.com/whitespace", body=whitespace_html.encode('utf-8')
         )
         # 新 API 对纯空白元素返回 None（无有效文本）
         whitespace_text = whitespace_response.get('.whitespace')

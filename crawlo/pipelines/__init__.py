@@ -62,12 +62,18 @@ def __getattr__(name):
         'ClickHousePipeline': ('crawlo.pipelines.sql.clickhouse', 'ClickHousePipeline'),
         # 文档型存储管道（依赖 pymongo/elasticsearch）
         'MongoPipeline': ('crawlo.pipelines.doc.mongo', 'MongoPipeline'),
-        'ElasticsearchPipeline': ('crawlo.pipelines.doc.elasticsearch', 'ElasticsearchPipeline'),
+        'ElasticsearchPipeline': (
+            'crawlo.pipelines.doc.elasticsearch',
+            'ElasticsearchPipeline',
+        ),
         # 其他有外部依赖的管道
         'HBasePipeline': ('crawlo.pipelines.hbase', 'HBasePipeline'),
         'BloomDedupPipeline': ('crawlo.pipelines.dedup.bloom', 'BloomDedupPipeline'),
         'MySQLDedupPipeline': ('crawlo.pipelines.dedup.mysql', 'MySQLDedupPipeline'),
-        'DatabaseDedupPipeline': ('crawlo.pipelines.dedup.mysql', 'DatabaseDedupPipeline'),
+        'DatabaseDedupPipeline': (
+            'crawlo.pipelines.dedup.mysql',
+            'DatabaseDedupPipeline',
+        ),
     }
     if name in _lazy_map:
         module_path, attr = _lazy_map[name]
@@ -75,19 +81,27 @@ def __getattr__(name):
         return getattr(module, attr)
     raise AttributeError(f"module 'crawlo.pipelines' has no attribute '{name}'")
 
+
 # 向后兼容别名
 JsonPipeline = JsonLinesPipeline
 
 __all__ = [
     # 基类
-    'BasePipeline', 'ResourceManagedPipeline', 'FileBasedPipeline',
+    'BasePipeline',
+    'ResourceManagedPipeline',
+    'FileBasedPipeline',
     # 通用基类
-    'GenericSQLPipeline', 'GenericDocumentPipeline',
+    'GenericSQLPipeline',
+    'GenericDocumentPipeline',
     # 去重管道（Memory/Redis 无外部依赖）
-    'MemoryDedupPipeline', 'RedisDedupPipeline',
+    'MemoryDedupPipeline',
+    'RedisDedupPipeline',
     # 文件型/控制台（无外部依赖）
-    'CsvPipeline', 'CsvDictPipeline',
-    'JsonPipeline', 'JsonLinesPipeline', 'JsonArrayPipeline',
+    'CsvPipeline',
+    'CsvDictPipeline',
+    'JsonPipeline',
+    'JsonLinesPipeline',
+    'JsonArrayPipeline',
     'ConsolePipeline',
     # 插件注册
     'register_pipeline',

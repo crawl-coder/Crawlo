@@ -8,6 +8,7 @@ ofweek_spider 项目运行脚本
 框架会自动处理爬虫模块的导入和注册，用户无需手动导入。
 框架会自动从settings.py中读取SPIDER_MODULES配置。
 """
+
 import os
 import sys
 import asyncio
@@ -24,6 +25,7 @@ def main():
     try:
         if len(sys.argv) > 1 and sys.argv[1] == '--schedule':
             from crawlo.commands.scheduler import start_scheduler
+
             start_scheduler(project_root)
         else:
             # TODO: 请将 'spider_name' 替换为实际要运行的爬虫名称
@@ -32,6 +34,7 @@ def main():
     except Exception as e:
         print(f"❌ 运行失败: {e}")
         import traceback
+
         traceback.print_exc()
         sys.exit(1)
 

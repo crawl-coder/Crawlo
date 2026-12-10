@@ -3,6 +3,7 @@
 """
 find_similar + ignore_attributes 功能测试
 """
+
 import os
 import tempfile
 import unittest
@@ -10,7 +11,9 @@ import unittest
 from lxml.html import fromstring as parse_html
 
 from crawlo.utils.adaptive_selector import (
-    ElementFingerprint, SimilarityMatcher, FingerprintStorage
+    ElementFingerprint,
+    SimilarityMatcher,
+    FingerprintStorage,
 )
 
 
@@ -20,16 +23,26 @@ class TestIgnoreAttributes(unittest.TestCase):
     def test_ignore_href_increases_score(self):
         """忽略 href 后，不同 URL 的元素得分应提升"""
         fp1 = ElementFingerprint(
-            tag='a', text='Read more',
+            tag='a',
+            text='Read more',
             attributes={'href': '/article/123', 'class': 'link'},
-            path=('html', 'body', 'a'), parent_name='body',
-            parent_attribs={}, parent_text='', siblings=(), children=(),
+            path=('html', 'body', 'a'),
+            parent_name='body',
+            parent_attribs={},
+            parent_text='',
+            siblings=(),
+            children=(),
         )
         fp2 = ElementFingerprint(
-            tag='a', text='Read more',
+            tag='a',
+            text='Read more',
             attributes={'href': '/article/999', 'class': 'link'},
-            path=('html', 'body', 'a'), parent_name='body',
-            parent_attribs={}, parent_text='', siblings=(), children=(),
+            path=('html', 'body', 'a'),
+            parent_name='body',
+            parent_attribs={},
+            parent_text='',
+            siblings=(),
+            children=(),
         )
 
         matcher_default = SimilarityMatcher()
@@ -39,22 +52,45 @@ class TestIgnoreAttributes(unittest.TestCase):
         score_ignore = matcher_ignore.calculate_similarity(fp1, fp2)
 
         # 跳过 href 的得分应更高（不受 URL 差异影响）
-        self.assertGreater(score_ignore, score_default,
-            f"忽略 href: {score_ignore} vs 默认: {score_default}")
+        self.assertGreater(
+            score_ignore,
+            score_default,
+            f"忽略 href: {score_ignore} vs 默认: {score_default}",
+        )
 
     def test_ignore_multiple_attributes(self):
         """忽略多个属性（href + src）"""
         fp1 = ElementFingerprint(
-            tag='img', text='',
-            attributes={'src': '/img/1.jpg', 'href': '/link/1', 'class': 'thumb', 'alt': 'Photo'},
-            path=('html', 'body', 'img'), parent_name='body',
-            parent_attribs={}, parent_text='', siblings=(), children=(),
+            tag='img',
+            text='',
+            attributes={
+                'src': '/img/1.jpg',
+                'href': '/link/1',
+                'class': 'thumb',
+                'alt': 'Photo',
+            },
+            path=('html', 'body', 'img'),
+            parent_name='body',
+            parent_attribs={},
+            parent_text='',
+            siblings=(),
+            children=(),
         )
         fp2 = ElementFingerprint(
-            tag='img', text='',
-            attributes={'src': '/img/999.jpg', 'href': '/link/999', 'class': 'thumb', 'alt': 'Photo'},
-            path=('html', 'body', 'img'), parent_name='body',
-            parent_attribs={}, parent_text='', siblings=(), children=(),
+            tag='img',
+            text='',
+            attributes={
+                'src': '/img/999.jpg',
+                'href': '/link/999',
+                'class': 'thumb',
+                'alt': 'Photo',
+            },
+            path=('html', 'body', 'img'),
+            parent_name='body',
+            parent_attribs={},
+            parent_text='',
+            siblings=(),
+            children=(),
         )
 
         matcher = SimilarityMatcher(ignore_attributes={'href', 'src'})
@@ -65,9 +101,15 @@ class TestIgnoreAttributes(unittest.TestCase):
     def test_ignore_attributes_no_effect_on_empty(self):
         """无被忽略属性时不影响结果"""
         fp = ElementFingerprint(
-            tag='div', text='Test', attributes={'class': 'x'},
-            path=('html', 'body', 'div'), parent_name='body',
-            parent_attribs={}, parent_text='', siblings=(), children=(),
+            tag='div',
+            text='Test',
+            attributes={'class': 'x'},
+            path=('html', 'body', 'div'),
+            parent_name='body',
+            parent_attribs={},
+            parent_text='',
+            siblings=(),
+            children=(),
         )
         matcher1 = SimilarityMatcher()
         matcher2 = SimilarityMatcher(ignore_attributes={'href', 'src'})

@@ -2,7 +2,13 @@
 
 import pytest
 
-from crawlo.queue import QueueConfig, QueueManager, QueueType, register_queue_backend, unregister_queue_backend
+from crawlo.queue import (
+    QueueConfig,
+    QueueManager,
+    QueueType,
+    register_queue_backend,
+    unregister_queue_backend,
+)
 from crawlo.queue.queue_manager import _QUEUE_BUILDERS
 
 

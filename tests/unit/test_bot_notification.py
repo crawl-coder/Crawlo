@@ -21,7 +21,11 @@ from crawlo.extensions.notifications.core.models import (
     ChannelType,
     NotificationType,
 )
-from crawlo.extensions.notifications.core.notifier import NotificationDispatcher, get_notifier, reset_notifier
+from crawlo.extensions.notifications.core.notifier import (
+    NotificationDispatcher,
+    get_notifier,
+    reset_notifier,
+)
 from crawlo.extensions.notifications.core.handlers import (
     CrawlerNotificationHandler,
     get_notification_handler,
@@ -30,8 +34,16 @@ from crawlo.extensions.notifications.core.handlers import (
     send_crawler_progress,
 )
 from crawlo.extensions.notifications.channels.base import NotificationChannel
-from crawlo.extensions.notifications.utils.deduplicator import MessageDeduplicator, get_deduplicator, reset_deduplicator
-from crawlo.extensions.notifications.templates.manager import MessageTemplateManager, get_template_manager, render_message
+from crawlo.extensions.notifications.utils.deduplicator import (
+    MessageDeduplicator,
+    get_deduplicator,
+    reset_deduplicator,
+)
+from crawlo.extensions.notifications.templates.manager import (
+    MessageTemplateManager,
+    get_template_manager,
+    render_message,
+)
 
 
 class TestNotificationModels(unittest.TestCase):
@@ -335,12 +347,16 @@ class TestMessageDeduplicator(unittest.TestCase):
         lock = threading.Lock()
 
         def check_duplicate(index):
-            is_dup = deduplicator.is_duplicate(f"标题{index}", f"内容{index}", "dingtalk")
+            is_dup = deduplicator.is_duplicate(
+                f"标题{index}", f"内容{index}", "dingtalk"
+            )
             with lock:
                 results.append(is_dup)
 
         # 创建 50 个线程同时检查重复
-        threads = [threading.Thread(target=check_duplicate, args=(i,)) for i in range(50)]
+        threads = [
+            threading.Thread(target=check_duplicate, args=(i,)) for i in range(50)
+        ]
         for t in threads:
             t.start()
         for t in threads:
@@ -356,7 +372,10 @@ class TestMessageTemplateManager(unittest.TestCase):
     def setUp(self):
         """测试前重置模板管理器"""
         from crawlo.core.application import get_global_context
-        from crawlo.extensions.notifications.templates.manager import get_template_manager
+        from crawlo.extensions.notifications.templates.manager import (
+            get_template_manager,
+        )
+
         get_global_context().template_manager = None
 
     def test_get_default_template(self):
@@ -376,7 +395,7 @@ class TestMessageTemplateManager(unittest.TestCase):
             'task_startup',
             task_name='测试任务',
             target='https://example.com',
-            estimated_time='10分钟'
+            estimated_time='10分钟',
         )
 
         self.assertIsNotNone(rendered)
@@ -398,9 +417,7 @@ class TestMessageTemplateManager(unittest.TestCase):
         manager = MessageTemplateManager()
 
         manager.add_template(
-            'custom_template',
-            '自定义标题: {name}',
-            '自定义内容: {message}'
+            'custom_template', '自定义标题: {name}', '自定义内容: {message}'
         )
 
         template = manager.get_template('custom_template')
@@ -448,10 +465,7 @@ class TestMessageTemplateManager(unittest.TestCase):
     def test_render_message_convenience_function(self):
         """测试便捷函数 render_message"""
         rendered = render_message(
-            'task_completion',
-            task_name='完成任务',
-            success_count=100,
-            duration='5分钟'
+            'task_completion', task_name='完成任务', success_count=100, duration='5分钟'
         )
 
         self.assertIsNotNone(rendered)
@@ -467,27 +481,33 @@ class TestNotificationHandler(unittest.TestCase):
         """测试前设置模拟配置"""
         # 模拟 settings 返回
         mock_settings = Mock()
-        mock_settings.get = Mock(side_effect=lambda key, default=None: {
-            'NOTIFICATION_ENABLED': True,
-            'NOTIFICATION_CHANNELS': ['dingtalk'],
-        }.get(key, default))
+        mock_settings.get = Mock(
+            side_effect=lambda key, default=None: {
+                'NOTIFICATION_ENABLED': True,
+                'NOTIFICATION_CHANNELS': ['dingtalk'],
+            }.get(key, default)
+        )
         mock_get_settings.return_value = mock_settings
 
         # 重置全局处理器
         import crawlo.extensions.notifications.core.handlers as handlers_module
+
         handlers_module._notification_handler = None
 
     @patch('crawlo.project.get_settings')
     def test_handler_disabled_notification(self, mock_get_settings):
         """测试禁用通知系统"""
         mock_settings = Mock()
-        mock_settings.get = Mock(side_effect=lambda key, default=None: {
-            'NOTIFICATION_ENABLED': False,
-        }.get(key, default))
+        mock_settings.get = Mock(
+            side_effect=lambda key, default=None: {
+                'NOTIFICATION_ENABLED': False,
+            }.get(key, default)
+        )
         mock_get_settings.return_value = mock_settings
 
         # 重新创建处理器
         import crawlo.extensions.notifications.core.handlers as handlers_module
+
         handlers_module._notification_handler = None
 
         handler = get_notification_handler()
@@ -498,10 +518,14 @@ class TestNotificationHandler(unittest.TestCase):
     @patch('crawlo.project.get_settings')
     @patch('crawlo.extensions.notifications.core.handlers.ensure_config_loaded')
     @patch('crawlo.extensions.notifications.core.handlers.get_notifier')
-    def test_send_status_notification(self, mock_get_notifier, mock_ensure_config, mock_get_settings):
+    def test_send_status_notification(
+        self, mock_get_notifier, mock_ensure_config, mock_get_settings
+    ):
         """测试发送状态通知"""
         mock_notifier = Mock()
-        mock_notifier.send_notification.return_value = NotificationResponse.success_response("成功")
+        mock_notifier.send_notification.return_value = (
+            NotificationResponse.success_response("成功")
+        )
         mock_get_notifier.return_value = mock_notifier
 
         handler = get_notification_handler()
@@ -512,10 +536,14 @@ class TestNotificationHandler(unittest.TestCase):
     @patch('crawlo.project.get_settings')
     @patch('crawlo.extensions.notifications.core.handlers.ensure_config_loaded')
     @patch('crawlo.extensions.notifications.core.handlers.get_notifier')
-    def test_send_alert_notification(self, mock_get_notifier, mock_ensure_config, mock_get_settings):
+    def test_send_alert_notification(
+        self, mock_get_notifier, mock_ensure_config, mock_get_settings
+    ):
         """测试发送告警通知"""
         mock_notifier = Mock()
-        mock_notifier.send_notification.return_value = NotificationResponse.success_response("成功")
+        mock_notifier.send_notification.return_value = (
+            NotificationResponse.success_response("成功")
+        )
         mock_get_notifier.return_value = mock_notifier
 
         handler = get_notification_handler()
@@ -534,6 +562,7 @@ class TestChannelBase(unittest.TestCase):
 
     def test_concrete_channel_implementation(self):
         """测试具体渠道实现"""
+
         class TestChannel(NotificationChannel):
             @property
             def channel_type(self):
@@ -557,6 +586,7 @@ class TestChannelBase(unittest.TestCase):
 
     def test_format_message(self):
         """测试消息格式化"""
+
         class TestChannel(NotificationChannel):
             @property
             def channel_type(self):

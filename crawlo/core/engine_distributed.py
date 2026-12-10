@@ -16,6 +16,7 @@ Engine 主骨架保留同名薄代理方法（`return self._distributed.check_co
 - _handle_distributed_idle()    → handle_distributed_idle()
 - _try_claim_stale_pending()    → try_claim_stale_pending()
 """
+
 from __future__ import annotations
 
 import time
@@ -41,7 +42,9 @@ class DistributedCoordinator:
         self.engine = engine
         # 别名，减少 self.engine.xxx 的重复
         self._cluster_state = engine._cluster_state
-        self._scheduler_ref = lambda: engine.scheduler  # 懒获取，scheduler 启动后才非 None
+        self._scheduler_ref = lambda: (
+            engine.scheduler
+        )  # 懒获取，scheduler 启动后才非 None
         self._logger = engine.logger
         self._settings = engine.settings
         self._running_ref = lambda: engine.running
@@ -50,7 +53,9 @@ class DistributedCoordinator:
         # 直接读 Engine 上的 idle 配置（由 Engine._init_configs 初始化），
         # 不再复制一份配置，保持单一 source of truth。
         self._idle_timeout = lambda: engine._worker_idle_timeout
-        self._xclaim_scan_interval = lambda: engine._distributed_idle_xclaim_scan_interval
+        self._xclaim_scan_interval = lambda: (
+            engine._distributed_idle_xclaim_scan_interval
+        )
         self._xclaim_min_idle = lambda: engine._distributed_idle_xclaim_min_idle
         self._xclaim_batch = lambda: engine._distributed_idle_xclaim_batch
 
@@ -92,7 +97,8 @@ class DistributedCoordinator:
                 if auto_clear and registry is not None:
                     active_workers = await registry.get_active_workers()
                     others_alive = [
-                        w for w in active_workers
+                        w
+                        for w in active_workers
                         if w.get('id') != self._cluster_state.worker_id
                     ]
                     if not others_alive:
@@ -140,7 +146,11 @@ class DistributedCoordinator:
         wait_timeout = min(30.0, max(1.0, remaining))
         scan_start = time.monotonic()
         scheduler = self._scheduler_ref()
-        request = await scheduler.next_request_blocking(timeout=wait_timeout) if scheduler else None
+        request = (
+            await scheduler.next_request_blocking(timeout=wait_timeout)
+            if scheduler
+            else None
+        )
         actual_wait = time.monotonic() - scan_start
 
         if request:

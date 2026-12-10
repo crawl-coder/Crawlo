@@ -13,12 +13,12 @@
 ### 关键配置默认值
 
 ```python
-CLUSTER_HEARTBEAT_INTERVAL = 15       # 心跳间隔（秒）
-CLUSTER_WORKER_TIMEOUT = 90            # Worker 超时判定（秒）
-CLUSTER_FAILOVER_CHECK_INTERVAL = 30   # 故障检测周期（秒）
+CLUSTER_HEARTBEAT_INTERVAL = 15  # 心跳间隔（秒）
+CLUSTER_WORKER_TIMEOUT = 90  # Worker 超时判定（秒）
+CLUSTER_FAILOVER_CHECK_INTERVAL = 30  # 故障检测周期（秒）
 DISTRIBUTED_WORKER_IDLE_TIMEOUT = 120  # Worker 空闲退出兜底（秒）
-delivery_count_limit = 3               # 最大投递次数
-suspect_timeout = 30                   # suspect 二次确认等待（秒）
+delivery_count_limit = 3  # 最大投递次数
+suspect_timeout = 30  # suspect 二次确认等待（秒）
 ```
 
 ---

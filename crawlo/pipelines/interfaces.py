@@ -5,16 +5,16 @@
 ==============
 IPipeline（数据管道接口）。
 """
+
 from abc import abstractmethod
-from typing import (
-    Protocol, runtime_checkable, TYPE_CHECKING
-)
+from typing import Protocol, runtime_checkable, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from crawlo.items import Item
 
 
 # ==================== 管道接口 ====================
+
 
 @runtime_checkable
 class IPipeline(Protocol):

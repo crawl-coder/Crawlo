@@ -44,19 +44,21 @@ def generate_data_fingerprint(data: Any) -> str:
     sorted_items = sorted(data_dict.items())
 
     # 生成指纹字符串
-    fingerprint_string = '|'.join([f"{k}={v}" for k, v in sorted_items if v is not None])
+    fingerprint_string = '|'.join(
+        [f"{k}={v}" for k, v in sorted_items if v is not None]
+    )
 
     # 使用 SHA256 生成固定长度的指纹（数据去重需要高准确性）
     return hashlib.sha256(fingerprint_string.encode('utf-8')).hexdigest()
 
 
 def generate_request_fingerprint(
-        method: str,
-        url: str,
-        body: bytes = b'',
-        headers: Dict[str, str] = None,
-        meta: Dict[str, Any] = None,
-        include_headers: Iterable[str] = None,
+    method: str,
+    url: str,
+    body: bytes = b'',
+    headers: Dict[str, str] = None,
+    meta: Dict[str, Any] = None,
+    include_headers: Iterable[str] = None,
 ) -> str:
     """
     生成请求指纹
@@ -112,7 +114,13 @@ class FingerprintGenerator:
         return generate_data_fingerprint(item)
 
     @staticmethod
-    def request_fingerprint(method: str, url: str, body: bytes = b'', headers: Dict[str, str] = None, meta: Dict[str, Any] = None) -> str:
+    def request_fingerprint(
+        method: str,
+        url: str,
+        body: bytes = b'',
+        headers: Dict[str, str] = None,
+        meta: Dict[str, Any] = None,
+    ) -> str:
         """
         生成请求指纹
 

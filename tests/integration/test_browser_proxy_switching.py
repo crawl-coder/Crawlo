@@ -32,7 +32,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 # 通用 Mock 工具
 # ==============================================================================
 
-def make_mock_request(url="https://example.com", proxy=None, proxy_downgraded=False, meta=None):
+
+def make_mock_request(
+    url="https://example.com", proxy=None, proxy_downgraded=False, meta=None
+):
     """创建模拟 Request 对象"""
     request = Mock()
     request.url = url
@@ -61,10 +64,18 @@ def make_cloakbrowser_mock_crawler(**overrides):
     defaults.update(bool_overrides)
 
     crawler.settings = Mock()
-    crawler.settings.get_bool = Mock(side_effect=lambda key, default: defaults.get(key, default))
-    crawler.settings.get = Mock(side_effect=lambda key, default: overrides.get(key, default))
-    crawler.settings.get_int = Mock(side_effect=lambda key, default: overrides.get(key, default))
-    crawler.settings.get_list = Mock(side_effect=lambda key, default: overrides.get(key, default))
+    crawler.settings.get_bool = Mock(
+        side_effect=lambda key, default: defaults.get(key, default)
+    )
+    crawler.settings.get = Mock(
+        side_effect=lambda key, default: overrides.get(key, default)
+    )
+    crawler.settings.get_int = Mock(
+        side_effect=lambda key, default: overrides.get(key, default)
+    )
+    crawler.settings.get_list = Mock(
+        side_effect=lambda key, default: overrides.get(key, default)
+    )
     crawler.spider = Mock()
     crawler.spider.name = 'test_spider'
     return crawler
@@ -87,10 +98,18 @@ def make_playwright_mock_crawler(**overrides):
         'DOWNLOAD_STATS': True,
     }
     crawler.settings = Mock()
-    crawler.settings.get_bool = Mock(side_effect=lambda key, default: bool_defaults.get(key, default))
-    crawler.settings.get = Mock(side_effect=lambda key, default: overrides.get(key, default))
-    crawler.settings.get_int = Mock(side_effect=lambda key, default: overrides.get(key, default))
-    crawler.settings.get_list = Mock(side_effect=lambda key, default: overrides.get(key, default))
+    crawler.settings.get_bool = Mock(
+        side_effect=lambda key, default: bool_defaults.get(key, default)
+    )
+    crawler.settings.get = Mock(
+        side_effect=lambda key, default: overrides.get(key, default)
+    )
+    crawler.settings.get_int = Mock(
+        side_effect=lambda key, default: overrides.get(key, default)
+    )
+    crawler.settings.get_list = Mock(
+        side_effect=lambda key, default: overrides.get(key, default)
+    )
     crawler.spider = Mock()
     crawler.spider.name = 'test_spider'
     return crawler
@@ -107,10 +126,18 @@ def make_camoufox_mock_crawler(**overrides):
         'DOWNLOAD_STATS': True,
     }
     crawler.settings = Mock()
-    crawler.settings.get_bool = Mock(side_effect=lambda key, default: bool_defaults.get(key, default))
-    crawler.settings.get = Mock(side_effect=lambda key, default: overrides.get(key, default))
-    crawler.settings.get_int = Mock(side_effect=lambda key, default: overrides.get(key, default))
-    crawler.settings.get_list = Mock(side_effect=lambda key, default: overrides.get(key, default))
+    crawler.settings.get_bool = Mock(
+        side_effect=lambda key, default: bool_defaults.get(key, default)
+    )
+    crawler.settings.get = Mock(
+        side_effect=lambda key, default: overrides.get(key, default)
+    )
+    crawler.settings.get_int = Mock(
+        side_effect=lambda key, default: overrides.get(key, default)
+    )
+    crawler.settings.get_list = Mock(
+        side_effect=lambda key, default: overrides.get(key, default)
+    )
     crawler.spider = Mock()
     crawler.spider.name = 'test_spider'
     return crawler
@@ -120,12 +147,14 @@ def make_camoufox_mock_crawler(**overrides):
 # CloakBrowserDownloader 代理切换测试
 # ==============================================================================
 
+
 class TestCloakBrowserProxySwitching:
     """CloakBrowserDownloader 代理切换功能测试"""
 
     @pytest.fixture
     def downloader(self):
         from crawlo.downloader.cloakbrowser_downloader import CloakBrowserDownloader
+
         crawler = make_cloakbrowser_mock_crawler(
             CLOAKBROWSER_PROXY=None,
             PROXY_API_URL=None,
@@ -274,7 +303,11 @@ class TestCloakBrowserProxySwitching:
     @pytest.mark.asyncio
     async def test_create_context_with_dict_proxy(self, downloader):
         """创建带字典代理的 Context"""
-        proxy_dict = {"server": "http://proxy:8080", "username": "user", "password": "pass"}
+        proxy_dict = {
+            "server": "http://proxy:8080",
+            "username": "user",
+            "password": "pass",
+        }
         mock_context = AsyncMock()
         downloader._browser.new_context = AsyncMock(return_value=mock_context)
 
@@ -301,12 +334,14 @@ class TestCloakBrowserProxySwitching:
 # PlaywrightDownloader 代理切换测试
 # ==============================================================================
 
+
 class TestPlaywrightProxySwitching:
     """PlaywrightDownloader 代理切换功能测试"""
 
     @pytest.fixture
     def downloader(self):
         from crawlo.downloader.playwright_downloader import PlaywrightDownloader
+
         crawler = make_playwright_mock_crawler(
             PLAYWRIGHT_PROXY=None,
         )
@@ -416,7 +451,11 @@ class TestPlaywrightProxySwitching:
     @pytest.mark.asyncio
     async def test_create_context_with_dict_proxy(self, downloader):
         """创建带字典代理的 Context"""
-        proxy_dict = {"server": "http://proxy:8080", "username": "user", "password": "pass"}
+        proxy_dict = {
+            "server": "http://proxy:8080",
+            "username": "user",
+            "password": "pass",
+        }
         mock_context = AsyncMock()
         downloader.browser.new_context = AsyncMock(return_value=mock_context)
 
@@ -442,12 +481,14 @@ class TestPlaywrightProxySwitching:
 # CamoufoxDownloader 代理切换测试
 # ==============================================================================
 
+
 class TestCamoufoxProxySwitching:
     """CamoufoxDownloader 代理切换功能测试"""
 
     @pytest.fixture
     def downloader(self):
         from crawlo.downloader.camoufox_downloader import CamoufoxDownloader
+
         crawler = make_camoufox_mock_crawler(
             CAMOUFOX_PROXY=None,
         )
@@ -522,7 +563,9 @@ class TestCamoufoxProxySwitching:
         await downloader._restart_browser("http://new-proxy:8080")
 
         downloader.close.assert_called_once()
-        downloader._initialize_browser.assert_called_once_with(proxy="http://new-proxy:8080")
+        downloader._initialize_browser.assert_called_once_with(
+            proxy="http://new-proxy:8080"
+        )
 
     @pytest.mark.asyncio
     async def test_restart_browser_with_none_proxy(self, downloader):
@@ -596,6 +639,7 @@ class TestCamoufoxProxySwitching:
 # ==============================================================================
 # 跨下载器一致性测试
 # ==============================================================================
+
 
 class TestProxySwitchingConsistency:
     """三个浏览器下载器代理切换行为一致性测试"""

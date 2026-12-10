@@ -2,11 +2,13 @@
 """
 数据项定义
 """
+
 from crawlo.items import Item, Field
 
 
 class InfoqArticle(Item):
     """InfoQ 文章数据项"""
+
     url = Field()
     title = Field()
     author = Field()
@@ -20,5 +22,3 @@ class InfoqArticle(Item):
     note = Field()
     status = Field()
     text_length = Field()
-
-

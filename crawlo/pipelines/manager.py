@@ -12,13 +12,14 @@ Pipeline 管理器
         'crawlo.pipelines.ConsolePipeline': 500,      # 输出
         'myproject.pipelines.MySQLPipeline': 800,     # 存储，最后执行
     }
-    
+
     # 兼容：列表格式（按顺序执行）
     PIPELINES = [
         'crawlo.pipelines.MemoryDedupPipeline',
         'crawlo.pipelines.ConsolePipeline',
     ]
 """
+
 from typing import List, Dict, Union
 from asyncio import create_task
 
@@ -64,47 +65,47 @@ def get_all_dedup_pipeline_classes():
 get_dedup_pipeline_classes = get_all_dedup_pipeline_classes
 
 
-def normalize_pipelines_config(
-    config: Union[Dict, List, None]
-) -> List[tuple]:
+def normalize_pipelines_config(config: Union[Dict, List, None]) -> List[tuple]:
     """
     将管道配置标准化为 (path, priority) 元组列表
-    
+
     Args:
         config: 管道配置（字典/列表）
-        
+
     Returns:
         List[tuple]: 按优先级排序的 (path, priority) 列表
     """
     if not config:
         return []
-    
+
     if isinstance(config, dict):
         # 验证字典格式配置
         _validate_pipeline_priorities(config)
-        
+
         # 字典格式：按优先级排序（数字越小越先执行）
         items = [(path, priority) for path, priority in config.items()]
         items.sort(key=lambda x: x[1])  # 升序，数字小的先执行
         return items
     else:
         # 列表格式：保持顺序，默认优先级 500
-        return [(path, 500 + i) for i, path in enumerate(config) if isinstance(path, str)]
+        return [
+            (path, 500 + i) for i, path in enumerate(config) if isinstance(path, str)
+        ]
 
 
 def _validate_pipeline_priorities(config: dict):
     """
     验证管道优先级配置
-    
+
     Args:
         config: 字典格式的管道配置
-        
+
     Raises:
         ValueError: 优先级配置无效
     """
     logger = get_logger('PipelineManager')
     priorities = {}
-    
+
     for path, priority in config.items():
         # 验证优先级类型
         if not isinstance(priority, (int, float)):
@@ -112,13 +113,13 @@ def _validate_pipeline_priorities(config: dict):
                 f"Pipeline priority must be numeric, got {type(priority).__name__} "
                 f"for {path}: {priority}"
             )
-        
+
         # 验证优先级范围
         if priority < 0:
             raise ValueError(
                 f"Pipeline priority must be non-negative, got {priority} for {path}"
             )
-        
+
         # 检查重复优先级
         if priority in priorities:
             logger.warning(
@@ -130,12 +131,13 @@ def _validate_pipeline_priorities(config: dict):
 
 
 class PipelineManager:
-
     def __init__(self, crawler):
         self.crawler = crawler
         self.pipelines: List = []
         self.methods: List = []
-        self._closed = False  # PipelineManager.close 幂等标记：防重入时 crawler 属性提前被断
+        self._closed = (
+            False  # PipelineManager.close 幂等标记：防重入时 crawler 属性提前被断
+        )
 
         self.logger = get_logger(self.__class__.__name__)
         # 支持字典和列表两种格式
@@ -149,16 +151,18 @@ class PipelineManager:
         """异步初始化管道"""
         # 标准化配置
         pipelines = normalize_pipelines_config(self.pipelines_settings)
-        
+
         # 处理去重管道
         if self.dedup_pipeline:
             # 只移除内置型去重管道（Memory/Redis），保留手动型（Bloom/MySQL）
             builtin_dedup_classes = get_builtin_dedup_pipeline_classes()
-            pipelines = [(p, pri) for p, pri in pipelines if p not in builtin_dedup_classes]
+            pipelines = [
+                (p, pri) for p, pri in pipelines if p not in builtin_dedup_classes
+            ]
             # 在开头插入内置去重管道（最高优先级：1）
             pipelines.insert(0, (self.dedup_pipeline, 1))
             self.logger.debug(f"{self.dedup_pipeline} inserted with priority 1")
-        
+
         await self._add_pipelines(pipelines)
         self._add_methods()
 
@@ -188,16 +192,18 @@ class PipelineManager:
             except Exception as e:
                 self.logger.error(f"Failed to load pipeline {pipeline_path}: {e}")
                 raise
-        
+
         if pipelines:
             # 显示加载的管道及优先级（类似中间件的多行字典格式）
             if len(pipelines) == 1:
                 pipeline_path, priority = pipelines[0]
-                self.logger.info(f"enabled pipelines: {{{pipeline_path!r}: {priority}}}")
+                self.logger.info(
+                    f"enabled pipelines: {{{pipeline_path!r}: {priority}}}"
+                )
             else:
                 formatted_output = '{\n'
                 for i, (pipeline_path, priority) in enumerate(pipelines):
-                    is_last = (i == len(pipelines) - 1)
+                    is_last = i == len(pipelines) - 1
                     comma = ',' if not is_last else ''
                     formatted_output += f"  {pipeline_path!r}: {priority}{comma}\n"
                 formatted_output += '}'
@@ -214,17 +220,27 @@ class PipelineManager:
                 try:
                     item = await common_call(method, item, self.crawler.spider)
                     if item is None:
-                        raise InvalidOutputError(f"{method.__qualname__} return None is not supported.")
+                        raise InvalidOutputError(
+                            f"{method.__qualname__} return None is not supported."
+                        )
                 except ItemDiscard as exc:
                     self.logger.debug(f"Item discarded by pipeline: {exc}")
-                    create_task(self.crawler.subscriber.notify(CrawlerEvent.ITEM_DISCARD, item, exc, self.crawler.spider))
+                    create_task(
+                        self.crawler.subscriber.notify(
+                            CrawlerEvent.ITEM_DISCARD, item, exc, self.crawler.spider
+                        )
+                    )
                     # 重新抛出异常，确保上层调用者也能捕获到，并停止执行后续管道
                     raise
         except ItemDiscard:
             # 异常已经被处理和通知，这里只需要重新抛出
             raise
         else:
-            create_task(self.crawler.subscriber.notify(CrawlerEvent.ITEM_SUCCESSFUL, item, self.crawler.spider))
+            create_task(
+                self.crawler.subscriber.notify(
+                    CrawlerEvent.ITEM_SUCCESSFUL, item, self.crawler.spider
+                )
+            )
 
     async def close(self):
         """关闭所有 pipeline，清理资源（防重复清理 + 防重入 + 破环）。
@@ -270,7 +286,9 @@ class PipelineManager:
 
                 pipeline._cleaned_up = True
             except Exception as e:
-                self.logger.error(f"Error closing pipeline {pipeline.__class__.__name__}: {e}")
+                self.logger.error(
+                    f"Error closing pipeline {pipeline.__class__.__name__}: {e}"
+                )
 
         # 3. 破环：断开 PipelineManager↔Crawler↔Pipeline↔method 引用。
         #    只清「能形成对象环」的引用（crawler / spider / pool / resource_manager 等），
@@ -286,10 +304,20 @@ class PipelineManager:
                 except Exception as e:
                     self.logger.debug("Suppressed exception: %s", e)
             # 断开通向 ResourceManager / helper / pool 的显式引用（有则清）
-            for attr in ('_resource_manager', '_helper', 'pool', '_pool',
-                         '_redis_pool', 'redis', '_redis_client',
-                         '_batch_helper', 'batch_buffer', '_batch',
-                         '_bulk_queue', '_in_flight_tasks'):
+            for attr in (
+                '_resource_manager',
+                '_helper',
+                'pool',
+                '_pool',
+                '_redis_pool',
+                'redis',
+                '_redis_client',
+                '_batch_helper',
+                'batch_buffer',
+                '_batch',
+                '_bulk_queue',
+                '_in_flight_tasks',
+            ):
                 try:
                     val = getattr(p, attr, None)
                     if val is None:

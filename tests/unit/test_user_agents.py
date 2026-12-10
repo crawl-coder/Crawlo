@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
@@ -27,7 +28,7 @@ from crawlo.middleware.user_agents import (
     ALL_USER_AGENTS,
     USER_AGENTS_BY_TYPE,
     get_user_agents,
-    get_random_user_agent
+    get_random_user_agent,
 )
 
 
@@ -49,7 +50,17 @@ def test_user_agent_counts():
 def test_get_user_agents():
     """测试get_user_agents函数"""
     print("=== get_user_agents函数测试 ===")
-    for device_type in ["desktop", "mobile", "bot", "all", "chrome", "firefox", "safari", "edge", "opera"]:
+    for device_type in [
+        "desktop",
+        "mobile",
+        "bot",
+        "all",
+        "chrome",
+        "firefox",
+        "safari",
+        "edge",
+        "opera",
+    ]:
         user_agents = get_user_agents(device_type)
         print(f"{device_type}类型User-Agent数量: {len(user_agents)}")
     print()
@@ -67,20 +78,22 @@ def test_get_random_user_agent():
 def test_user_agents_content():
     """测试User-Agent内容"""
     print("=== User-Agent内容测试 ===")
-    
+
     # 检查是否包含最新的浏览器版本
     chrome_ua_count = sum(1 for ua in ALL_USER_AGENTS if "Chrome/136" in ua)
     firefox_ua_count = sum(1 for ua in ALL_USER_AGENTS if "Firefox/136" in ua)
-    safari_ua_count = sum(1 for ua in ALL_USER_AGENTS if "Version/18" in ua and "Safari" in ua)
-    
+    safari_ua_count = sum(
+        1 for ua in ALL_USER_AGENTS if "Version/18" in ua and "Safari" in ua
+    )
+
     print(f"包含Chrome 136的User-Agent数量: {chrome_ua_count}")
     print(f"包含Firefox 136的User-Agent数量: {firefox_ua_count}")
     print(f"包含Safari 18的User-Agent数量: {safari_ua_count}")
-    
+
     # 检查是否包含移动设备User-Agent
     ios_ua_count = sum(1 for ua in ALL_USER_AGENTS if "iPhone" in ua or "iPad" in ua)
     android_ua_count = sum(1 for ua in ALL_USER_AGENTS if "Android" in ua)
-    
+
     print(f"包含iOS设备的User-Agent数量: {ios_ua_count}")
     print(f"包含Android设备的User-Agent数量: {android_ua_count}")
     print()
@@ -89,12 +102,12 @@ def test_user_agents_content():
 def main():
     """主测试函数"""
     print("开始测试User-Agent列表...\n")
-    
+
     test_user_agent_counts()
     test_get_user_agents()
     test_get_random_user_agent()
     test_user_agents_content()
-    
+
     print("所有测试完成!")
 
 

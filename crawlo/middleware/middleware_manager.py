@@ -42,7 +42,7 @@ def pop_rescheduled_flag(request) -> bool:
 class MiddlewareManager:
     # Class-level flag to ensure middleware enabled log is printed only once
     _logged_enabled = False
-    
+
     # 重试保护配置
     MAX_RETRY_DEPTH = 5  # 最大重试深度
     RETRY_BACKOFF_BASE = 1.0  # 基础退避时间（秒）
@@ -54,10 +54,10 @@ class MiddlewareManager:
         self.middlewares: List = []
         self.methods: Dict[str, List[MethodType]] = defaultdict(list)
         self._initialized = False  # 生命周期状态标记
-        
+
         # Safely get MIDDLEWARES configuration
         middlewares = safe_get_config(self.crawler.settings, 'MIDDLEWARES', [], list)
-            
+
         self._add_middleware(middlewares)
         self._add_method()
 
@@ -68,58 +68,58 @@ class MiddlewareManager:
             self._download_func = download_func
         else:
             self._download_func = None
-        
+
         self._stats = crawler.stats
         self._background_tasks: set = set()  # Track fire-and-forget tasks
-    
+
     def _create_background_task(self, coro):
         """创建带引用追踪的后台任务，防止 fire-and-forget 任务泄漏"""
         task = create_task(coro)
         self._background_tasks.add(task)
         task.add_done_callback(self._background_tasks.discard)
         return task
-    
+
     @property
     def download_method(self) -> Callable:
         """
         获取下载方法（延迟绑定）
-        
+
         避免在 __init__ 时直接引用 downloader.download，
         从而解决循环依赖问题
         """
         if self._download_func is not None:
             return self._download_func
-        
+
         # 首次访问时获取下载方法
         if hasattr(self.crawler, 'engine') and self.crawler.engine is not None:
             downloader = getattr(self.crawler.engine, 'downloader', None)
             if downloader is not None:
                 self._download_func = downloader.download
                 return self._download_func
-        
+
         raise RuntimeError(
             "无法获取下载方法: crawler.engine.downloader 未初始化。\n"
             "请确保在调用中间件之前先初始化下载器。"
         )
-    
+
     @download_method.setter
     def download_method(self, func: Callable):
         """设置下载方法"""
         self._download_func = func
-    
+
     async def open(self) -> None:
         """
         中间件管理器初始化（生命周期方法）
-        
+
         在爬虫启动时调用，初始化所有中间件。
         支持中间件的 open() 生命周期钩子。
         """
         if self._initialized:
             self.logger.debug("MiddlewareManager already initialized")
             return
-        
+
         self.logger.debug(f"Initializing {len(self.middlewares)} middlewares...")
-        
+
         for middleware in self.middlewares:
             try:
                 # 调用中间件的 open 生命周期方法（如果存在）
@@ -131,30 +131,34 @@ class MiddlewareManager:
                         result = open_method()
                         if asyncio.iscoroutine(result):
                             await result
-                    
-                    self.logger.debug(f"Middleware {middleware.__class__.__name__} opened")
+
+                    self.logger.debug(
+                        f"Middleware {middleware.__class__.__name__} opened"
+                    )
             except Exception as e:
                 self.logger.error(
                     f"Failed to open middleware {middleware.__class__.__name__}: {e}"
                 )
                 raise
-        
+
         self._initialized = True
-        self.logger.info(f"MiddlewareManager initialized with {len(self.middlewares)} middlewares")
-    
+        self.logger.info(
+            f"MiddlewareManager initialized with {len(self.middlewares)} middlewares"
+        )
+
     async def close(self) -> None:
         """
         中间件管理器关闭（生命周期方法）
-        
+
         在爬虫关闭时调用，清理所有中间件资源。
         支持中间件的 close() 生命周期钩子。
         """
         if not self._initialized:
             self.logger.debug("MiddlewareManager not initialized, skipping close")
             return
-        
+
         self.logger.debug(f"Closing {len(self.middlewares)} middlewares...")
-        
+
         # 反向关闭（与初始化顺序相反）
         for middleware in reversed(self.middlewares):
             try:
@@ -167,13 +171,15 @@ class MiddlewareManager:
                         result = close_method()
                         if asyncio.iscoroutine(result):
                             await result
-                    
-                    self.logger.debug(f"Middleware {middleware.__class__.__name__} closed")
+
+                    self.logger.debug(
+                        f"Middleware {middleware.__class__.__name__} closed"
+                    )
             except Exception as e:
                 self.logger.warning(
                     f"Error closing middleware {middleware.__class__.__name__}: {e}"
                 )
-        
+
         self._initialized = False
         self.logger.info("MiddlewareManager closed")
 
@@ -181,7 +187,7 @@ class MiddlewareManager:
         for idx, method in enumerate(self.methods['process_request']):
             try:
                 result = await common_call(method, request, self.crawler.spider)
-                
+
                 if result is None:
                     continue
                 if isinstance(result, (Request, Response)):
@@ -198,18 +204,24 @@ class MiddlewareManager:
             except Exception as e:
                 self.logger.error(f"Error processing request: {e}")
                 raise
-        
+
         # 使用属性获取下载方法，支持延迟绑定
         download_fn = self.download_method
-        
+
         return await download_fn(request)
 
     async def _process_response(self, request: 'Request', response: 'Response'):
         for method in reversed(self.methods['process_response']):
             try:
-                response = await common_call(method, request, response, self.crawler.spider)
+                response = await common_call(
+                    method, request, response, self.crawler.spider
+                )
             except IgnoreRequestError as exp:
-                self._create_background_task(self.crawler.subscriber.notify(CrawlerEvent.IGNORE_REQUEST, exp, request, self.crawler.spider))
+                self._create_background_task(
+                    self.crawler.subscriber.notify(
+                        CrawlerEvent.IGNORE_REQUEST, exp, request, self.crawler.spider
+                    )
+                )
             if isinstance(response, Request):
                 return response
             if isinstance(response, Response):
@@ -316,7 +328,7 @@ class MiddlewareManager:
             # 指数退避重试
             backoff_time = min(
                 self.RETRY_BACKOFF_BASE * (2 ** (retry_times - 1)),
-                self.RETRY_BACKOFF_MAX
+                self.RETRY_BACKOFF_MAX,
             )
             request.meta['retry_backoff'] = backoff_time
             if backoff_time > 0:
@@ -341,7 +353,7 @@ class MiddlewareManager:
     def _add_middleware(self, middlewares):
         # 支持中间件优先级：中间件可以是字符串、元组 (middleware_path, priority) 或字典 {'middleware_path': priority}
         processed_middlewares = []
-        
+
         # 检查是否是字典格式
         if isinstance(middlewares, dict):
             # 字典格式: {'middleware_path': priority}
@@ -359,15 +371,15 @@ class MiddlewareManager:
                 else:
                     # 跳过无效条目
                     continue
-        
+
         # 按优先级排序（高优先级在前）
         processed_middlewares.sort(key=lambda x: x[1], reverse=True)
-        
+
         enabled_middlewares = []
         for middleware_path, priority in processed_middlewares:
             if self._validate_middleware(middleware_path):
                 enabled_middlewares.append((middleware_path, priority))
-        
+
         if enabled_middlewares:
             # 只打印一次中间件启用日志（避免多个下载器实例重复打印）
             if not MiddlewareManager._logged_enabled:
@@ -377,14 +389,20 @@ class MiddlewareManager:
                 if len(enabled_middlewares) == 1:
                     # 只有一个中间件时，单行显示
                     middleware_path, priority = enabled_middlewares[0]
-                    self.logger.info(f'Enabled middlewares: {{{middleware_path!r}: {priority}}}')
+                    self.logger.info(
+                        f'Enabled middlewares: {{{middleware_path!r}: {priority}}}'
+                    )
                 else:
                     # 多个中间件时，多行显示，类似字典格式
                     formatted_output = '{\n'
-                    for i, (middleware_path, priority) in enumerate(enabled_middlewares):
-                        is_last = (i == len(enabled_middlewares) - 1)
+                    for i, (middleware_path, priority) in enumerate(
+                        enabled_middlewares
+                    ):
+                        is_last = i == len(enabled_middlewares) - 1
                         comma = ',' if not is_last else ''
-                        formatted_output += f"  {middleware_path!r}: {priority}{comma}\n"
+                        formatted_output += (
+                            f"  {middleware_path!r}: {priority}{comma}\n"
+                        )
                     formatted_output += '}'
                     self.logger.info(f'Enabled middlewares:\n{formatted_output}')
 
@@ -404,14 +422,22 @@ class MiddlewareManager:
     def _add_method(self):
         for middleware in self.middlewares:
             if hasattr(middleware, 'process_request'):
-                if self._validate_middleware_method(method_name='process_request', middleware=middleware):
+                if self._validate_middleware_method(
+                    method_name='process_request', middleware=middleware
+                ):
                     self.methods['process_request'].append(middleware.process_request)
             if hasattr(middleware, 'process_response'):
-                if self._validate_middleware_method(method_name='process_response', middleware=middleware):
+                if self._validate_middleware_method(
+                    method_name='process_response', middleware=middleware
+                ):
                     self.methods['process_response'].append(middleware.process_response)
             if hasattr(middleware, 'process_exception'):
-                if self._validate_middleware_method(method_name='process_exception', middleware=middleware):
-                    self.methods['process_exception'].append(middleware.process_exception)
+                if self._validate_middleware_method(
+                    method_name='process_exception', middleware=middleware
+                ):
+                    self.methods['process_exception'].append(
+                        middleware.process_exception
+                    )
 
     @staticmethod
     def _validate_middleware_method(method_name, middleware) -> bool:

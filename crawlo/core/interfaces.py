@@ -5,10 +5,9 @@
 ==============
 IScheduler（调度器接口）等引擎核心接口。
 """
+
 from abc import abstractmethod
-from typing import (
-    Optional, Protocol, runtime_checkable, TYPE_CHECKING
-)
+from typing import Optional, Protocol, runtime_checkable, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from crawlo.http.request import Request
@@ -16,6 +15,7 @@ if TYPE_CHECKING:
 
 
 # ==================== 调度器接口 ====================
+
 
 @runtime_checkable
 class IScheduler(Protocol):

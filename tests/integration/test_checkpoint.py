@@ -22,6 +22,7 @@ from typing import Set
 from crawlo.checkpoint.manager import CheckpointManager
 from crawlo.checkpoint.storage import BaseStorage, JsonStorage, SqliteStorage
 
+
 class TestJsonStorage(unittest.TestCase):
     """测试 JSON 存储后端"""
 
@@ -31,7 +32,7 @@ class TestJsonStorage(unittest.TestCase):
         self.storage = JsonStorage(
             spider_name='test_spider',
             project_name='test_project',
-            checkpoint_dir=self.test_dir
+            checkpoint_dir=self.test_dir,
         )
 
     def tearDown(self):
@@ -50,7 +51,7 @@ class TestJsonStorage(unittest.TestCase):
                 {'url': 'http://example.com/2', 'method': 'POST'},
             ],
             'fingerprints': {'fp1', 'fp2', 'fp3'},
-            'stats': {'scraped': 100, 'failed': 5}
+            'stats': {'scraped': 100, 'failed': 5},
         }
 
         # 保存
@@ -78,7 +79,7 @@ class TestJsonStorage(unittest.TestCase):
             'pending_count': 1,
             'requests': [{'url': 'http://example.com'}],
             'fingerprints': set(),
-            'stats': {}
+            'stats': {},
         }
 
         # 保存
@@ -101,7 +102,7 @@ class TestJsonStorage(unittest.TestCase):
             'pending_count': 0,
             'requests': [],
             'fingerprints': {'fp1', 'fp2'},  # set
-            'stats': {}
+            'stats': {},
         }
 
         self.storage.save(data)
@@ -119,7 +120,7 @@ class TestJsonStorage(unittest.TestCase):
             'pending_count': 0,
             'requests': [],
             'fingerprints': set(),
-            'stats': {}
+            'stats': {},
         }
 
         self.storage.save(data)
@@ -152,7 +153,7 @@ class TestSqliteStorage(unittest.TestCase):
         self.storage = SqliteStorage(
             spider_name='test_spider',
             project_name='test_project',
-            checkpoint_dir=self.test_dir
+            checkpoint_dir=self.test_dir,
         )
 
     def tearDown(self):
@@ -171,7 +172,7 @@ class TestSqliteStorage(unittest.TestCase):
                 {'url': 'http://example.com/2', 'method': 'POST', 'priority': 2},
             ],
             'fingerprints': {'fp1', 'fp2', 'fp3'},
-            'stats': {'scraped': 100, 'failed': 5}
+            'stats': {'scraped': 100, 'failed': 5},
         }
 
         # 保存
@@ -199,7 +200,7 @@ class TestSqliteStorage(unittest.TestCase):
             'pending_count': 1,
             'requests': [{'url': 'http://example.com'}],
             'fingerprints': {'fp1'},
-            'stats': {'scraped': 50}
+            'stats': {'scraped': 50},
         }
 
         # 保存
@@ -226,7 +227,7 @@ class TestSqliteStorage(unittest.TestCase):
                 {'url': 'http://medium.com', 'priority': 5},
             ],
             'fingerprints': set(),
-            'stats': {}
+            'stats': {},
         }
 
         self.storage.save(data)
@@ -245,7 +246,7 @@ class TestSqliteStorage(unittest.TestCase):
             'pending_count': 0,
             'requests': [],
             'fingerprints': set(),
-            'stats': {}
+            'stats': {},
         }
 
         self.storage.save(data)
@@ -262,11 +263,9 @@ class TestSqliteStorage(unittest.TestCase):
         with patch('sqlite3.connect', side_effect=sqlite3.Error("Database error")):
             # 创建存储实例
             storage = SqliteStorage(
-                spider_name='test',
-                project_name='test',
-                checkpoint_dir=self.test_dir
+                spider_name='test', project_name='test', checkpoint_dir=self.test_dir
             )
-            
+
             # 应该返回 False 而不是抛出异常
             result = storage.save({'test': 'data'})
             self.assertFalse(result)
@@ -279,17 +278,19 @@ class TestCheckpointManager(unittest.TestCase):
         """测试前创建临时目录和模拟设置"""
         self.test_dir = tempfile.mkdtemp()
         self.settings = Mock()
-        self.settings.get = Mock(side_effect=lambda key, default=None: {
-            'CHECKPOINT_ENABLED': True,
-            'CHECKPOINT_STORAGE': 'json',
-            'CHECKPOINT_DIR': self.test_dir,
-            'PROJECT_NAME': 'test_project',
-        }.get(key, default))
+        self.settings.get = Mock(
+            side_effect=lambda key, default=None: {
+                'CHECKPOINT_ENABLED': True,
+                'CHECKPOINT_STORAGE': 'json',
+                'CHECKPOINT_DIR': self.test_dir,
+                'PROJECT_NAME': 'test_project',
+            }.get(key, default)
+        )
 
         self.manager = CheckpointManager(
-            spider_name='test_spider',
-            settings=self.settings
+            spider_name='test_spider', settings=self.settings
         )
+
     def tearDown(self):
         """测试后清理临时目录"""
         if os.path.exists(self.test_dir):
@@ -301,14 +302,13 @@ class TestCheckpointManager(unittest.TestCase):
 
     def test_disabled(self):
         """测试禁用状态"""
-        self.settings.get = Mock(side_effect=lambda key, default=None: {
-            'CHECKPOINT_ENABLED': False,
-        }.get(key, default))
-
-        manager = CheckpointManager(
-            spider_name='test_spider',
-            settings=self.settings
+        self.settings.get = Mock(
+            side_effect=lambda key, default=None: {
+                'CHECKPOINT_ENABLED': False,
+            }.get(key, default)
         )
+
+        manager = CheckpointManager(spider_name='test_spider', settings=self.settings)
         self.assertFalse(manager.enabled)
 
     def test_save_and_load(self):
@@ -334,9 +334,7 @@ class TestCheckpointManager(unittest.TestCase):
         self.assertTrue(self.manager.storage.exists())
 
         # 加载
-        loaded = asyncio.run(
-            self.manager.load()
-        )
+        loaded = asyncio.run(self.manager.load())
         self.assertIsNotNone(loaded)
         self.assertEqual(loaded['pending_count'], 0)
         self.assertEqual(len(loaded['fingerprints']), 2)
@@ -347,24 +345,22 @@ class TestCheckpointManager(unittest.TestCase):
         import asyncio
 
         # 初始状态：不存在
-        result = asyncio.run(
-            self.manager.has_checkpoint()
-        )
+        result = asyncio.run(self.manager.has_checkpoint())
         self.assertFalse(result)
 
         # 保存后：存在
-        self.manager.storage.save({
-            'project_name': 'test',
-            'spider_name': 'test',
-            'pending_count': 0,
-            'requests': [],
-            'fingerprints': set(),
-            'stats': {}
-        })
-
-        result = asyncio.run(
-            self.manager.has_checkpoint()
+        self.manager.storage.save(
+            {
+                'project_name': 'test',
+                'spider_name': 'test',
+                'pending_count': 0,
+                'requests': [],
+                'fingerprints': set(),
+                'stats': {},
+            }
         )
+
+        result = asyncio.run(self.manager.has_checkpoint())
         self.assertTrue(result)
 
     def test_clear(self):
@@ -372,19 +368,19 @@ class TestCheckpointManager(unittest.TestCase):
         import asyncio
 
         # 先保存
-        self.manager.storage.save({
-            'project_name': 'test',
-            'spider_name': 'test',
-            'pending_count': 0,
-            'requests': [],
-            'fingerprints': set(),
-            'stats': {}
-        })
+        self.manager.storage.save(
+            {
+                'project_name': 'test',
+                'spider_name': 'test',
+                'pending_count': 0,
+                'requests': [],
+                'fingerprints': set(),
+                'stats': {},
+            }
+        )
 
         # 清除
-        result = asyncio.run(
-            self.manager.clear()
-        )
+        result = asyncio.run(self.manager.clear())
         self.assertTrue(result)
         self.assertFalse(self.manager.storage.exists())
 
@@ -397,9 +393,7 @@ class TestCheckpointManager(unittest.TestCase):
         mock_queue_manager.size.return_value = 0
         mock_scheduler.queue_manager = mock_queue_manager
 
-        result = asyncio.run(
-            self.manager._extract_pending_requests(mock_scheduler)
-        )
+        result = asyncio.run(self.manager._extract_pending_requests(mock_scheduler))
         self.assertEqual(result, [])
 
     def test_extract_pending_requests_with_items(self):
@@ -423,9 +417,7 @@ class TestCheckpointManager(unittest.TestCase):
         mock_scheduler.queue_manager = mock_queue_manager
         mock_scheduler.request_serializer = None
 
-        result = asyncio.run(
-            self.manager._extract_pending_requests(mock_scheduler)
-        )
+        result = asyncio.run(self.manager._extract_pending_requests(mock_scheduler))
 
         # 应该提取到 1 个请求
         self.assertEqual(len(result), 1)
@@ -537,12 +529,14 @@ class TestCheckpointStorageSelection(unittest.TestCase):
     def test_json_storage_selection(self):
         """测试选择 JSON 存储"""
         settings = Mock()
-        settings.get = Mock(side_effect=lambda key, default=None: {
-            'CHECKPOINT_ENABLED': True,
-            'CHECKPOINT_STORAGE': 'json',
-            'CHECKPOINT_DIR': self.test_dir,
-            'PROJECT_NAME': 'test',
-        }.get(key, default))
+        settings.get = Mock(
+            side_effect=lambda key, default=None: {
+                'CHECKPOINT_ENABLED': True,
+                'CHECKPOINT_STORAGE': 'json',
+                'CHECKPOINT_DIR': self.test_dir,
+                'PROJECT_NAME': 'test',
+            }.get(key, default)
+        )
 
         manager = CheckpointManager(spider_name='test', settings=settings)
         self.assertIsInstance(manager.storage, JsonStorage)
@@ -550,12 +544,14 @@ class TestCheckpointStorageSelection(unittest.TestCase):
     def test_sqlite_storage_selection(self):
         """测试选择 SQLite 存储"""
         settings = Mock()
-        settings.get = Mock(side_effect=lambda key, default=None: {
-            'CHECKPOINT_ENABLED': True,
-            'CHECKPOINT_STORAGE': 'sqlite',
-            'CHECKPOINT_DIR': self.test_dir,
-            'PROJECT_NAME': 'test',
-        }.get(key, default))
+        settings.get = Mock(
+            side_effect=lambda key, default=None: {
+                'CHECKPOINT_ENABLED': True,
+                'CHECKPOINT_STORAGE': 'sqlite',
+                'CHECKPOINT_DIR': self.test_dir,
+                'PROJECT_NAME': 'test',
+            }.get(key, default)
+        )
 
         manager = CheckpointManager(spider_name='test', settings=settings)
         self.assertIsInstance(manager.storage, SqliteStorage)
@@ -563,11 +559,13 @@ class TestCheckpointStorageSelection(unittest.TestCase):
     def test_default_storage_selection(self):
         """测试默认存储（JSON）"""
         settings = Mock()
-        settings.get = Mock(side_effect=lambda key, default=None: {
-            'CHECKPOINT_ENABLED': True,
-            'CHECKPOINT_DIR': self.test_dir,
-            'PROJECT_NAME': 'test',
-        }.get(key, default))
+        settings.get = Mock(
+            side_effect=lambda key, default=None: {
+                'CHECKPOINT_ENABLED': True,
+                'CHECKPOINT_DIR': self.test_dir,
+                'PROJECT_NAME': 'test',
+            }.get(key, default)
+        )
 
         manager = CheckpointManager(spider_name='test', settings=settings)
         self.assertIsInstance(manager.storage, JsonStorage)

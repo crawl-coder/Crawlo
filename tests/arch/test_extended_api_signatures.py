@@ -140,7 +140,9 @@ def _public_members(cls):
                 continue
             if name.startswith('__') and name.endswith('__') and name != '__init__':
                 continue
-            if callable(attr) or isinstance(attr, (property, staticmethod, classmethod)):
+            if callable(attr) or isinstance(
+                attr, (property, staticmethod, classmethod)
+            ):
                 members[name] = attr
     return members
 
@@ -210,5 +212,8 @@ if __name__ == "__main__":
     import sys
 
     print(json.dumps(_current_hashes(), indent=2, sort_keys=True))
-    print(f"# {len(_current_hashes())} classes, "
-          f"{sum(len(v) for v in _current_hashes().values())} signatures", file=sys.stderr)
+    print(
+        f"# {len(_current_hashes())} classes, "
+        f"{sum(len(v) for v in _current_hashes().values())} signatures",
+        file=sys.stderr,
+    )

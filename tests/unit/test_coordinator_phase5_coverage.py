@@ -80,7 +80,9 @@ class TestStartClusterTasks:
         # 清理后台任务
         state.failover_task.cancel()
         state.leader_shutdown_task.cancel()
-        await asyncio.gather(state.failover_task, state.leader_shutdown_task, return_exceptions=True)
+        await asyncio.gather(
+            state.failover_task, state.leader_shutdown_task, return_exceptions=True
+        )
 
 
 class TestControlAndConfigMessages:
@@ -102,7 +104,9 @@ class TestControlAndConfigMessages:
         mixin = _make_mixin()
         mixin.scheduler = Mock()
         mixin._cluster_state.rate_limiter = AsyncMock()
-        await mixin._on_config_message({'action': 'rate_limit', 'domain': 'x.com', 'rate': 5})
+        await mixin._on_config_message(
+            {'action': 'rate_limit', 'domain': 'x.com', 'rate': 5}
+        )
         mixin._cluster_state.rate_limiter.set_rate.assert_awaited_once_with('x.com', 5)
 
     @pytest.mark.asyncio
@@ -210,10 +214,12 @@ class TestLeaderShutdownConditions:
         mixin.scheduler.async_idle = AsyncMock(return_value=True)
         mixin._cluster_state.worker_id = 'me'
         registry = Mock()
-        registry.get_active_workers = AsyncMock(return_value=[
-            {'id': 'me', 'tasks_processing': 0},
-            {'id': 'other', 'tasks_processing': 2},
-        ])
+        registry.get_active_workers = AsyncMock(
+            return_value=[
+                {'id': 'me', 'tasks_processing': 0},
+                {'id': 'other', 'tasks_processing': 2},
+            ]
+        )
         mixin._cluster_state.registry = registry
         assert await mixin._check_leader_shutdown_conditions() is False
 
@@ -234,10 +240,12 @@ class TestLeaderShutdownConditions:
         mixin.scheduler.async_idle = AsyncMock(return_value=True)
         mixin._cluster_state.worker_id = 'me'
         registry = Mock()
-        registry.get_active_workers = AsyncMock(return_value=[
-            {'id': 'me', 'tasks_processing': 0},
-            {'id': 'other', 'tasks_processing': 0},
-        ])
+        registry.get_active_workers = AsyncMock(
+            return_value=[
+                {'id': 'me', 'tasks_processing': 0},
+                {'id': 'other', 'tasks_processing': 0},
+            ]
+        )
         mixin._cluster_state.registry = registry
         # 2s 重检等待：接受真实 sleep
         assert await mixin._check_leader_shutdown_conditions() is True
@@ -313,7 +321,9 @@ class TestFailoverLoop:
         state.failover.check_and_recover = check_and_recover
         mixin._inc_stats_counter = Mock()
         await mixin._failover_loop()
-        mixin._inc_stats_counter.assert_called_once_with('cluster/worker/heartbeat_lost', 2)
+        mixin._inc_stats_counter.assert_called_once_with(
+            'cluster/worker/heartbeat_lost', 2
+        )
 
     @pytest.mark.asyncio
     async def test_loop_exception_continues(self):

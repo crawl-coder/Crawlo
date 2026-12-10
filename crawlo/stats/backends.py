@@ -12,6 +12,7 @@
 - FileStatsBackend: 文件存储后端
 - StatsBackendFactory: 后端工厂
 """
+
 import json
 from abc import ABC, abstractmethod
 from collections import defaultdict
@@ -23,41 +24,42 @@ from crawlo.utils.misc import safe_get_path
 
 # ==================== 统计后端抽象基类 ====================
 
+
 class StatsBackend(ABC):
     """统计后端抽象基类"""
-    
+
     @abstractmethod
     def inc_value(self, key: str, count: int = 1) -> None:
         pass
-    
+
     @abstractmethod
     def get_value(self, key: str, default: Any = None) -> Any:
         pass
-    
+
     @abstractmethod
     def set_value(self, key: str, value: Any) -> None:
         pass
-    
+
     @abstractmethod
     def get_stats(self) -> Dict[str, Any]:
         pass
-    
+
     @abstractmethod
     def clear(self) -> None:
         pass
-    
+
     def max_value(self, key: str, value: Any) -> None:
         """设置最大值"""
         current = self.get_value(key)
         if current is None or value > current:
             self.set_value(key, value)
-    
+
     def min_value(self, key: str, value: Any) -> None:
         """设置最小值"""
         current = self.get_value(key)
         if current is None or value < current:
             self.set_value(key, value)
-    
+
     def append_value(self, key: str, value: Any) -> None:
         """追加值到列表"""
         current = self.get_value(key, [])
@@ -65,92 +67,96 @@ class StatsBackend(ABC):
             current = [current]
         current.append(value)
         self.set_value(key, current)
-    
+
     def has_key(self, key: str) -> bool:
         """检查键是否存在"""
         return self.get_value(key) is not None
-    
+
     def close(self) -> None:
         """关闭后端（可选实现）"""
 
 
 # ==================== 内存后端 ====================
 
+
 class MemoryStatsBackend(StatsBackend):
     """内存存储后端（默认）"""
-    
+
     def __init__(self, prefix: str = "", prefixed_output: bool = False):
         self._prefix = prefix
         # LEGACY_STATS_PREFIXED_KEYS=True 时 get_stats() 沿用 1.7.4 及更早的带前缀键名
         self._prefixed_output = prefixed_output
         self._stats: Dict[str, Any] = defaultdict(int)
         self._logger = get_logger(self.__class__.__name__)
-    
+
     def _make_key(self, key: str) -> str:
         """生成完整键名"""
         return f"{self._prefix}:{key}" if self._prefix else key
-    
+
     def inc_value(self, key: str, count: int = 1) -> None:
         full_key = self._make_key(key)
         self._stats[full_key] += count  # defaultdict(int) 自动初始化为 0
-    
+
     def get_value(self, key: str, default: Any = None) -> Any:
         full_key = self._make_key(key)
         return self._stats.get(full_key, default)
-    
+
     def set_value(self, key: str, value: Any) -> None:
         full_key = self._make_key(key)
         self._stats[full_key] = value
-    
+
     def get_stats(self) -> Dict[str, Any]:
         # 对外返回不带前缀的键：collector 收尾、统计记录、检查点都按原始键名读取
         if not self._prefix or self._prefixed_output:
             return dict(self._stats)
         head = f"{self._prefix}:"
         return {
-            (k[len(head):] if isinstance(k, str) and k.startswith(head) else k): v
+            (k[len(head) :] if isinstance(k, str) and k.startswith(head) else k): v
             for k, v in self._stats.items()
         }
-    
+
     def clear(self) -> None:
         self._stats.clear()
 
 
 # ==================== Redis 后端 ====================
 
+
 class RedisStatsBackend(StatsBackend):
     """Redis 存储后端"""
-    
-    def __init__(self, redis_client, key: str = "crawlo:stats", expire: Optional[int] = None):
+
+    def __init__(
+        self, redis_client, key: str = "crawlo:stats", expire: Optional[int] = None
+    ):
         self._redis = redis_client
         self._key = key
         self._expire = expire
         self._logger = get_logger(self.__class__.__name__)
-    
+
     @staticmethod
     def _parse_value(value: Any) -> Any:
         """统一值解析逻辑"""
         if isinstance(value, bytes):
             value = value.decode()
-        
+
         # 先尝试 JSON 解析（处理列表、字典、布尔值、null）
         try:
             return json.loads(value)
         except (json.JSONDecodeError, TypeError):
             pass
-        
+
         # 再尝试数字解析
         try:
             return float(value) if '.' in value else int(value)
         except (ValueError, TypeError):
             return value
-    
+
     def inc_value(self, key: str, count: int = 1) -> None:
         try:
             self._redis.hincrby(self._key, key, count)
         except Exception as e:
             self._logger.error(f"Redis hincrby error: {e}")
-    
+
     def get_value(self, key: str, default: Any = None) -> Any:
         try:
             value = self._redis.hget(self._key, key)
@@ -160,7 +166,7 @@ class RedisStatsBackend(StatsBackend):
         except Exception as e:
             self._logger.error(f"Redis hget error: {e}")
             return default
-    
+
     def set_value(self, key: str, value: Any) -> None:
         try:
             if isinstance(value, (dict, list)):
@@ -170,7 +176,7 @@ class RedisStatsBackend(StatsBackend):
                 self._redis.expire(self._key, self._expire)
         except Exception as e:
             self._logger.error(f"Redis hset error: {e}")
-    
+
     def get_stats(self) -> Dict[str, Any]:
         try:
             data = self._redis.hgetall(self._key)
@@ -182,7 +188,7 @@ class RedisStatsBackend(StatsBackend):
         except Exception as e:
             self._logger.error(f"Redis hgetall error: {e}")
             return {}
-    
+
     def clear(self) -> None:
         try:
             self._redis.delete(self._key)
@@ -192,26 +198,28 @@ class RedisStatsBackend(StatsBackend):
 
 # ==================== 文件后端 ====================
 
+
 class FileStatsBackend(StatsBackend):
     """文件存储后端"""
-    
+
     def __init__(self, file_path: str = "stats.json", auto_save: bool = False):
         self._file_path = file_path
         self._auto_save = auto_save  # 默认关闭自动保存，减少 I/O
         self._stats: Dict[str, Any] = {}
         self._logger = get_logger(self.__class__.__name__)
         self._load()
-    
+
     def _load(self) -> None:
         """从文件加载统计信息"""
         import os
+
         if os.path.exists(self._file_path):
             try:
                 with open(self._file_path, 'r', encoding='utf-8') as f:
                     self._stats = json.load(f)
             except Exception as e:
                 self._logger.warning(f"Failed to load stats from file: {e}")
-    
+
     def _save(self) -> None:
         """保存统计信息到文件"""
         try:
@@ -219,32 +227,32 @@ class FileStatsBackend(StatsBackend):
                 json.dump(self._stats, f, indent=2, ensure_ascii=False)
         except Exception as e:
             self._logger.error(f"Failed to save stats to file: {e}")
-    
+
     def inc_value(self, key: str, count: int = 1) -> None:
         self._stats[key] = self._stats.get(key, 0) + count
         if self._auto_save:
             self._save()
-    
+
     def get_value(self, key: str, default: Any = None) -> Any:
         return self._stats.get(key, default)
-    
+
     def set_value(self, key: str, value: Any) -> None:
         self._stats[key] = value
         if self._auto_save:
             self._save()
-    
+
     def get_stats(self) -> Dict[str, Any]:
         return dict(self._stats)
-    
+
     def clear(self) -> None:
         self._stats.clear()
         if self._auto_save:
             self._save()
-    
+
     def flush(self) -> None:
         """强制保存统计信息到文件"""
         self._save()
-    
+
     def close(self) -> None:
         """关闭后端时确保保存"""
         self._save()
@@ -252,57 +260,67 @@ class FileStatsBackend(StatsBackend):
 
 # ==================== 后端工厂 ====================
 
+
 class StatsBackendFactory:
     """统计后端工厂"""
-    
+
     _backends = {
         'memory': MemoryStatsBackend,
         'redis': RedisStatsBackend,
         'file': FileStatsBackend,
     }
-    
+
     @classmethod
     def create(cls, backend_type: str = 'memory', **kwargs) -> StatsBackend:
         """创建指定类型的后端"""
         if backend_type not in cls._backends:
             raise ValueError(f"Unknown stats backend type: {backend_type}")
         return cls._backends[backend_type](**kwargs)
-    
+
     @classmethod
     def from_settings(cls, settings) -> StatsBackend:
         """从配置创建后端"""
         backend_type = settings.get('STATS_BACKEND', 'memory')
-        
+
         if backend_type == 'memory':
             return MemoryStatsBackend(
                 prefix=settings.get('STATS_PREFIX', ''),
                 prefixed_output=bool(settings.get('LEGACY_STATS_PREFIXED_KEYS', False)),
             )
-        
+
         elif backend_type == 'redis':
             redis_url = settings.get('REDIS_URL')
             try:
                 # RedisStatsBackend 的方法是同步的，必须使用同步客户端；
                 # 传入 redis.asyncio 客户端会让写入变成从不 await 的协程而静默丢失
                 import redis
-                client = redis.from_url(redis_url) if redis_url else redis.Redis(
-                    host=settings.get('REDIS_HOST', 'localhost'),
-                    port=settings.get_int('REDIS_PORT', 6379),
-                    db=settings.get_int('REDIS_DB', 0),
-                    password=settings.get('REDIS_PASSWORD')
+
+                client = (
+                    redis.from_url(redis_url)
+                    if redis_url
+                    else redis.Redis(
+                        host=settings.get('REDIS_HOST', 'localhost'),
+                        port=settings.get_int('REDIS_PORT', 6379),
+                        db=settings.get_int('REDIS_DB', 0),
+                        password=settings.get('REDIS_PASSWORD'),
+                    )
                 )
 
                 return RedisStatsBackend(
-                    client, 
+                    client,
                     key=settings.get('STATS_REDIS_KEY', 'crawlo:stats'),
-                    expire=settings.get_int('STATS_REDIS_EXPIRE', 0) or None
+                    expire=settings.get_int('STATS_REDIS_EXPIRE', 0) or None,
                 )
             except ImportError:
-                get_logger(cls.__name__).warning("redis not installed, fallback to memory backend")
+                get_logger(cls.__name__).warning(
+                    "redis not installed, fallback to memory backend"
+                )
                 return MemoryStatsBackend()
-        
+
         elif backend_type == 'file':
-            return FileStatsBackend(file_path=safe_get_path(settings, 'STATS_FILE', 'stats.json'))
+            return FileStatsBackend(
+                file_path=safe_get_path(settings, 'STATS_FILE', 'stats.json')
+            )
 
         elif backend_type == 'prometheus':
             try:
@@ -310,9 +328,9 @@ class StatsBackendFactory:
 
                 import os
                 import socket
+
                 worker_id = (
-                    settings.get('WORKER_ID')
-                    or f"{socket.gethostname()}-{os.getpid()}"
+                    settings.get('WORKER_ID') or f"{socket.gethostname()}-{os.getpid()}"
                 )
                 return PrometheusStatsBackend(
                     prefix=settings.get('STATS_PREFIX', 'crawlo'),

@@ -26,6 +26,7 @@ from . import ResourceManagedPipeline
 # 尝试导入 happybase
 try:
     import happybase
+
     HBASE_AVAILABLE = True
 except ImportError:
     HBASE_AVAILABLE = False
@@ -167,9 +168,13 @@ class HBasePipeline(ResourceManagedPipeline):
         import json
 
         data = dict(item)
-        return hashlib.md5(  # nosec B324
-            json.dumps(data, sort_keys=True, ensure_ascii=False).encode('utf-8')
-        ).hexdigest().encode()
+        return (
+            hashlib.md5(  # nosec B324
+                json.dumps(data, sort_keys=True, ensure_ascii=False).encode('utf-8')
+            )
+            .hexdigest()
+            .encode()
+        )
 
     def _build_columns(self, item_dict: dict) -> dict:
         """构建列族:列名 -> 值映射"""
@@ -191,9 +196,7 @@ class HBasePipeline(ResourceManagedPipeline):
             columns = self._build_columns(item_dict)
 
             loop = asyncio.get_event_loop()
-            await loop.run_in_executor(
-                None, lambda: self.table.put(rowkey, columns)
-            )
+            await loop.run_in_executor(None, lambda: self.table.put(rowkey, columns))
 
             self.crawler.stats.inc_value('hbase/success')
             return item
@@ -247,12 +250,8 @@ class HBasePipeline(ResourceManagedPipeline):
             success_count = len(batch)
             self.crawler.stats.inc_value('hbase/batch_success')
             self.crawler.stats.inc_value('hbase/batch_rows', success_count)
-            self.logger.info(
-                f"[{spider_name}] HBase batch put: {success_count} rows"
-            )
+            self.logger.info(f"[{spider_name}] HBase batch put: {success_count} rows")
         except Exception as e:
             self.crawler.stats.inc_value('hbase/batch_failed')
-            self.logger.error(
-                f"[{spider_name}] HBase batch put failed: {e}"
-            )
+            self.logger.error(f"[{spider_name}] HBase batch put failed: {e}")
             raise ItemDiscard(f"HBase batch put failed: {e}")

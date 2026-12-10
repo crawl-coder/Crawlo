@@ -6,6 +6,7 @@ CoreInitializer — 核心初始化器
 协调整个框架的初始化过程，用 SingletonMeta 保证单例。
 阶段化编排 + 依赖校验 + 超时隔离执行 + fallback 兜底。
 """
+
 import threading
 import time as _time
 from typing import Any, List, Optional
@@ -54,10 +55,12 @@ class CoreInitializer(metaclass=SingletonMeta):
             # 此时确保内置 initializer 已注册，否则阶段执行静默跳过 → 返回空 settings。
             from crawlo.core.initialization.registry import get_global_registry
             from crawlo.core.initialization.phases import InitializationPhase
+
             if not get_global_registry().has_initializer(InitializationPhase.SETTINGS):
                 from crawlo.core.initialization.built_in import (
                     register_built_in_initializers,
                 )
+
                 register_built_in_initializers()
 
             context = InitializationContext()
@@ -117,19 +120,16 @@ class CoreInitializer(metaclass=SingletonMeta):
             except Exception as e:
                 duration = _time.time() - start_time
                 result = PhaseResult(
-                    phase=phase,
-                    success=False,
-                    duration=duration,
-                    error=e
+                    phase=phase, success=False, duration=duration, error=e
                 )
                 context.mark_phase_completed(phase, result)
 
                 if not self._is_phase_optional(phase):
                     raise
 
-    def _execute_phase_with_timeout(self, phase: InitializationPhase,
-                                    context: InitializationContext,
-                                    registry) -> PhaseResult:
+    def _execute_phase_with_timeout(
+        self, phase: InitializationPhase, context: InitializationContext, registry
+    ) -> PhaseResult:
         phase_def = get_phase_definition(phase)
         timeout = phase_def.timeout if phase_def else 30.0
 
@@ -150,9 +150,7 @@ class CoreInitializer(metaclass=SingletonMeta):
             error_msg = f"Phase {phase.value} execution timeout after {timeout} seconds"
             context.add_warning(error_msg)
             return PhaseResult(
-                phase=phase,
-                success=False,
-                error=TimeoutError(error_msg)
+                phase=phase, success=False, error=TimeoutError(error_msg)
             )
 
         if exception_container[0]:
@@ -162,13 +160,14 @@ class CoreInitializer(metaclass=SingletonMeta):
             raise RuntimeError(f"Phase {phase.value} returned None result")
         return result_container[0]
 
-    def _check_dependencies(self, phase: InitializationPhase,
-                          context: InitializationContext) -> bool:
+    def _check_dependencies(
+        self, phase: InitializationPhase, context: InitializationContext
+    ) -> bool:
         phase_def = get_phase_definition(phase)
         if not phase_def:
             return True
 
-        for dependency in (phase_def.dependencies or []):
+        for dependency in phase_def.dependencies or []:
             if not context.is_phase_completed(dependency):
                 return False
 

@@ -7,7 +7,7 @@ Crawlo Downloader Module
 
 下载器类型:
 - AioHttpDownloader: 基于aiohttp的高性能下载器
-- CurlCffiDownloader: 支持浏览器指纹模拟的curl-cffi下载器  
+- CurlCffiDownloader: 支持浏览器指纹模拟的curl-cffi下载器
 - HttpXDownloader: 支持HTTP/2的httpx下载器
 
 核心类:
@@ -77,7 +77,7 @@ class ActivateRequestManager:
     def __len__(self):
         """Return current active request count"""
         return len(self._active)
-    
+
     def get_stats(self) -> Dict[str, Any]:
         """Get request statistics"""
         completed = self._completed_requests + self._failed_requests
@@ -87,11 +87,10 @@ class ActivateRequestManager:
             'completed_requests': self._completed_requests,
             'failed_requests': self._failed_requests,
             'success_rate': (
-                self._completed_requests / completed * 100 
-                if completed > 0 else 100.0
-            )
+                self._completed_requests / completed * 100 if completed > 0 else 100.0
+            ),
         }
-    
+
     def reset_stats(self):
         """Reset statistics (does not clear _active — ongoing requests preserved)"""
         self._total_requests = 0
@@ -117,14 +116,16 @@ def _utf8_content_type_headers(headers: Dict[str, Any]) -> Dict[str, Any]:
 
 class DownloaderBase(ABC):
     """下载器基类 — 所有下载器实现应继承此类"""
-    
+
     def __init__(self, crawler):
         self.crawler = crawler
         self._active = ActivateRequestManager()
         self.middleware: Optional[MiddlewareManager] = None
         self.logger = get_logger(self.__class__.__name__)
         self._closed = False
-        self._stats_enabled = safe_get_config(crawler.settings, "DOWNLOAD_STATS", True, bool)
+        self._stats_enabled = safe_get_config(
+            crawler.settings, "DOWNLOAD_STATS", True, bool
+        )
 
     @classmethod
     def create_instance(cls, *args, **kwargs):
@@ -134,27 +135,32 @@ class DownloaderBase(ABC):
     def open(self) -> None:
         """Initialize downloader"""
         if self._closed:
-            raise RuntimeError(f"{self.__class__.__name__} is closed, cannot be reopened")
-            
+            raise RuntimeError(
+                f"{self.__class__.__name__} is closed, cannot be reopened"
+            )
+
         downloader_class = f"{type(self).__module__}.{type(self).__name__}"
-        
+
         # 判断是否为 HybridDownloader 的子下载器（不重复打印启用日志）
         is_hybrid = type(self).__name__ == 'HybridDownloader'
         is_sub_downloader = False
         if not is_hybrid and self.crawler and self.crawler.settings:
             main_downloader_cls = self._get_main_downloader_cls()
-            if main_downloader_cls and main_downloader_cls.__name__ == 'HybridDownloader':
+            if (
+                main_downloader_cls
+                and main_downloader_cls.__name__ == 'HybridDownloader'
+            ):
                 is_sub_downloader = not isinstance(self, main_downloader_cls)
 
         if not is_sub_downloader and not is_hybrid:
             self.logger.info(f"enabled downloader: {downloader_class}")
-    
+
         concurrency = safe_get_config(self.crawler.settings, "CONCURRENCY", 8, int)
         self.logger.debug(
             f"{self.crawler.spider} <Downloader class: {downloader_class}> "
             f"<Concurrency: {concurrency}>"
         )
-        
+
         try:
             self.middleware = MiddlewareManager.create_instance(self.crawler)
             # 暴露给 Processor 以执行中间件 open/close 生命周期钩子。
@@ -170,6 +176,7 @@ class DownloaderBase(ABC):
     def _get_main_downloader_cls(self):
         """解析 settings 中配置的主下载器类（避免字符串匹配，使用 isinstance）"""
         from . import DOWNLOADER_MAP
+
         main_downloader_name = self.crawler.settings.get('DOWNLOADER', '')
         if not main_downloader_name:
             return None
@@ -180,6 +187,7 @@ class DownloaderBase(ABC):
         # 尝试按完整类路径加载
         try:
             from crawlo.utils.misc import load_object
+
             return load_object(main_downloader_name)
         except Exception:
             return None
@@ -190,13 +198,15 @@ class DownloaderBase(ABC):
             raise RuntimeError(f"{self.__class__.__name__} is closed")
         if not self.middleware:
             raise RuntimeError("Middleware not initialized")
-            
+
         async with self._active(request):
             try:
                 response = await self.middleware.download(request)
                 return response
             except Exception as e:
-                self.logger.debug(f"Download failed for {request.url}: {type(e).__name__}: {e}")
+                self.logger.debug(
+                    f"Download failed for {request.url}: {type(e).__name__}: {e}"
+                )
                 raise
 
     @abstractmethod
@@ -217,30 +227,32 @@ class DownloaderBase(ABC):
     def __len__(self) -> int:
         """Return active request count"""
         return len(self._active)
-    
+
     def get_stats(self) -> Dict[str, Any]:
         """Get downloader statistics"""
         base_stats = {
             'downloader_class': self.__class__.__name__,
             'is_idle': self.idle(),
-            'is_closed': self._closed
+            'is_closed': self._closed,
         }
         if self._stats_enabled:
             base_stats.update(self._active.get_stats())
         return base_stats
-    
+
     def reset_stats(self):
         """Reset statistics"""
         if self._stats_enabled:
             self._active.reset_stats()
-    
+
     def health_check(self) -> Dict[str, Any]:
         """Health check"""
         return {
-            'status': 'healthy' if not self._closed and self.middleware else 'unhealthy',
+            'status': 'healthy'
+            if not self._closed and self.middleware
+            else 'unhealthy',
             'active_requests': len(self._active),
             'middleware_ready': self.middleware is not None,
-            'closed': self._closed
+            'closed': self._closed,
         }
 
 
@@ -249,10 +261,12 @@ class DownloaderBase(ABC):
 # 导入后修正 __module__，使日志/序列化显示短路径
 # ============================================================
 
+
 def _import_downloader(mod_name, cls_name):
     """导入下载器并设置 __module__ 为短路径"""
     try:
         import importlib
+
         mod = importlib.import_module(f'crawlo.downloader.{mod_name}')
         cls = getattr(mod, cls_name)
         cls.__module__ = 'crawlo.downloader'
@@ -260,13 +274,20 @@ def _import_downloader(mod_name, cls_name):
     except ImportError:
         return None
 
+
 AioHttpDownloader = _import_downloader('aiohttp_downloader', 'AioHttpDownloader')
 CurlCffiDownloader = _import_downloader('cffi_downloader', 'CurlCffiDownloader')
 HttpXDownloader = _import_downloader('httpx_downloader', 'HttpXDownloader')
-DrissionPageDownloader = _import_downloader('drissionpage_downloader', 'DrissionPageDownloader')
-PlaywrightDownloader = _import_downloader('playwright_downloader', 'PlaywrightDownloader')
+DrissionPageDownloader = _import_downloader(
+    'drissionpage_downloader', 'DrissionPageDownloader'
+)
+PlaywrightDownloader = _import_downloader(
+    'playwright_downloader', 'PlaywrightDownloader'
+)
 HybridDownloader = _import_downloader('hybrid_downloader', 'HybridDownloader')
-CloakBrowserDownloader = _import_downloader('cloakbrowser_downloader', 'CloakBrowserDownloader')
+CloakBrowserDownloader = _import_downloader(
+    'cloakbrowser_downloader', 'CloakBrowserDownloader'
+)
 CamoufoxDownloader = _import_downloader('camoufox_downloader', 'CamoufoxDownloader')
 
 
@@ -309,7 +330,9 @@ def get_downloader_class(name: str):
     """根据名称获取下载器类"""
     if name in DOWNLOADER_MAP:
         return DOWNLOADER_MAP[name]
-    raise ValueError(f"未知的下载器类型: {name}。可用类型: {list(DOWNLOADER_MAP.keys())}")
+    raise ValueError(
+        f"未知的下载器类型: {name}。可用类型: {list(DOWNLOADER_MAP.keys())}"
+    )
 
 
 def register_downloader(name: str, cls) -> None:
@@ -325,7 +348,9 @@ def register_downloader(name: str, cls) -> None:
     if cls is None:
         raise ValueError("下载器类不能为 None")
     DOWNLOADER_MAP[name] = cls
-    get_logger(__name__).info(f"Registered downloader: {name} -> {cls.__module__}.{cls.__name__}")
+    get_logger(__name__).info(
+        f"Registered downloader: {name} -> {cls.__module__}.{cls.__name__}"
+    )
 
 
 def unregister_downloader(name: str) -> bool:

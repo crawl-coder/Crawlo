@@ -10,12 +10,13 @@ MySQL Pipeline - 异步 MySQL 数据管道
 
 GenericSQLPipeline 提供：批量缓冲、重试、降级、事务控制、错误分类、统计记录。
 """
+
 from typing import List, Dict
 
 from crawlo.utils.db.mysql_helper import MySQLHelper
 from crawlo.utils.db.mysql_connection_pool import (
     MySQLConnectionPoolManager,
-    is_pool_active
+    is_pool_active,
 )
 from crawlo.pipelines.generic_sql import GenericSQLPipeline
 
@@ -101,7 +102,7 @@ class MySQLPipeline(GenericSQLPipeline):
                     await cur.execute(
                         "SELECT 1 FROM information_schema.tables "
                         "WHERE table_schema = DATABASE() AND table_name = %s",
-                        (self.table_name,)
+                        (self.table_name,),
                     )
                     if not await cur.fetchone():
                         self.logger.warning(f"Table not found: {self.table_name}")
@@ -119,17 +120,18 @@ class MySQLPipeline(GenericSQLPipeline):
             data=data,
             auto_update=self.auto_update,
             update_columns=self.update_columns,
-            insert_ignore=self.insert_ignore
+            insert_ignore=self.insert_ignore,
         )
 
     async def _do_batch_insert(self, batch: List[Dict]) -> int:
         """批量事务插入"""
         async with self._helper.transaction() as cursor:
             sql, params = self._helper._sql_builder.make_batch(
-                self.table_name, batch,
+                self.table_name,
+                batch,
                 auto_update=self.auto_update,
                 update_columns=self.update_columns,
-                insert_ignore=self.insert_ignore
+                insert_ignore=self.insert_ignore,
             )
             if sql is None:
                 return 0
@@ -144,5 +146,5 @@ class MySQLPipeline(GenericSQLPipeline):
             auto_update=self.auto_update,
             update_columns=self.update_columns,
             insert_ignore=self.insert_ignore,
-            batch_size=len(batch)
+            batch_size=len(batch),
         )

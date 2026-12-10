@@ -86,10 +86,13 @@ class TestDownloadDelaySimpleConfig(unittest.TestCase):
         mock_get_logger.return_value = MockLogger('DownloadDelayMiddleware')
 
         self.settings.set('DOWNLOAD_DELAY', 1.0)
-        self.settings.set('DOWNLOAD_DELAY_OVERRIDES', {
-            'example.com': 2.0,
-            'api.example.com': 0.1,
-        })
+        self.settings.set(
+            'DOWNLOAD_DELAY_OVERRIDES',
+            {
+                'example.com': 2.0,
+                'api.example.com': 0.1,
+            },
+        )
 
         middleware = DownloadDelayMiddleware.create_instance(self.crawler)
 

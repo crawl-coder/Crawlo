@@ -8,6 +8,7 @@ Crawler 单爬虫控制器子模块。
 - CrawlerMetrics (dataclass)：性能指标容器
 - Crawler：单爬虫控制器（组件初始化 / 生命周期 / 清理）
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
 
 class CrawlerState(Enum):
     """Crawler state enumeration"""
+
     CREATED = "created"
     INITIALIZING = "initializing"
     READY = "ready"
@@ -45,6 +47,7 @@ class CrawlerState(Enum):
 @dataclass
 class CrawlerMetrics:
     """Crawler performance metrics"""
+
     start_time: Optional[float] = None
     end_time: Optional[float] = None
     initialization_duration: float = 0.0
@@ -74,7 +77,9 @@ class Crawler:
     5. Unified resource management
     """
 
-    def __init__(self, spider_cls: Type['Spider'], settings: Optional['SettingManager'] = None) -> None:
+    def __init__(
+        self, spider_cls: Type['Spider'], settings: Optional['SettingManager'] = None
+    ) -> None:
         self._spider_cls: Type['Spider'] = spider_cls
         self._settings: Optional['SettingManager'] = settings
         self._state: CrawlerState = CrawlerState.CREATED
@@ -101,15 +106,21 @@ class Crawler:
         # 配置校验：类型 / 疑似拼写错误 / 无效配置项（SETTINGS_VALIDATION 控制）
         self._validate_settings()
 
-        self._logger = get_logger(f'crawler.{spider_cls.__name__ if spider_cls else "unknown"}')
+        self._logger = get_logger(
+            f'crawler.{spider_cls.__name__ if spider_cls else "unknown"}'
+        )
 
     def _validate_settings(self) -> None:
         from crawlo.settings.validation import (
-            format_issues, settings_validation_mode, validate_settings,
+            format_issues,
+            settings_validation_mode,
+            validate_settings,
         )
+
         issues = validate_settings(self._settings)
         if issues and settings_validation_mode(self._settings) == 'strict':
             from crawlo.errors import ConfigValidationError
+
             raise ConfigValidationError(format_issues(issues), errors=issues)
 
     def _ensure_framework_ready(self) -> None:
@@ -252,7 +263,7 @@ class Crawler:
                     self._engine,
                     lambda e: e.close() if hasattr(e, 'close') else None,
                     ResourceType.OTHER,
-                    name="engine"
+                    name="engine",
                 )
 
             self._stats = registry.create('stats', crawler=self)
@@ -263,7 +274,9 @@ class Crawler:
             async with self._state_lock:
                 self._state = CrawlerState.READY
 
-            self._logger.debug(f"Crawler components initialized successfully in {self._metrics.initialization_duration:.2f}s")
+            self._logger.debug(
+                f"Crawler components initialized successfully in {self._metrics.initialization_duration:.2f}s"
+            )
 
         except Exception as e:
             async with self._state_lock:
@@ -294,7 +307,9 @@ class Crawler:
                 raise RuntimeError("Engine not initialized")
 
             self._metrics.crawl_duration = time.time() - crawl_start
-            self._logger.debug(f"Crawler completed successfully in {self._metrics.crawl_duration:.2f}s")
+            self._logger.debug(
+                f"Crawler completed successfully in {self._metrics.crawl_duration:.2f}s"
+            )
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -380,8 +395,17 @@ class Crawler:
             except Exception as e:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
             # 即使异常也尽最大努力破环
-            for attr in ('_spider', '_engine', '_stats', '_subscriber', '_extension',
-                         '_metrics', '_resource_manager', '_settings', '_logger'):
+            for attr in (
+                '_spider',
+                '_engine',
+                '_stats',
+                '_subscriber',
+                '_extension',
+                '_metrics',
+                '_resource_manager',
+                '_settings',
+                '_logger',
+            ):
                 try:
                     object.__setattr__(self, attr, None)
                 except Exception as e:
@@ -427,11 +451,16 @@ class Crawler:
 
     def _record_stats(self) -> None:
         """STATS_RECORD_DIR 已设置时把最终统计写入文件（`crawlo run` 默认写到项目 logs/stats，供 `crawlo stats` 查看）"""
-        record_dir = self._settings.get('STATS_RECORD_DIR') if self._settings is not None else None
+        record_dir = (
+            self._settings.get('STATS_RECORD_DIR')
+            if self._settings is not None
+            else None
+        )
         if not record_dir or not hasattr(self._stats, 'get_stats'):
             return
         try:
             from crawlo.stats.collector import write_stats_record
+
             spider_name = getattr(self._spider, 'name', None) or 'unknown'
             path = write_stats_record(record_dir, spider_name, self._stats.get_stats())
             self._logger.debug(f"Stats saved to {path}")
@@ -452,6 +481,10 @@ class Crawler:
 
 
 __all__ = [
-    'CrawlerState', 'CrawlerMetrics', 'Crawler',
-    'initialize_framework', 'is_framework_ready', 'get_logger',
+    'CrawlerState',
+    'CrawlerMetrics',
+    'Crawler',
+    'initialize_framework',
+    'is_framework_ready',
+    'get_logger',
 ]

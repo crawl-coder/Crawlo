@@ -8,6 +8,7 @@
    该键时会被误报为"未知配置"；
 2. INEFFECTIVE_SETTINGS 中的键确实没有读取点（一旦有代码读取，应从清单移除）。
 """
+
 import re
 from pathlib import Path
 
@@ -48,6 +49,7 @@ def _literal_reads():
 
 def _defaults():
     from crawlo.settings import default_settings
+
     return {k for k in dir(default_settings) if k.isupper()}
 
 
@@ -62,9 +64,13 @@ def test_every_read_key_is_known():
 
 
 def test_ineffective_keys_have_no_readers():
-    pattern = re.compile(r"\b(" + "|".join(map(re.escape, INEFFECTIVE_SETTINGS)) + r")\b")
+    pattern = re.compile(
+        r"\b(" + "|".join(map(re.escape, INEFFECTIVE_SETTINGS)) + r")\b"
+    )
     readers = []
     for path in _source_files():
         for match in pattern.finditer(path.read_text(encoding="utf-8")):
             readers.append(f"{match.group(1)} ({path.relative_to(ROOT).as_posix()})")
-    assert not readers, "以下键已有读取点，应从 INEFFECTIVE_SETTINGS 移除：\n" + "\n".join(readers)
+    assert not readers, (
+        "以下键已有读取点，应从 INEFFECTIVE_SETTINGS 移除：\n" + "\n".join(readers)
+    )

@@ -7,6 +7,7 @@ JSON Pipeline — 重构后继承 FileBasedPipeline
 
 设计文档：docs/internal/non-db-pipelines-design.md §3.1, §3.5
 """
+
 import json
 import asyncio
 from pathlib import Path
@@ -20,6 +21,7 @@ from crawlo.pipelines.base_pipeline import FileBasedPipeline
 # 尝试导入 aiofiles
 try:
     import aiofiles
+
     AIOFILES_AVAILABLE = True
 except ImportError:
     AIOFILES_AVAILABLE = False
@@ -113,9 +115,7 @@ class JsonArrayPipeline(FileBasedPipeline):
 
     async def _initialize_resources(self):
         # 文件路径延迟到最终写入时确定
-        self.file_path = self._get_file_path(
-            'JSON_ARRAY_FILE', 'json_array', 'json'
-        )
+        self.file_path = self._get_file_path('JSON_ARRAY_FILE', 'json_array', 'json')
 
     async def _cleanup_resources(self):
         """最终合并写入 JSON 数组"""
@@ -190,7 +190,9 @@ class JsonArrayPipeline(FileBasedPipeline):
                     all_items.extend(json.loads(content))
             else:
                 loop = asyncio.get_event_loop()
-                items = await loop.run_in_executor(None, self._sync_read_json, temp_path)
+                items = await loop.run_in_executor(
+                    None, self._sync_read_json, temp_path
+                )
                 all_items.extend(items)
             temp_path.unlink()
 
@@ -210,7 +212,9 @@ class JsonArrayPipeline(FileBasedPipeline):
             self.logger.info(
                 f"JSON array saved: {len(all_items)} items -> {self.file_path}"
             )
-            self.crawler.stats.set_value('json_array_pipeline/total_items', len(all_items))
+            self.crawler.stats.set_value(
+                'json_array_pipeline/total_items', len(all_items)
+            )
         else:
             self.logger.warning("No items to save in JSON array")
         # 注意：文件句柄由 ResourceManager 自动关闭

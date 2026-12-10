@@ -4,6 +4,7 @@
 curl 命令解析器
 将浏览器 DevTools 复制的 curl 命令转换为 Crawlo Request 对象。
 """
+
 import json
 import shlex
 from typing import Any, Dict
@@ -18,33 +19,54 @@ class CurlParser:
 
     # 需要 1 个值的选项
     _VALUE_OPTIONS = {
-        '-X', '--request',
-        '-H', '--header',
-        '-d', '--data', '--data-raw', '--data-binary',
-        '-b', '--cookie',
-        '-u', '--user',
-        '-A', '--user-agent',
-        '--proxy', '--proxy-http', '--proxy-https',
+        '-X',
+        '--request',
+        '-H',
+        '--header',
+        '-d',
+        '--data',
+        '--data-raw',
+        '--data-binary',
+        '-b',
+        '--cookie',
+        '-u',
+        '--user',
+        '-A',
+        '--user-agent',
+        '--proxy',
+        '--proxy-http',
+        '--proxy-https',
         '--connect-timeout',
         '--url',
         '--max-redirs',
-        '-e', '--referer',
+        '-e',
+        '--referer',
         '--output',
-        '-o', '--output-doc',
+        '-o',
+        '--output-doc',
     }
 
     # 布尔标志（不需要值）
     _FLAG_OPTIONS = {
-        '-k', '--insecure',
-        '-L', '--location',
+        '-k',
+        '--insecure',
+        '-L',
+        '--location',
         '--compressed',
-        '-v', '--verbose',
-        '-s', '--silent',
-        '-S', '--show-error',
-        '-i', '--include',
-        '-I', '--head',
-        '-N', '--no-buffer',
-        '-g', '--globoff',
+        '-v',
+        '--verbose',
+        '-s',
+        '--silent',
+        '-S',
+        '--show-error',
+        '-i',
+        '--include',
+        '-I',
+        '--head',
+        '-N',
+        '--no-buffer',
+        '-g',
+        '--globoff',
     }
 
     @staticmethod
@@ -226,7 +248,11 @@ class CurlParser:
                     i += 1
 
             # 其他 -o 单字母选项（跳过其值）
-            elif part.startswith('-') and len(part) == 2 and part not in CurlParser._FLAG_OPTIONS:
+            elif (
+                part.startswith('-')
+                and len(part) == 2
+                and part not in CurlParser._FLAG_OPTIONS
+            ):
                 if i + 1 < len(parts):
                     i += 2
                 else:
@@ -256,7 +282,9 @@ class CurlParser:
         if not result['headers']:
             del result['headers']
 
-        logger.debug(f"Parsed curl command: method={result['method']}, url={result['url']}")
+        logger.debug(
+            f"Parsed curl command: method={result['method']}, url={result['url']}"
+        )
         return result
 
     @staticmethod

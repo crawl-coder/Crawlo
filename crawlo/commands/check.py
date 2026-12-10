@@ -5,6 +5,7 @@
 # @Author  : crawl-coder
 # @Desc    : 命令行入口：crawlo check，检查所有爬虫定义是否合规。
 """
+
 import sys
 import ast
 import re
@@ -77,10 +78,14 @@ def auto_fix_spider_file(spider_cls, file_path: Path):
             isinstance(name_assign.value, ast.Constant) and not name_assign.value.value
         ):
             # 生成默认 name：类名转 snake_case
-            default_name = re.sub(r'(?<!^)(?=[A-Z])', '_', spider_cls.__name__).lower().replace("_spider", "")
+            default_name = (
+                re.sub(r'(?<!^)(?=[A-Z])', '_', spider_cls.__name__)
+                .lower()
+                .replace("_spider", "")
+            )
             new_assign = ast.Assign(
                 targets=[ast.Name(id="name", ctx=ast.Store())],
-                value=ast.Constant(value=default_name)
+                value=ast.Constant(value=default_name),
             )
             if name_assign:
                 index = class_node.body.index(name_assign)
@@ -98,8 +103,14 @@ def auto_fix_spider_file(spider_cls, file_path: Path):
                         start_urls_assign = node
                         break
 
-        if start_urls_assign and isinstance(start_urls_assign.value, ast.Constant) and isinstance(start_urls_assign.value.value, str):
-            new_value = ast.List(elts=[ast.Constant(value=start_urls_assign.value.value)], ctx=ast.Load())
+        if (
+            start_urls_assign
+            and isinstance(start_urls_assign.value, ast.Constant)
+            and isinstance(start_urls_assign.value.value, str)
+        ):
+            new_value = ast.List(
+                elts=[ast.Constant(value=start_urls_assign.value.value)], ctx=ast.Load()
+            )
             start_urls_assign.value = new_value
             fixed = True
 
@@ -118,14 +129,18 @@ def auto_fix_spider_file(spider_cls, file_path: Path):
                     kw_defaults=[],
                     defaults=[],
                     vararg=None,
-                    kwarg=None
+                    kwarg=None,
                 ),
                 body=[
-                    ast.Expr(value=ast.Constant(value="默认 parse 方法，返回 item 或继续请求")),
-                    ast.Pass()
+                    ast.Expr(
+                        value=ast.Constant(
+                            value="默认 parse 方法，返回 item 或继续请求"
+                        )
+                    ),
+                    ast.Pass(),
                 ],
                 decorator_list=[],
-                returns=None
+                returns=None,
             )
             class_node.body.append(parse_method)
             fixed = True
@@ -139,21 +154,31 @@ def auto_fix_spider_file(spider_cls, file_path: Path):
                         allowed_domains_assign = node
                         break
 
-        if allowed_domains_assign and isinstance(allowed_domains_assign.value, ast.Constant) and isinstance(allowed_domains_assign.value.value, str):
-            new_value = ast.List(elts=[ast.Constant(value=allowed_domains_assign.value.value)], ctx=ast.Load())
+        if (
+            allowed_domains_assign
+            and isinstance(allowed_domains_assign.value, ast.Constant)
+            and isinstance(allowed_domains_assign.value.value, str)
+        ):
+            new_value = ast.List(
+                elts=[ast.Constant(value=allowed_domains_assign.value.value)],
+                ctx=ast.Load(),
+            )
             allowed_domains_assign.value = new_value
             fixed = True
 
         # 5. 修复缺失 custom_settings
         has_custom_settings = any(
-            isinstance(node, ast.Assign) and
-            any(isinstance(t, ast.Name) and t.id == "custom_settings" for t in node.targets)
+            isinstance(node, ast.Assign)
+            and any(
+                isinstance(t, ast.Name) and t.id == "custom_settings"
+                for t in node.targets
+            )
             for node in class_node.body
         )
         if not has_custom_settings:
             new_assign = ast.Assign(
                 targets=[ast.Name(id="custom_settings", ctx=ast.Store())],
-                value=ast.Dict(keys=[], values=[])
+                value=ast.Dict(keys=[], values=[]),
             )
             # 插入在 name 之后
             insert_index = 1
@@ -181,27 +206,39 @@ def auto_fix_spider_file(spider_cls, file_path: Path):
                     kw_defaults=[],
                     defaults=[],
                     vararg=None,
-                    kwarg=None
+                    kwarg=None,
                 ),
                 body=[
-                    ast.Expr(value=ast.Constant(value="默认 start_requests，从 start_urls 生成请求")),
+                    ast.Expr(
+                        value=ast.Constant(
+                            value="默认 start_requests，从 start_urls 生成请求"
+                        )
+                    ),
                     ast.For(
                         target=ast.Name(id="url", ctx=ast.Store()),
-                        iter=ast.Attribute(value=ast.Name(id="self", ctx=ast.Load()), attr="start_urls", ctx=ast.Load()),
+                        iter=ast.Attribute(
+                            value=ast.Name(id="self", ctx=ast.Load()),
+                            attr="start_urls",
+                            ctx=ast.Load(),
+                        ),
                         body=[
                             ast.Expr(
                                 value=ast.Call(
-                                    func=ast.Attribute(value=ast.Name(id="self", ctx=ast.Load()), attr="make_request", ctx=ast.Load()),
+                                    func=ast.Attribute(
+                                        value=ast.Name(id="self", ctx=ast.Load()),
+                                        attr="make_request",
+                                        ctx=ast.Load(),
+                                    ),
                                     args=[ast.Name(id="url", ctx=ast.Load())],
-                                    keywords=[]
+                                    keywords=[],
                                 )
                             )
                         ],
-                        orelse=[]
-                    )
+                        orelse=[],
+                    ),
                 ],
                 decorator_list=[],
-                returns=None
+                returns=None,
             )
             # 插入在 custom_settings 或 name 之后，parse 之前
             insert_index = 2
@@ -210,7 +247,8 @@ def auto_fix_spider_file(spider_cls, file_path: Path):
                     insert_index = i
                     break
                 elif isinstance(node, ast.Assign) and any(
-                    isinstance(t, ast.Name) and t.id in ("name", "custom_settings") for t in node.targets
+                    isinstance(t, ast.Name) and t.id in ("name", "custom_settings")
+                    for t in node.targets
                 ):
                     insert_index = i + 1
             class_node.body.insert(insert_index, start_requests_method)
@@ -243,7 +281,9 @@ class SpiderChangeHandler:
         if event.src_path.endswith(".py") and "spiders" in event.src_path:
             file_path = Path(event.src_path)
             spider_name = file_path.stem
-            self.console.print(f"\n[bold blue]检测到变更[/bold blue] [cyan]{file_path}[/cyan]")
+            self.console.print(
+                f"\n[bold blue]检测到变更[/bold blue] [cyan]{file_path}[/cyan]"
+            )
             self.check_and_fix_spider(spider_name)
 
     def check_and_fix_spider(self, spider_name):
@@ -303,7 +343,9 @@ def watch_spiders(project_root: Path, project_package: str, show_fix: bool):
         from watchdog.events import FileSystemEventHandler
         from watchdog.observers import Observer
     except ImportError:
-        console.print("[bold red]监听模式需要 watchdog：[/bold red] pip install 'crawlo[cli]'")
+        console.print(
+            "[bold red]监听模式需要 watchdog：[/bold red] pip install 'crawlo[cli]'"
+        )
         return
 
     class _WatchdogHandler(SpiderChangeHandler, FileSystemEventHandler):
@@ -314,12 +356,14 @@ def watch_spiders(project_root: Path, project_package: str, show_fix: bool):
     observer = Observer()
     observer.schedule(event_handler, str(spider_path), recursive=False)
 
-    console.print(Panel(
-        f"[bold blue]监听[/bold blue] [cyan]{spider_path}[/cyan] 中的变更\n"
-        "编辑任何爬虫文件以触发自动检查...",
-        title="已启动监听模式",
-        border_style="blue"
-    ))
+    console.print(
+        Panel(
+            f"[bold blue]监听[/bold blue] [cyan]{spider_path}[/cyan] 中的变更\n"
+            "编辑任何爬虫文件以触发自动检查...",
+            title="已启动监听模式",
+            border_style="blue",
+        )
+    )
 
     observer.start()
     try:
@@ -354,12 +398,16 @@ def main(args):
         if arg in valid_args:
             continue
         if arg.startswith('-'):
-            console.print("[bold red]错误:[/bold red] 用法: [blue]crawlo check[/blue] [<爬虫名称>] [--fix] [--ci] [--json] [--watch]")
+            console.print(
+                "[bold red]错误:[/bold red] 用法: [blue]crawlo check[/blue] [<爬虫名称>] [--fix] [--ci] [--json] [--watch]"
+            )
             return 1
         if spider_arg is None:
             spider_arg = arg
         else:
-            console.print("[bold red]错误:[/bold red] 用法: [blue]crawlo check[/blue] [<爬虫名称>] [--fix] [--ci] [--json] [--watch]")
+            console.print(
+                "[bold red]错误:[/bold red] 用法: [blue]crawlo check[/blue] [<爬虫名称>] [--fix] [--ci] [--json] [--watch]"
+            )
             return 1
 
     try:
@@ -374,12 +422,14 @@ def main(args):
                 console.print("未找到项目根目录。缺少 crawlo.cfg。")
                 return 1
             else:
-                console.print(Panel(
-                    Text.from_markup(msg),
-                    title="非Crawlo项目",
-                    border_style="red",
-                    padding=(1, 2)
-                ))
+                console.print(
+                    Panel(
+                        Text.from_markup(msg),
+                        title="非Crawlo项目",
+                        border_style="red",
+                        padding=(1, 2),
+                    )
+                )
                 return 1
 
         project_root_str = str(project_root)
@@ -433,18 +483,20 @@ def main(args):
                 console.print("未找到爬虫。")
                 return 0
             else:
-                console.print(Panel(
-                    Text.from_markup(
-                        "[bold]未找到爬虫[/bold]\n\n"
-                        "[bold]确保:[/bold]\n"
-                        "  • 爬虫定义于 '[cyan]spiders[/cyan]' 模块\n"
-                        "  • 具有 [green]`name`[/green] 属性\n"
-                        "  • 模块已正确导入"
-                    ),
-                    title="未找到爬虫",
-                    border_style="yellow",
-                    padding=(1, 2)
-                ))
+                console.print(
+                    Panel(
+                        Text.from_markup(
+                            "[bold]未找到爬虫[/bold]\n\n"
+                            "[bold]确保:[/bold]\n"
+                            "  • 爬虫定义于 '[cyan]spiders[/cyan]' 模块\n"
+                            "  • 具有 [green]`name`[/green] 属性\n"
+                            "  • 模块已正确导入"
+                        ),
+                        title="未找到爬虫",
+                        border_style="yellow",
+                        padding=(1, 2),
+                    )
+                )
                 return 0
 
         # 5. 如果启用 watch 模式，启动监听
@@ -512,17 +564,21 @@ def main(args):
                         issues = []  # 认为已修复
                     else:
                         if not show_ci and not show_json:
-                            console.print(f"[yellow]无法自动修复 {name}: {msg}[/yellow]")
+                            console.print(
+                                f"[yellow]无法自动修复 {name}: {msg}[/yellow]"
+                            )
                 except Exception as e:
                     if not show_ci and not show_json:
                         console.print(f"[yellow]找不到 {name} 的源文件: {e}[/yellow]")
 
-            results.append({
-                "name": name,
-                "class": cls.__name__,
-                "file": getattr(cls, "__file__", "unknown"),
-                "issues": issues
-            })
+            results.append(
+                {
+                    "name": name,
+                    "class": cls.__name__,
+                    "file": getattr(cls, "__file__", "unknown"),
+                    "issues": issues,
+                }
+            )
 
             if issues:
                 issues_found = True
@@ -532,9 +588,15 @@ def main(args):
             "success": not issues_found,
             "total_spiders": len(spider_names),
             "issues": [
-                {"name": r["name"], "class": r["class"], "file": r["file"], "problems": r["issues"]}
-                for r in results if r["issues"]
-            ]
+                {
+                    "name": r["name"],
+                    "class": r["class"],
+                    "file": r["file"],
+                    "problems": r["issues"],
+                }
+                for r in results
+                if r["issues"]
+            ],
         }
 
         # 8. 输出（根据模式）
@@ -558,7 +620,7 @@ def main(args):
             box=box.ROUNDED,
             show_header=True,
             header_style="bold magenta",
-            title_style="bold green"
+            title_style="bold green",
         )
         table.add_column("状态", style="bold", width=4)
         table.add_column("名称", style="cyan")
@@ -579,20 +641,24 @@ def main(args):
         console.print()
 
         if issues_found:
-            console.print(Panel(
-                "[bold red]一些爬虫存在问题。[/bold red]\n请在运行前修复这些问题。",
-                title="合规性检查失败",
-                border_style="red",
-                padding=(1, 2)
-            ))
+            console.print(
+                Panel(
+                    "[bold red]一些爬虫存在问题。[/bold red]\n请在运行前修复这些问题。",
+                    title="合规性检查失败",
+                    border_style="red",
+                    padding=(1, 2),
+                )
+            )
             return 1
         else:
-            console.print(Panel(
-                "[bold green]所有爬虫都合规且定义良好！[/bold green]\n准备开始爬取！ ",
-                title="检查通过",
-                border_style="green",
-                padding=(1, 2)
-            ))
+            console.print(
+                Panel(
+                    "[bold green]所有爬虫都合规且定义良好！[/bold green]\n准备开始爬取！ ",
+                    title="检查通过",
+                    border_style="green",
+                    padding=(1, 2),
+                )
+            )
             return 0
 
     except Exception as e:

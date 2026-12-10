@@ -13,6 +13,7 @@
 默认连接 redis://127.0.0.1:6379/0，如需自定义用环境变量 REDIS_URL 或 --redis-url：
     crawlo cluster reset map_project map_spider --redis-url redis://user:pass@host:6379/2
 """
+
 import sys
 import asyncio
 
@@ -65,18 +66,31 @@ def _print_usage():
     print("crawlo cluster — 分布式集群管理（P3-B-02）")
     print()
     print("用法:")
-    print("  crawlo cluster state    <project> <spider>                  查看 control:state + registry 摘要")
-    print("  crawlo cluster reset    <project> <spider>                  清 control:state + leader（B-02 兜底命令）")
-    print("  crawlo cluster pause    <project> <spider>                  持久化暂停所有 Worker")
-    print("  crawlo cluster resume   <project> <spider>                  恢复所有 Worker")
-    print("  crawlo cluster shutdown <project> <spider> [--no-cleanup]   通知集群结束（默认清运行数据）")
+    print(
+        "  crawlo cluster state    <project> <spider>                  查看 control:state + registry 摘要"
+    )
+    print(
+        "  crawlo cluster reset    <project> <spider>                  清 control:state + leader（B-02 兜底命令）"
+    )
+    print(
+        "  crawlo cluster pause    <project> <spider>                  持久化暂停所有 Worker"
+    )
+    print(
+        "  crawlo cluster resume   <project> <spider>                  恢复所有 Worker"
+    )
+    print(
+        "  crawlo cluster shutdown <project> <spider> [--no-cleanup]   通知集群结束（默认清运行数据）"
+    )
     print()
     print("公共选项（任一位置可加）:")
-    print("  --redis-url redis://host:port/db                            目标 Redis（--redis-url > CRAWLO_REDIS_URL > REDIS_URL > 默认值）")
+    print(
+        "  --redis-url redis://host:port/db                            目标 Redis（--redis-url > CRAWLO_REDIS_URL > REDIS_URL > 默认值）"
+    )
 
 
 def _extract_redis_url(args):
     from crawlo.utils.redis_cli import resolve_redis_url
+
     return resolve_redis_url(args)
 
 
@@ -84,10 +98,12 @@ def _extract_redis_url(args):
 # 实际动作（都走 aioredis，避免依赖完整 Crawlo settings）
 # ----------------------------------------------------------------------
 
+
 async def _show_state(project, spider, redis_url):
     ns = f"crawlo:{project}:{spider}"
     try:
         import redis.asyncio as aioredis
+
         r = aioredis.from_url(redis_url, socket_connect_timeout=3)
     except Exception as e:
         print(f"[cluster state] 无法创建 Redis 客户端: {e}")
@@ -120,8 +136,12 @@ async def _show_state(project, spider, redis_url):
     print(f"[cluster] project={project} spider={spider} namespace={ns}")
     print(f"  control:state      = {state or '<running (no key)>'}")
     print(f"  lock:leader        = {leader or '<none>'}")
-    print(f"  registry workers   = {workers_cnt} total / {alive_cnt} alive (heartbeats)")
-    print(f"  stream xlen        = main:{xlen_main}  high:{xlen_high}  dead_letter:{xlen_dead}")
+    print(
+        f"  registry workers   = {workers_cnt} total / {alive_cnt} alive (heartbeats)"
+    )
+    print(
+        f"  stream xlen        = main:{xlen_main}  high:{xlen_high}  dead_letter:{xlen_dead}"
+    )
 
     # ---- XPENDING 概览（仅在有消息时执行，避免 INFO 级报错）----
     try:
@@ -129,7 +149,9 @@ async def _show_state(project, spider, redis_url):
             if xlen_main or sname != "main":
                 pending = await r.xpending(skey)
                 if pending and pending.get("pending"):
-                    print(f"  pending[{sname}] total={pending['pending']}  consumers={list(pending.get('consumers', {}).keys())[:3]}")
+                    print(
+                        f"  pending[{sname}] total={pending['pending']}  consumers={list(pending.get('consumers', {}).keys())[:3]}"
+                    )
     except Exception as e:
         logger.debug(f"XPENDING overview failed: {e}")
 
@@ -150,6 +172,7 @@ async def _reset(project, spider, redis_url):
 
     try:
         import redis.asyncio as aioredis
+
         r = aioredis.from_url(redis_url, socket_connect_timeout=3)
     except Exception as e:
         print(f"[cluster reset] 无法创建 Redis 客户端: {e}")
@@ -167,9 +190,13 @@ async def _reset(project, spider, redis_url):
         heartbeats_key = f"{ns}:registry:heartbeats"
         hb_cnt = await r.zcard(heartbeats_key)
         if hb_cnt == 0:
-            print("  ℹ registry:heartbeats = 0，确认集群当前无活跃 Worker，reset 安全。")
+            print(
+                "  ℹ registry:heartbeats = 0，确认集群当前无活跃 Worker，reset 安全。"
+            )
         else:
-            print(f"  ⚠ registry:heartbeats 仍有 {hb_cnt} 条记录。若 Worker 还在运行，请先停止它们。")
+            print(
+                f"  ⚠ registry:heartbeats 仍有 {hb_cnt} 条记录。若 Worker 还在运行，请先停止它们。"
+            )
     finally:
         try:
             await r.aclose()
@@ -184,8 +211,11 @@ async def _pause(project, spider, redis_url):
     try:
         from crawlo.cluster.config import DynamicConfig
         import redis.asyncio as aioredis
+
         r = aioredis.from_url(redis_url, socket_connect_timeout=3)
-        dc = DynamicConfig(r, messenger=None, namespace=f"crawlo:{project}:{spider}", enabled=False)
+        dc = DynamicConfig(
+            r, messenger=None, namespace=f"crawlo:{project}:{spider}", enabled=False
+        )
         await dc.pause_spider()
         print("✓ pause 成功：SET control:state = paused + PUBLISH control:pause 发出")
         await r.aclose()
@@ -199,10 +229,15 @@ async def _resume(project, spider, redis_url):
     try:
         from crawlo.cluster.config import DynamicConfig
         import redis.asyncio as aioredis
+
         r = aioredis.from_url(redis_url, socket_connect_timeout=3)
-        dc = DynamicConfig(r, messenger=None, namespace=f"crawlo:{project}:{spider}", enabled=False)
+        dc = DynamicConfig(
+            r, messenger=None, namespace=f"crawlo:{project}:{spider}", enabled=False
+        )
         await dc.resume_spider()
-        print("✓ resume 成功：SET control:state = running + PUBLISH control:resume 发出")
+        print(
+            "✓ resume 成功：SET control:state = running + PUBLISH control:resume 发出"
+        )
         await r.aclose()
     except Exception as e:
         print(f"resume 失败: {e}")
@@ -214,11 +249,16 @@ async def _shutdown(project, spider, redis_url, cleanup=True):
     try:
         from crawlo.cluster.config import DynamicConfig
         import redis.asyncio as aioredis
+
         r = aioredis.from_url(redis_url, socket_connect_timeout=3)
-        dc = DynamicConfig(r, messenger=None, namespace=f"crawlo:{project}:{spider}", enabled=False)
+        dc = DynamicConfig(
+            r, messenger=None, namespace=f"crawlo:{project}:{spider}", enabled=False
+        )
         await dc.shutdown_cluster(cleanup=cleanup)
-        print("✓ shutdown 成功：SET control:state = shutdown + PUBLISH control:shutdown 发出"
-              + ("（附带 cleanup 运行数据）" if cleanup else "（保留运行数据）"))
+        print(
+            "✓ shutdown 成功：SET control:state = shutdown + PUBLISH control:shutdown 发出"
+            + ("（附带 cleanup 运行数据）" if cleanup else "（保留运行数据）")
+        )
         await r.aclose()
     except Exception as e:
         print(f"shutdown 失败: {e}")

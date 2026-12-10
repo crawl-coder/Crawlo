@@ -4,6 +4,7 @@
 检查点存储后端
 提供 JSON 和 SQLite 两种存储方式，用于持久化爬取状态。
 """
+
 import json
 import os
 import sqlite3
@@ -42,7 +43,12 @@ class JsonStorage(BaseStorage):
     存储内容：序列化的请求列表 + 指纹集合 + 元数据
     """
 
-    def __init__(self, spider_name: str, project_name: str = 'default', checkpoint_dir: Optional[str] = None):
+    def __init__(
+        self,
+        spider_name: str,
+        project_name: str = 'default',
+        checkpoint_dir: Optional[str] = None,
+    ):
         self.logger = get_logger('JsonStorage')
 
         if checkpoint_dir:
@@ -80,11 +86,11 @@ class JsonStorage(BaseStorage):
             # 使用临时文件 + 原子重命名，防止写入中断导致文件损坏
             dir_name = os.path.dirname(self._path)
             fd, tmp_path = tempfile.mkstemp(dir=dir_name, suffix='.tmp')
-            
+
             try:
                 with os.fdopen(fd, 'w', encoding='utf-8') as f:
                     json.dump(serializable, f, ensure_ascii=False, indent=2)
-                
+
                 # 原子替换（POSIX 系统保证原子性）
                 os.replace(tmp_path, self._path)
             except Exception:
@@ -143,7 +149,12 @@ class SqliteStorage(BaseStorage):
     三个表：pending_requests、fingerprints、metadata
     """
 
-    def __init__(self, spider_name: str, project_name: str = 'default', checkpoint_dir: Optional[str] = None):
+    def __init__(
+        self,
+        spider_name: str,
+        project_name: str = 'default',
+        checkpoint_dir: Optional[str] = None,
+    ):
         self.logger = get_logger('SqliteStorage')
 
         if checkpoint_dir:
@@ -224,20 +235,34 @@ class SqliteStorage(BaseStorage):
                 # 写入统计信息
                 stats = data.get('stats', {})
                 if stats:
-                    c.execute('INSERT INTO metadata (key, value) VALUES (?, ?)',
-                              ('stats', json.dumps(stats, ensure_ascii=False)))
+                    c.execute(
+                        'INSERT INTO metadata (key, value) VALUES (?, ?)',
+                        ('stats', json.dumps(stats, ensure_ascii=False)),
+                    )
 
                 # 写入待处理请求
                 requests = data.get('requests', [])
                 for req_data in requests:
-                    priority = req_data.get('priority', 0) if isinstance(req_data, dict) else 0
-                    c.execute('INSERT INTO pending_requests (priority, data) VALUES (?, ?)',
-                              (priority, json.dumps(req_data, ensure_ascii=False) if isinstance(req_data, dict) else str(req_data)))
+                    priority = (
+                        req_data.get('priority', 0) if isinstance(req_data, dict) else 0
+                    )
+                    c.execute(
+                        'INSERT INTO pending_requests (priority, data) VALUES (?, ?)',
+                        (
+                            priority,
+                            json.dumps(req_data, ensure_ascii=False)
+                            if isinstance(req_data, dict)
+                            else str(req_data),
+                        ),
+                    )
 
                 # 写入指纹
                 fingerprints = data.get('fingerprints', set())
                 for fp in fingerprints:
-                    c.execute('INSERT OR IGNORE INTO fingerprints (fingerprint) VALUES (?)', (fp,))
+                    c.execute(
+                        'INSERT OR IGNORE INTO fingerprints (fingerprint) VALUES (?)',
+                        (fp,),
+                    )
 
                 conn.commit()
 

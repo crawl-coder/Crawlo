@@ -27,6 +27,7 @@ from crawlo.cluster.coordinator import ClusterState
 # 辅助：构造最小 RedisStreamQueue（绕过真实 __init__ 的 Redis 连接）
 # ========================================================================
 
+
 def _make_minimal_stream_queue(priority_enabled=True):
     """构造最小化 RedisStreamQueue，__new__ + 手动挂属性"""
     q = RedisStreamQueue.__new__(RedisStreamQueue)
@@ -99,6 +100,7 @@ def _make_minimal_engine(settings=None):
 # 1. RedisStreamQueue._reenqueue_claimed_message
 # ========================================================================
 
+
 class TestReenqueueClaimedMessage:
     """_reenqueue_claimed_message Lua 脚本重新入队测试"""
 
@@ -156,6 +158,7 @@ class TestReenqueueClaimedMessage:
 # ========================================================================
 # 2. RedisStreamQueue.claim_stale_pending
 # ========================================================================
+
 
 class TestClaimStalePending:
     """claim_stale_pending 双 Stream 扫描测试"""
@@ -224,6 +227,7 @@ class TestClaimStalePending:
 # ========================================================================
 # 3. Engine._try_claim_stale_pending
 # ========================================================================
+
 
 class TestTryClaimStalePending:
     """Engine._try_claim_stale_pending 测试"""
@@ -299,9 +303,7 @@ class TestTryClaimStalePending:
         """异常 → 返回 0，记录 debug 日志"""
         engine = _make_minimal_engine()
         inner_queue = AsyncMock()
-        inner_queue.claim_stale_pending = AsyncMock(
-            side_effect=Exception("Redis down")
-        )
+        inner_queue.claim_stale_pending = AsyncMock(side_effect=Exception("Redis down"))
         engine.scheduler = Mock()
         engine.scheduler.queue_manager = Mock()
         engine.scheduler.queue_manager._queue = inner_queue
@@ -314,6 +316,7 @@ class TestTryClaimStalePending:
 # ========================================================================
 # 4. Engine._handle_distributed_idle 扫描触发
 # ========================================================================
+
 
 class TestHandleDistributedIdleScan:
     """_handle_distributed_idle 主动扫描触发测试"""
@@ -329,7 +332,9 @@ class TestHandleDistributedIdleScan:
         engine.scheduler.next_request_blocking = AsyncMock(return_value=None)
         # P4 Week1 A2：真 DistributedCoordinator 内部调用 self.try_claim_stale_pending()，需 mock 组合组件方法
         engine._distributed.try_claim_stale_pending = AsyncMock(return_value=0)
-        engine._try_claim_stale_pending = engine._distributed.try_claim_stale_pending  # 兼容旧断言
+        engine._try_claim_stale_pending = (
+            engine._distributed.try_claim_stale_pending
+        )  # 兼容旧断言
 
         # 模拟 10s 等待（小于 15s 阈值）
         with patch("crawlo.core.engine.time.monotonic", side_effect=[0, 10, 10, 10]):
@@ -439,6 +444,7 @@ class TestHandleDistributedIdleScan:
 # 5. LogIntervalExtension._get_pending_count + 日志
 # ========================================================================
 
+
 class TestLogIntervalPendingField:
     """LogIntervalExtension pending 观测字段测试"""
 
@@ -496,10 +502,18 @@ class TestLogIntervalPendingField:
         """pending > 0 → 日志包含 Pending 字段"""
         ext = self._make_extension()
         ext._log_interval_stats(
-            last_item_count=10, last_response_count=20,
-            item_rate=5, response_rate=10, queue_size=3,
-            bp_active=False, bp_delay=0.0, bp_util=0.3, bp_score=0.0, bp_level='normal',
-            iteration=1, pending_count=7,
+            last_item_count=10,
+            last_response_count=20,
+            item_rate=5,
+            response_rate=10,
+            queue_size=3,
+            bp_active=False,
+            bp_delay=0.0,
+            bp_util=0.3,
+            bp_score=0.0,
+            bp_level='normal',
+            iteration=1,
+            pending_count=7,
         )
         log_msg = ext.logger.info.call_args[0][0]
         assert "Pending: 7" in log_msg
@@ -508,10 +522,18 @@ class TestLogIntervalPendingField:
         """pending = 0 → 日志不含 Pending 字段"""
         ext = self._make_extension()
         ext._log_interval_stats(
-            last_item_count=10, last_response_count=20,
-            item_rate=5, response_rate=10, queue_size=3,
-            bp_active=False, bp_delay=0.0, bp_util=0.3, bp_score=0.0, bp_level='normal',
-            iteration=1, pending_count=0,
+            last_item_count=10,
+            last_response_count=20,
+            item_rate=5,
+            response_rate=10,
+            queue_size=3,
+            bp_active=False,
+            bp_delay=0.0,
+            bp_util=0.3,
+            bp_score=0.0,
+            bp_level='normal',
+            iteration=1,
+            pending_count=0,
         )
         log_msg = ext.logger.info.call_args[0][0]
         assert "Pending" not in log_msg
@@ -520,10 +542,18 @@ class TestLogIntervalPendingField:
         """pending > 0 → debug 日志包含 pending=N"""
         ext = self._make_extension()
         ext._log_interval_stats(
-            last_item_count=10, last_response_count=20,
-            item_rate=5, response_rate=10, queue_size=3,
-            bp_active=False, bp_delay=0.0, bp_util=0.3, bp_score=0.0, bp_level='normal',
-            iteration=1, pending_count=12,
+            last_item_count=10,
+            last_response_count=20,
+            item_rate=5,
+            response_rate=10,
+            queue_size=3,
+            bp_active=False,
+            bp_delay=0.0,
+            bp_util=0.3,
+            bp_score=0.0,
+            bp_level='normal',
+            iteration=1,
+            pending_count=12,
         )
         debug_msg = ext.logger.debug.call_args[0][0]
         assert "pending=12" in debug_msg
@@ -532,6 +562,7 @@ class TestLogIntervalPendingField:
 # ========================================================================
 # 6. default_settings 配置项
 # ========================================================================
+
 
 class TestXclaimSettings:
     """配置项存在性和默认值测试"""
@@ -542,6 +573,7 @@ class TestXclaimSettings:
             DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE,
             DISTRIBUTED_IDLE_XCLAIM_BATCH,
         )
+
         assert DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL == 15
         assert DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE == 120
         assert DISTRIBUTED_IDLE_XCLAIM_BATCH == 200
@@ -550,19 +582,31 @@ class TestXclaimSettings:
         """Engine._init_configs 读取配置（通过 settings dict 注入）"""
         # 直接验证 safe_get_config 逻辑，不完整初始化 Engine
         from crawlo.utils.misc import safe_get_config
+
         settings = {
             'DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL': 30,
             'DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE': 60,
             'DISTRIBUTED_IDLE_XCLAIM_BATCH': 100,
         }
-        assert safe_get_config(settings, 'DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL', 15, int) == 30
-        assert safe_get_config(settings, 'DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE', 120, int) == 60
-        assert safe_get_config(settings, 'DISTRIBUTED_IDLE_XCLAIM_BATCH', 200, int) == 100
+        assert (
+            safe_get_config(settings, 'DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL', 15, int)
+            == 30
+        )
+        assert (
+            safe_get_config(settings, 'DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE', 120, int)
+            == 60
+        )
+        assert (
+            safe_get_config(settings, 'DISTRIBUTED_IDLE_XCLAIM_BATCH', 200, int) == 100
+        )
 
     def test_engine_defaults_when_missing(self):
         """settings 缺失配置项 → 使用默认值"""
         from crawlo.utils.misc import safe_get_config
-        assert safe_get_config({}, 'DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL', 15, int) == 15
+
+        assert (
+            safe_get_config({}, 'DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL', 15, int) == 15
+        )
         assert safe_get_config({}, 'DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE', 120, int) == 120
         assert safe_get_config({}, 'DISTRIBUTED_IDLE_XCLAIM_BATCH', 200, int) == 200
 
@@ -572,6 +616,7 @@ class TestRedisQueueSafeSerialization:
 
     def test_redis_backends_have_no_pickle_loads(self):
         from crawlo.queue.backends.redis_priority import RedisPriorityQueue
+
         for cls in (RedisPriorityQueue, RedisStreamQueue):
             source = inspect.getsource(cls)
             assert 'pickle.loads' not in source

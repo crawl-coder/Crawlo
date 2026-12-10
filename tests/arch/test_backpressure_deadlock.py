@@ -15,6 +15,7 @@ Phase 2 死锁专项回归测试
   消费者停了 → 入队永远等不到消费 → 进程僵死。
   解法：_pending_enqueue_count 纳入 idle 判定。
 """
+
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
@@ -70,8 +71,9 @@ class TestPendingEnqueueTracking:
         await asyncio.sleep(0.2)
 
         # 验证 put 正在阻塞，pending_count = 1
-        assert qm.pending_enqueue_count == 1, \
+        assert qm.pending_enqueue_count == 1, (
             "put 阻塞等待时 pending_enqueue_count 应为 1"
+        )
 
         # 唤醒等待的 put
         await qm._notify_space_available()
@@ -81,8 +83,9 @@ class TestPendingEnqueueTracking:
         assert result is True, "被唤醒后 put 应成功"
 
         # 验证 pending_count 恢复为 0
-        assert qm.pending_enqueue_count == 0, \
+        assert qm.pending_enqueue_count == 0, (
             "put 完成后 pending_enqueue_count 应恢复为 0"
+        )
 
     async def test_pending_count_decrements_on_timeout(self):
         """put 超时后 _pending_enqueue_count 恢复 0（即使抛 QueueFullTimeout）。"""
@@ -102,8 +105,9 @@ class TestPendingEnqueueTracking:
             await qm.put(request, priority=0, timeout=0.3)
 
         # 超时后 pending_count 应恢复为 0
-        assert qm.pending_enqueue_count == 0, \
+        assert qm.pending_enqueue_count == 0, (
             "put 超时后 pending_enqueue_count 应恢复为 0"
+        )
 
 
 class TestEngineIdleDeadlockGuard:
@@ -149,8 +153,7 @@ class TestEngineIdleDeadlockGuard:
         engine.processor.idle_async = AsyncMock(return_value=True)
 
         result = await engine._exit()
-        assert result is False, \
-            "有 pending enqueue 时 _exit 应返回 False（防死锁）"
+        assert result is False, "有 pending enqueue 时 _exit 应返回 False（防死锁）"
 
     async def test_exit_returns_true_when_no_pending(self):
         """Engine._exit 在无 pending enqueue 且组件 idle 时返回 True。"""
@@ -172,5 +175,4 @@ class TestEngineIdleDeadlockGuard:
         engine.processor.idle_async = AsyncMock(return_value=True)
 
         result = await engine._exit()
-        assert result is True, \
-            "无 pending enqueue 且组件 idle 时 _exit 应返回 True"
+        assert result is True, "无 pending enqueue 且组件 idle 时 _exit 应返回 True"

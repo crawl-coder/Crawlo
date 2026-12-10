@@ -5,6 +5,7 @@ CrawlerProcess 进程管理器子模块（管理多个 Crawler）。
 
 管理信号处理 / Windows asyncio 修复 / 信号量并发 / 多爬虫并行。
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -16,7 +17,11 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Type, Union, cast
 from crawlo.core.application import initialize_framework
 from crawlo.logging import get_logger
 from crawlo.settings.setting_manager import SettingManager
-from crawlo.utils.concurrency import ProcessSignalHandler, SpiderDiscoveryUtils, SettingsUtils
+from crawlo.utils.concurrency import (
+    ProcessSignalHandler,
+    SpiderDiscoveryUtils,
+    SettingsUtils,
+)
 from crawlo.spider import get_global_spider_registry, SpiderResolver
 
 from ._crawler import Crawler
@@ -93,7 +98,10 @@ class CrawlerProcess:
 
             try:
                 import asyncio.base_subprocess
-                _original_sub_del = asyncio.base_subprocess.BaseSubprocessTransport.__del__
+
+                _original_sub_del = (
+                    asyncio.base_subprocess.BaseSubprocessTransport.__del__
+                )
 
                 def _patched_sub_del(self):
                     try:
@@ -101,11 +109,15 @@ class CrawlerProcess:
                     except (ValueError, OSError):
                         pass
 
-                asyncio.base_subprocess.BaseSubprocessTransport.__del__ = _patched_sub_del
+                asyncio.base_subprocess.BaseSubprocessTransport.__del__ = (
+                    _patched_sub_del
+                )
             except Exception as e:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
 
-            warnings.filterwarnings('ignore', message='unclosed transport', category=ResourceWarning)
+            warnings.filterwarnings(
+                'ignore', message='unclosed transport', category=ResourceWarning
+            )
             self._logger.debug("已自动应用 Windows asyncio 传输关闭警告修复")
         except Exception as e:
             self._logger.debug(f"应用 Windows asyncio 修复失败(可忽略): {e}")
@@ -114,7 +126,9 @@ class CrawlerProcess:
             if hasattr(self, '_signal_handler') and self._signal_handler is not None:
                 self._signal_handler.setup_signal_handlers()
         except RuntimeError:
-            self._logger.debug("Event loop not running, signal handlers will be set up later")
+            self._logger.debug(
+                "Event loop not running, signal handlers will be set up later"
+            )
 
     async def _graceful_shutdown(self):
         self._signal_handler.set_crawlers(self._crawlers)
@@ -140,7 +154,9 @@ class CrawlerProcess:
 
     async def crawl(
         self,
-        spider_cls_or_name: Union[Type['Spider'], str, List[Union[Type['Spider'], str]]],
+        spider_cls_or_name: Union[
+            Type['Spider'], str, List[Union[Type['Spider'], str]]
+        ],
         settings: Optional[Dict[str, Any]] = None,
     ) -> Union[Crawler, List[Union[Crawler, BaseException]]]:
         if sys.platform.lower().startswith('win'):
@@ -192,16 +208,20 @@ class CrawlerProcess:
             try:
                 done, pending = await asyncio.wait(
                     [crawl_task, shutdown_wait_task],
-                    return_when=asyncio.FIRST_COMPLETED
+                    return_when=asyncio.FIRST_COMPLETED,
                 )
 
                 if self._shutdown_event.is_set() and not crawl_task.done():
-                    self._logger.info(f"Shutdown requested, cancelling spider: {spider_cls.name}")
+                    self._logger.info(
+                        f"Shutdown requested, cancelling spider: {spider_cls.name}"
+                    )
                     crawl_task.cancel()
                     try:
                         await crawl_task
                     except asyncio.CancelledError:
-                        self._logger.debug(f"Spider {spider_cls.name} cancelled successfully")
+                        self._logger.debug(
+                            f"Spider {spider_cls.name} cancelled successfully"
+                        )
 
                 if crawl_task.done() and not crawl_task.cancelled():
                     exc = crawl_task.exception()
@@ -263,7 +283,9 @@ class CrawlerProcess:
 
             successful = sum(1 for r in results if not isinstance(r, Exception))
             failed = len(results) - successful
-            self._logger.info(f"Crawl completed: {successful} successful, {failed} failed")
+            self._logger.info(
+                f"Crawl completed: {successful} successful, {failed} failed"
+            )
 
             return cast(List[Union[Crawler, BaseException]], results)
 
@@ -307,7 +329,9 @@ class CrawlerProcess:
                     if hasattr(rm_backup, 'clear'):
                         rm_backup.clear()
                 except Exception as e:
-                    self._logger.warning(f"Fallback resource_manager.cleanup_all failed: {e}")
+                    self._logger.warning(
+                        f"Fallback resource_manager.cleanup_all failed: {e}"
+                    )
         except Exception as e:
             self._logger.warning(f"Failed to cleanup crawler: {e}")
 
@@ -354,7 +378,9 @@ class CrawlerProcess:
         spider_cls: Optional[Type['Spider']] = None,
     ) -> Optional['SettingManager']:
         """合并配置，优先级从低到高：项目配置 < Spider.custom_settings < crawl(settings=...)"""
-        spider_settings = getattr(spider_cls, 'custom_settings', None) if spider_cls else None
+        spider_settings = (
+            getattr(spider_cls, 'custom_settings', None) if spider_cls else None
+        )
         if spider_settings:
             combined = dict(spider_settings)
             combined.update(additional_settings or {})
@@ -374,8 +400,10 @@ class CrawlerProcess:
             'total_requests': sum(m.request_count for m in crawler_metrics),
             'total_success': sum(m.success_count for m in crawler_metrics),
             'total_errors': sum(m.error_count for m in crawler_metrics),
-            'average_success_rate': sum(m.get_success_rate() for m in crawler_metrics) / len(crawler_metrics)
-            if crawler_metrics else 0.0,
+            'average_success_rate': sum(m.get_success_rate() for m in crawler_metrics)
+            / len(crawler_metrics)
+            if crawler_metrics
+            else 0.0,
         }
 
 

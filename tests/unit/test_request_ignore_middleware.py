@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
@@ -21,6 +22,7 @@ from crawlo.settings.setting_manager import SettingManager
 
 class MockLogger:
     """Mock Logger 类，用于测试日志输出"""
+
     def __init__(self, name, level=None):
         self.name = name
         self.level = level
@@ -41,6 +43,7 @@ class MockLogger:
 
 class MockStats:
     """Mock Stats 类，用于测试统计信息"""
+
     def __init__(self):
         self.stats = {}
 
@@ -58,7 +61,7 @@ class TestRequestIgnoreMiddleware(unittest.TestCase):
         """测试前准备"""
         # 创建设置管理器
         self.settings = SettingManager()
-        
+
         # 创建爬虫模拟对象
         self.crawler = Mock()
         self.crawler.settings = self.settings
@@ -69,7 +72,7 @@ class TestRequestIgnoreMiddleware(unittest.TestCase):
         """测试中间件初始化"""
         self.settings.set('LOG_LEVEL', 'INFO')
         mock_get_logger.return_value = MockLogger('RequestIgnoreMiddleware')
-        
+
         # 应该正常创建实例
         middleware = RequestIgnoreMiddleware.create_instance(self.crawler)
         self.assertIsInstance(middleware, RequestIgnoreMiddleware)
@@ -80,19 +83,19 @@ class TestRequestIgnoreMiddleware(unittest.TestCase):
         self.settings.set('LOG_LEVEL', 'DEBUG')
         mock_logger = MockLogger('RequestIgnoreMiddleware')
         mock_get_logger.return_value = mock_logger
-        
+
         # 创建中间件实例
         mock_stats = MockStats()
         middleware = RequestIgnoreMiddleware(stats=mock_stats)
-        
+
         # 创建异常和请求对象
         exc = IgnoreRequestError("test reason")
         request = Mock()
         request.url = 'http://example.com/page'
-        
+
         # 处理忽略事件
         asyncio.run(middleware.request_ignore(exc, request, Mock()))
-        
+
         # 验证统计信息
         self.assertIn('request_ignore_count', mock_stats.stats)
         self.assertEqual(mock_stats.stats['request_ignore_count'], 1)
@@ -104,19 +107,19 @@ class TestRequestIgnoreMiddleware(unittest.TestCase):
         self.settings.set('LOG_LEVEL', 'DEBUG')
         mock_logger = MockLogger('RequestIgnoreMiddleware')
         mock_get_logger.return_value = mock_logger
-        
+
         # 创建中间件实例
         mock_stats = MockStats()
         middleware = RequestIgnoreMiddleware(stats=mock_stats)
-        
+
         # 创建异常和请求对象
         exc = IgnoreRequestError("test reason")
         request = Mock()
         request.url = 'http://example.com/page'
-        
+
         # 处理忽略事件
         asyncio.run(middleware.request_ignore(exc, request, Mock()))
-        
+
         # 验证域名统计信息
         self.assertIn('request_ignore_count/domain/example.com', mock_stats.stats)
 
@@ -126,19 +129,19 @@ class TestRequestIgnoreMiddleware(unittest.TestCase):
         self.settings.set('LOG_LEVEL', 'DEBUG')
         mock_logger = MockLogger('RequestIgnoreMiddleware')
         mock_get_logger.return_value = mock_logger
-        
+
         # 创建中间件实例
         mock_stats = MockStats()
         middleware = RequestIgnoreMiddleware(stats=mock_stats)
-        
+
         # 创建异常和请求对象（没有url属性，会触发异常）
         exc = IgnoreRequestError("test reason")
         request = Mock()
         # 不设置request.url属性，这样在访问时会抛出AttributeError
-        
+
         # 处理忽略事件
         asyncio.run(middleware.request_ignore(exc, request, Mock()))
-        
+
         # 验证无效URL统计信息
         self.assertIn('request_ignore_count/domain/invalid_url', mock_stats.stats)
 
@@ -146,11 +149,11 @@ class TestRequestIgnoreMiddleware(unittest.TestCase):
         """测试处理IgnoreRequestError异常"""
         # 创建中间件实例
         middleware = RequestIgnoreMiddleware(stats=MockStats())
-        
+
         # 创建异常和请求对象
         exc = IgnoreRequestError("test reason")
         request = Mock()
-        
+
         # 当前实现总是返回None表示异常已被处理
         result = middleware.process_exception(request, exc, Mock())
         self.assertIsNone(result)
@@ -159,11 +162,11 @@ class TestRequestIgnoreMiddleware(unittest.TestCase):
         """测试处理其他异常"""
         # 创建中间件实例
         middleware = RequestIgnoreMiddleware(stats=MockStats())
-        
+
         # 创建异常和请求对象
         exc = ValueError("test error")
         request = Mock()
-        
+
         # 应该返回None表示异常未被处理
         result = middleware.process_exception(request, exc, Mock())
         self.assertIsNone(result)

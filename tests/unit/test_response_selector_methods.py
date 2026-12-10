@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
@@ -10,6 +11,7 @@ sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 """
 import sys
 import os
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from crawlo.http.response import Response
@@ -19,7 +21,7 @@ def test_response_selector_methods():
     """测试Response类中的选择器方法"""
     print("测试Response类中的选择器方法...")
     print("=" * 50)
-    
+
     # 创建测试HTML响应
     html_content = """
     <html>
@@ -41,14 +43,14 @@ def test_response_selector_methods():
     </body>
     </html>
     """
-    
+
     # 创建Response对象
     response = Response(
         url="https://example.com/test",
         body=html_content.encode('utf-8'),
-        headers={"content-type": "text/html; charset=utf-8"}
+        headers={"content-type": "text/html; charset=utf-8"},
     )
-    
+
     # 测试 get (CSS选择器)
     print("1. 测试 get (CSS选择器):")
     title_text = response.get('title')
@@ -90,7 +92,7 @@ def test_response_selector_methods():
     all_images = response.attrs('img', 'src')
     print(f"   所有图片src: {all_images}")
     print()
-    
+
     print("所有测试完成！")
 
 

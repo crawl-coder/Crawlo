@@ -8,6 +8,7 @@ CrawloFramework 门面类 + 全局便捷函数。
 - get_framework / reset_framework：全局框架实例管理（DCL）
 - run_spider / run_spiders / create_crawler / configure_framework：便捷函数
 """
+
 from __future__ import annotations
 
 import os
@@ -69,6 +70,7 @@ class CrawloFramework:
             settings_module_path.split(".")[0]
 
             import importlib
+
             settings_module = importlib.import_module(settings_module_path)
 
             project_config = {}
@@ -108,17 +110,23 @@ class CrawloFramework:
         if isinstance(spider_cls_or_name, str):
             spider_name = spider_cls_or_name
         else:
-            spider_name = getattr(spider_cls_or_name, 'name', spider_cls_or_name.__name__)
+            spider_name = getattr(
+                spider_cls_or_name, 'name', spider_cls_or_name.__name__
+            )
         self._logger.info(f"Starting spider: {spider_name}")
         return await self._process.crawl(spider_cls_or_name, settings)
 
-    async def run_multiple(self, spider_classes_or_names: List[Union[Type, str]], settings=None):
+    async def run_multiple(
+        self, spider_classes_or_names: List[Union[Type, str]], settings=None
+    ):
         spider_names = []
         for spider_cls_or_name in spider_classes_or_names:
             if isinstance(spider_cls_or_name, str):
                 spider_names.append(spider_cls_or_name)
             else:
-                spider_names.append(getattr(spider_cls_or_name, 'name', spider_cls_or_name.__name__))
+                spider_names.append(
+                    getattr(spider_cls_or_name, 'name', spider_cls_or_name.__name__)
+                )
         self._logger.info(f"Starting spiders: {', '.join(spider_names)}")
         try:
             return await self._process.crawl(spider_classes_or_names, settings)
@@ -133,6 +141,7 @@ class CrawloFramework:
         if not additional_settings:
             return self._settings
         from crawlo.settings.setting_manager import SettingManager
+
         # 以框架配置为基础合并；SettingManager 取配置项而非实例 __dict__（BOOT-B2）
         if isinstance(self._settings, SettingManager):
             merged = self._settings.copy()
@@ -160,6 +169,7 @@ class CrawloFramework:
     async def _cleanup_global_resources(self):
         try:
             from crawlo.utils.redis import close_all_pools
+
             await close_all_pools()
             self._logger.debug("Global resources cleaned up")
         except Exception as e:
@@ -176,6 +186,7 @@ def get_framework(settings=None, **kwargs) -> CrawloFramework:
     """获取全局框架实例（DCL 线程安全）"""
     try:
         from crawlo.core.application import default_container
+
         if default_container.is_registered(CrawloFramework):
             return default_container.resolve(CrawloFramework)
     except Exception as e:
@@ -188,6 +199,7 @@ def get_framework(settings=None, **kwargs) -> CrawloFramework:
                 reg_ctx.framework = inst
                 try:
                     from crawlo.core.application import default_container as _c
+
                     _c.register_instance(CrawloFramework, inst)
                 except Exception as e:
                     get_logger(__name__).debug("Suppressed exception: %s", e)
@@ -199,11 +211,13 @@ def _resolve_registry_context():
     try:
         from crawlo.core.application import default_container
         from crawlo.core.application import RegistryContext
+
         if default_container.is_registered(RegistryContext):
             return default_container.resolve(RegistryContext)
     except Exception as e:
         get_logger(__name__).debug("Suppressed exception: %s", e)
     from crawlo.core.application import get_global_context
+
     return get_global_context().registries
 
 
@@ -213,11 +227,13 @@ def reset_framework():
     reg_ctx.framework = None
     try:
         from crawlo.core.application import default_container
+
         default_container._registrations.pop(CrawloFramework, None)
     except Exception as e:
         get_logger(__name__).debug("Suppressed exception: %s", e)
     try:
         from crawlo.core.application import CoreInitializer
+
         CoreInitializer().reset()
     except Exception as e:
         get_logger(__name__).debug("Suppressed exception: %s", e)
@@ -231,7 +247,9 @@ async def run_spider(spider_cls_or_name, settings=None, **kwargs):
     return await framework.run(spider_cls_or_name)
 
 
-async def run_spiders(spider_classes_or_names: List[Union[Type, str]], settings=None, **kwargs):
+async def run_spiders(
+    spider_classes_or_names: List[Union[Type, str]], settings=None, **kwargs
+):
     framework = get_framework(settings, **kwargs)
     return await framework.run_multiple(spider_classes_or_names)
 

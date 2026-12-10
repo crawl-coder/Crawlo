@@ -7,7 +7,9 @@ from crawlo.cluster.lock import DistributedLock
 
 
 def _make_lock(redis_client):
-    lock = DistributedLock(redis_client, 'test:lock:leader', default_timeout=30, retry_count=1)
+    lock = DistributedLock(
+        redis_client, 'test:lock:leader', default_timeout=30, retry_count=1
+    )
     return lock
 
 

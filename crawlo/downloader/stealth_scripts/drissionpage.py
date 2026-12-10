@@ -231,19 +231,19 @@ console.log('[Stealth] DrissionPage advanced anti-detection scripts injected');
 def get_drissionpage_stealth_script(level: str = 'basic') -> str:
     """
     根据反检测级别获取 DrissionPage 脚本组合
-    
+
     Args:
         level: 'none' | 'basic' | 'advanced'
-        
+
     Returns:
         组合后的脚本字符串
     """
     if level == 'none':
         return ''
-    
+
     scripts = [DRISSIONPAGE_STEALTH_SCRIPT]
-    
+
     if level == 'advanced':
         scripts.append(DRISSIONPAGE_ADVANCED_SCRIPT)
-    
+
     return '\n\n'.join(scripts)

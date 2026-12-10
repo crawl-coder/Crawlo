@@ -9,8 +9,7 @@ T = Union[Request, Item]
 
 
 async def transform(
-        func: Union[Generator[T, None, None], AsyncGenerator[T, None]],
-        response: Response
+    func: Union[Generator[T, None, None], AsyncGenerator[T, None]], response: Response
 ) -> AsyncGenerator[Union[T, Exception], None]:
     """
     转换回调函数的输出为统一异步生成器

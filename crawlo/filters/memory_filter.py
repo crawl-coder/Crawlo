@@ -9,6 +9,7 @@ Supported Filters:
 - MemoryFilter: Pure memory deduplication, best performance
 - MemoryFileFilter: Memory + file persistence, supports restart recovery
 """
+
 import os
 import random
 import warnings
@@ -24,13 +25,13 @@ from crawlo.utils.concurrency import AsyncRLock
 class MemoryFilter(BaseFilter):
     """
     Efficient memory-based request deduplication filter
-    
+
     Features:
     - High Performance: O(1) lookup with Python set()
     - Memory Optimized: Supports weak reference temporary storage
     - Statistics: Provides detailed performance stats
     - Thread Safe: Supports multi-threaded concurrent access
-    
+
     Use Cases:
     - Single-machine crawler
     - Small to medium datasets
@@ -44,8 +45,8 @@ class MemoryFilter(BaseFilter):
         :param crawler: Crawler instance for configuration
         """
         self.fingerprints: Set[str] = set()  # 主指纹存储
-        self._temp_weak_refs = WeakSet()     # 弱引用临时存储
-        self._lock = AsyncRLock()            # 异步安全锁（替代 threading.RLock）
+        self._temp_weak_refs = WeakSet()  # 弱引用临时存储
+        self._lock = AsyncRLock()  # 异步安全锁（替代 threading.RLock）
 
         # 安全初始化日志和统计
         debug = False
@@ -53,28 +54,36 @@ class MemoryFilter(BaseFilter):
             debug = safe_get_config(crawler.settings, 'FILTER_DEBUG', False, bool)
         else:
             debug = False
-            
+
         logger = get_logger(self.__class__.__name__)
         super().__init__(logger, getattr(crawler, 'stats', None), debug)
 
         # Performance counters
         self._dupe_count = 0
         self._unique_count = 0
-        
+
         # Safely get memory optimization configuration
-        max_capacity = safe_get_config(crawler.settings, 'MEMORY_FILTER_MAX_CAPACITY', 1000000, int)
-        cleanup_threshold = safe_get_config(crawler.settings, 'MEMORY_FILTER_CLEANUP_THRESHOLD', 0.8, float)
-            
+        max_capacity = safe_get_config(
+            crawler.settings, 'MEMORY_FILTER_MAX_CAPACITY', 1000000, int
+        )
+        cleanup_threshold = safe_get_config(
+            crawler.settings, 'MEMORY_FILTER_CLEANUP_THRESHOLD', 0.8, float
+        )
+
         self._max_capacity = max_capacity
         self._cleanup_threshold = cleanup_threshold
 
         # 去重指纹可配置纳入的 header / meta（默认空 = 不参与，见 BaseFilter._get_fingerprint）
-        self._dupe_include_headers = safe_get_config(
-            crawler.settings, 'DUPEFILTER_INCLUDE_HEADERS', [], list
-        ) if crawler and crawler.settings is not None else []
-        self._dupe_include_meta = safe_get_config(
-            crawler.settings, 'DUPEFILTER_INCLUDE_META', [], list
-        ) if crawler and crawler.settings is not None else []
+        self._dupe_include_headers = (
+            safe_get_config(crawler.settings, 'DUPEFILTER_INCLUDE_HEADERS', [], list)
+            if crawler and crawler.settings is not None
+            else []
+        )
+        self._dupe_include_meta = (
+            safe_get_config(crawler.settings, 'DUPEFILTER_INCLUDE_META', [], list)
+            if crawler and crawler.settings is not None
+            else []
+        )
 
     def add_fingerprint(self, fp: str) -> None:
         """
@@ -87,7 +96,7 @@ class MemoryFilter(BaseFilter):
         warnings.warn(
             "add_fingerprint() is deprecated, use add_fingerprint_async() instead",
             DeprecationWarning,
-            stacklevel=2
+            stacklevel=2,
         )
         if not isinstance(fp, str):
             raise TypeError(f"Fingerprint must be string type, got {type(fp)}")
@@ -97,10 +106,10 @@ class MemoryFilter(BaseFilter):
             # Check capacity limit
             if len(self.fingerprints) >= self._max_capacity:
                 self._cleanup_old_fingerprints()
-            
+
             self.fingerprints.add(fp)
             self._unique_count += 1
-            
+
             if self.debug:
                 self.logger.debug(f"Added fingerprint: {fp[:20]}...")
 
@@ -119,13 +128,13 @@ class MemoryFilter(BaseFilter):
                 # 检查容量限制
                 if len(self.fingerprints) >= self._max_capacity:
                     self._cleanup_old_fingerprints()
-                
+
                 self.fingerprints.add(fp)
                 self._unique_count += 1
-                
+
                 if self.debug:
                     self.logger.debug(f"Added fingerprint: {fp[:20]}...")
-    
+
     def _cleanup_old_fingerprints(self) -> None:
         """Clean old fingerprints to free memory"""
         cleanup_count = int(len(self.fingerprints) * (1 - self._cleanup_threshold))
@@ -148,7 +157,7 @@ class MemoryFilter(BaseFilter):
         warnings.warn(
             "MemoryFilter.requested() is deprecated, use requested_async() instead",
             DeprecationWarning,
-            stacklevel=2
+            stacklevel=2,
         )
         # 同步实现
         fp = self._get_fingerprint(request)
@@ -175,7 +184,7 @@ class MemoryFilter(BaseFilter):
             # 检查容量限制
             if len(self.fingerprints) >= self._max_capacity:
                 self._cleanup_old_fingerprints()
-            
+
             self.fingerprints.add(fp)
             self._unique_count += 1
             return False
@@ -212,21 +221,21 @@ class MemoryFilter(BaseFilter):
             'total_processed': self._dupe_count + self._unique_count,
             'duplicate_rate': f"{self._dupe_count / max(1, self._dupe_count + self._unique_count) * 100:.2f}%",
             'memory_usage': self._estimate_memory(),
-            'capacity_usage': f"{len(self.fingerprints) / self._max_capacity * 100:.2f}%"
+            'capacity_usage': f"{len(self.fingerprints) / self._max_capacity * 100:.2f}%",
         }
 
     def _estimate_memory(self) -> str:
         """Estimate memory usage (approximate)"""
         if not self.fingerprints:
             return "0 MB"
-        
+
         avg_item_size = sum(len(x) for x in self.fingerprints) / len(self.fingerprints)
         total = len(self.fingerprints) * (avg_item_size + 50)  # 50字节额外开销
-        
+
         if total < 1024:
             return f"{total:.1f} B"
         elif total < 1024 * 1024:
-            return f"{total / 1024:.1f} KB" 
+            return f"{total / 1024:.1f} KB"
         else:
             return f"{total / (1024 * 1024):.2f} MB"
 
@@ -270,7 +279,7 @@ class MemoryFileFilter(BaseFilter):
         :param crawler: 爬虫框架Crawler对象，用于获取配置
         """
         self.fingerprints: Set[str] = set()  # 主存储集合
-        self._lock = AsyncRLock()            # 异步安全锁（替代 threading.RLock）
+        self._lock = AsyncRLock()  # 异步安全锁（替代 threading.RLock）
         self._file: Optional[TextIO] = None  # 文件句柄
 
         debug = crawler.settings.get_bool("FILTER_DEBUG", False)
@@ -291,10 +300,7 @@ class MemoryFileFilter(BaseFilter):
             # 原子化操作：读取现有指纹
             if os.path.exists(file_path):
                 with open(file_path, 'r', encoding='utf-8') as f:
-                    self.fingerprints.update(
-                        line.strip() for line in f
-                        if line.strip()
-                    )
+                    self.fingerprints.update(line.strip() for line in f if line.strip())
 
             # 以追加模式打开文件
             self._file = open(file_path, 'a+', encoding='utf-8')
@@ -313,7 +319,7 @@ class MemoryFileFilter(BaseFilter):
         warnings.warn(
             "MemoryFileFilter.add_fingerprint() is deprecated, use add_fingerprint_async() instead",
             DeprecationWarning,
-            stacklevel=2
+            stacklevel=2,
         )
         if fp not in self.fingerprints:
             self.fingerprints.add(fp)

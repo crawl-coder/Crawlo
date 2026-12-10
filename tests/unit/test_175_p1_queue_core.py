@@ -12,6 +12,7 @@ CORE-B4 集群 drain / leader 空闲判断不看 task_manager 在途任务
 CORE-B5 close_spider 在 reason='finished' 时不等在途任务
 CORE-B7 Spider.spider_opened() 从未被调用
 """
+
 import asyncio
 from unittest.mock import AsyncMock, Mock
 
@@ -37,7 +38,9 @@ def redis():
 
 
 def _zset_queue(redis):
-    q = RedisPriorityQueue(redis_url="redis://unused", project_name="p1proj", spider_name="p1spider")
+    q = RedisPriorityQueue(
+        redis_url="redis://unused", project_name="p1proj", spider_name="p1spider"
+    )
     q._redis = redis
     q._ensure_connection = AsyncMock()
     return q
@@ -46,6 +49,7 @@ def _zset_queue(redis):
 # ---------------------------------------------------------------------------
 # QUE-B1
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_queue_manager_size_reflects_redis_zset_backend(redis):
@@ -64,6 +68,7 @@ async def test_queue_manager_size_reflects_redis_zset_backend(redis):
 # ---------------------------------------------------------------------------
 # QUE-B3b
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method", ["get", "get_blocking"])
@@ -84,24 +89,34 @@ async def test_zset_dequeue_removes_payload_from_data_hash(redis, method):
 # QUE-B6
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_stream_empty_compares_message_ids_numerically():
-    queue = RedisStreamQueue(redis_url="redis://unused", project_name="p", spider_name="s")
+    queue = RedisStreamQueue(
+        redis_url="redis://unused", project_name="p", spider_name="s"
+    )
     queue._connected = True
     queue._redis = Mock()
-    queue._redis.xinfo_stream = AsyncMock(return_value={"last-generated-id": b"5-10", "length": 10})
-    queue._redis.xinfo_groups = AsyncMock(return_value=[{"pending": 0, "last-delivered-id": b"5-9"}])
+    queue._redis.xinfo_stream = AsyncMock(
+        return_value={"last-generated-id": b"5-10", "length": 10}
+    )
+    queue._redis.xinfo_groups = AsyncMock(
+        return_value=[{"pending": 0, "last-delivered-id": b"5-9"}]
+    )
 
     # 5-9 < 5-10：仍有未投递消息，不能判空（字符串比较会认为 '5-9' > '5-10'）
     assert await queue.empty() is False
 
-    queue._redis.xinfo_groups = AsyncMock(return_value=[{"pending": 0, "last-delivered-id": b"5-10"}])
+    queue._redis.xinfo_groups = AsyncMock(
+        return_value=[{"pending": 0, "last-delivered-id": b"5-10"}]
+    )
     assert await queue.empty() is True
 
 
 # ---------------------------------------------------------------------------
 # QUE-B14 / QUE-B16
 # ---------------------------------------------------------------------------
+
 
 class _YieldingRedis:
     """每次命令前让出事件循环，模拟网络往返，使多 worker 的命令交错执行。"""
@@ -123,7 +138,10 @@ class _YieldingRedis:
 
 @pytest.mark.asyncio
 async def test_redis_filter_concurrent_same_url_only_one_passes(redis):
-    filters = [AioRedisFilter(redis_key="p1:filter", client=_YieldingRedis(redis)) for _ in range(2)]
+    filters = [
+        AioRedisFilter(redis_key="p1:filter", client=_YieldingRedis(redis))
+        for _ in range(2)
+    ]
     request = Request("http://example.com/new")
 
     results = await asyncio.gather(*(f.requested_async(request) for f in filters))
@@ -150,6 +168,7 @@ async def test_redis_filter_recovers_after_connection_failure(redis):
 # ---------------------------------------------------------------------------
 # CORE-B4
 # ---------------------------------------------------------------------------
+
 
 def _cluster_mixin():
     mixin = ClusterMixin.__new__(ClusterMixin)
@@ -197,6 +216,7 @@ async def test_drain_waits_for_task_manager_inflight_crawl():
 # CORE-B5
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_close_spider_finished_waits_for_inflight_before_closing_pipelines():
     engine = Engine.__new__(Engine)
@@ -234,6 +254,7 @@ async def test_close_spider_finished_waits_for_inflight_before_closing_pipelines
 # ---------------------------------------------------------------------------
 # CORE-B7
 # ---------------------------------------------------------------------------
+
 
 def _engine_for_open(spider):
     engine = Engine.__new__(Engine)

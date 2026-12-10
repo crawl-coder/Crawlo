@@ -13,6 +13,7 @@ RetryMiddleware 优先级调整符号语义回归测试（v1.7.4 收口追加）
 - 已知限制：重试默认由 MiddlewareManager 内存递归重新下载、不重新入队，
   该值仅在副本被再次调度时被队列消费。
 """
+
 from unittest.mock import Mock
 
 from crawlo.http.request import Request
@@ -75,5 +76,7 @@ def test_copy_preserves_sign_through_double_negation():
     for user_prio in (200, 100, 0, -100, -200):
         request = Request(url="http://t/5", priority=user_prio)
         copy = request.copy()
-        assert copy.priority == request.priority, f"user={user_prio} 时副本 internal 不一致"
+        assert copy.priority == request.priority, (
+            f"user={user_prio} 时副本 internal 不一致"
+        )
         assert -copy.priority == user_prio

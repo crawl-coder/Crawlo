@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
@@ -10,6 +11,7 @@ sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 """
 import sys
 import os
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from crawlo.http.response import Response
@@ -19,7 +21,7 @@ def test_selector_optimizations():
     """测试选择器方法优化"""
     print("测试选择器方法优化...")
     print("=" * 50)
-    
+
     # 创建一个复杂的HTML响应
     html_content = """
     <html>
@@ -55,13 +57,13 @@ def test_selector_optimizations():
     </body>
     </html>
     """
-    
+
     response = Response(
         url="https://example.com/test",
         body=html_content.encode('utf-8'),
-        headers={"content-type": "text/html; charset=utf-8"}
+        headers={"content-type": "text/html; charset=utf-8"},
     )
-    
+
     # 测试 get 方法
     print("1. 测试 get 方法:")
     title = response.get('title')
@@ -112,7 +114,6 @@ def test_selector_optimizations():
 
     print()
 
-
     # 测试 attrs 方法
     print("4. 测试 attrs 方法:")
     product_ids = response.attrs('.product', 'data-id')
@@ -128,7 +129,6 @@ def test_selector_optimizations():
 
     print()
 
-
     # 测试边界情况
     print("5. 测试边界情况:")
     # 测试默认值
@@ -140,13 +140,12 @@ def test_selector_optimizations():
 
     print()
 
-
     # 测试空响应
     print("6. 测试空响应:")
     empty_response = Response(url="https://example.com/empty", body=b"")
     empty_text = empty_response.get('title', default='默认标题')
     print(f"   空响应默认值: {empty_text}")
-    
+
     print()
     print("所有测试完成！")
 

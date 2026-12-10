@@ -14,6 +14,7 @@ Core Interface:
 - BaseFilter: Base class for all filters
 - requested(): Main method for checking request duplication
 """
+
 from abc import ABC, abstractmethod
 
 from crawlo.utils.request.fingerprint import generate_request_fingerprint
@@ -22,7 +23,7 @@ from crawlo.utils.request.fingerprint import generate_request_fingerprint
 class BaseFilter(ABC):
     """
     Request Deduplication Filter Base Class
-    
+
     Provides unified deduplication interface and statistics functionality.
     All filter implementations should inherit from this class.
     """
@@ -30,7 +31,7 @@ class BaseFilter(ABC):
     def __init__(self, logger, stats, debug: bool = False):
         """
         Initialize filter
-        
+
         :param logger: Logger instance
         :param stats: Statistics storage
         :param debug: Enable debug logging
@@ -80,18 +81,18 @@ class BaseFilter(ABC):
     def requested(self, request) -> bool:
         """
         Check if request is duplicate (main interface)
-        
+
         :param request: Request object
         :return: True if duplicate, False if new request
         """
         self._request_count += 1
         fp = self._get_fingerprint(request)
-        
+
         if fp in self:
             self._duplicate_count += 1
             self.log_stats(request)
             return True
-            
+
         self.add_fingerprint(fp)
         return False
 
@@ -99,16 +100,16 @@ class BaseFilter(ABC):
     def add_fingerprint(self, fp: str) -> None:
         """
         Add request fingerprint (must be implemented by subclass)
-        
+
         :param fp: Request fingerprint string
         """
         pass
-    
+
     @abstractmethod
     def __contains__(self, item: str) -> bool:
         """
         Check if fingerprint exists (supports in operator)
-        
+
         :param item: Fingerprint to check
         :return: Whether exists
         """
@@ -117,31 +118,31 @@ class BaseFilter(ABC):
     def log_stats(self, request) -> None:
         """
         Log statistics
-        
+
         :param request: Duplicate request object
         """
         if self.debug:
             self.logger.debug(f'Filtered duplicate request: {request}')
         self.stats.inc_value(f'{self}/filtered_count')
-    
+
     def get_stats(self) -> dict:
         """
         Get filter statistics
-        
+
         :return: Statistics dictionary
         """
         return {
             'total_requests': self._request_count,
             'duplicate_requests': self._duplicate_count,
             'unique_requests': self._request_count - self._duplicate_count,
-            'duplicate_rate': f"{self._duplicate_count / max(1, self._request_count) * 100:.2f}%"
+            'duplicate_rate': f"{self._duplicate_count / max(1, self._request_count) * 100:.2f}%",
         }
-    
+
     def reset_stats(self) -> None:
         """Reset statistics"""
         self._request_count = 0
         self._duplicate_count = 0
-    
+
     def close(self) -> None:
         """Close filter and clean resources"""
         pass
@@ -156,6 +157,7 @@ __all__ = ['BaseFilter']
 # Dynamically import concrete implementations
 try:
     from .memory_filter import MemoryFilter, MemoryFileFilter
+
     __all__.extend(['MemoryFilter', 'MemoryFileFilter'])
 except ImportError:
     MemoryFilter = None
@@ -163,6 +165,7 @@ except ImportError:
 
 try:
     from .aioredis_filter import AioRedisFilter
+
     __all__.append('AioRedisFilter')
 except ImportError:
     AioRedisFilter = None
@@ -178,8 +181,11 @@ FILTER_MAP = {
 # Filter out unavailable filters
 FILTER_MAP = {k: v for k, v in FILTER_MAP.items() if v is not None}
 
+
 def get_filter_class(name: str):
     """Get filter class by name"""
     if name in FILTER_MAP:
         return FILTER_MAP[name]
-    raise ValueError(f"Unknown filter type: {name}. Available types: {list(FILTER_MAP.keys())}")
+    raise ValueError(
+        f"Unknown filter type: {name}. Available types: {list(FILTER_MAP.keys())}"
+    )

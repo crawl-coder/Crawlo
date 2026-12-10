@@ -18,11 +18,18 @@ Playwright 下载器
 - 支持翻页操作（鼠标滑动、点击翻页）
 - 单浏览器多标签页模式
 """
+
 import time
 import asyncio
 from typing import Optional, Dict, List, Set
 
-from playwright.async_api import async_playwright, Playwright, Browser, Page, BrowserContext
+from playwright.async_api import (
+    async_playwright,
+    Playwright,
+    Browser,
+    Page,
+    BrowserContext,
+)
 
 from crawlo.downloader import DownloaderBase, _utf8_content_type_headers
 from crawlo.downloader.stealth import StealthMixin
@@ -31,8 +38,12 @@ from crawlo.downloader.playwright_actions import PageActionsMixin
 from crawlo.downloader.playwright_pool import PagePoolMixin
 from crawlo.downloader.wait_strategies import SmartWaitMixin, WaitStrategy
 from crawlo.downloader.constants import (
-    DEFAULT_ARGS, STEALTH_ARGS, HARMFUL_ARGS,
-    WEBRTC_PROTECTION_ARGS, WEBGL_DISABLE_ARGS, CANVAS_NOISE_ARG
+    DEFAULT_ARGS,
+    STEALTH_ARGS,
+    HARMFUL_ARGS,
+    WEBRTC_PROTECTION_ARGS,
+    WEBGL_DISABLE_ARGS,
+    CANVAS_NOISE_ARG,
 )
 from crawlo.http.response import Response
 from crawlo.logging import get_logger
@@ -44,10 +55,13 @@ from crawlo.utils.misc import (
 )
 
 
-
 class PlaywrightDownloader(
-    DownloaderBase, SmartWaitMixin, StealthMixin,
-    ContextProxyMixin, PageActionsMixin, PagePoolMixin,
+    DownloaderBase,
+    SmartWaitMixin,
+    StealthMixin,
+    ContextProxyMixin,
+    PageActionsMixin,
+    PagePoolMixin,
 ):
     """
     基于 Playwright 的动态内容下载器
@@ -72,25 +86,47 @@ class PlaywrightDownloader(
 
         s = crawler.settings
         # === 浏览器通用配置（三级回退：PLAYWRIGHT_* → BROWSER_* → 默认值）===
-        self.default_timeout = get_browser_config_int(s, "PLAYWRIGHT", "TIMEOUT", 30000)  # 毫秒
-        self.load_timeout = get_browser_config_int(s, "PLAYWRIGHT", "LOAD_TIMEOUT", 10000)  # 毫秒
+        self.default_timeout = get_browser_config_int(
+            s, "PLAYWRIGHT", "TIMEOUT", 30000
+        )  # 毫秒
+        self.load_timeout = get_browser_config_int(
+            s, "PLAYWRIGHT", "LOAD_TIMEOUT", 10000
+        )  # 毫秒
         self.headless = get_browser_config_bool(s, "PLAYWRIGHT", "HEADLESS", True)
-        self.wait_for_element = get_browser_config(s, "PLAYWRIGHT", "WAIT_FOR_ELEMENT", None)
-        self.viewport_width = get_browser_config_int(s, "PLAYWRIGHT", "VIEWPORT_WIDTH", 1280)
-        self.viewport_height = get_browser_config_int(s, "PLAYWRIGHT", "VIEWPORT_HEIGHT", 720)
-        self.wait_strategy = get_browser_config(s, "PLAYWRIGHT", "WAIT_STRATEGY", WaitStrategy.AUTO)
-        self.wait_timeout = get_browser_config_int(s, "PLAYWRIGHT", "WAIT_TIMEOUT", 10000)
-        self.block_resources: Set[str] = set(
-            get_browser_config_list(s, "PLAYWRIGHT", "BLOCK_RESOURCES", ["image", "font", "media"])
+        self.wait_for_element = get_browser_config(
+            s, "PLAYWRIGHT", "WAIT_FOR_ELEMENT", None
         )
-        self.stealth_level = get_browser_config(s, "PLAYWRIGHT", "STEALTH_LEVEL", "basic")
-        self.auto_scroll = get_browser_config_bool(s, "PLAYWRIGHT", "AUTO_SCROLL", False)
+        self.viewport_width = get_browser_config_int(
+            s, "PLAYWRIGHT", "VIEWPORT_WIDTH", 1280
+        )
+        self.viewport_height = get_browser_config_int(
+            s, "PLAYWRIGHT", "VIEWPORT_HEIGHT", 720
+        )
+        self.wait_strategy = get_browser_config(
+            s, "PLAYWRIGHT", "WAIT_STRATEGY", WaitStrategy.AUTO
+        )
+        self.wait_timeout = get_browser_config_int(
+            s, "PLAYWRIGHT", "WAIT_TIMEOUT", 10000
+        )
+        self.block_resources: Set[str] = set(
+            get_browser_config_list(
+                s, "PLAYWRIGHT", "BLOCK_RESOURCES", ["image", "font", "media"]
+            )
+        )
+        self.stealth_level = get_browser_config(
+            s, "PLAYWRIGHT", "STEALTH_LEVEL", "basic"
+        )
+        self.auto_scroll = get_browser_config_bool(
+            s, "PLAYWRIGHT", "AUTO_SCROLL", False
+        )
         self.scroll_delay = get_browser_config_int(s, "PLAYWRIGHT", "SCROLL_DELAY", 500)
 
         # === Playwright 特有配置 ===
         self.browser_type = s.get("PLAYWRIGHT_BROWSER_TYPE", "chromium").lower()
         self.single_browser_mode = s.get_bool("PLAYWRIGHT_SINGLE_BROWSER_MODE", True)
-        self.max_pages_per_browser = get_browser_config_int(s, "PLAYWRIGHT", "MAX_PAGES", 10)
+        self.max_pages_per_browser = get_browser_config_int(
+            s, "PLAYWRIGHT", "MAX_PAGES", 10
+        )
         self.block_ads = s.get_bool("PLAYWRIGHT_BLOCK_ADS", True)
         self.block_webrtc = s.get_bool("PLAYWRIGHT_BLOCK_WEBRTC", False)
         self.hide_canvas = s.get_bool("PLAYWRIGHT_HIDE_CANVAS", False)
@@ -103,7 +139,9 @@ class PlaywrightDownloader(
         # === 页面池管理 ===
         self._page_pool: List[Page] = []  # 页面池（复用的tab）
         self._used_pages: set = set()  # 正在使用的页面ID
-        self._page_semaphore: Optional[asyncio.Semaphore] = None  # 页面池信号量，控制最大并发数
+        self._page_semaphore: Optional[asyncio.Semaphore] = (
+            None  # 页面池信号量，控制最大并发数
+        )
         self._page_semaphore_lock = asyncio.Lock()  # 信号量操作锁，防止竞态条件
         self._init_lock = asyncio.Lock()  # 浏览器初始化锁，防止并发重复初始化
 
@@ -121,7 +159,9 @@ class PlaywrightDownloader(
                     try:
                         await self._initialize_playwright()
                     except Exception as e:
-                        self.logger.error(f"Failed to initialize Playwright for {request.url}: {e}")
+                        self.logger.error(
+                            f"Failed to initialize Playwright for {request.url}: {e}"
+                        )
                         return None
 
         # 检测代理变化：如果 request.proxy 与当前 Context 的代理不同，重建 Context
@@ -141,11 +181,10 @@ class PlaywrightDownloader(
             page.set_default_navigation_timeout(self.load_timeout)
 
             # 设置视口
-            await page.set_viewport_size({
-                "width": self.viewport_width,
-                "height": self.viewport_height
-            })
-            
+            await page.set_viewport_size(
+                {"width": self.viewport_width, "height": self.viewport_height}
+            )
+
             # 设置 Google Referer，绕过某些检测
             referer = None
             if self.google_referer:
@@ -160,7 +199,9 @@ class PlaywrightDownloader(
 
             # 访问页面（资源屏蔽延后到页面加载后）
             wait_until = self._get_wait_until(request)
-            response = await page.goto(request.url, wait_until=wait_until, referer=referer)
+            response = await page.goto(
+                request.url, wait_until=wait_until, referer=referer
+            )
 
             # ===== 页面加载后再设置资源屏蔽 =====
             await self._setup_resource_blocking(page, request)
@@ -188,7 +229,9 @@ class PlaywrightDownloader(
 
             # 获取响应信息
             status_code = response.status if response else 200
-            headers = _utf8_content_type_headers(dict(response.headers) if response else {})
+            headers = _utf8_content_type_headers(
+                dict(response.headers) if response else {}
+            )
 
             # 获取 Cookies
             cookies = await self._get_cookies()
@@ -199,7 +242,7 @@ class PlaywrightDownloader(
                 headers=headers,
                 status=status_code,
                 body=page_content.encode('utf-8'),
-                request=request
+                request=request,
             )
 
             # 添加 Cookies 到响应
@@ -215,7 +258,9 @@ class PlaywrightDownloader(
         except Exception as e:
             # 网络异常：重新抛出，交由 RetryMiddleware 处理
             # 使用 DEBUG 级别，不打印堆栈
-            self.logger.debug(f"Download error for {request.url}: {type(e).__name__}: {e}")
+            self.logger.debug(
+                f"Download error for {request.url}: {type(e).__name__}: {e}"
+            )
             raise
         finally:
             # 归还页面到池中
@@ -277,7 +322,9 @@ class PlaywrightDownloader(
             # 应用全局设置
             await self._apply_global_settings()
 
-            self.logger.debug(f"PlaywrightDownloader initialized with {self.browser_type} (stealth_level={self.stealth_level})")
+            self.logger.debug(
+                f"PlaywrightDownloader initialized with {self.browser_type} (stealth_level={self.stealth_level})"
+            )
 
         except Exception as e:
             self.logger.error(f"Failed to initialize Playwright: {e}")
@@ -288,7 +335,9 @@ class PlaywrightDownloader(
         try:
             if self.context:
                 playwright_cookies = await self.context.cookies()
-                return {cookie['name']: cookie['value'] for cookie in playwright_cookies}
+                return {
+                    cookie['name']: cookie['value'] for cookie in playwright_cookies
+                }
             return {}
         except Exception as e:
             self.logger.warning(f"Failed to get cookies: {e}")
@@ -305,10 +354,10 @@ class PlaywrightDownloader(
                         await page.close()
                     except Exception as e:
                         self.logger.warning(f"Error closing page: {e}")
-                
+
                 self._page_pool.clear()
                 self._used_pages.clear()
-            
+
             # 关闭上下文（会自动关闭所有临时标签页）
             if self.context:
                 try:
@@ -317,7 +366,7 @@ class PlaywrightDownloader(
                     self.logger.warning(f"Error closing context: {e}")
                 finally:
                     self.context = None
-            
+
             # 关闭浏览器
             if self.browser:
                 try:
@@ -326,7 +375,7 @@ class PlaywrightDownloader(
                     self.logger.warning(f"Error closing browser: {e}")
                 finally:
                     self.browser = None
-            
+
             # 停止 Playwright
             if self.playwright:
                 try:
@@ -335,7 +384,7 @@ class PlaywrightDownloader(
                     self.logger.warning(f"Error stopping playwright: {e}")
                 finally:
                     self.playwright = None
-                    
+
             self.logger.info("PlaywrightDownloader closed.")
         except Exception as e:
             self.logger.error(f"Error during Playwright cleanup: {e}", exc_info=True)

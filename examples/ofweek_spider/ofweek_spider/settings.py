@@ -12,9 +12,7 @@ from crawlo.core.config import CrawloConfig
 
 # 使用自动检测模式配置工厂创建配置
 config = CrawloConfig.auto(
-    project_name='ofweek_spider',
-    concurrency=8,
-    download_delay=1.0
+    project_name='ofweek_spider', concurrency=8, download_delay=1.0
 )
 
 # 将配置转换为当前模块的全局变量
@@ -57,9 +55,9 @@ LOG_LEVEL = 'INFO'
 # 固定日志文件名（按天轮转，保留 LOG_FILE_BACKUP_COUNT 份），便于日志采集与排查。
 # 如需每次启动独立文件，可改为带时间戳：f'logs/ofweek_spider_{timestamp}.log'
 LOG_FILE = 'logs/ofweek_spider.log'
-LOG_FILE_WHEN = 'midnight'            # 轮转周期：每天 0 点（可改 S/M/H/D）
-LOG_FILE_BACKUP_COUNT = 7             # 保留 7 份轮转文件
-LOG_FILE_UTF8_BACKUP = True           # 日志与轮转备份统一 UTF-8（中文不乱码）
+LOG_FILE_WHEN = 'midnight'  # 轮转周期：每天 0 点（可改 S/M/H/D）
+LOG_FILE_BACKUP_COUNT = 7  # 保留 7 份轮转文件
+LOG_FILE_UTF8_BACKUP = True  # 日志与轮转备份统一 UTF-8（中文不乱码）
 LOG_ENCODING = 'utf-8'  # 明确指定日志文件编码（LOG_FILE_UTF8_BACKUP=True 时恒为 UTF-8）
 STATS_DUMP = True
 

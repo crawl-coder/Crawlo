@@ -4,6 +4,7 @@
 Log Statistics Extension
 Provides detailed crawler runtime statistics
 """
+
 from typing import Any
 
 from crawlo.logging import get_logger
@@ -30,7 +31,9 @@ class LogStats:
     async def spider_closed(self, reason: str = 'finished') -> None:
         try:
             self._stats['end_time'] = now(fmt='%Y-%m-%d %H:%M:%S')
-            self._stats['cost_time(s)'] = time_diff(start=self._stats['start_time'], end=self._stats['end_time'])
+            self._stats['cost_time(s)'] = time_diff(
+                start=self._stats['start_time'], end=self._stats['end_time']
+            )
             self._stats['reason'] = reason
         except Exception as e:
             # Log for debugging, silently handle to avoid affecting crawler
