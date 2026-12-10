@@ -154,8 +154,6 @@ ignore_imports = [
     "crawlo.utils.db.mysql_helper -> crawlo.settings.setting_manager",
     "crawlo.utils.errors.error_handler -> crawlo.core.application",
     "crawlo.utils.func_tools -> crawlo",
-    "crawlo.utils.misc -> crawlo.plugin",
-    "crawlo.utils.misc -> crawlo.spider",
     "crawlo.utils.redis.pool -> crawlo.core.application",
     "crawlo.utils.request.request -> crawlo",
     "crawlo.utils.request.request_serializer -> crawlo.http.request",  # HTTP-04 消除

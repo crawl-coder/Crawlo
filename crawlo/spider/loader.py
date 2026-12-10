@@ -3,7 +3,7 @@ import traceback
 import warnings
 from collections import defaultdict
 from pathlib import Path
-from typing import List, Type, Dict
+from typing import Dict, Iterator, List, Type
 
 from crawlo.spider.interfaces import ISpiderLoader
 from crawlo.settings.setting_manager import SettingManager
@@ -12,6 +12,27 @@ from crawlo.http.request import Request
 from crawlo.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def iter_spider_classes(module) -> Iterator[Type[Spider]]:
+    """
+    遍历模块中的所有Spider子类
+
+    Args:
+        module: 要遍历的模块
+
+    Yields:
+        Spider子类
+    """
+    for attr_name in dir(module):
+        attr_value = getattr(module, attr_name)
+        if (
+            isinstance(attr_value, type)
+            and issubclass(attr_value, Spider)
+            and attr_value != Spider
+            and hasattr(attr_value, 'name')
+        ):
+            yield attr_value
 
 
 class SpiderLoaderProtocol:

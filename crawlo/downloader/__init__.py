@@ -312,6 +312,8 @@ for name, cls in _ALL_DOWNLOADERS:
         __all__.append(name)
 
 # 下载器映射（仅包含可用的）
+from crawlo.utils import plugins as _plugins  # noqa: E402
+
 DOWNLOADER_MAP = {
     'aiohttp': AioHttpDownloader,
     'httpx': HttpXDownloader,
@@ -323,7 +325,10 @@ DOWNLOADER_MAP = {
     'cloakbrowser': CloakBrowserDownloader,
     'camoufox': CamoufoxDownloader,
 }
-DOWNLOADER_MAP = {k: v for k, v in DOWNLOADER_MAP.items() if v is not None}
+# DOWNLOADER_MAP 就是统一插件注册表的 downloader 分区（同一个 dict，BOOT-06）
+_builtin_downloaders = {k: v for k, v in DOWNLOADER_MAP.items() if v is not None}
+DOWNLOADER_MAP = _plugins.registry('downloader')
+DOWNLOADER_MAP.update(_builtin_downloaders)
 
 
 def get_downloader_class(name: str):
@@ -345,12 +350,7 @@ def register_downloader(name: str, cls) -> None:
     """
     if not name or not isinstance(name, str):
         raise ValueError(f"下载器名称必须是非空字符串，got {name!r}")
-    if cls is None:
-        raise ValueError("下载器类不能为 None")
-    DOWNLOADER_MAP[name] = cls
-    get_logger(__name__).info(
-        f"Registered downloader: {name} -> {cls.__module__}.{cls.__name__}"
-    )
+    _plugins.register('downloader', name, cls)
 
 
 def unregister_downloader(name: str) -> bool:

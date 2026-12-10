@@ -8,9 +8,7 @@
 
 import importlib
 import pkgutil
-from typing import Iterator, Any, List, Type, Union, Dict, TypeVar, overload, Optional
-
-from crawlo.spider import Spider
+from typing import Iterator, Any, List, Union, Dict, TypeVar, overload, Optional
 
 
 def walk_modules(module_path: str) -> Iterator[Any]:
@@ -46,64 +44,8 @@ def walk_modules(module_path: str) -> Iterator[Any]:
                 continue
 
 
-def iter_spider_classes(module) -> Iterator[Type[Spider]]:
-    """
-    遍历模块中的所有Spider子类
-
-    Args:
-        module: 要遍历的模块
-
-    Yields:
-        Spider子类
-    """
-    for attr_name in dir(module):
-        attr_value = getattr(module, attr_name)
-        if (
-            isinstance(attr_value, type)
-            and issubclass(attr_value, Spider)
-            and attr_value != Spider
-            and hasattr(attr_value, 'name')
-        ):
-            yield attr_value
-
-
-def load_object(path: str):
-    """
-    从路径加载对象
-
-    Args:
-        path: 对象路径，格式为 module.submodule:object_name 或 module.submodule.object_name；
-              或已注册插件短名称（P1-B1：middleware / pipeline / extension 注册表兜底）
-
-    Returns:
-        加载的对象
-    """
-    # P1-B1 插件注册表优先：短名称 / 类型前缀（middleware:name / pipeline:name / extension:name）
-    from crawlo.plugin import resolve_plugin
-
-    obj = resolve_plugin(path)
-    if obj is not None:
-        return obj
-
-    if ':' in path:
-        module_path, obj_name = path.split(':', 1)
-        try:
-            module = importlib.import_module(module_path)
-            return getattr(module, obj_name)
-        except (ImportError, AttributeError) as e:
-            raise ImportError(f"Could not load object from path '{path}': {e}")
-
-    if '.' in path:
-        module_path, obj_name = path.rsplit('.', 1)
-        try:
-            module = importlib.import_module(module_path)
-            return getattr(module, obj_name)
-        except (ImportError, AttributeError):
-            pass  # 回退到插件注册表
-
-    raise ImportError(
-        f"Could not load object from path '{path}': 既不是有效路径也不是已注册插件"
-    )
+# 兼容路径：实现迁至 crawlo.utils.plugins（BOOT-06）
+from crawlo.utils.plugins import load_object  # noqa: E402,F401
 
 
 T = TypeVar('T')
@@ -408,3 +350,11 @@ class ConfigUtils:
                         merged_config[key] = getattr(config_source, key)
 
         return merged_config
+
+
+def __getattr__(name):
+    # iter_spider_classes 已迁至 crawlo.spider.loader（BOOT-06）：按名称懒转发，
+    # utils 层不在导入期依赖 spider 层
+    if name == 'iter_spider_classes':
+        return importlib.import_module('crawlo.spider.loader').iter_spider_classes
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

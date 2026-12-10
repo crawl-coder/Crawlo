@@ -43,13 +43,15 @@ except ImportError:
 
 
 from crawlo.queue.queue_status import QueueStatusMixin
+from crawlo.utils import plugins as _plugins
 from crawlo.queue.queue_backpressure import QueueBackpressureMixin
 
 
 # ── 队列后端注册表（P3-2 统一扩展点）──
 # 第三方可通过 register_queue_backend 注册自定义后端；
 # _create_queue 优先查注册表，未命中再走内置分支。
-_QUEUE_BUILDERS: Dict[QueueType, Callable] = {}
+# 即统一插件注册表的 queue_backend 分区（同一个 dict，BOOT-06）
+_QUEUE_BUILDERS: Dict[QueueType, Callable] = _plugins.registry('queue_backend')
 
 
 def register_queue_backend(queue_type, builder) -> None:
@@ -67,10 +69,7 @@ def register_queue_backend(queue_type, builder) -> None:
             raise ValueError(
                 f"未知队列类型: {queue_type!r}。内置: {[t.value for t in QueueType]}"
             )
-    if not callable(builder):
-        raise ValueError("builder 必须是可调用对象")
-    _QUEUE_BUILDERS[queue_type] = builder
-    get_logger(__name__).info(f"Registered queue backend: {queue_type.value}")
+    _plugins.register('queue_backend', queue_type, builder)
 
 
 def unregister_queue_backend(queue_type) -> bool:

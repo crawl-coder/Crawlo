@@ -12,6 +12,7 @@
 - 定义爬虫类时若日志系统出错（如尚未初始化），`SpiderMeta` 在异常处理里再次调用同一个 `get_logger`，把异常重新抛出，导致类定义失败；现在忽略日志错误，照常注册。
 
 - `Spider.spider_closed` 写成同步方法时，关闭阶段 `await None` 抛 TypeError 并记为钩子失败；现在同步、异步写法都正常调用。
+- `load_object`：注册了与路径末段同名的插件时，`'pkg.mod:Name'` 会被误解析为该插件（[02 BUG-9]）；模块存在但其依赖缺失时，报错丢失真正缺少的包（[10 A7]）。两者均已修复，统一由 `crawlo.utils.plugins` 解析。
 - `common_call` 改用 `inspect.isawaitable` 判断，`functools.partial` 包装的协程函数、带 `async __call__` 的对象不再返回未执行的协程。
 
 - callback / 下载中出现 `MemoryError`、`RecursionError`、`SystemError` 等关键错误时，此前错误被抛进无人等待的后台任务、爬虫照常以 `finished` 结束；现在停止爬取，关闭原因记为 `error`。

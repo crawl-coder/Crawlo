@@ -152,7 +152,8 @@
 | `resolve_plugin(name)` / `get_registered_names()` | frozen | 注册表查询 |
 | `PREFIX_MIDDLEWARE` / `PREFIX_PIPELINE` / `PREFIX_EXTENSION` | frozen | 类型前缀常量 |
 
-双通道：注册表短名称 + 完整字符串路径（`load_object` 统一解析，路径优先）。
+实现位于 `crawlo.utils.plugins`（统一注册表，分区：middleware / pipeline / extension / downloader / queue_backend / filter；`register_downloader`、`register_queue_backend` 写入同一张表）。
+`load_object` 解析顺序：`kind:name`（kind 为已知种类）查该分区 → 含 `.` 或 `:` 的路径按 import 解析（失败时保留原异常） → 裸名依次查各分区。
 插件开发见 `docs/guides/plugin-development.md`，示例见 `examples/plugin_hello_world/`。
 
 ### 5.2 内置下载器
