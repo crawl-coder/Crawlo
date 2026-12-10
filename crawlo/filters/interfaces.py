@@ -6,13 +6,11 @@
 IFilter（请求去重过滤器接口）。
 """
 from abc import abstractmethod
-from typing import (
-    Protocol, runtime_checkable
-)
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-# 注意：所有使用 Request 作签名的位置都使用 ``'Request'`` 字符串注解，
-# 避免在 TYPE_CHECKING 中 ``from crawlo.network.request import Request``
-# 被 lint-imports 计入 crawlo.filters -> crawlo.network 违规。
+if TYPE_CHECKING:
+    # 只用于类型注解；crawlo.http 位于 filters 之下（方案 3.14.1），方向正确
+    from crawlo.http.request import Request
 
 
 # ==================== 过滤器接口 ====================

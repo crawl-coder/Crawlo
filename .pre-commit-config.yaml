@@ -4,50 +4,19 @@
 
 repos:
   # ==========================================
-  # 代码格式化
+  # 格式化与静态检查：ruff（替代 black / isort / flake8，配置见 pyproject.toml [tool.ruff]）
+  # 与 CI 的 Lint 任务保持一致
   # ==========================================
-  
-  # Black - Python代码格式化
-  - repo: https://github.com/psf/black
-    rev: 24.10.0
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
     hooks:
-      - id: black
-        name: black (Python formatter)
-        description: "统一的Python代码格式化器"
-        language_version: python3
-        args: [--line-length=88, --target-version=py38]
-        types: [python]
-  
-  # isort - 导入语句排序
-  - repo: https://github.com/pycqa/isort
-    rev: 5.13.2
-    hooks:
-      - id: isort
-        name: isort (import sorter)
-        description: "对Python import语句进行排序和分离"
-        args: [--profile=black, --line-length=88, --py=38]
-        types: [python]
-  
-  # ==========================================
-  # 代码质量检查
-  # ==========================================
-  
-  # Flake8 - 代码风格检查
-  - repo: https://github.com/pycqa/flake8
-    rev: 7.1.1
-    hooks:
-      - id: flake8
-        name: flake8 (linter)
-        description: "检查Python代码的风格和质量"
-        args: [--max-line-length=88, --extend-ignore=E203, --max-complexity=10]
-        types: [python]
-        exclude: ^(docs/|tests/|examples/)
-  
-  # ==========================================
-  # 文件检查
-  # ==========================================
-  
-  # 检查 YAML 格式
+      - id: ruff-format
+        name: ruff format
+      - id: ruff
+        name: ruff check
+        args: [--select, "F,E4,E7,E9"]
+        files: ^crawlo/
+
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
     hooks:
@@ -142,6 +111,5 @@ repos:
 #   git commit --no-verify          # 跳过pre-commit检查
 # 
 # 配置文件：
-#   .flake8                         # Flake8配置
-#   pyproject.toml                  # Black/isort配置
+#   pyproject.toml                  # ruff 配置（[tool.ruff] / [tool.ruff.format]）
 # ==========================================

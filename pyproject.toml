@@ -26,6 +26,15 @@ markers = [
     "realsite: 依赖外网真实站点的测试（CI 跳过，本地可跑）",
 ]
 
+[tool.ruff]
+line-length = 88
+target-version = "py310"
+extend-exclude = ["crawlo/templates"]
+
+[tool.ruff.format]
+# 保留现有引号风格：降低一次性格式化的改动量，也减少 release/1.7 修复 cherry-pick 到 develop 时的冲突
+quote-style = "preserve"
+
 [tool.ruff.lint.per-file-ignores]
 # 惰性加载（__getattr__）模式：__all__/延迟导入中的名字在运行时解析
 "crawlo/core/factories.py" = ["F822"]
