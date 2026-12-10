@@ -84,6 +84,27 @@ def run_once(n: int, concurrency: int, downloader: str, port: int) -> dict:
     }
 
 
+async def _raw_ceiling(n: int, concurrency: int, port: int) -> int:
+    """裸 aiohttp + parsel 做与基准爬虫相同的抓取与解析，作为同一次运行内的吞吐上限"""
+    import aiohttp
+    from parsel import Selector
+
+    sem = asyncio.Semaphore(concurrency)
+
+    async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=100)) as session:
+        async def one(i: int) -> None:
+            async with sem:
+                async with session.get(f"http://127.0.0.1:{port}/p/{i}") as resp:
+                    text = await resp.text()
+                selector = Selector(text)
+                selector.xpath("//title/text()").get()
+                selector.css("div.item a::attr(href)").getall()
+
+        start = time.perf_counter()
+        await asyncio.gather(*(one(i) for i in range(n)))
+        return round(n / (time.perf_counter() - start))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-n", type=int, default=3000, help="页面数（默认 3000）")
@@ -91,6 +112,8 @@ def main() -> None:
     parser.add_argument("-d", "--downloader", default="default",
                         help="default（DOWNLOADER 配置）/ httpx / aiohttp / curl_cffi")
     parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument("--ceiling", action="store_true",
+                        help="同一次运行内先测裸 aiohttp + parsel 的吞吐上限，并输出 crawlo 占它的比例")
     parser.add_argument("--matrix", action="store_true", help="下载器 × 并发 全组合，每组独立子进程")
     args = parser.parse_args()
 
@@ -105,7 +128,11 @@ def main() -> None:
     server.start()
     time.sleep(1.5)
     try:
+        raw = asyncio.run(_raw_ceiling(args.n, args.concurrency, args.port)) if args.ceiling else None
         result = run_once(args.n, args.concurrency, args.downloader, args.port)
+        if raw:
+            result["raw_pages_per_s"] = raw
+            result["ratio"] = round(result["pages_per_s"] / raw, 2)
     finally:
         server.terminate()
     print(" ".join(f"{k}={v}" for k, v in result.items()))
