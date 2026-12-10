@@ -703,6 +703,9 @@ LEGACY_STATS_PREFIXED_KEYS = False
 # 1.8 起 item / 调度计数在 PipelineManager / Scheduler 中直接累加，LogStats、HealthCheck 不再订阅
 # 逐请求事件（每请求少建任务）。设为 True 恢复旧的"经事件计数"方式，计划 2.0 删除（PIPE-10、EXT-04）
 LEGACY_EVENT_COUNTERS = False
+# 1.8 起默认不再用 PriorityCalculator 改写请求优先级（它会把用户优先级再加一遍并按域名访问次数调整，
+# 使"降低优先级"实为提高、同优先级不按入队顺序）。设为 True 恢复，计划 2.0 删除（QUE-03）
+LEGACY_QUEUE_PRIORITY_CALCULATOR = False
 STATS_PREFIX = 'crawlo'  # 统计键前缀
 
 # ---- Prometheus 监控（STATS_BACKEND='prometheus' 时生效） ----

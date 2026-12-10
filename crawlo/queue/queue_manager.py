@@ -98,6 +98,13 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
         self._queue_type: Optional[QueueType] = None
         self._health_status = "unknown"
         self._priority_calculator = PriorityCalculator()  # 优先级计算器
+        # PriorityCalculator 默认关闭（QUE-03）：它把用户优先级再加一遍并按域名访问次数调整，
+        # 导致"降低优先级"实为提高、同优先级不 FIFO（QUE-B4）。LEGACY_QUEUE_PRIORITY_CALCULATOR=True 恢复
+        self.use_priority_calculator = bool(
+            safe_get_config(
+                self.config.settings, 'LEGACY_QUEUE_PRIORITY_CALCULATOR', False, bool
+            )
+        )
         # 队列不满的条件变量，put 阻塞等待 / get 唤醒
         # 替代原 Scheduler 层的 _queue_not_full，统一由 QueueManager 管理
         self._queue_not_full = asyncio.Condition()
@@ -249,16 +256,18 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             # 应用智能调度算法计算优先级
             # 分布式模式下跳过：Domain throttle 由 DistributedRateLimiter 处理，
             # PriorityCalculator 的负值修正会将所有请求路由到高优 Stream
-            if self._queue_type == QueueType.REDIS_STREAM:
+            if (
+                self._queue_type == QueueType.REDIS_STREAM
+                or not self.use_priority_calculator
+            ):
                 final_priority = priority
             else:
                 intelligent_priority = self._priority_calculator.calculate_priority(
                     request
                 )
                 final_priority = priority + intelligent_priority
-
-            # 更新统计信息
-            self._priority_calculator.update_stats(request)
+                # 更新统计信息
+                self._priority_calculator.update_stats(request)
 
             # 获取当前队列大小用于背压控制
             current_queue_size = await self.size() if self._queue else 0
@@ -342,9 +351,8 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                 # Redis队列需要两个参数（Request 对象，队列内部会序列化）
                 success = await self._queue.put(request, final_priority)
             else:
-                # 对于内存队列，我们需要手动处理优先级
-                # 在SpiderPriorityQueue中，元素应该是(priority, item)的元组
-                await self._queue.put((final_priority, request))
+                # 内存队列：SpiderPriorityQueue 自己按 (priority, seq) 排序
+                await self._queue.put(request, final_priority)
                 success = True
 
             # 修复信号量泄漏：如果 put 返回 False（请求未真正入队），
@@ -450,18 +458,16 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                     )
                     return None
 
-            # 如果是内存队列，需要解包(priority, request)元组
+            # 内存队列：SpiderPriorityQueue 直接返回请求（QUE-03 起不再包 (priority, request) 元组）
             if result and self._queue_type == QueueType.MEMORY:
                 if isinstance(result, tuple) and len(result) == 2:
-                    request_obj = result[1]  # 取元组中的请求对象
-                    # 确保返回类型是Request或None
-                    if hasattr(request_obj, 'url'):  # 简单检查是否为Request对象
-                        return request_obj
-                    else:
-                        self.logger.warning(
-                            "Dequeued non-Request object from memory queue, discarding"
-                        )
-                        return None
+                    result = result[1]  # 兼容直接以元组入队的旧调用方
+                if hasattr(result, 'url'):
+                    return result
+                self.logger.warning(
+                    "Dequeued non-Request object from memory queue, discarding"
+                )
+                return None
 
             return None
         except Exception as e:

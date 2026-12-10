@@ -425,7 +425,9 @@ class Scheduler:
             success = await self.queue_manager.put(
                 request, priority=getattr(request, 'priority', 0), timeout=put_timeout
             )
-            if success and hasattr(self.queue_manager, '_priority_calculator'):
+            if success and getattr(
+                self.queue_manager, 'use_priority_calculator', False
+            ):
                 self.queue_manager._priority_calculator.update_crawl_frequency(request)
             if (
                 success

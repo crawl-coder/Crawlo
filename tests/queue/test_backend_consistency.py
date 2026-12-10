@@ -276,8 +276,7 @@ async def test_priority_full_ordering(qm):
     "qm",
     backends(
         xfail={
-            "memory": "QUE-B4：PriorityCalculator 对同域名后续请求 priority-=2，数值越小越先出 → 后入先出",
-            "zset": "QUE-B4：PriorityCalculator 对同域名后续请求 priority-=2，数值越小越先出 → 后入先出",
+            "zset": "QUE-B3：ZSET 同分按 member（hash(url)）字典序出队，不保证 FIFO（QUE-B4 已随 QUE-03 修复）",
         }
     ),
     indirect=True,
@@ -296,7 +295,6 @@ async def test_fifo_equal_priority_same_domain(qm):
     "qm",
     backends(
         xfail={
-            "memory": "QUE-B5：内存队列同优先级落到 Request.__lt__（恒 False），堆序不保证 FIFO",
             "zset": "QUE-B3：ZSET 同分按 member（hash(url)）字典序出队，不保证 FIFO",
         }
     ),

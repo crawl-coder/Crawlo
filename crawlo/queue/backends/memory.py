@@ -10,6 +10,7 @@
 """
 
 import asyncio
+import itertools
 import time
 import logging
 from typing import Optional, Any, Dict, List
@@ -688,6 +689,7 @@ class SpiderPriorityQueue(asyncio.PriorityQueue):
     def __init__(self, maxsize: int = 0) -> None:
         """初始化队列，maxsize为0表示无大小限制"""
         super().__init__(maxsize)
+        self._seq = itertools.count()
 
     async def put(self, item: Any, priority: int = 0) -> None:
         """
@@ -697,8 +699,17 @@ class SpiderPriorityQueue(asyncio.PriorityQueue):
             item: 要入队的元素
             priority: 优先级（数值越小越优先）
         """
-        # 包装为 (priority, item) 元组，利用 asyncio.PriorityQueue 的排序特性
-        await super().put((priority, item))
+        # 兼容旧写法 put((priority, item))：未显式给优先级时取元组里的数值排序，
+        # 出队仍返回原元组
+        if (
+            priority == 0
+            and isinstance(item, tuple)
+            and len(item) == 2
+            and isinstance(item[0], (int, float))
+        ):
+            priority = item[0]
+        # (priority, seq, item)：同优先级按入队顺序出队，也不再比较 item 本身（QUE-03，修 QUE-B5）
+        await super().put((priority, next(self._seq), item))
 
     async def get(self, timeout: float = 0.01) -> Optional[Any]:
         """
@@ -712,10 +723,10 @@ class SpiderPriorityQueue(asyncio.PriorityQueue):
         """
         try:
             if timeout > 0:
-                _, item = await asyncio.wait_for(super().get(), timeout=timeout)
+                entry = await asyncio.wait_for(super().get(), timeout=timeout)
             else:
-                _, item = await super().get()
-            return item
+                entry = await super().get()
+            return entry[-1]
         except asyncio.TimeoutError:
             return None
 

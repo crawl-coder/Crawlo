@@ -26,6 +26,8 @@
 
 - 分布式（Redis Stream 队列）：`QueueManager.size()` 此前恒返回 0，`REDIS_SCHEDULER_MAX_QUEUE_SIZE` 硬上限、队列背压与种子生成背压全部失效；现在返回未被取走的消息数（QUE-B32）。
 
+- 队列优先级（QUE-03）：PriorityCalculator 默认关闭，此前它把用户优先级再加一遍并按域名访问次数调整，使"降低优先级"实为提高（QUE-B4）；内存队列同优先级不保证入队顺序（QUE-B5）。`LEGACY_QUEUE_PRIORITY_CALCULATOR=True` 恢复旧行为。
+
 ### Deprecated
 
 - `crawlo.project.load_class`、`crawlo.project.merge_settings`（计划 2.0 删除）。
