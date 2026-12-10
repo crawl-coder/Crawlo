@@ -208,23 +208,6 @@ class CoreComponentsInitializer(BaseInitializer):
                 success=False, duration=_time.time() - start_time, error=e
             )
 
-    def _get_spider_module_initializer_config(
-        self, context: InitializationContext
-    ) -> dict:
-        return ConfigUtils.get_config_value(
-            [context.settings, context.custom_settings], 'SPIDER_MODULE_INITIALIZER', {}
-        )
-
-    def _get_custom_downloader_path(
-        self, context: InitializationContext
-    ) -> Optional[str]:
-        custom_downloader_path = ConfigUtils.get_config_value(
-            [context.settings, context.custom_settings], 'CUSTOM_DOWNLOADER', None
-        )
-        if custom_downloader_path:
-            return load_object(custom_downloader_path)
-        return None
-
 
 class ExtensionsInitializer(BaseInitializer):
     """扩展组件初始化器"""

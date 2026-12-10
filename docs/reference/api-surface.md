@@ -432,7 +432,6 @@ MCP 工具（`crawlo-mcp` 暴露，frozen）：
 | `crawlo.crawler_process` | `crawlo.crawler.CrawlerProcess` | deprecated |
 | `crawlo.framework` | `crawlo.crawler.CrawloFramework` | deprecated |
 | `crawlo.container` | `crawlo.core.application.ApplicationContext` | deprecated |
-| `crawlo.crawler` 扁平模块（`crawlo/crawler.py`） | `crawlo.crawler` 子包 | deprecated（re-export，调用方无感） |
 
 > 兼容性保证（2026-08-10 起，由 `tests/arch/test_deprecation_shims.py` 守护）：
 > 旧路径导入必须 ① 发出 DeprecationWarning；② 返回的对象与新路径**同一对象**> （`isinstance` / `is` 不失效）。

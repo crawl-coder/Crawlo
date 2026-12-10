@@ -217,12 +217,8 @@ def register_crawler_components():
 # ===================================================================
 
 
-_components_registered_triggered: bool = False
-
-
 def _ensure_components_registered():
     """确保 Crawler 相关组件已注册（容器优先 + RegistryContext 兜底）。"""
-    global _components_registered_triggered
     reg_ctx = None
     try:
         from crawlo.core.application import default_container
@@ -241,7 +237,6 @@ def _ensure_components_registered():
     if not reg_ctx.components_registered:
         register_crawler_components()
         reg_ctx.components_registered = True
-    _components_registered_triggered = True
 
 
 def get_component_registry():

@@ -412,25 +412,11 @@ class Crawler:
                     get_logger(__name__).debug("Suppressed exception: %s", e)
 
     def _cleanup_engine_sync(self, reason: str) -> None:
-        """同步版本 _cleanup_engine（破环专用，忽略失败）"""
+        """断开引擎引用（破环专用；引擎由 Engine.crawl 的 finally 关闭）"""
         if not self._engine:
             return
         # 异步 close 无法在同步代码里调用；这里只做引用断开
         self._engine = None
-
-    async def _cleanup_engine(self, reason: str) -> None:
-        if not self._engine:
-            return
-        if hasattr(self._engine, 'close'):
-            try:
-                await self._engine.close()
-            except Exception as e:
-                self._logger.warning(f"Engine cleanup failed: {e}")
-        if hasattr(self._engine, 'close_spider'):
-            try:
-                await self._engine.close_spider(reason=reason)
-            except Exception as e:
-                self._logger.warning(f"Engine close_spider failed: {e}")
 
     async def _cleanup_stats(self, reason: str) -> None:
         if not self._stats:

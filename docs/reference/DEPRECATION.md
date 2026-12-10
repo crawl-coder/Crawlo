@@ -22,7 +22,6 @@
 | `crawlo.crawler_process` | `crawlo.crawler.CrawlerProcess` | 1.7.x | ≥ 2.0 | sys.modules 重定向 |
 | `crawlo.framework` | `crawlo.crawler.CrawloFramework` | 1.7.x | ≥ 2.0 | sys.modules 重定向 |
 | `crawlo.container` | `crawlo.core.application.ApplicationContext` | 1.7.x | ≥ 2.0 | sys.modules 重定向 |
-| `crawlo/crawler.py` 扁平模块 | `crawlo.crawler` 子包 | 1.7.x | 2.0 | 文件被同名 `crawlo/crawler/` 包遮蔽，实际已无法导入；2.0 删除文件 |
 | `RETRY_PRIORITY` 配置语义（对内部值加法） | 1.7.4 起作用于**用户优先级标度**；1.8.0 引入 `RETRY_QUEUE_MODE=requeue` 后该值被队列真实消费 | 1.7.4 | —（语义修正非移除） | 已修符号 + 注释如实声明"重试默认内存递归不重新入队"，见 `docs/reference/DEPRECATION.md` 本行与 `crawlo/middleware/retry.py` |
 
 > **2026-08-24 RETRY_PRIORITY 说明**：历史实现对已取反的内部优先级做加法，
@@ -52,6 +51,7 @@
 
 | 符号 | 移除版本 | 替代方案 | 备注 |
 |---|---|---|---|
+| `crawlo/crawler.py` 扁平模块 | **1.8.0（提前）** | `crawlo.crawler` 子包（导入写法不变） | 文件被同名包遮蔽、从未能被导入，删除无可观察变化 |
 | `crawlo.bot`（含 channels/core/monitoring/templates/utils 子包） | **1.7.4（提前）**| `crawlo.extensions.notifications.*` | 项目决策：不再等待 v2.0，直接移除。属刻意 breaking change，所有旧路径导入将抛 ModuleNotFoundError |
 
 ## 评审待办（1.0 前）

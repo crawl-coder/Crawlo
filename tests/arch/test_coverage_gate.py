@@ -193,7 +193,7 @@ def test_coverage_gate_summary(request):
     report = _run_coverage_json()
     lines = []
     for name, path, gate in [
-        ("crawler", "crawlo/crawler.py", GATE_CRAWLER_PCT),
+        ("crawler", "crawlo/crawler/_crawler.py", GATE_CRAWLER_PCT),
         ("engine", "crawlo/core/engine.py", GATE_ENGINE_PCT),
         ("coordinator", "crawlo/cluster/coordinator.py", GATE_COORDINATOR_PCT),
     ]:

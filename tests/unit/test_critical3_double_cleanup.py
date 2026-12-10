@@ -5,7 +5,7 @@
 
 验证点：
 1. Engine.close_spider() 是幂等的（多次调用安全）
-2. Crawler._cleanup() 不再重复调用 _cleanup_engine()
+2. Crawler._cleanup() 不再重复关闭 Engine（_cleanup_engine 已于 1.8 删除）
 3. StatsCollector.close() 是幂等的
 """
 

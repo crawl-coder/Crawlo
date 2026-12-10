@@ -69,9 +69,6 @@ class CrawlerProcess:
         self._start_time: Optional[float] = None
         self._end_time: Optional[float] = None
 
-        self._setup_signal_handlers()
-
-    def _setup_signal_handlers(self):
         self._signal_handler.set_crawlers(self._crawlers)
 
     @property
@@ -136,9 +133,6 @@ class CrawlerProcess:
 
     def _register_spider_modules(self, spider_modules: List[str]) -> None:
         SpiderDiscoveryUtils.register_spider_modules(spider_modules, self._logger)
-
-    def _auto_discover_spider_modules(self, spider_modules: List[str]) -> None:
-        SpiderDiscoveryUtils.auto_discover_spider_modules(spider_modules, self._logger)
 
     def is_spider_registered(self, name: str) -> bool:
         registry = get_global_spider_registry()
