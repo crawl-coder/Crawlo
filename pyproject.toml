@@ -83,7 +83,7 @@ exclude_lines = [
 root_package = "crawlo"
 
 # 分层契约：上层可导入下层，下层禁止反向导入上层。
-# CI 通过 lint-imports 强制守护；仅保留 66 条已确认的延迟导入/类型注解例外，
+# CI 通过 lint-imports 强制守护；仅保留 ignore_imports 中已确认的存量例外（条数只减不增，见 tests/arch/test_runtime_coupling.py），
 # 新增反向依赖必须重构，不得直接追加白名单。
 [[tool.importlinter.contracts]]
 name = "Layered architecture"
@@ -94,6 +94,7 @@ layers = [
     "crawlo.core",
     "crawlo.downloader | crawlo.middleware | crawlo.pipelines | crawlo.spider | crawlo.extensions | crawlo.checkpoint",
     "crawlo.queue | crawlo.filters | crawlo.items | crawlo.cluster | crawlo.stats",
+    "crawlo.http",
     "crawlo.settings | crawlo.utils",
     "crawlo.logging",
 ]
@@ -114,7 +115,6 @@ ignore_imports = [
     "crawlo.downloader -> crawlo",
     "crawlo.downloader -> crawlo.middleware.middleware_manager",
     "crawlo.downloader.aiohttp_downloader -> crawlo.crawler",
-    "crawlo.downloader.httpx_downloader -> crawlo.http.exceptions",
     "crawlo.downloader.interfaces -> crawlo.crawler",
     "crawlo.extensions.interfaces -> crawlo.crawler",
     "crawlo.extensions.interfaces -> crawlo.http.response",
@@ -135,12 +135,10 @@ ignore_imports = [
     "crawlo.extensions.notifications.utils.config_loader -> crawlo.project",
     "crawlo.extensions.notifications.utils.deduplicator -> crawlo.core.application",
     "crawlo.filters.aioredis_filter -> crawlo.crawler",
-    "crawlo.http.response -> crawlo.http.exceptions",
     "crawlo.logging.manager -> crawlo.core.singleton",
     "crawlo.middleware.interfaces -> crawlo.crawler",
     "crawlo.middleware.middleware_manager -> crawlo",
     "crawlo.middleware.middleware_manager -> crawlo.project",
-    "crawlo.middleware.retry -> crawlo.http.exceptions",
     "crawlo.pipelines.base_pipeline -> crawlo.spider",
     "crawlo.pipelines.console -> crawlo.spider",
     "crawlo.pipelines.dedup.mysql -> crawlo.spider",
@@ -163,6 +161,7 @@ ignore_imports = [
     "crawlo.utils.misc -> crawlo.spider",
     "crawlo.utils.redis.pool -> crawlo.core.application",
     "crawlo.utils.request.request -> crawlo",
+    "crawlo.utils.request.request_serializer -> crawlo.http.request",  # HTTP-04 消除
     "crawlo.utils.request.request_serializer -> crawlo.spider",
     "crawlo.utils.resource_manager -> crawlo.core.application",
 ]
