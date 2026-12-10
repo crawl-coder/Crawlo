@@ -860,6 +860,32 @@ class RedisStreamQueue:
         except Exception:
             return 0
 
+    async def backlog(self) -> int:
+        """待消费消息数：各 Stream 的 XLEN 减去已投递未 ACK（pending）的数量。
+
+        ACK、重试、死信、回收时都会 XDEL 原消息，因此 XLEN = 未投递 + 在途；
+        减去 pending 即"还没被任何 worker 取走的"消息数，与 ZSET 的 size() 语义一致，
+        供 QueueManager 的硬上限与背压使用（QUE-B32）。
+        """
+        self._ensure_connected()
+        total = 0
+        for stream in {self._stream, self._high_stream}:
+            try:
+                length = await self._redis.xlen(stream)
+            except Exception:
+                continue  # Stream 尚未创建
+            pending = 0
+            try:
+                summary = await self._redis.xpending(stream, self._group_name)
+                if isinstance(summary, dict):
+                    pending = int(summary.get('pending') or 0)
+                elif summary:
+                    pending = int(summary[0] or 0)
+            except Exception as e:
+                self.logger.debug("Suppressed exception: %s", e)
+            total += max(0, int(length or 0) - pending)
+        return total
+
     async def empty(self) -> bool:
         """检查队列是否真正空闲（无可消费消息 + 无 Pending 未 ACK）
 

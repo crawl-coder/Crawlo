@@ -319,20 +319,18 @@ async def test_fifo_equal_priority_distinct_domains(qm):
 
 @pytest.mark.parametrize(
     "qm",
-    backends(
-        xfail={
-            "stream": "QUE-B32：QueueManager.size() 对 Stream 恒返回 0（QUE-B1 修复未覆盖 Stream）→ 硬上限/背压对 Stream 失效",
-        }
-    ),
+    backends(),
     indirect=True,
 )
 async def test_size_tracks_puts_and_gets(qm):
+    """size() 是待消费数：已取走的请求（无论是否已 ACK）都不计入（QUE-B32）"""
     assert await qm.size() == 0
     for i in range(5):
         await put(qm, Request(f"http://example.com/s{i}"))
     assert await qm.size() == 5
 
     got = await drain(qm, 2)
+    assert await qm.size() == 3  # 已取走、尚未 ACK
     for r in got:
         await settle(qm, r)
     assert await qm.size() == 3

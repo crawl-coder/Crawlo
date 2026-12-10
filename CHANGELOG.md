@@ -23,6 +23,8 @@
 
 - 分布式 / Redis 队列：阻塞出队的单次阻塞时长可能长于 Redis 客户端的 `socket_timeout`（redis-py 8 默认 5 秒），客户端超时放弃后服务端投递的消息无人接收：Stream 队列表现为消息长期挂在 pending、被反复回收、worker 无法空闲退出；ZSET 队列（`BZPOPMIN`）会直接丢失请求。现在 Stream 客户端显式设置 `socket_timeout=35` 且单次阻塞不超过 30 秒，`BZPOPMIN` 单次不超过 25 秒（QUE-B28）。
 
+- 分布式（Redis Stream 队列）：`QueueManager.size()` 此前恒返回 0，`REDIS_SCHEDULER_MAX_QUEUE_SIZE` 硬上限、队列背压与种子生成背压全部失效；现在返回未被取走的消息数（QUE-B32）。
+
 ### Deprecated
 
 - `crawlo.project.load_class`、`crawlo.project.merge_settings`（计划 2.0 删除）。
