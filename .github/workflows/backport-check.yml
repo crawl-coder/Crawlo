@@ -1,0 +1,35 @@
+name: Backport check
+
+# REL-01：release/x.y 上带缺陷 ID 的修复必须同步到 develop（cherry-pick -x / 同 ID 提交 / 等价补丁）
+on:
+  pull_request:
+    branches: [develop]
+  push:
+    branches: ["release/**"]
+  schedule:
+    - cron: "0 2 * * 1"  # 每周一检查一次，防止长期漏合
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backport:
+    name: release/1.7 → develop
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Check unsynced fixes
+        # PR 上以合并后的结果（HEAD）为目标，同步修复的 PR 本身即可通过
+        env:
+          TARGET: ${{ github.event_name == 'pull_request' && 'HEAD' || 'origin/develop' }}
+        run: |
+          git fetch --no-tags origin release/1.7 develop
+          git fetch --tags origin
+          python scripts/check_backports.py --release origin/release/1.7 --target "$TARGET"

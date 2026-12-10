@@ -15,6 +15,13 @@
 | `release/x.y` | 已发布次版本的维护线（如 `release/1.7`），只接收 bug 与安全修复 | 修复 PR，再按需同步到 `develop` |
 | `feat/*`、`fix/*`、`docs/*`… | 单个改动的工作分支，从 `develop`（或维护线）切出 | 提 PR 回到来源分支 |
 
+### 维护分支修复同步到 `develop`
+
+- 1.7.x 的修复先经 PR 合入 `release/1.7`，提交信息带缺陷 ID（如 `fix(QUE-B9): ...`）。
+- 再同步到 `develop`：`git cherry-pick -x <hash>`（全量格式化后可能冲突，加 `-X ignore-all-space` 后执行 `ruff format`）。1.8 中已重写的模块可用同一缺陷 ID 另行提交等价修复。
+- 只适用于 1.7 的修复，在原提交信息中加一行 `No-Backport: <原因>`。
+- `.github/workflows/backport-check.yml` 在指向 `develop` 的 PR、`release/**` 推送和每周定时任务中运行 `scripts/check_backports.py`，发现漏合即失败。
+
 ## 版本规则
 
 遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/) 与 [PEP 440](https://peps.python.org/pep-0440/)：
