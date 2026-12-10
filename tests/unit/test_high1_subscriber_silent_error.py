@@ -57,10 +57,7 @@ class TestCriticalEventLogging:
 
         sub.subscribe(failing_handler, event="spider_closed")
 
-        with patch('crawlo.event.get_logger') as mock_get_logger:
-            mock_logger = MagicMock()
-            mock_get_logger.return_value = mock_logger
-
+        with patch.object(sub, '_logger') as mock_logger:
             results = await sub.notify("spider_closed")
 
             # 验证关键事件有 WARNING 日志
@@ -79,10 +76,7 @@ class TestCriticalEventLogging:
 
         sub.subscribe(failing_handler, event="request_scheduled")
 
-        with patch('crawlo.event.get_logger') as mock_get_logger:
-            mock_logger = MagicMock()
-            mock_get_logger.return_value = mock_logger
-
+        with patch.object(sub, '_logger') as mock_logger:
             results = await sub.notify("request_scheduled")
 
             # 验证普通事件有 ERROR 日志

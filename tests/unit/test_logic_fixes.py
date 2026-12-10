@@ -165,7 +165,7 @@ class TestEngineSpiderClosed(unittest.TestCase):
 
         # 模拟 logger 和 crawler
         engine.logger = MagicMock()
-        mock_subscriber = AsyncMock()
+        mock_subscriber = MagicMock()
         engine.crawler = MagicMock()
         engine.crawler.subscriber = mock_subscriber
 
@@ -174,9 +174,9 @@ class TestEngineSpiderClosed(unittest.TestCase):
         except RuntimeError:
             pass
 
-        # 验证 SPIDER_CLOSED 事件被触发
-        mock_subscriber.notify.assert_called_once()
-        args, kwargs = mock_subscriber.notify.call_args
+        # 验证 SPIDER_CLOSED 事件被触发（CORE-03 起经 emit_nowait 发出）
+        mock_subscriber.emit_nowait.assert_called_once()
+        args, kwargs = mock_subscriber.emit_nowait.call_args
         # 确保回调参数含 reason='error'
         if 'reason' in kwargs:
             self.assertEqual(kwargs['reason'], 'error')

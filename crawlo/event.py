@@ -7,6 +7,7 @@ Crawlo 事件系统
 """
 
 import asyncio
+import warnings
 from collections import defaultdict
 from dataclasses import dataclass, field
 from enum import Enum
@@ -14,6 +15,8 @@ from inspect import iscoroutinefunction
 from typing import Dict, Callable, Coroutine, Any, TypeAlias, List, Tuple, Optional
 
 from crawlo.logging import get_logger
+
+_logger = get_logger('Subscriber')
 
 
 class CrawlerEvent(str, Enum):
@@ -135,9 +138,18 @@ class Subscriber:
         # 配置参数
         self._error_handling = error_handling
         self._timeout = timeout
+        if max_concurrency:
+            warnings.warn(
+                "Subscriber(max_concurrency=...) 已弃用且从未生效（订阅者任务创建即开始运行，"
+                "信号量限制不住），计划 2.0 删除",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         self._max_concurrency = max_concurrency
         self._last_notify_result: Optional[NotifyResult] = None
-        self._logger = get_logger(self.__class__.__name__)
+        self._logger = _logger
+        # emit_nowait 未指定 _spawn 时创建的任务：保留强引用，避免被 GC 回收
+        self._pending: set = set()
 
     def subscribe(
         self, receiver: ReceiverCoroutine, *, event: str, priority: int = 0
@@ -211,6 +223,27 @@ class Subscriber:
 
         return sorted_subscribers
 
+    def has_subscribers(self, event: str) -> bool:
+        """该事件是否有订阅者（不会为未知事件创建空条目）"""
+        return bool(self._subscribers.get(event))
+
+    def emit_nowait(self, event: str, *args, _spawn=None, **kwargs):
+        """不等待地触发事件（CORE-03）。
+
+        无订阅者时零开销：不创建协程也不创建任务，返回 None。
+        有订阅者时只创建一个运行 :meth:`notify` 的任务并返回它；``_spawn`` 可传入调用方的
+        任务创建函数（如引擎的 ``_create_background_task``，便于关闭时统一等待）。
+        """
+        if not self._subscribers.get(event):
+            return None
+        coro = self.notify(event, *args, **kwargs)
+        if _spawn is not None:
+            return _spawn(coro)
+        task = asyncio.create_task(coro)
+        self._pending.add(task)
+        task.add_done_callback(self._pending.discard)
+        return task
+
     async def notify(self, event: str, *args, **kwargs) -> List[Any]:
         """
         异步地、并发地通知所有订阅了该事件的接收者。
@@ -233,32 +266,24 @@ class Subscriber:
             一个列表，包含每个订阅者任务的返回结果或在执行期间捕获的异常。
             同时更新 self._last_notify_result 供调用方检查执行状态。
         """
-        logger = get_logger(self.__class__.__name__)
+        logger = self._logger
 
-        sorted_subscribers = self._get_sorted_subscribers(event)
-        if not sorted_subscribers:
+        if not self._subscribers.get(event):
             self._last_notify_result = NotifyResult(event=event)
             return []
+        sorted_subscribers = self._get_sorted_subscribers(event)
 
-        # 为频繁触发的事件重用任务对象以提高性能
+        # 单订阅者直接 await 协程，不额外创建任务；多订阅者各建一个任务并发执行
         tasks = []
+        single = len(sorted_subscribers) == 1
         for receiver, priority in sorted_subscribers:
             try:
-                # 创建包装任务以支持超时
-                if self._timeout > 0:
-                    coro = self._safe_execute(receiver, *args, **kwargs)
-                    task = asyncio.create_task(coro)
-                else:
-                    task = asyncio.create_task(receiver(*args, **kwargs))
-                tasks.append((task, receiver))
+                coro = receiver(*args, **kwargs)
+                tasks.append((coro if single else asyncio.create_task(coro), receiver))
             except Exception as e:
-                # 如果创建任务失败，记录异常并继续处理其他订阅者
+                # 调用接收者本身失败（如参数不匹配）：记录并继续处理其他订阅者
                 logger.warning(f"订阅者 {receiver.__name__} 创建任务失败: {e}")
                 tasks.append((None, receiver))
-
-        # 并发控制
-        if self._max_concurrency > 0:
-            await self._throttle_tasks(tasks)
 
         # 判断是否为关键事件
         is_critical = event in CRITICAL_EVENTS
@@ -312,7 +337,8 @@ class Subscriber:
                     )
                 else:
                     logger.warning(f"任务 {receiver_name} 执行超时 ({self._timeout}s)")
-                task.cancel()
+                if isinstance(task, asyncio.Task):
+                    task.cancel()
                 results.append(None)
             except Exception as e:
                 receiver_name = getattr(receiver, '__name__', str(receiver))
@@ -345,49 +371,6 @@ class Subscriber:
             raise first_error
 
         return results
-
-    async def _safe_execute(self, receiver: ReceiverCoroutine, *args, **kwargs) -> Any:
-        """
-        安全执行订阅者，支持超时控制
-
-        Args:
-            receiver: 订阅者函数
-            *args: 位置参数
-            **kwargs: 关键字参数
-
-        Returns:
-            执行结果
-        """
-        if iscoroutinefunction(receiver):
-            return await receiver(*args, **kwargs)
-        else:
-            return receiver(*args, **kwargs)
-
-    async def _throttle_tasks(self, tasks: List[Tuple]) -> None:
-        """
-        限制并发任务数
-
-        Args:
-            tasks: 任务列表
-        """
-        semaphore = asyncio.Semaphore(self._max_concurrency)
-
-        async def throttled_task(task):
-            async with semaphore:
-                return await task
-
-        # 只对有效的任务应用限制
-        throttled = []
-        for task, receiver in tasks:
-            if task is not None:
-                throttled.append(asyncio.create_task(throttled_task(task)))
-            else:
-                throttled.append(None)
-
-        # 等待所有任务
-        await asyncio.gather(
-            *[t for t in throttled if t is not None], return_exceptions=True
-        )
 
 
 # 导出所有公共API

@@ -293,10 +293,11 @@ class RequestGenerationMixin:
                 await self.processor.enqueue(spider_output)
             elif isinstance(spider_output, Exception):
                 if self.crawler is not None and self.spider is not None:
-                    self._create_background_task(
-                        self.crawler.subscriber.notify(
-                            CrawlerEvent.SPIDER_ERROR, spider_output, self.spider
-                        )
+                    self.crawler.subscriber.emit_nowait(
+                        CrawlerEvent.SPIDER_ERROR,
+                        spider_output,
+                        self.spider,
+                        _spawn=self._create_background_task,
                     )
                 raise spider_output
             else:

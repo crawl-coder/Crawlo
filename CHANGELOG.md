@@ -25,6 +25,7 @@
 ### Deprecated
 
 - `crawlo.project.load_class`、`crawlo.project.merge_settings`（计划 2.0 删除）。
+- `Subscriber(max_concurrency=...)`：该限制从未生效（订阅者任务创建即开始运行），计划 2.0 删除。
 
 ### Removed
 
@@ -34,6 +35,7 @@
 
 - `CurlParser` 实现迁至 `crawlo.http.curl`；`crawlo.utils.parsing.CurlParser` 旧路径继续可用。
 - 预发布版本（a/b/rc）可从 `develop` 打 tag 发布。
+- 事件开销（CORE-03）：新增 `Subscriber.emit_nowait()` / `has_subscribers()`；无订阅者的事件不再创建任务，单订阅者直接 await；本地 50 页基准中每请求创建的任务数 12.4 → 11.4。
 - 新增 `Request.fingerprint()`：默认去重指纹按 method / url / body 缓存，同一请求多次判重只计算一次；过滤器默认使用它（配置了 `DUPEFILTER_INCLUDE_HEADERS/META` 时仍现算）。
 
 ## [1.7.5] - 2026-11-28

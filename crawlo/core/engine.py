@@ -404,8 +404,8 @@ class Engine(RequestGenerationMixin, ClusterMixin):
             self.logger.debug("close_spider cancelled")
 
     async def _open_spider(self):
-        self._create_background_task(
-            self.crawler.subscriber.notify(CrawlerEvent.SPIDER_OPENED)
+        self.crawler.subscriber.emit_nowait(
+            CrawlerEvent.SPIDER_OPENED, _spawn=self._create_background_task
         )
         # 调用用户爬虫的开启钩子（Spider.spider_opened 文档承诺"爬虫开启时调用"，
         # 此前框架并无调用点，CORE-B7）；兼容同步/异步实现与缺失该方法
@@ -567,10 +567,11 @@ class Engine(RequestGenerationMixin, ClusterMixin):
         if self.scheduler is not None and await self.scheduler.enqueue_request(request):
             self._request_available.set()
             if self.crawler is not None and self.crawler.spider is not None:
-                self._create_background_task(
-                    self.crawler.subscriber.notify(
-                        CrawlerEvent.REQUEST_SCHEDULED, request, self.crawler.spider
-                    )
+                self.crawler.subscriber.emit_nowait(
+                    CrawlerEvent.REQUEST_SCHEDULED,
+                    request,
+                    self.crawler.spider,
+                    _spawn=self._create_background_task,
                 )
 
     async def _get_next_request(self):
@@ -729,10 +730,8 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 if self.crawler is not None and self.crawler.subscriber is not None:
                     from crawlo.event import CrawlerEvent
 
-                    asyncio.ensure_future(
-                        self.crawler.subscriber.notify(
-                            CrawlerEvent.SPIDER_CLOSED, reason='error'
-                        )
+                    self.crawler.subscriber.emit_nowait(
+                        CrawlerEvent.SPIDER_CLOSED, reason='error'
                     )
             except Exception as e:
                 self.logger.debug(f"Failed to notify SPIDER_CLOSED: {e}")

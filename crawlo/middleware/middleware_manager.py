@@ -217,10 +217,12 @@ class MiddlewareManager:
                     method, request, response, self.crawler.spider
                 )
             except IgnoreRequestError as exp:
-                self._create_background_task(
-                    self.crawler.subscriber.notify(
-                        CrawlerEvent.IGNORE_REQUEST, exp, request, self.crawler.spider
-                    )
+                self.crawler.subscriber.emit_nowait(
+                    CrawlerEvent.IGNORE_REQUEST,
+                    exp,
+                    request,
+                    self.crawler.spider,
+                    _spawn=self._create_background_task,
                 )
             if isinstance(response, Request):
                 return response
@@ -284,10 +286,12 @@ class MiddlewareManager:
         except KeyError:
             raise RequestMethodError(f"{request.method.lower()} is not supported")
         except IgnoreRequestError as exp:
-            self._create_background_task(
-                self.crawler.subscriber.notify(
-                    CrawlerEvent.IGNORE_REQUEST, exp, request, self.crawler.spider
-                )
+            self.crawler.subscriber.emit_nowait(
+                CrawlerEvent.IGNORE_REQUEST,
+                exp,
+                request,
+                self.crawler.spider,
+                _spawn=self._create_background_task,
             )
             return await self._process_exception(request, exp)
         except Exception as exp:
@@ -296,10 +300,11 @@ class MiddlewareManager:
 
     def _record_response(self, response: 'Response') -> None:
         """记录响应统计（事件通知 + 状态码分类）"""
-        self._create_background_task(
-            self.crawler.subscriber.notify(
-                CrawlerEvent.RESPONSE_RECEIVED, response, self.crawler.spider
-            )
+        self.crawler.subscriber.emit_nowait(
+            CrawlerEvent.RESPONSE_RECEIVED,
+            response,
+            self.crawler.spider,
+            _spawn=self._create_background_task,
         )
         self._stats.inc_value('response_received_count')
         status_code = response.status

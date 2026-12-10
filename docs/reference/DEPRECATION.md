@@ -23,6 +23,7 @@
 | `crawlo.framework` | `crawlo.crawler.CrawloFramework` | 1.7.x | ≥ 2.0 | sys.modules 重定向 |
 | `crawlo.container` | `crawlo.core.application.ApplicationContext` | 1.7.x | ≥ 2.0 | sys.modules 重定向 |
 | `crawlo.project.load_class` | `crawlo.utils.misc.load_object` | 1.8.0 | 2.0 | 调用时 DeprecationWarning |
+| `Subscriber(max_concurrency=...)` | 删除该参数（从未生效） | 1.8.0 | 2.0 | 构造时 DeprecationWarning |
 | `crawlo.project.merge_settings` | 无需调用（CrawlerProcess 自动合并 `Spider.custom_settings`） | 1.8.0 | 2.0 | 调用时 DeprecationWarning |
 | `RETRY_PRIORITY` 配置语义（对内部值加法） | 1.7.4 起作用于**用户优先级标度**；1.8.0 引入 `RETRY_QUEUE_MODE=requeue` 后该值被队列真实消费 | 1.7.4 | —（语义修正非移除） | 已修符号 + 注释如实声明"重试默认内存递归不重新入队"，见 `docs/reference/DEPRECATION.md` 本行与 `crawlo/middleware/retry.py` |
 

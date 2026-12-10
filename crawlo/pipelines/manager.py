@@ -21,7 +21,6 @@ Pipeline 管理器
 """
 
 from typing import List, Dict, Union
-from asyncio import create_task
 
 from crawlo.logging import get_logger
 from crawlo.event import CrawlerEvent
@@ -225,10 +224,8 @@ class PipelineManager:
                         )
                 except ItemDiscard as exc:
                     self.logger.debug(f"Item discarded by pipeline: {exc}")
-                    create_task(
-                        self.crawler.subscriber.notify(
-                            CrawlerEvent.ITEM_DISCARD, item, exc, self.crawler.spider
-                        )
+                    self.crawler.subscriber.emit_nowait(
+                        CrawlerEvent.ITEM_DISCARD, item, exc, self.crawler.spider
                     )
                     # 重新抛出异常，确保上层调用者也能捕获到，并停止执行后续管道
                     raise
@@ -236,10 +233,8 @@ class PipelineManager:
             # 异常已经被处理和通知，这里只需要重新抛出
             raise
         else:
-            create_task(
-                self.crawler.subscriber.notify(
-                    CrawlerEvent.ITEM_SUCCESSFUL, item, self.crawler.spider
-                )
+            self.crawler.subscriber.emit_nowait(
+                CrawlerEvent.ITEM_SUCCESSFUL, item, self.crawler.spider
             )
 
     async def close(self):

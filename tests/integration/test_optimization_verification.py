@@ -182,14 +182,23 @@ class TestEngineEventDriven:
 
     @pytest.mark.asyncio
     async def test_schedule_request_creates_background_task(self, engine):
-        """_schedule_request 应创建带追踪的后台任务"""
+        """有订阅者时 _schedule_request 创建一个带追踪的后台任务；无订阅者时不创建（CORE-03）"""
+        from crawlo.event import CrawlerEvent, Subscriber
+
+        engine.crawler.subscriber = Subscriber()
         request = Request(url="http://example.com")
 
         initial_task_count = len(engine._background_tasks)
-
         await engine._schedule_request(request)
+        assert len(engine._background_tasks) == initial_task_count
 
-        # 应创建新的后台任务
+        async def on_scheduled(req, spider):
+            pass
+
+        engine.crawler.subscriber.subscribe(
+            on_scheduled, event=CrawlerEvent.REQUEST_SCHEDULED
+        )
+        await engine._schedule_request(request)
         assert len(engine._background_tasks) == initial_task_count + 1, (
             "_schedule_request 应创建带追踪的后台任务"
         )

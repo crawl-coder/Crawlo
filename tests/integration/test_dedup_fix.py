@@ -129,7 +129,7 @@ class TestDedupFix(unittest.IsolatedAsyncioTestCase):
         # 测试处理数据项
         with (
             patch('crawlo.pipelines.manager.common_call') as mock_common_call,
-            patch('crawlo.pipelines.manager.create_task') as mock_create_task,
+            patch.object(self.mock_crawler, 'subscriber') as mock_subscriber,
         ):
             # 设置common_call的副作用来模拟异常
             async def mock_common_call_func(method, *args, **kwargs):
@@ -144,8 +144,13 @@ class TestDedupFix(unittest.IsolatedAsyncioTestCase):
                 await pipeline_manager.process_item(test_item)
 
             # 验证ItemDiscard异常被正确处理
-            # 验证create_task被调用了一次（item_discard事件）
-            self.assertEqual(mock_create_task.call_count, 1)
+            # 验证只发出一次 item_discard 事件（CORE-03 起经 emit_nowait）
+            from crawlo.event import CrawlerEvent
+
+            mock_subscriber.emit_nowait.assert_called_once()
+            self.assertEqual(
+                mock_subscriber.emit_nowait.call_args.args[0], CrawlerEvent.ITEM_DISCARD
+            )
 
             # 验证MySQL管道方法没有被调用
             mock_mysql_method.assert_not_called()
@@ -176,7 +181,7 @@ class TestDedupFix(unittest.IsolatedAsyncioTestCase):
         # 测试处理数据项
         with (
             patch('crawlo.pipelines.manager.common_call') as mock_common_call,
-            patch('crawlo.pipelines.manager.create_task') as mock_create_task,
+            patch.object(self.mock_crawler, 'subscriber') as mock_subscriber,
         ):
             # 设置common_call的副作用来模拟异常
             async def mock_common_call_func(method, *args, **kwargs):
@@ -191,8 +196,13 @@ class TestDedupFix(unittest.IsolatedAsyncioTestCase):
                 await pipeline_manager.process_item(test_item)
 
             # 验证ItemDiscard异常被正确处理
-            # 验证create_task被调用了一次（item_discard事件）
-            self.assertEqual(mock_create_task.call_count, 1)
+            # 验证只发出一次 item_discard 事件（CORE-03 起经 emit_nowait）
+            from crawlo.event import CrawlerEvent
+
+            mock_subscriber.emit_nowait.assert_called_once()
+            self.assertEqual(
+                mock_subscriber.emit_nowait.call_args.args[0], CrawlerEvent.ITEM_DISCARD
+            )
 
             # 验证MySQL管道方法没有被调用
             mock_mysql_method.assert_not_called()
