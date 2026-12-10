@@ -73,7 +73,11 @@ def run_once(n: int, concurrency: int, downloader: str, port: int) -> dict:
         settings["DOWNLOADER_TYPE"] = downloader
 
     start = time.perf_counter()
-    asyncio.run(CrawlerProcess().crawl(BenchSpider, settings=settings))
+    # 显式传入框架默认配置：CrawlerProcess() 会在当前目录子树里搜索项目（BOOT-01），
+    # 在仓库根目录运行时会误用 examples/* 的配置（如 Redis 去重，跨运行持久化）
+    from crawlo.settings.setting_manager import SettingManager
+
+    asyncio.run(CrawlerProcess(SettingManager()).crawl(BenchSpider, settings=settings))
     elapsed = time.perf_counter() - start
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     peak_mb = peak / 1024 / 1024 if sys.platform == "darwin" else peak / 1024
