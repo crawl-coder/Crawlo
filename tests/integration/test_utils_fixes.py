@@ -32,15 +32,6 @@ class TestErrorHandlerFixes:
         # Verify timestamp is valid ISO format
         datetime.fromisoformat(result["timestamp"])
 
-    def test_no_unused_context_variables(self):
-        """P2: Verify unused variables are removed"""
-        import inspect
-
-        source = inspect.getsource(ErrorHandler.retry_on_failure)
-        # Should not contain unused variable assignments
-        assert "retry_context = ErrorContext" not in source
-        assert "final_context = ErrorContext" not in source
-
     def test_imports_at_module_level(self):
         """P2: Verify imports are at module level"""
         import crawlo.utils.errors.error_handler as module
@@ -103,33 +94,22 @@ class TestAsyncLockFixes:
 
     @pytest.mark.asyncio
     async def test_async_condition_uses_property(self):
-        """P1: Verify AsyncCondition uses property, not private attribute"""
-        import inspect
+        """P1: AsyncCondition 与传入的 AsyncLock 共用同一把底层锁"""
         from crawlo.utils.concurrency import AsyncCondition
 
-        source = inspect.getsource(AsyncCondition.__init__)
-        # Should use property, not direct private access
-        assert "underlying_lock" in source
-        assert "_lock._lock" not in source
-
-        # Test it actually works
         async_lock = AsyncLock()
         condition = AsyncCondition(async_lock)
-        assert condition is not None
+
+        # asyncio.Condition.notify 要求持有其底层锁：持有 async_lock 即可 notify，
+        # 说明两者是同一把锁
+        async with async_lock:
+            condition.notify_all()
+        with pytest.raises(RuntimeError):
+            condition.notify_all()
 
 
 class TestMiscFixes:
     """Test misc.py exception handling fix"""
-
-    def test_exception_handling_simplified(self):
-        """P2: Verify exception handling is simplified"""
-        import inspect
-
-        source = inspect.getsource(safe_get_config)
-        # Should have simplified exception clause
-        assert "except Exception:" in source
-        # Should not have redundant exception types
-        assert "except (TypeError, ValueError, AttributeError, Exception)" not in source
 
     def test_safe_get_config_still_works(self):
         """Verify safe_get_config still functions correctly"""

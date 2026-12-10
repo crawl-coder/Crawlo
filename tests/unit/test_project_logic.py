@@ -400,26 +400,6 @@ class TestGetSettings:
 class TestLogicFlow:
     """Test overall logic flow and edge cases"""
 
-    def test_config_priority_order(self):
-        """Test configuration priority order is correct"""
-        # Priority should be (low to high):
-        # 1. default_settings.py
-        # 2. settings.py
-        # 3. RUN_MODE settings
-        # 4. custom_settings
-
-        # This is validated by the implementation in _load_project_settings
-        # We verify the logic exists
-        from crawlo.project import _load_project_settings
-        import inspect
-
-        source = inspect.getsource(_load_project_settings)
-
-        # Should have clear priority handling
-        assert 'custom_settings' in source
-        assert 'RUN_MODE' in source
-        assert 'set_settings' in source
-
     def test_run_mode_priority_handling(self):
         """Test RUN_MODE priority logic"""
         from crawlo.project import _get_mode_settings

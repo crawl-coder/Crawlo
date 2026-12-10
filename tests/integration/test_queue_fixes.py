@@ -6,106 +6,53 @@ Queue 模块修复验证测试
 
 import asyncio
 import pytest
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 
-class TestDiskQueuePriority:
-    """测试 DiskQueue 优先级语义修复"""
+def _memory_qm_with_semaphore(value=2):
+    from crawlo.queue.config import QueueConfig
+    from crawlo.queue.queue_manager import QueueManager
+    from crawlo.queue.queue_types import QueueType
 
-    def test_disk_queue_priority_sql_order(self):
-        """验证 DiskQueue SQL 查询使用 ASC 排序"""
-        # 读取 disk.py 文件验证
-        with open('crawlo/queue/backends/disk.py', 'r', encoding='utf-8') as f:
-            content = f.read()
-
-        # 验证注释已更新
-        assert '数值越小优先级越高' in content
-
-        # 验证 SQL 使用 ASC
-        assert 'ORDER BY priority ASC, created_at ASC' in content
-        # 确保没有 DESC
-        assert 'ORDER BY priority DESC' not in content
+    qm = QueueManager(QueueConfig(max_queue_size=100))
+    qm._queue = MagicMock()
+    qm._queue.put = AsyncMock()
+    qm._queue_type = QueueType.MEMORY
+    qm._queue_semaphore = asyncio.Semaphore(value)
+    qm._backpressure_controller = MagicMock(enabled=False, active=False)
+    qm.size = AsyncMock(return_value=0)
+    return qm
 
 
 class TestQueueManagerSemaphore:
-    """测试 QueueManager 信号量修复"""
+    """QueueManager.put 失败时信号量既不泄漏也不多释放"""
 
-    def test_semaphore_release_only_when_acquired(self):
-        """验证只在已获取信号量时才释放"""
-        with open('crawlo/queue/queue_manager.py', 'r', encoding='utf-8') as f:
-            content = f.read()
+    @pytest.mark.asyncio
+    async def test_failure_after_acquire_releases_once(self):
+        from crawlo.http.request import Request
 
-        # 验证有 semaphore_acquired 跟踪
-        assert 'semaphore_acquired = False' in content
-        assert 'semaphore_acquired = True' in content
+        qm = _memory_qm_with_semaphore(2)
+        qm._queue.put.side_effect = RuntimeError("backend down")
 
-        # 验证条件释放
-        assert 'if semaphore_acquired and self._queue_semaphore:' in content
+        await qm.put(Request("http://example.com/a", dont_filter=True))
 
+        assert qm._queue_semaphore._value == 2
 
-class TestRedisPriorityQueueTimeAPI:
-    """测试 RedisPriorityQueue 时间 API 修复"""
+    @pytest.mark.asyncio
+    async def test_failure_before_acquire_does_not_release(self):
+        from crawlo.http.request import Request
 
-    def test_uses_time_time_not_deprecated_api(self):
-        """验证使用 time.time() 而非废弃的 asyncio.get_event_loop().time()"""
-        with open(
-            'crawlo/queue/backends/redis_priority.py', 'r', encoding='utf-8'
-        ) as f:
-            content = f.read()
+        qm = _memory_qm_with_semaphore(2)
+        qm.size = AsyncMock(side_effect=RuntimeError("size failed"))
 
-        # 验证使用 time.time()
-        assert 'start_time = time.time()' in content
+        await qm.put(Request("http://example.com/b", dont_filter=True))
 
-        # 验证没有使用废弃 API
-        assert 'asyncio.get_event_loop().time()' not in content
+        assert qm._queue_semaphore._value == 2  # 未获取就不释放，不会涨到 3
 
 
-class TestIntelligentBackpressureImport:
-    """测试智能背压导入提示"""
-
-    def test_import_failure_logs_debug_message(self):
-        """验证导入失败时有 debug 日志"""
-        with open('crawlo/queue/backends/memory.py', 'r', encoding='utf-8') as f:
-            content = f.read()
-
-        # 验证有 debug 日志
-        assert 'Intelligent backpressure not available' in content
-        assert 'logger.debug' in content
-
-
-class TestPriorityCalculatorURLEviction:
-    """测试 PriorityCalculator URL 淘汰效率"""
-
-    def test_uses_iterator_not_list_copy(self):
-        """验证使用迭代器而非列表副本"""
-        with open('crawlo/queue/priority_calculator.py', 'r', encoding='utf-8') as f:
-            content = f.read()
-
-        # 验证使用迭代器
-        assert 'iter(self.url_stats.keys())' in content
-        assert 'next(keys_iterator, None)' in content
-
-        # 验证没有创建完整列表副本
-        assert 'list(self.url_stats.keys())[:count]' not in content
-
-
-class TestBackpressureConfigRefactor:
-    """测试背压配置重构"""
-
-    def test_extracted_method_exists(self):
-        """验证提取了通用方法"""
-        with open('crawlo/queue/config.py', 'r', encoding='utf-8') as f:
-            content = f.read()
-
-        # 验证有通用方法
-        assert 'def _get_backpressure_config' in content
-
-        # 验证三种模式都使用该方法
-        assert "cls._get_backpressure_config(" in content
-
-        # 验证方法调用次数（应该至少 3 次：redis, memory, auto）
-        count = content.count("cls._get_backpressure_config(")
-        assert count >= 3
+# 其余旧用例（DiskQueue 排序 SQL、time.time、导入失败日志、淘汰迭代器写法、
+# 背压配置方法提取）只断言源码文本：DiskQueue 优先级与淘汰容量由下方行为测试覆盖，
+# 其余为写法约束，已删除（TEST-01）。
 
 
 @pytest.mark.asyncio

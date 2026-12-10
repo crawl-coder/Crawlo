@@ -209,54 +209,55 @@ class TestQueueRelatedSettingsUpdate:
         assert mode_settings == {'EXISTING': 'value'}
 
 
+def _load_with_project(tmp_path, monkeypatch, settings_py, custom=None):
+    """在临时项目里调用 _load_project_settings（settings 模块名唯一，避免缓存）"""
+    import uuid
+
+    from crawlo.project import _load_project_settings
+
+    pkg = f"runmode_probe_{uuid.uuid4().hex[:8]}"
+    (tmp_path / pkg).mkdir()
+    (tmp_path / pkg / "__init__.py").write_text("")
+    (tmp_path / pkg / "settings.py").write_text(settings_py)
+    (tmp_path / "crawlo.cfg").write_text(f"[settings]\ndefault = {pkg}.settings\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr("crawlo.project._find_project_root", lambda: str(tmp_path))
+    return _load_project_settings(custom)
+
+
 class TestConfigurationPriority:
-    """Test configuration priority logic in _load_project_settings"""
+    """_load_project_settings 优先级：默认 < settings.py < RUN_MODE < custom_settings"""
 
-    def test_custom_settings_highest_priority(self):
-        """Test custom_settings has highest priority"""
-        # This is validated in the actual _load_project_settings function
-        # We verify the logic exists
-        from crawlo.project import _load_project_settings
-        import inspect
-
-        source = inspect.getsource(_load_project_settings)
-
-        # Should apply custom_settings last
-        assert 'if custom_settings:' in source
-        assert 'settings.update_attributes(custom_settings)' in source
-
-    def test_run_mode_priority_keys_override(self):
-        """Test RUN_MODE priority keys override user settings"""
-        from crawlo.project import _load_project_settings
-        import inspect
-
-        source = inspect.getsource(_load_project_settings)
-
-        # Should have priority_keys logic
-        assert (
-            "priority_keys = ['QUEUE_TYPE', 'FILTER_CLASS', 'DEFAULT_DEDUP_PIPELINE']"
-            in source
+    def test_custom_settings_highest_priority(self, tmp_path, monkeypatch):
+        settings = _load_with_project(
+            tmp_path,
+            monkeypatch,
+            "RUN_MODE = 'standalone'\nPROBE_KEY = 'settings'\nCONCURRENCY = 3\n",
+            custom={"PROBE_KEY": "custom", "QUEUE_TYPE": "redis"},
         )
-        assert 'if key in priority_keys or key not in settings.attributes:' in source
+        assert settings.get("PROBE_KEY") == "custom"
+        assert settings.get("QUEUE_TYPE") == "redis"  # 运行时配置压过 RUN_MODE
+        assert settings.get_int("CONCURRENCY") == 3
 
-    def test_mode_applied_after_settings_loaded(self):
-        """Test RUN_MODE config is applied after settings.py is loaded"""
-        # Verify the order in _load_project_settings
-        from crawlo.project import _load_project_settings
-        import inspect
+    def test_run_mode_priority_keys_override(self, tmp_path, monkeypatch):
+        """QUEUE_TYPE 等优先键由 RUN_MODE 决定，覆盖 settings.py"""
+        settings = _load_with_project(
+            tmp_path,
+            monkeypatch,
+            "RUN_MODE = 'standalone'\nQUEUE_TYPE = 'redis'\n"
+            "FILTER_CLASS = 'x.Filter'\n",
+        )
+        assert settings.get("QUEUE_TYPE") == "memory"
+        assert settings.get("FILTER_CLASS") != "x.Filter"
 
-        source = inspect.getsource(_load_project_settings)
-
-        # Order should be:
-        # 1. settings.set_settings() - load settings.py
-        # 2. _get_mode_settings() - apply RUN_MODE
-        # 3. custom_settings update - highest priority
-
-        set_settings_pos = source.find('settings.set_settings')
-        get_mode_settings_pos = source.find('_get_mode_settings')
-        custom_settings_pos = source.find('if custom_settings:')
-
-        assert set_settings_pos < get_mode_settings_pos < custom_settings_pos
+    def test_mode_does_not_override_other_user_keys(self, tmp_path, monkeypatch):
+        """非优先键：settings.py 已设置的值不被 RUN_MODE 覆盖"""
+        settings = _load_with_project(
+            tmp_path,
+            monkeypatch,
+            "RUN_MODE = 'standalone'\nCONCURRENCY = 7\n",
+        )
+        assert settings.get_int("CONCURRENCY") == 7
 
 
 class TestModeTransitionLogic:
@@ -459,40 +460,16 @@ class TestLogicalCorrectness:
 class TestPotentialIssues:
     """Test for potential logical issues"""
 
-    def test_user_queue_type_logic_removed(self):
-        """Verify user QUEUE_TYPE preservation logic has been removed"""
-        from crawlo.project import _get_mode_settings
-        import inspect
-
-        source = inspect.getsource(_get_mode_settings)
-
-        # Should NOT check run_mode == 'standalone' for preserving QUEUE_TYPE
-        assert "run_mode == 'standalone'" not in source
-        assert "user_queue_type" not in source
-
-    def test_priority_keys_are_comprehensive(self):
-        """Test priority_keys include all necessary configuration keys"""
-        from crawlo.project import _load_project_settings
-        import inspect
-
-        source = inspect.getsource(_load_project_settings)
-
-        # Should include queue-related keys
-        assert 'QUEUE_TYPE' in source
-        assert 'FILTER_CLASS' in source
-        assert 'DEFAULT_DEDUP_PIPELINE' in source
-
-        # These are the keys that must be consistent across mode switching
-
     def test_no_circular_dependency_in_mode_settings(self):
-        """Test no circular dependency in mode settings logic"""
-        # _get_mode_settings imports CrawloConfig
-        # CrawloConfig should not import from project
-        from crawlo.core.config import CrawloConfig
-        import inspect
+        """导入 CrawloConfig 不会拉起 crawlo.project（无循环依赖）"""
+        import subprocess
+        import sys
 
-        config_source = inspect.getsource(CrawloConfig)
-
-        # Should not import from crawlo.project
-        assert 'from crawlo.project' not in config_source
-        assert 'import crawlo.project' not in config_source
+        code = (
+            "import sys; from crawlo.core.config import CrawloConfig; "
+            "print('crawlo.project' in sys.modules)"
+        )
+        out = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        assert out == "False"

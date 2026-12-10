@@ -170,17 +170,3 @@ class TestLow2LoggerHandlers:
 
                 # 根 logger 的 handler 不应被关闭
                 root_handler.close.assert_not_called()
-
-    def test_close_logger_handlers_source_no_root_logger(self):
-        """_close_logger_handlers 源码中不包含根 logger 操作"""
-        import inspect
-        import textwrap
-        from crawlo.crawler import Crawler
-
-        source = textwrap.dedent(inspect.getsource(Crawler._close_logger_handlers))
-        assert 'root_logger' not in source, (
-            "_close_logger_handlers should not reference root_logger"
-        )
-        assert 'logging.getLogger()' not in source, (
-            "_close_logger_handlers should not call logging.getLogger()"
-        )

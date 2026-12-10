@@ -7,6 +7,19 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 定义爬虫类时若日志系统出错（如尚未初始化），`SpiderMeta` 在异常处理里再次调用同一个 `get_logger`，把异常重新抛出，导致类定义失败；现在忽略日志错误，照常注册。
+
+### Removed
+
+- `crawlo/crawler.py` 扁平模块（被同名包遮蔽、从未能被导入，删除无可观察变化）。
+
+### Changed
+
+- `CurlParser` 实现迁至 `crawlo.http.curl`；`crawlo.utils.parsing.CurlParser` 旧路径继续可用。
+- 预发布版本（a/b/rc）可从 `develop` 打 tag 发布。
+
 ## [1.7.5] - 2026-11-28
 
 修复 1.7.4 发布后发现的问题（其中默认安装下命令行不可用为严重问题，**1.7.4 用户请尽快升级**），

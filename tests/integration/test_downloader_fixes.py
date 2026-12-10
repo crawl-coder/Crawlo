@@ -57,27 +57,6 @@ def test_p0_2_downloader_meta_subclasscheck():
     print("✅ P0-2: DownloaderBase uses standard ABC - PASSED")
 
 
-def test_p0_3_concurrency_config_simplified():
-    """P0-3: Test concurrency config uses safe_get_config"""
-    from crawlo.downloader import DownloaderBase
-    import inspect
-
-    # Get the source code of open() method
-    source = inspect.getsource(DownloaderBase.open)
-
-    # Verify it uses safe_get_config
-    assert 'safe_get_config' in source, (
-        "open() should use safe_get_config for concurrency"
-    )
-
-    # Verify the old complex logic is removed
-    assert 'hasattr(self.crawler.settings, \'get_int\')' not in source, (
-        "Old complex hasattr logic should be removed"
-    )
-
-    print("✅ P0-3: Concurrency config simplified - PASSED")
-
-
 def test_p1_1_english_documentation():
     """P1-1: Test documentation and logs are in English"""
     from crawlo.downloader import ActivateRequestManager
@@ -155,45 +134,52 @@ def test_p1_4_happy_eyeballs_function():
 
 
 def test_p1_5_drissionpage_exception_logging():
-    """P1-5: Test DrissionPageDownloader exception handler has debug log"""
+    """P1-5: 清理残留进程失败时只记 debug 日志，不向外抛"""
     pytest.importorskip("DrissionPage")
-    from crawlo.downloader.drissionpage_downloader import DrissionPageDownloader
-    import inspect
+    from unittest.mock import patch
 
-    # Get source code of _cleanup_orphan_processes
-    source = inspect.getsource(DrissionPageDownloader._cleanup_orphan_processes)
+    from crawlo.downloader import drissionpage_downloader as mod
 
-    # Should log at debug level (instance logger or module-level get_logger)
-    assert 'logger.debug' in source or 'get_logger(__name__).debug' in source, (
-        "Exception handler should log at debug level"
-    )
-    assert 'pass' not in source.split('except Exception')[1].split('\n')[0:3], (
-        "Exception handler should not just pass"
-    )
+    with (
+        patch(
+            "crawlo.downloader._process_cleanup.kill_descendant_browsers",
+            side_effect=OSError("denied"),
+        ),
+        patch.object(mod, "get_logger") as get_logger,
+    ):
+        mod.DrissionPageDownloader._cleanup_orphan_processes()
 
-    print("✅ P1-5: DrissionPageDownloader exception logging - PASSED")
+    get_logger.return_value.debug.assert_called_once()
+    assert "denied" in get_logger.return_value.debug.call_args[0][0]
 
 
 def test_p2_1_dynamic_sub_downloader_detection():
-    """P2-1: Test sub-downloader detection is dynamic"""
+    """P2-1: 主下载器为 HybridDownloader 时，子下载器 open 不重复打印启用日志"""
+    from unittest.mock import patch
+
     from crawlo.downloader import DownloaderBase
-    import inspect
+    from crawlo.downloader.hybrid_downloader import HybridDownloader
 
-    # Get open() source
-    source = inspect.getsource(DownloaderBase.open)
+    class _SubDownloader(DownloaderBase):
+        async def download(self, request):
+            return None
 
-    # Should NOT have hard-coded set of downloaders
-    assert '_sub_downloaders = {' not in source, (
-        "Should not have hard-coded _sub_downloaders set"
-    )
-    assert '_hybrid_downloaders = {' not in source, (
-        "Should not have hard-coded _hybrid_downloaders set"
-    )
+    def opened_logs(main_cls):
+        crawler = Mock()
+        crawler.middleware_manager = None
+        downloader = _SubDownloader(crawler)
+        downloader.logger = Mock()
+        with (
+            patch.object(
+                _SubDownloader, "_get_main_downloader_cls", return_value=main_cls
+            ),
+            patch("crawlo.downloader.MiddlewareManager.create_instance"),
+        ):
+            downloader.open()
+        return [c.args[0] for c in downloader.logger.info.call_args_list]
 
-    # Should use dynamic detection
-    assert 'HybridDownloader' in source, "Should check for HybridDownloader dynamically"
-
-    print("✅ P2-1: Dynamic sub-downloader detection - PASSED")
+    assert not any("enabled downloader" in m for m in opened_logs(HybridDownloader))
+    assert any("enabled downloader" in m for m in opened_logs(_SubDownloader))
 
 
 def test_p2_2_get_stats_type_annotation():

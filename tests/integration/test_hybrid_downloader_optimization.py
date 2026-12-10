@@ -60,20 +60,18 @@ class TestHybridDownloaderLazyLoading:
         assert result is None
 
     def test_no_static_imports(self):
-        """验证没有静态导入下载器（应该使用延迟加载）"""
-        import inspect
-        from crawlo.downloader import hybrid_downloader
+        """导入 hybrid_downloader 不会拉起浏览器类下载器（按需 importlib 加载）"""
+        import subprocess
+        import sys
 
-        source = inspect.getsource(hybrid_downloader)
-
-        # 不应该有静态导入语句
-        assert "from .aiohttp_downloader import" not in source
-        assert "from .httpx_downloader import" not in source
-        assert "from .playwright_downloader import" not in source
-
-        # 应该有 importlib 导入
-        assert "import importlib" in source
-        assert "import_module" in source
+        code = (
+            "import sys, crawlo.downloader.hybrid_downloader; "
+            "print('crawlo.downloader.playwright_downloader' in sys.modules)"
+        )
+        out = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        assert out == "False"
 
     def test_regex_url_patterns(self):
         """测试正则表达式 URL 模式匹配"""
