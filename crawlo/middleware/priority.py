@@ -92,7 +92,7 @@ class MiddlewarePriorityGroup:
 # 与 default_settings.py 中的配置保持一致
 
 BUILTIN_MIDDLEWARE_PRIORITIES = {
-    # ===== 请求预处理阶段（数值越小越先执行）=====
+    # ===== 请求预处理阶段（请求阶段数值越大越先执行，见模块顶部规则）=====
     'crawlo.middleware.RequestIgnoreMiddleware': 100,
     'crawlo.middleware.DownloadDelayMiddleware': 200,
     'crawlo.middleware.ProxyMiddleware': 250,
@@ -100,7 +100,7 @@ BUILTIN_MIDDLEWARE_PRIORITIES = {
     'crawlo.middleware.DynamicRenderMiddleware': 350,
     'crawlo.middleware.CloudflareBypassMiddleware': 355,
     'crawlo.middleware.OffsiteMiddleware': 400,
-    # ===== 响应处理阶段（数值越大越先执行）=====
+    # ===== 响应处理阶段（响应阶段数值越小越先执行，见模块顶部规则）=====
     'crawlo.middleware.FileMiddleware': 550,
     'crawlo.middleware.RetryMiddleware': 600,
     'crawlo.middleware.ResponseCodeMiddleware': 650,

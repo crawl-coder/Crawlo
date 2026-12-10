@@ -11,17 +11,17 @@
 ```python
 from crawlo.utils.time_utils import TimeUtils
 
-# 格式化时间戳
-TimeUtils.format_timestamp(1718000000) # '2024-06-10 14:13:20'
-TimeUtils.format_timestamp(1718000000, fmt='%Y-%m-%d') # '2024-06-10'
+# 格式化时间戳（from_timestamp 按本地时区解释）
+dt = TimeUtils.from_timestamp(1718000000)
+TimeUtils.format(dt) # '2024-06-10 14:13:20'
+TimeUtils.format(dt, fmt='%Y-%m-%d') # '2024-06-10'
 
-# 解析时间字符串
+# 解析时间字符串（自动识别格式，失败返回 default）
 TimeUtils.parse('2024-06-10 14:13:20') # datetime(2024,6,10,14,13,20)
-TimeUtils.parse('June 10, 2024', fmt='%B %d, %Y') # datetime(2024,6,10,0,0)
+TimeUtils.parse('June 10, 2024') # datetime(2024,6,10,0,0)
 
-# 相对时间
-TimeUtils.time_ago(3600) # '1 hours ago'
-TimeUtils.time_ago(86400 * 3) # '3 days ago'
+# 时间差
+TimeUtils.time_diff('2024-06-10', '2024-06-13', unit='days') # 3
 ```
 
 ## TextCleaner — 文本清洗
@@ -31,109 +31,94 @@ from crawlo.utils.text.cleaner import TextCleaner
 
 text = " 商品名称：\n\tiPhone 15 Pro （深空黑色） \r\n "
 
-# 基础清洗
-TextCleaner.clean(text) # '商品名称：iPhone 15 Pro（深空黑色）'
-TextCleaner.strip_spaces(text) # '商品名称： iPhone 15 Pro （深空黑色）'
+# 综合清洗（去标签、解码实体、Unicode 标准化、合并空白）
+TextCleaner.clean_text(text) # '商品名称: iPhone 15 Pro (深空黑色)'
+
+# 空白符处理：合并连续空白为单个空格并去首尾空白
+TextCleaner.remove_extra_whitespace(text) # '商品名称： iPhone 15 Pro （深空黑色）'
 
 # HTML 清洗
 html = "<div>价格：<span>¥<em>6999</em></span></div>"
-TextCleaner.strip_tags(html) # '价格：¥6999'
+TextCleaner.remove_html_tags(html) # '价格：¥6999'
+TextCleaner.decode_html_entities('a&amp;b') # 'a&b'
 
-# 空白符处理
-TextCleaner.normalize_whitespace(text) # 合并连续空白为单个空格
-TextCleaner.remove_blank_lines(text) # 删除空行
-
-# 指定字符替换
-TextCleaner.replace(text, old='\t', new=' ') # Tab 替换为空格
+# 提取
+TextCleaner.extract_numbers('价格 6999 元，折扣 8.5') # ['6999', '8.5']
 ```
 
 ## FileDownloader — 文件下载
 
+独立的异步附件下载器（基于 aiohttp，不经过框架的下载器与中间件）；所有下载方法都是异步的。
+
 ```python
 from crawlo.utils.file_downloader import FileDownloader
 
-# 同步下载
-downloader = FileDownloader(save_dir='./downloads')
-path = downloader.download('https://example.com/file.pdf')
-# → './downloads/file.pdf'
+downloader = FileDownloader(download_dir='./downloads')
 
-# 异步下载
-path = await downloader.download_async('https://example.com/image.png')
-# → './downloads/image.png'
+# 下载，返回结果 dict（包含 success 等字段）
+result = await downloader.download('https://example.com/file.pdf')
 
 # 自定义文件名
-path = downloader.download(
+result = await downloader.download(
  'https://example.com/report.pdf',
  filename='report_2024.pdf'
 )
 
-# 带进度回调
-def on_progress(total, downloaded):
- print(f"{downloaded}/{total} bytes")
+# 带进度回调（构造参数）
+def on_progress(downloaded, total, filename):
+ print(f"{filename}: {downloaded}/{total} bytes")
 
-downloader.download(url, progress_callback=on_progress)
+downloader = FileDownloader(download_dir='./downloads', progress_callback=on_progress)
 
-# 断点续传
-downloader = FileDownloader(
- save_dir='./downloads',
- resume=True, # 启用断点续传
- chunk_size=8192 # 分块大小
-)
+# 批量下载
+results = await downloader.download_batch(urls, concurrency=5)
 ```
+
+> 不支持断点续传：失败重试（`max_retries`）会从头重新下载。
 
 ## MySQLExistsChecker — 数据库去重检查
 
-在 Pipeline 中快速检查数据是否已存在，避免重复写入：
+在爬虫中快速检查数据是否已存在，避免重复抓取/写入（异步，复用 MySQL 单例连接池）：
 
 ```python
 from crawlo.utils.db.mysql_exists_checker import MySQLExistsChecker
 
-# 初始化（复用现有 MySQL 连接配置）
-checker = MySQLExistsChecker(
- host='127.0.0.1',
- port=3306,
- user='root',
- password='123456',
- database='crawlo_db',
- table='products',
- unique_key='url', # 唯一键字段
+# 从 settings 创建（读取 MYSQL_HOST/MYSQL_PORT/MYSQL_USER/MYSQL_PASSWORD/MYSQL_DB）
+checker = MySQLExistsChecker.from_settings(settings)
+
+# 检查是否存在（传入 SQL 与参数）
+if await checker.exists(
+ "SELECT 1 FROM products WHERE url = %s LIMIT 1",
+ ('https://example.com/product/123',),
+):
+ print('已存在，跳过')
+
+# 批量检查，返回与参数一一对应的 bool 列表
+flags = await checker.batch_exists(
+ "SELECT 1 FROM products WHERE url = %s LIMIT 1",
+ [('url1',), ('url2',), ('url3',)],
 )
 
-# 检查是否存在
-if checker.exists('https://example.com/product/123'):
- print('已存在，跳过')
-else:
- # 写入数据库
- ...
-
-# 批量检查
-urls = ['url1', 'url2', 'url3']
-new_urls = checker.filter_existing(urls) # 返回不存在的 URL 列表
-
-# 关闭连接
-checker.close()
+# 关闭
+await checker.close()
 ```
 
 在 Pipeline 中使用：
 
 ```python
+from crawlo.items.exceptions import DropItem
+
 class DedupPipeline:
  def __init__(self, settings):
- self.checker = MySQLExistsChecker(
- host=settings.get('MYSQL_HOST'),
- port=settings.get_int('MYSQL_PORT'),
- user=settings.get('MYSQL_USER'),
- password=settings.get('MYSQL_PASSWORD'),
- database=settings.get('MYSQL_DB'),
- table=settings.get('MYSQL_TABLE'),
- unique_key='url',
- )
+ self.checker = MySQLExistsChecker.from_settings(settings)
 
- def process_item(self, item, spider):
- if self.checker.exists(item['url']):
+ async def process_item(self, item, spider):
+ if await self.checker.exists(
+ "SELECT 1 FROM products WHERE url = %s LIMIT 1", (item['url'],)
+ ):
  raise DropItem(f"Duplicate: {item['url']}")
  return item
 
- def close_spider(self, spider):
- self.checker.close()
+ async def close_spider(self, spider):
+ await self.checker.close()
 ```

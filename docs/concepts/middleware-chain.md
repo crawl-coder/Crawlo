@@ -7,6 +7,8 @@
 ## 中间件架构
 
 ```
+（优先级：Middleware 1 > Middleware 2 > Middleware 3，数值大者在外层）
+
 Request → [Middleware 1] → [Middleware 2] → [Middleware 3] → Downloader
  ↓ ↓ ↓
  process_request process_request process_request
@@ -18,14 +20,15 @@ Response ← [Middleware 1] ← [Middleware 2] ← [Middleware 3] ← Downloader
 
 ---
 
-## 中间件类型
+## 中间件接口
 
-### 1. 下载器中间件（Downloader Middleware）
-
-处理请求和响应的中间件：
+Crawlo 只有一类中间件（作用于下载前后，类似 Scrapy 的下载器中间件），**没有 Spider 中间件**。
+自定义中间件需继承 `crawlo.middleware.BaseMiddleware`（或自行提供 `create_instance(crawler)` 类方法），否则加载时报 `MiddlewareInitError`：
 
 ```python
-class MyMiddleware:
+from crawlo.middleware import BaseMiddleware
+
+class MyMiddleware(BaseMiddleware):
  def process_request(self, request, spider):
  """处理请求（下载前）"""
  # 可以修改请求
@@ -34,7 +37,7 @@ class MyMiddleware:
  # 可以返回三种类型：
  # 1. None - 继续处理下一个中间件
  # 2. Response - 跳过下载，直接返回响应
- # 3. Request - 重新调度请求
+ # 3. Request - 中止后续中间件，改为处理返回的新请求（见下方“执行顺序”）
  
  return None
  
@@ -51,28 +54,8 @@ class MyMiddleware:
  
  def process_exception(self, request, exception, spider):
  """处理下载异常"""
- # 返回 Request 会重试
- # 返回 None 会传递给下一个中间件
- return None
-```
-
-### 2. Spider 中间件（Spider Middleware）
-
-处理 Spider 输入输出的中间件：
-
-```python
-class MySpiderMiddleware:
- def process_spider_input(self, response, spider):
- """响应进入 Spider 前"""
- return None
- 
- def process_spider_output(self, response, result, spider):
- """Spider 输出后"""
- for item in result:
- yield item
- 
- def process_spider_exception(self, response, exception, spider):
- """Spider 异常"""
+ # 返回 Request/Response 会接管异常（后续中间件不再调用）
+ # 返回 None 会传递给下一个中间件；全部返回 None 时异常继续抛出
  return None
 ```
 
@@ -80,26 +63,29 @@ class MySpiderMiddleware:
 
 ## 内置中间件
 
-### 常用下载器中间件
+### 默认启用的中间件
 
 | 中间件 | 优先级 | 功能 |
 |--------|--------|------|
-| **ProxyMiddleware**| 100 | 代理管理 |
-| **UserAgentMiddleware**| 200 | User-Agent 设置 |
-| **RetryMiddleware**| 300 | 重试处理 |
-| **CloudflareMiddleware**| 400 | Cloudflare 绕过 |
-| **ThrottleMiddleware**| 500 | 智能限速 |
+| **RequestIgnoreMiddleware**| 100 | 处理被忽略的请求 |
+| **DownloadDelayMiddleware**| 200 | 下载延迟 |
+| **DefaultHeaderMiddleware**| 300 | 默认请求头 / User-Agent |
+| **DynamicRenderMiddleware**| 350 | 动态渲染路由 |
+| **CloudflareBypassMiddleware**| 355 | Cloudflare 绕过 |
+| **OffsiteMiddleware**| 400 | 站外过滤 |
+| **RetryMiddleware**| 600 | 重试处理 |
+| **ResponseCodeMiddleware**| 650 | 状态码统计 |
+| **ResponseFilterMiddleware**| 700 | 响应状态码过滤 |
+
+另有 `ProxyMiddleware`（建议 250）、`FileMiddleware`（建议 550）需手动启用。
 
 ### 配置中间件
 
 ```python
-# settings.py
-DOWNLOADER_MIDDLEWARES = {
- 'crawlo.middleware.ProxyMiddleware': 100,
- 'crawlo.middleware.UserAgentMiddleware': 200,
- 'crawlo.middleware.RetryMiddleware': 300,
- 'crawlo.middleware.CloudflareMiddleware': 400,
- 'crawlo.middleware.ThrottleMiddleware': 500,
+# settings.py —— 与默认 MIDDLEWARES 合并，值为 0/None 表示禁用
+MIDDLEWARES = {
+ 'crawlo.middleware.ProxyMiddleware': 250,
+ 'myproject.middlewares.MyMiddleware': 500,
 }
 ```
 
@@ -171,6 +157,8 @@ class RandomDelayMiddleware:
 ### 示例 3: 请求过滤中间件
 
 ```python
+from crawlo.http.exceptions import IgnoreRequestError
+
 class URLFilterMiddleware:
  def __init__(self):
  self.blocked_domains = ['ads.example.com', 'tracker.example.com']
@@ -182,7 +170,7 @@ class URLFilterMiddleware:
  
  if domain in self.blocked_domains:
  spider.logger.info(f"拦截广告: {request.url}")
- return None # 丢弃请求
+ raise IgnoreRequestError(f"blocked: {request.url}") # 丢弃请求（返回 None 只会继续执行）
  
  return None
 ```
@@ -196,8 +184,8 @@ class URLFilterMiddleware:
 ```python
 # 伪代码
 async def download_with_middleware(request):
- # 1. 按优先级升序处理请求
- for mw in sorted(middlewares, key=lambda x: x.priority):
+ # 1. 按优先级降序处理请求（数值大者先执行）
+ for mw in sorted(middlewares, key=lambda x: x.priority, reverse=True):
  result = await mw.process_request(request, spider)
  
  if result is not None:
@@ -205,33 +193,40 @@ async def download_with_middleware(request):
  if isinstance(result, Response):
  return result
  
- # 返回 Request：重新调度
+ # 返回 Request：交给 handle_request_result（见下）
  if isinstance(result, Request):
- await schedule(result)
- return None
+ return await handle_request_result(result)
  
  # 2. 下载请求
  response = await downloader.fetch(request)
  
- # 3. 按优先级降序处理响应
- for mw in sorted(middlewares, key=lambda x: x.priority, reverse=True):
+ # 3. 按优先级升序处理响应（数值小者先执行）
+ for mw in sorted(middlewares, key=lambda x: x.priority):
  response = await mw.process_response(request, response, spider)
  
- # 如果返回 Request，重新下载
  if isinstance(response, Request):
- return await download_with_middleware(response)
+ return await handle_request_result(response)
  
  return response
+
+async def handle_request_result(request):
+ # meta['retry_times'] > 0：指数退避后直接重新下载（递归，受最大重试深度限制）
+ if request.meta.get('retry_times', 0) > 0:
+ await asyncio.sleep(backoff)
+ return await download_with_middleware(request)
+ # 否则：设置 dont_filter=True 后重新入队调度
+ request.dont_filter = True
+ await schedule(request)
 ```
 
 ### 实际示例
 
 ```python
 # settings.py
-DOWNLOADER_MIDDLEWARES = {
- 'ProxyMiddleware': 100, # 1. 先设置代理
- 'UserAgentMiddleware': 200, # 2. 再设置 UA
- 'RetryMiddleware': 300, # 3. 最后检查重试
+MIDDLEWARES = {
+ 'crawlo.middleware.ProxyMiddleware': 250,
+ 'crawlo.middleware.DefaultHeaderMiddleware': 300,
+ 'crawlo.middleware.RetryMiddleware': 600,
 }
 ```
 
@@ -239,20 +234,18 @@ DOWNLOADER_MIDDLEWARES = {
 
 ```
 Request
+ ↓ # RetryMiddleware(600) 没有 process_request，请求阶段不参与
+DefaultHeaderMiddleware.process_request() # 300：添加默认请求头 / UA
  ↓
-ProxyMiddleware.process_request() # 添加代理
- ↓
-UserAgentMiddleware.process_request() # 添加 UA
- ↓
-RetryMiddleware.process_request() # 检查重试次数
+ProxyMiddleware.process_request() # 250：添加代理
  ↓
 Downloader # 下载
  ↓
-RetryMiddleware.process_response() # 检查状态码
+ProxyMiddleware.process_response() # 250：响应端最先
  ↓
-UserAgentMiddleware.process_response() # （通常不处理）
+DefaultHeaderMiddleware.process_response() # 300：（通常不处理）
  ↓
-ProxyMiddleware.process_response() # （通常不处理）
+RetryMiddleware.process_response() # 600：检查状态码
  ↓
 Spider.parse()
 ```
@@ -325,23 +318,14 @@ class SafeMiddleware:
 
 ```python
 # settings.py
-DOWNLOADER_MIDDLEWARES = {
- 'myproject.middleware.MyMiddleware': 100, # 确保启用
+MIDDLEWARES = {
+ 'myproject.middleware.MyMiddleware': 500, # 确保启用
 }
 ```
 
 ### Q2: 如何跳过某个中间件？
 
-**方式1**: 在请求中设置
-
-```python
-yield Request(
- url='https://example.com',
- meta={'dont_proxy': True} # 跳过代理中间件
-)
-```
-
-**方式2**: 在中间件中检查
+框架没有通用的“跳过某中间件”的 meta 开关，需在自定义中间件中自行检查：
 
 ```python
 def process_request(self, request, spider):
@@ -354,10 +338,10 @@ def process_request(self, request, spider):
 **解决**：检查优先级数字
 
 ```python
-# 优先级数字越大越先处理请求（外层）
-DOWNLOADER_MIDDLEWARES = {
- 'MiddlewareA': 100, # 先执行
- 'MiddlewareB': 200, # 后执行
+# 优先级数字越大越先处理请求（外层）；响应阶段相反
+MIDDLEWARES = {
+ 'MiddlewareA': 100, # 请求阶段后执行，响应阶段先执行
+ 'MiddlewareB': 200, # 请求阶段先执行，响应阶段后执行
 }
 ```
 

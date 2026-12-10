@@ -43,7 +43,7 @@
 ### [Helpers 工具集](helpers-reference.md)
 - TimeUtils: 时间格式化与解析
 - TextCleaner: HTML/空白符/文本清洗
-- FileDownloader: 异步下载 + 断点续传
+- FileDownloader: 异步下载 + 失败重试（不支持断点续传）
 - MySQLExistsChecker: 数据库去重检查
 - 元素指纹 + 多维度相似度匹配
 - 网站改版时选择器自动恢复

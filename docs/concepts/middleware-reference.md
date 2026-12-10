@@ -1,14 +1,14 @@
 # 中间件参考 (Middleware Reference)
 
-> Crawlo 内置 13 个中间件，覆盖重试、代理、Header、限速、跨域、反爬等场景。
+> Crawlo 内置 11 个中间件，覆盖重试、代理、Header、限速、跨域、反爬等场景。
 
 ## 中间件链模型
 
 Crawlo 使用洋葱模型：请求从外向内经过 `process_request`，响应从内向外经过 `process_response`。
 
 ```
-Request → Retry → Proxy → Header → DynamicRender → Downloader
-Response ← Retry ← Proxy ← Header ← DynamicRender ← Downloader
+Request → Offsite(400) → CloudflareBypass(355) → DynamicRender(350) → DefaultHeader(300) → DownloadDelay(200) → Downloader
+Response ← Retry(600) ← ResponseCode(650) ← ResponseFilter(700) …（响应阶段数值小者先执行，Retry 最先）
 ```
 
 优先级数值越大，越靠外层（越先处理请求、越后处理响应）。
@@ -47,38 +47,31 @@ PROXY_API_URL = "http://proxy-api.com/get-proxy"
 
 详见 [代理配置指南](../guides/proxy-guide.md)。
 
-### 3. UserAgentMiddleware — 随机 User-Agent
+### 3. DefaultHeaderMiddleware — 默认请求头 / User-Agent
 
-为每个请求随机分配 User-Agent，模拟不同浏览器。
-
-```python
-USER_AGENT_LIST = [
- "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/...",
- "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ...",
-]
-```
-
-### 4. DefaultHeaderMiddleware — 默认请求头
-
-为所有请求自动添加默认 Header：
+为所有请求自动添加默认 Header，并设置 User-Agent（没有独立的 UserAgentMiddleware）：
 
 ```python
 DEFAULT_REQUEST_HEADERS = {
  'Accept': 'text/html,application/xhtml+xml',
  'Accept-Language': 'zh-CN,zh;q=0.9',
 }
+USER_AGENT = 'Mozilla/5.0 ...' # 固定 UA（优先级最高）
+USER_AGENT_ROTATION = True # 随机轮换内置 UA 列表
+USER_AGENT_TYPE = 'desktop' # desktop / mobile / all 等
 ```
 
-### 5. DownloadDelayMiddleware — 下载延迟
+### 4. DownloadDelayMiddleware — 下载延迟
 
 控制请求之间的最小间隔：
 
 ```python
 DOWNLOAD_DELAY = 1.0 # 请求间隔（秒）
-RANDOMNESS = True # 是否加随机抖动（±50%）
+RANDOMNESS = True # 是否加随机抖动
+RANDOM_RANGE = [0.5, 1.5] # 抖动因子范围（延迟 × 因子）
 ```
 
-### 6. DynamicRenderMiddleware — 动态渲染
+### 5. DynamicRenderMiddleware — 动态渲染
 
 按显式配置判定请求是否需要浏览器渲染（SPA、动态加载内容），
 命中时给请求打 `use_dynamic_loader` / `use_protocol_loader` 标记，
@@ -96,19 +89,18 @@ DYNAMIC_RENDER_DEFAULT_DYNAMIC = False              # 默认回退视为动态
 DYNAMIC_RENDER_CACHE_ENABLED = True                 # 域名判定结果缓存
 ```
 
-### 7. CloudflareBypassMiddleware — Cloudflare 绕过
+### 6. CloudflareBypassMiddleware — Cloudflare 绕过
 
 检测 Cloudflare 挑战页面，自动切换到隐身浏览器绕过。
 
 ```python
-CLOUDFLARE_BYPASS_ENABLED = True
 CLOUDFLARE_BYPASS_MAX_RETRIES = 2
 CLOUDFLARE_BYPASS_DOWNLOADER = 'cloakbrowser' # 或 camoufox / playwright
 ```
 
 详见 [Cloudflare 绕过指南](../guides/cloudflare-bypass.md)。
 
-### 8. OffsiteMiddleware — 跨域过滤
+### 7. OffsiteMiddleware — 跨域过滤
 
 自动过滤 `allowed_domains` 之外的请求：
 
@@ -119,86 +111,69 @@ allowed_domains = ['example.com']
 # 自动生效，无需额外配置
 ```
 
-### 9. PriorityMiddleware — 请求优先级
+> 注：框架没有 PriorityMiddleware。深度优先级由调度器按 `DEPTH_PRIORITY` 处理，不经过中间件。
 
-按配置调整请求优先级：
+### 8. RequestIgnoreMiddleware — 请求忽略统计
+
+订阅 `IGNORE_REQUEST` 事件，记录被忽略请求（`IgnoreRequestError`）的数量、原因和域名分布，
+无配置项；要忽略某类请求，
+需在自定义中间件中 `raise IgnoreRequestError(...)`。
+
+### 9. ResponseCodeMiddleware — 状态码统计
+
+按状态码及其分类（2xx/3xx/4xx/5xx）记录统计信息和日志，不修改、不丢弃响应。无配置项。
+
+### 10. ResponseFilterMiddleware — 响应过滤
+
+按 HTTP 状态码过滤响应（默认只放行 2xx），不放行时抛出 `IgnoreRequestError`
+（当前中间件管理器只据此发出 `IGNORE_REQUEST` 事件，响应仍会继续向后传递）：
 
 ```python
-DEPTH_PRIORITY = 1 # 深度越深优先级越高（列表页优先）
-# 或
-DEPTH_PRIORITY = -1 # 深度越浅优先级越高（详情页优先）
+ALLOWED_RESPONSE_CODES = [404] # 额外放行的状态码
+DENIED_RESPONSE_CODES = [] # 强制拒绝的状态码
 ```
 
-### 10. RequestIgnoreMiddleware — 请求忽略
+### 11. FileMiddleware — 附件下载
 
-根据用户定义的条件忽略特定请求：
-
-```python
-REQUEST_IGNORE_PATTERNS = [
- r'/logout', # 忽略登出链接
- r'/print', # 忽略打印页面
-]
-```
-
-### 11. ResponseCodeMiddleware — 状态码处理
-
-统一处理非 2xx 状态码：
+**不在默认装配中**。对 `request.meta['download_attachment']` 为真（或为配置 dict）的请求，
+将响应内容保存为附件文件：
 
 ```python
-RESPONSE_CODE_ENABLED = True
-RESPONSE_CODE_IGNORE = [404, 403] # 忽略的状态码
-RESPONSE_CODE_RETRY = [429, 500, 503] # 触发热重试的状态码
-```
-
-### 12. ResponseFilterMiddleware — 响应过滤
-
-按内容类型过滤响应（例如只处理 HTML，跳过图片/JS）：
-
-```python
-RESPONSE_FILTER_TYPES = ['text/html'] # 只处理 HTML
-RESPONSE_FILTER_MAX_SIZE = 10 * 1024 * 1024 # 最大响应体 10MB
-```
-
-### 13. FileMiddleware — 文件下载
-
-处理文件下载请求（`file://` 协议或本地文件路径）：
-
-```python
-FILES_STORE = './downloads' # 文件存储目录
+ATTACHMENT_DOWNLOAD_DIR = './attachments' # 文件存储目录
+ATTACHMENT_MAX_FILE_SIZE = 50 * 1024 * 1024 # 最大文件大小
 ```
 
 ---
 
 ## 优先级参考
 
+数值来自默认 `MIDDLEWARES` 与 `BUILTIN_MIDDLEWARE_PRIORITIES`。请求阶段数值大者先执行，响应阶段数值小者先执行。
+
 | 中间件 | 默认优先级 | 说明 |
 |--------|----------|------|
-| RetryMiddleware | 600 | 靠外层，最早处理异常 |
-| ProxyMiddleware | 650 | 代理在重试之后 |
-| CloudflareBypass | 550 | 绕过在重试之前 |
-| DynamicRender | 500 | 渲染在代理之后 |
-| UserAgentMiddleware | 400 | 中间层 |
-| DefaultHeaderMiddleware | 350 | 中间层 |
-| DownloadDelayMiddleware | 700 | 延迟靠后 |
-| OffsiteMiddleware | 500 | 跨域过滤在中间层 |
-| PriorityMiddleware | 400 | 优先级在中间层 |
-| RequestIgnoreMiddleware | 500 | 忽略在中间层 |
-| ResponseCodeMiddleware | 600 | 状态码靠后 |
-| ResponseFilterMiddleware | 500 | 过滤在中间层 |
-| FileMiddleware | 700 | 文件下载靠后 |
+| RequestIgnoreMiddleware | 100 | 默认启用 |
+| DownloadDelayMiddleware | 200 | 默认启用 |
+| ProxyMiddleware | 250 | 需手动启用（建议值） |
+| DefaultHeaderMiddleware | 300 | 默认启用 |
+| DynamicRenderMiddleware | 350 | 默认启用 |
+| CloudflareBypassMiddleware | 355 | 默认启用 |
+| OffsiteMiddleware | 400 | 默认启用 |
+| FileMiddleware | 550 | 需手动启用（建议值） |
+| RetryMiddleware | 600 | 默认启用；响应阶段先于 ResponseCode/ResponseFilter |
+| ResponseCodeMiddleware | 650 | 默认启用 |
+| ResponseFilterMiddleware | 700 | 默认启用 |
 
 ## 自定义中间件
 
 ```python
 # middlewares.py
-class CustomMiddleware:
- def __init__(self, crawler):
- self.crawler = crawler
+from crawlo.middleware import BaseMiddleware
 
+class CustomMiddleware(BaseMiddleware):
  def process_request(self, request, spider):
  # 修改请求
  request.headers['X-Custom'] = 'value'
- return request
+ return None # 返回 None 继续执行；返回 Request 会中止当前请求并改为调度该请求
 
  def process_response(self, request, response, spider):
  # 修改响应

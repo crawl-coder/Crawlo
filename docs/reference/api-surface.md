@@ -64,7 +64,7 @@
 
 - `queue_type` / `create_instance` / `open` / `next_request` / `next_request_blocking` / `enqueue_request` / `async_idle` / `async_size` / `close` / `next_request_with_ack` / `ack_request` / `nack_request`
 
-`crawlo.core.scheduling.TaskManager` —— 定时任务调度器（experimental，v0.x 演进中）。
+`crawlo.core.scheduling.TaskManager` —— 引擎内部的异步任务管理器：在途爬取任务登记、全局并发控制（动态信号量）与任务统计；不是定时任务调度器（定时任务见 `crawlo schedule`）（experimental，v0.x 演进中）。
 
 `crawlo.core.scheduling` 模块导出（frozen）：`Scheduler` / `TaskManager`。
 
@@ -376,7 +376,7 @@ MCP 工具（`crawlo-mcp` 暴露，frozen）：
 
 ## 17. 设置项（settings keys）
 
-完整清单见 `crawlo/settings/default_settings.py`（盘点基线：**344 个设置键**）。
+完整清单见 `crawlo/settings/default_settings.py`（盘点基线：**361 个设置键**，即模块内不以下划线开头的大写名）。
 
 本文档不逐一复制，但以下分组的**命名与语义**属于 frozen：
 
@@ -453,7 +453,7 @@ crawlo.crawler 14 个符号
 检查点 1 个符号
 MCP 5 个符号 + 6 个工具
 工具库 ≈ 90 个符号
-设置键 344 个
+设置键 361 个
 CLI 12 个命令入口
 ```
 

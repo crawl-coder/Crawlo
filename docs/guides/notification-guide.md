@@ -14,7 +14,7 @@ Crawlo 内置多渠道通知系统，支持将爬虫的运行状态、异常告�
 | 飞书 | `FEISHU_` | 自定义机器人 |
 | 企业微信 | `WECOM_` | 群机器人 |
 | 邮件 | `EMAIL_` | SMTP 发送 |
-| 短信 | `SMS_` | 短信网关 |
+| 短信 | `SMS_` | 短信网关（**尚未实现**，发送时返回错误） |
 
 ## 快速开始
 
@@ -53,7 +53,8 @@ FEISHU_SECRET = "your_secret" # 签名校验（可选）
 
 ```python
 WECOM_WEBHOOK = "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx"
-WECOM_MENTIONED_LIST = ["@all"] # @指定成员
+WECOM_AT_USERS = ["userid1"] # @指定成员
+WECOM_IS_AT_ALL = False # 是否 @所有人
 ```
 
 ### 邮件
@@ -61,19 +62,24 @@ WECOM_MENTIONED_LIST = ["@all"] # @指定成员
 ```python
 EMAIL_HOST = "smtp.example.com"
 EMAIL_PORT = 587
-EMAIL_USER = "crawler@example.com"
+EMAIL_USERNAME = "crawler@example.com"
 EMAIL_PASSWORD = "your_password"
-EMAIL_RECIPIENTS = ["admin@example.com"]
+EMAIL_FROM = "crawler@example.com" # 发件人（缺省取 EMAIL_USERNAME）
+EMAIL_TO = ["admin@example.com"]
 EMAIL_USE_TLS = True
 ```
 
 ### 短信
 
+> ⚠ 短信渠道**尚未实现**：配置会被读取，但发送时直接返回“短信发送未实现”错误，消息不会发出。
+
 ```python
-SMS_API_URL = "https://sms-provider.com/api/send"
-SMS_API_KEY = "your_key"
-SMS_RECIPIENTS = ["+8613800138000"]
-SMS_SIGNATURE = "【爬虫监控】"
+SMS_PROVIDER = "aliyun"
+SMS_ACCESS_KEY_ID = "your_key_id"
+SMS_ACCESS_KEY_SECRET = "your_key_secret"
+SMS_SIGN_NAME = "爬虫监控"
+SMS_TEMPLATE_CODE = "SMS_000000"
+SMS_PHONE_NUMBERS = ["+8613800138000"]
 ```
 
 ## 消息模板
@@ -120,35 +126,23 @@ Crawlo 内置 30+ 消息模板，覆盖爬虫全生命周期。
 
 ## 自定义模板
 
-```python
-NOTIFICATION_TEMPLATES_CUSTOM = {
- 'price_alert': {
- 'title': '价格异常告警',
- 'content': '商品 {product_name} 价格从 {old_price} 变为 {new_price}',
- 'channels': ['dingtalk', 'feishu'],
- }
-}
-```
-
-在爬虫中手动触发：
+没有对应的配置项，需在代码中注册模板后发送：
 
 ```python
-from crawlo.extensions.notifications import get_notifier
+from crawlo.extensions.notifications import (
+ ChannelType, get_template_manager, async_send_template_notification,
+)
 
-notifier = get_notifier()
-await notifier.send('price_alert', {
- 'product_name': 'iPhone 15',
- 'old_price': '¥6999',
- 'new_price': '¥5999',
-})
-```
+get_template_manager().add_template(
+ 'price_alert',
+ title='价格异常告警',
+ content='商品 {product_name} 价格从 {old_price} 变为 {new_price}',
+)
 
-## 防刷机制
-
-```python
-# 同一消息类型的最小间隔（秒），防止消息风暴
-NOTIFICATION_DEDUP_WINDOW = 300 # 5 分钟内同类型只发一次
-NOTIFICATION_RATE_LIMIT = 10 # 每分钟最大消息数
+await async_send_template_notification(
+ 'price_alert', ChannelType.FEISHU,
+ product_name='iPhone 15', old_price='¥6999', new_price='¥5999',
+)
 ```
 
 ## 配置总览
@@ -156,11 +150,7 @@ NOTIFICATION_RATE_LIMIT = 10 # 每分钟最大消息数
 ```python
 # settings.py
 NOTIFICATION_ENABLED = True
-NOTIFICATION_CHANNELS = ['dingtalk', 'feishu', 'wecom', 'email', 'sms']
-
-# 通用
-NOTIFICATION_DEDUP_WINDOW = 300
-NOTIFICATION_RATE_LIMIT = 10
+NOTIFICATION_CHANNELS = ['dingtalk', 'feishu', 'wecom', 'email'] # 留空 = 全部渠道
 
 # 钉钉
 DINGTALK_WEBHOOK = "https://oapi.dingtalk.com/robot/send?access_token=xxx"
@@ -175,10 +165,7 @@ WECOM_WEBHOOK = "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx"
 # 邮件
 EMAIL_HOST = "smtp.example.com"
 EMAIL_PORT = 587
-EMAIL_USER = "user@example.com"
-EMAIL_RECIPIENTS = ["admin@example.com"]
-
-# 短信
-SMS_API_URL = "https://sms-provider.com/api/send"
-SMS_RECIPIENTS = ["+8613800138000"]
+EMAIL_USERNAME = "user@example.com"
+EMAIL_PASSWORD = "your_password"
+EMAIL_TO = ["admin@example.com"]
 ```
