@@ -13,8 +13,11 @@
 from pathlib import Path
 
 from crawlo.commands import get_commands
+import pytest
+
 from crawlo.commands.release import (
     CHANGELOG_FILE,
+    DEV_VERSION_RE,
     RELEASES_DIR,
     VERSION_FILE,
     check_release_readiness,
@@ -39,6 +42,11 @@ def test_release_command_registered():
     assert "release" in get_commands()
 
 
+_IS_DEV = bool(DEV_VERSION_RE.match(get_current_version()))
+_dev_skip = pytest.mark.skipif(_IS_DEV, reason="开发版本没有版本条目与发布说明，由 test_dev_version_requires_unreleased 覆盖")
+
+
+@_dev_skip
 def test_changelog_has_current_version_entry():
     """CHANGELOG.md 必须包含当前版本条目（格式 ## [x.y.z] - YYYY-MM-DD）。"""
     import re
@@ -54,6 +62,7 @@ def test_changelog_has_current_version_entry():
     )
 
 
+@_dev_skip
 def test_release_doc_exists_for_current_version():
     """docs/releases/v{x.y.z}.md 必须存在（发布说明）。"""
     version = get_current_version()
@@ -79,3 +88,41 @@ def test_missing_changelog_entry_is_detected(monkeypatch, tmp_path):
     failures = check_release_readiness()
     assert any("CHANGELOG.md 缺少当前版本条目" in f for f in failures), failures
     assert any("v9.9.9" in f for f in failures), failures
+
+
+def _patch_files(monkeypatch, tmp_path, version, changelog):
+    from crawlo.commands import release
+    vf = tmp_path / "__version__.py"
+    vf.write_text(f"__version__ = '{version}'\n", encoding="utf-8")
+    cf = tmp_path / "CHANGELOG.md"
+    cf.write_text(changelog, encoding="utf-8")
+    rd = tmp_path / "releases"
+    rd.mkdir(exist_ok=True)
+    monkeypatch.setattr(release, "VERSION_FILE", vf)
+    monkeypatch.setattr(release, "CHANGELOG_FILE", cf)
+    monkeypatch.setattr(release, "RELEASES_DIR", rd)
+    monkeypatch.setattr(release, "_head_tag", lambda: None)
+    return rd
+
+
+def test_dev_version_requires_unreleased(monkeypatch, tmp_path):
+    """开发版本（如 1.8.0.dev0）只要求 [Unreleased] 段，不要求版本条目与发布说明"""
+    _patch_files(monkeypatch, tmp_path, "1.8.0.dev0", "# Changelog\n\n## [Unreleased]\n")
+    assert check_release_readiness() == []
+    _patch_files(monkeypatch, tmp_path, "1.8.0.dev0", "# Changelog\n\n## [1.7.5] - 2026-11-28\n")
+    assert any("Unreleased" in f for f in check_release_readiness())
+
+
+def test_dev_version_must_not_be_tagged(monkeypatch, tmp_path):
+    from crawlo.commands import release
+    _patch_files(monkeypatch, tmp_path, "1.8.0.dev0", "## [Unreleased]\n")
+    monkeypatch.setattr(release, "_head_tag", lambda: "v1.8.0")
+    assert any("不应被打 tag" in f for f in check_release_readiness())
+
+
+def test_prerelease_version_needs_entry_and_notes(monkeypatch, tmp_path):
+    """预发布版本（1.8.0a1）按发布版本检查：需要 CHANGELOG 条目与发布说明"""
+    rd = _patch_files(monkeypatch, tmp_path, "1.8.0a1", "## [1.8.0a1] - 2027-01-10\n")
+    assert any("v1.8.0a1.md" in f for f in check_release_readiness())
+    (rd / "v1.8.0a1.md").write_text("# v1.8.0a1\n", encoding="utf-8")
+    assert check_release_readiness() == []

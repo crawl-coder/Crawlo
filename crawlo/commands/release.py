@@ -30,9 +30,13 @@ VERSION_FILE = ROOT / "crawlo" / "__version__.py"
 CHANGELOG_FILE = ROOT / "CHANGELOG.md"
 RELEASES_DIR = ROOT / "docs" / "releases"
 
-SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
+# 发布版本：MAJOR.MINOR.PATCH，可带 PEP 440 预发布后缀（1.8.0a1 / 1.8.0b1 / 1.8.0rc1）
+SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?$")
+# 开发版本：develop 分支上的 1.8.0.dev0 等，不对应任何发布
+DEV_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+\.dev\d+$")
+UNRELEASED_RE = re.compile(r"^## \[Unreleased\]", re.MULTILINE)
 CHANGELOG_ENTRY_RE = re.compile(
-    r"^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}",
+    r"^## \[(\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?)\] - \d{4}-\d{2}-\d{2}",
     re.MULTILINE,
 )
 
@@ -46,12 +50,41 @@ def get_current_version() -> str:
     return match.group(1)
 
 
+def _head_tag():
+    """当前 HEAD 上的 tag；没有 tag 或非 git 环境（如 sdist 内）返回 None"""
+    try:
+        result = subprocess.run(  # nosec B607, B603
+            ["git", "describe", "--tags", "--exact-match", "--abbrev=0"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (subprocess.SubprocessError, FileNotFoundError):
+        logger.debug("git tag 检查跳过（非 git 环境）")
+        return None
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
 def check_release_readiness(run_tests: bool = False) -> list:
     """执行发布就绪检查，返回失败信息列表（空列表 = 全部通过）。"""
     failures = []
 
-    # 1. semver
     version = get_current_version()
+
+    # 开发版本（develop 分支）：只要求 CHANGELOG 有 [Unreleased] 段、HEAD 未被打 tag；
+    # 版本条目与发布说明在切发布版本时才需要
+    if DEV_VERSION_RE.match(version):
+        if not CHANGELOG_FILE.exists():
+            failures.append(f"缺少 CHANGELOG.md（{CHANGELOG_FILE}）")
+        elif not UNRELEASED_RE.search(CHANGELOG_FILE.read_text(encoding="utf-8")):
+            failures.append("开发版本要求 CHANGELOG.md 包含 '## [Unreleased]' 段")
+        tag = _head_tag()
+        if tag:
+            failures.append(f"开发版本 {version} 不应被打 tag（当前 HEAD tag: {tag!r}）")
+        return failures
+
+    # 1. semver
     if not SEMVER_RE.match(version):
         failures.append(
             f"版本号 {version!r} 不是合法 semver（期望 MAJOR.MINOR.PATCH）"
@@ -79,24 +112,13 @@ def check_release_readiness(run_tests: bool = False) -> list:
         failures.append(f"缺少发布说明 docs/releases/v{version}.md")
 
     # 4. Git tag 一致性（仅当存在 tag 时校验）
-    try:
-        result = subprocess.run(  # nosec B607, B603
-            ["git", "describe", "--tags", "--exact-match", "--abbrev=0"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        if result.returncode == 0:
-            tag = result.stdout.strip()
-            expected = f"v{version}"
-            if tag != expected:
-                failures.append(
-                    f"当前 HEAD 的 git tag {tag!r} 与版本号 {expected!r} 不一致"
-                )
-    except (subprocess.SubprocessError, FileNotFoundError):
-        # 非 git 环境（如 sdist 内）跳过 tag 检查
-        logger.debug("git tag 检查跳过（非 git 环境）")
+    tag = _head_tag()
+    if tag:
+        expected = f"v{version}"
+        if tag != expected:
+            failures.append(
+                f"当前 HEAD 的 git tag {tag!r} 与版本号 {expected!r} 不一致"
+            )
 
     # 5. 全量测试（仅非 --dry-run）
     if run_tests and not failures:
@@ -119,6 +141,9 @@ def main(args):
 
     if not failures:
         version = get_current_version()
+        if DEV_VERSION_RE.match(version):
+            print(f"OK: Crawlo {version} 为开发版本，开发分支检查通过（不可发布）")
+            return 0
         print(f"OK: Crawlo {version} 发布就绪"
               + ("（dry-run，未跑测试）" if dry_run else "（全量测试已通过）"))
         return 0
