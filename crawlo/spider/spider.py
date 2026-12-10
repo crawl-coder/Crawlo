@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import Type, Any, Optional, List, Dict, Iterator, TYPE_CHECKING, Union, cast
 from urllib.parse import urlparse
+import contextlib
 import warnings
 
 # 延迟导入 Request 和 Response 用于类型注解
@@ -100,13 +101,12 @@ class SpiderMeta(type):
         # 注册爬虫（后注册覆盖先注册）
         _DEFAULT_SPIDER_REGISTRY[spider_name] = cast(Type['Spider'], cls)
         # 延迟初始化logger避免模块级别阻塞
-        # 注意：日志系统可能尚未初始化，因此捕获异常但不影响注册流程
-        try:
+        # 注意：日志系统可能尚未初始化或本身出错；此时无处可记，直接忽略，
+        # 不能在 except 里再调用 get_logger（会把同一个异常再抛出去，导致类定义失败）
+        with contextlib.suppress(Exception):
             from crawlo.logging import get_logger
 
             get_logger(__name__).debug(f"自动注册爬虫: {spider_name} -> {cls.__name__}")
-        except Exception as e:
-            get_logger(__name__).debug("Suppressed exception: %s", e)
 
         return cls
 

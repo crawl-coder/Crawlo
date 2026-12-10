@@ -12,17 +12,20 @@ from crawlo.spider import Spider, SpiderLoader, SpiderResolver, SpiderDiscoveryS
 class TestSpiderMetaFix(unittest.TestCase):
     """测试 SpiderMeta 裸 except 修复"""
 
-    def test_exception_is_not_bare(self):
-        """验证 except 不再是裸 except"""
-        import inspect
-        from crawlo.spider.spider import SpiderMeta
+    def test_logging_failure_does_not_break_class_creation(self):
+        """注册日志出错时，爬虫类照常创建并注册（异常被吞掉而不是外抛）"""
+        import crawlo.core.application  # noqa: F401  先导入，避免补丁期间首次导入把 mock 绑进模块
+        from crawlo.spider import get_global_spider_registry
 
-        # 获取 __new__ 方法的源代码
-        source = inspect.getsource(SpiderMeta.__new__)
+        with patch('crawlo.logging.get_logger', side_effect=RuntimeError('boom')):
 
-        # 检查应该使用 except Exception as e（带异常绑定）而不是裸 except:
-        self.assertIn('except Exception as e:', source)
-        self.assertNotRegex(source, r'except\s*:')
+            class _MetaProbeSpider(Spider):
+                name = 'meta_logging_failure_probe'
+
+        self.assertIs(
+            get_global_spider_registry().get('meta_logging_failure_probe'),
+            _MetaProbeSpider,
+        )
 
 
 class TestSpiderDiscoveryStateFix(unittest.TestCase):
@@ -63,12 +66,29 @@ class TestSpiderLoaderFix(unittest.TestCase):
         loader = SpiderLoader(settings=None)
         self.assertTrue(hasattr(loader, '_discover_default_modules'))
 
-    def test_load_all_spiders_uses_discover(self):
-        """测试 _load_all_spiders 使用 _discover_default_modules"""
-        import inspect
+    def test_load_all_spiders_falls_back_to_default_discovery(self):
+        """未配置 SPIDER_MODULES 时，按默认目录发现的模块加载"""
+        loader = SpiderLoader.__new__(SpiderLoader)
+        loader.spider_modules = []
+        loader._discover_default_modules = Mock(return_value=['proj.spiders'])
+        loader._load_spiders_from_package = Mock()
+        loader._check_name_duplicates = Mock()
 
-        source = inspect.getsource(SpiderLoader._load_all_spiders)
-        self.assertIn('_discover_default_modules', source)
+        loader._load_all_spiders()
+
+        loader._load_spiders_from_package.assert_called_once_with('proj.spiders')
+
+    def test_load_all_spiders_prefers_configured_modules(self):
+        loader = SpiderLoader.__new__(SpiderLoader)
+        loader.spider_modules = ['a.spiders']
+        loader._discover_default_modules = Mock(return_value=['proj.spiders'])
+        loader._load_spiders_from_package = Mock()
+        loader._check_name_duplicates = Mock()
+
+        loader._load_all_spiders()
+
+        loader._discover_default_modules.assert_not_called()
+        loader._load_spiders_from_package.assert_called_once_with('a.spiders')
 
     def test_find_by_request_implementation(self):
         """测试 find_by_request 已实现"""
@@ -134,17 +154,6 @@ class TestSpiderResolverFix(unittest.TestCase):
         self.assertTrue(hasattr(SpiderResolver, '_import_modules'))
         self.assertTrue(hasattr(SpiderResolver, '_auto_discover_spiders'))
         self.assertTrue(hasattr(SpiderResolver, '_try_direct_import'))
-
-    def test_resolve_spider_class_uses_extracted_methods(self):
-        """测试 resolve_spider_class 使用提取的方法"""
-        import inspect
-
-        source = inspect.getsource(SpiderResolver.resolve_spider_class)
-
-        # 应该调用提取的方法
-        self.assertIn('_import_modules', source)
-        self.assertIn('_auto_discover_spiders', source)
-        self.assertIn('_try_direct_import', source)
 
     def test_resolve_with_class_directly(self):
         """测试直接传入类对象"""
