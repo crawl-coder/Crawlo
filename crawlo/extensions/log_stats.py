@@ -22,6 +22,18 @@ class LogStats:
         self._stats = crawler.stats
         self._stats['start_time'] = now(fmt='%Y-%m-%d %H:%M:%S')
 
+    def subscribed_handlers(self):
+        """1.8 起 item / 调度计数由 PipelineManager / Scheduler 直接累加，
+        默认只订阅 spider_closed；LEGACY_EVENT_COUNTERS=True 时恢复经事件计数"""
+        if self.crawler.settings.get_bool('LEGACY_EVENT_COUNTERS', False):
+            return (
+                'spider_closed',
+                'item_successful',
+                'item_discard',
+                'request_scheduled',
+            )
+        return ('spider_closed',)
+
     @classmethod
     def create_instance(cls, crawler):
         """Factory method compatible with ExtensionManager"""
@@ -51,11 +63,6 @@ class LogStats:
             self._stats.inc_value('item_discard_count')
         except Exception as e:
             self.logger.debug("Suppressed exception: %s", e)
-
-    async def response_received(self, _response: Any, _spider: Any) -> None:
-        # Remove duplicate counting: response_received_count already counted in middleware_manager.py
-        # Keep this method for event subscription compatibility, but don't double count
-        pass
 
     async def request_scheduled(self, _request: Any, _spider: Any) -> None:
         try:

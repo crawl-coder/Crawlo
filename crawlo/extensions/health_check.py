@@ -23,10 +23,22 @@ class HealthCheckExtension(BaseMonitorExtension):
     monitor_id = 'health_check_monitor'
     config_key = 'HEALTH_CHECK_ENABLED'
     default_enabled = True
-    extra_events = [
-        ('response_received', CrawlerEvent.RESPONSE_RECEIVED),
-        ('request_scheduled', CrawlerEvent.REQUEST_SCHEDULED),
-    ]
+    # 1.8 起默认从 crawler.stats 读计数，不订阅逐请求事件（EXT-04）；
+    # LEGACY_EVENT_COUNTERS=True 时恢复按事件计数，见 _subscribe_events
+    extra_events: list = []
+    _legacy_events = (
+        ('_on_response_received', CrawlerEvent.RESPONSE_RECEIVED),
+        ('_on_request_scheduled', CrawlerEvent.REQUEST_SCHEDULED),
+    )
+
+    @classmethod
+    def _subscribe_events(cls, crawler: Any, instance: 'HealthCheckExtension') -> None:
+        super()._subscribe_events(crawler, instance)
+        if crawler.settings.get_bool('LEGACY_EVENT_COUNTERS', False):
+            for method_name, event in cls._legacy_events:
+                crawler.subscriber.subscribe(
+                    getattr(instance, method_name), event=event
+                )
 
     def __init__(self, crawler: Any):
         super().__init__(crawler)
@@ -160,14 +172,27 @@ class HealthCheckExtension(BaseMonitorExtension):
                 self._safe_log('debug', f"dedup_rps_loop error (skipped): {e}")
                 await asyncio.sleep(1.0)
 
+    def subscribed_handlers(self):
+        """ExtensionManager 只为本扩展订阅 spider_closed；逐请求事件仅在
+        LEGACY_EVENT_COUNTERS=True 时由 _subscribe_events 订阅（EXT-04）"""
+        return ('spider_closed',)
+
     async def request_scheduled(self, request: Any, spider: Any) -> None:
+        """公开方法保留（frozen API），行为同旧版"""
+        await self._on_request_scheduled(request, spider)
+
+    async def response_received(self, response: Any, spider: Any) -> None:
+        """公开方法保留（frozen API），行为同旧版"""
+        await self._on_response_received(response, spider)
+
+    async def _on_request_scheduled(self, request: Any, spider: Any) -> None:
         """记录调度的请求（排除重试）"""
         if not self.enabled:
             return
         if not request.meta.get('is_retry', False):
             self.stats['total_requests'] += 1
 
-    async def response_received(self, response: Any, spider: Any) -> None:
+    async def _on_response_received(self, response: Any, spider: Any) -> None:
         """记录接收到的响应"""
         if not self.enabled:
             return
@@ -188,9 +213,30 @@ class HealthCheckExtension(BaseMonitorExtension):
             except Exception as e:
                 self._safe_log('error', f"Error in health check loop: {e}")
 
+    def _sync_from_crawler_stats(self) -> None:
+        """从 crawler.stats 读取请求 / 响应 / 错误响应计数（默认路径，EXT-04）"""
+        crawler = self.crawler
+        stats = getattr(crawler, 'stats', None) if crawler is not None else None
+        if stats is None or self.settings.get_bool('LEGACY_EVENT_COUNTERS', False):
+            return
+        values = stats.get_stats() or {}
+        self.stats['total_requests'] = int(
+            values.get('request_scheduler_count', 0) or 0
+        )
+        self.stats['total_responses'] = int(
+            values.get('response_received_count', 0) or 0
+        )
+        errors = 0
+        for key, value in values.items():
+            prefix, _, code = str(key).partition('response_status_code/')
+            if not prefix and code.isdigit() and int(code) >= 400:
+                errors += int(value or 0)
+        self.stats['error_responses'] = errors
+
     async def _check_health(self) -> None:
         """执行健康检查并输出报告（logger=None 时静默，防止 orphan task 醒来抛错）。"""
         try:
+            self._sync_from_crawler_stats()
             now_time = datetime.now()
             self.stats['last_check_time'] = now_time
 

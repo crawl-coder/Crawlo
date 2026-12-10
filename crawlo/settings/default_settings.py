@@ -700,6 +700,9 @@ STATS_RECORD_DIR = None  # 爬取结束时把最终统计写入该目录（crawl
 # 1.7.5 起统计输出（结束时的统计、crawlo stats 记录、检查点）的键名不再带 STATS_PREFIX 前缀；
 # 依赖旧键名（如 'crawlo:item_successful_count'）的监控脚本可设为 True 恢复，计划 2.0 删除
 LEGACY_STATS_PREFIXED_KEYS = False
+# 1.8 起 item / 调度计数在 PipelineManager / Scheduler 中直接累加，LogStats、HealthCheck 不再订阅
+# 逐请求事件（每请求少建任务）。设为 True 恢复旧的"经事件计数"方式，计划 2.0 删除（PIPE-10、EXT-04）
+LEGACY_EVENT_COUNTERS = False
 STATS_PREFIX = 'crawlo'  # 统计键前缀
 
 # ---- Prometheus 监控（STATS_BACKEND='prometheus' 时生效） ----

@@ -72,36 +72,25 @@ class ExtensionManager:
         """订阅扩展方法到相应的事件"""
         from crawlo.event import CrawlerEvent
 
+        handlers = (
+            ('spider_closed', CrawlerEvent.SPIDER_CLOSED),
+            ('item_successful', CrawlerEvent.ITEM_SUCCESSFUL),
+            ('item_discard', CrawlerEvent.ITEM_DISCARD),
+            ('response_received', CrawlerEvent.RESPONSE_RECEIVED),
+            ('request_scheduled', CrawlerEvent.REQUEST_SCHEDULED),
+        )
         for extension in self.extensions:
-            # 订阅 spider_closed 方法
-            if hasattr(extension, 'spider_closed'):
-                self.crawler.subscriber.subscribe(
-                    extension.spider_closed, event=CrawlerEvent.SPIDER_CLOSED
-                )
-
-            # 订阅 item_successful 方法
-            if hasattr(extension, 'item_successful'):
-                self.crawler.subscriber.subscribe(
-                    extension.item_successful, event=CrawlerEvent.ITEM_SUCCESSFUL
-                )
-
-            # 订阅 item_discard 方法
-            if hasattr(extension, 'item_discard'):
-                self.crawler.subscriber.subscribe(
-                    extension.item_discard, event=CrawlerEvent.ITEM_DISCARD
-                )
-
-            # 订阅 response_received 方法
-            if hasattr(extension, 'response_received'):
-                self.crawler.subscriber.subscribe(
-                    extension.response_received, event=CrawlerEvent.RESPONSE_RECEIVED
-                )
-
-            # 订阅 request_scheduled 方法
-            if hasattr(extension, 'request_scheduled'):
-                self.crawler.subscriber.subscribe(
-                    extension.request_scheduled, event=CrawlerEvent.REQUEST_SCHEDULED
-                )
+            # 扩展可通过 subscribed_handlers() 声明实际要订阅的方法（EXT-04：
+            # 计数下沉后 LogStats 不再订阅逐请求事件）；未声明时按方法是否存在订阅
+            declared = getattr(extension, 'subscribed_handlers', None)
+            wanted = set(declared()) if callable(declared) else None
+            for method_name, event in handlers:
+                if wanted is not None and method_name not in wanted:
+                    continue
+                if hasattr(extension, method_name):
+                    self.crawler.subscriber.subscribe(
+                        getattr(extension, method_name), event=event
+                    )
 
 
 # ── 延迟导出扩展类（支持短路径：crawlo.extensions.LogIntervalExtension）──

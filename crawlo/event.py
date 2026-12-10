@@ -48,6 +48,7 @@ class CrawlerEvent(str, Enum):
     # Item相关事件
     ITEM_SUCCESSFUL = "item_successful"  # Item处理成功
     ITEM_DISCARD = "item_discard"  # Item被丢弃
+    ITEM_ERROR = "item_error"  # 管道处理 Item 时抛出 ItemDiscard 以外的异常（PIPE-10）
 
 
 # ──────────────────────────────────────────────

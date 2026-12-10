@@ -213,7 +213,20 @@ class PipelineManager:
             if hasattr(pipeline, 'process_item'):
                 self.methods.append(pipeline.process_item)
 
+    def _legacy_counters(self) -> bool:
+        settings = getattr(self.crawler, 'settings', None)
+        try:
+            return bool(settings and settings.get_bool('LEGACY_EVENT_COUNTERS', False))
+        except Exception:
+            return False
+
+    def _inc(self, key: str) -> None:
+        stats = getattr(self.crawler, 'stats', None)
+        if stats is not None:
+            stats.inc_value(key)
+
     async def process_item(self, item):
+        legacy = self._legacy_counters()
         try:
             for method in self.methods:
                 try:
@@ -224,6 +237,8 @@ class PipelineManager:
                         )
                 except ItemDiscard as exc:
                     self.logger.debug(f"Item discarded by pipeline: {exc}")
+                    if not legacy:
+                        self._inc('item_discard_count')
                     self.crawler.subscriber.emit_nowait(
                         CrawlerEvent.ITEM_DISCARD, item, exc, self.crawler.spider
                     )
@@ -232,7 +247,16 @@ class PipelineManager:
         except ItemDiscard:
             # 异常已经被处理和通知，这里只需要重新抛出
             raise
+        except Exception as exc:
+            # 其他异常此前既不记 stats 也不发事件（PIPE-10）
+            self._inc('item_error_count')
+            self.crawler.subscriber.emit_nowait(
+                CrawlerEvent.ITEM_ERROR, item, exc, self.crawler.spider
+            )
+            raise
         else:
+            if not legacy:
+                self._inc('item_successful_count')
             self.crawler.subscriber.emit_nowait(
                 CrawlerEvent.ITEM_SUCCESSFUL, item, self.crawler.spider
             )

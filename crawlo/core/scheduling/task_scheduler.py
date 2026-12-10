@@ -427,6 +427,14 @@ class Scheduler:
             )
             if success and hasattr(self.queue_manager, '_priority_calculator'):
                 self.queue_manager._priority_calculator.update_crawl_frequency(request)
+            if (
+                success
+                and self.stats is not None
+                and not request.meta.get('is_retry', False)
+                and not self._get_setting('LEGACY_EVENT_COUNTERS', False)
+            ):
+                # 调度计数在这里直接累加，不再经 REQUEST_SCHEDULED 事件（EXT-04）
+                self.stats.inc_value('request_scheduler_count')
             return success
         except QueueFullTimeout as e:
             return await self._handle_queue_full_timeout(e, request, policy)
