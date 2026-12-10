@@ -13,6 +13,7 @@
 
 - `Spider.spider_closed` 写成同步方法时，关闭阶段 `await None` 抛 TypeError 并记为钩子失败；现在同步、异步写法都正常调用。
 - `load_object`：注册了与路径末段同名的插件时，`'pkg.mod:Name'` 会被误解析为该插件（[02 BUG-9]）；模块存在但其依赖缺失时，报错丢失真正缺少的包（[10 A7]）。两者均已修复，统一由 `crawlo.utils.plugins` 解析。
+- `Response.xpath()` / `css()` 此前提交到 4 线程的共享线程池、以 `future.result()` 阻塞事件循环等待，超时（默认 5 秒）还会静默返回空列表（[05 B21]）；现在直接执行（HTTP-01）。本地基准吞吐约 +5%。
 - `common_call` 改用 `inspect.isawaitable` 判断，`functools.partial` 包装的协程函数、带 `async __call__` 的对象不再返回未执行的协程。
 
 - callback / 下载中出现 `MemoryError`、`RecursionError`、`SystemError` 等关键错误时，此前错误被抛进无人等待的后台任务、爬虫照常以 `finished` 结束；现在停止爬取，关闭原因记为 `error`。
@@ -29,6 +30,7 @@
 
 - `crawlo.project.load_class`、`crawlo.project.merge_settings`（计划 2.0 删除）。
 - `crawlo.core.factories`、`component_registry`、`component_utils`、`component_base`、`interfaces`：组件注册表已移除，Crawler 直接构造组件（BOOT-04），计划 2.0 删除。
+- `Response.xpath()` / `css()` 的 `timeout` 参数（已被忽略，计划 2.0 删除）。
 - `Subscriber(max_concurrency=...)`：该限制从未生效（订阅者任务创建即开始运行），计划 2.0 删除。
 
 ### Removed
@@ -40,6 +42,7 @@
 - `CurlParser` 实现迁至 `crawlo.http.curl`；`crawlo.utils.parsing.CurlParser` 旧路径继续可用。
 - 预发布版本（a/b/rc）可从 `develop` 打 tag 发布。
 - 事件开销（CORE-03）：新增 `Subscriber.emit_nowait()` / `has_subscribers()`；无订阅者的事件不再创建任务，单订阅者直接 await；本地 50 页基准中每请求创建的任务数 12.4 → 11.4。
+- `Response.encoding` 惰性计算，非文本类型不按内容猜测编码（HTTP-01）。
 - 计数下沉（PIPE-10、EXT-04）：`item_successful_count` / `item_discard_count` 由 PipelineManager、`request_scheduler_count` 由 Scheduler 直接累加，LogStats 与 HealthCheck 不再订阅逐请求事件；新增 `item_error_count` 统计与 `ITEM_ERROR` 事件（管道抛出 ItemDiscard 以外的异常时）。计数值不变，本地 50 页基准每请求任务数 11.4 → 4.4。`LEGACY_EVENT_COUNTERS=True` 恢复旧方式（2.0 删除）。
 - 新增 `Request.fingerprint()`：默认去重指纹按 method / url / body 缓存，同一请求多次判重只计算一次；过滤器默认使用它（配置了 `DUPEFILTER_INCLUDE_HEADERS/META` 时仍现算）。
 

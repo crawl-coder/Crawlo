@@ -241,8 +241,9 @@ class TestXpathTimeout:
             body=b'<html><body><div class="test">Content</div></body></html>',
         )
 
-        # 正常查询应该在超时前完成
-        result = response.xpath('//div[@class="test"]', timeout=1.0)
+        # HTTP-01：timeout 仍可传入但已弃用、被忽略，查询直接执行
+        with pytest.warns(DeprecationWarning, match="timeout"):
+            result = response.xpath('//div[@class="test"]', timeout=1.0)
         assert len(result) == 1
 
     def test_css_timeout_propagates(self):
@@ -254,9 +255,11 @@ class TestXpathTimeout:
             body=b'<html><body><div class="test">Content</div></body></html>',
         )
 
-        # css() 应该将 timeout 传递给 xpath()
-        result = response.css('div.test', timeout=1.0)
+        # HTTP-01：css() 的 timeout 同样弃用，只告警一次
+        with pytest.warns(DeprecationWarning, match="timeout") as record:
+            result = response.css('div.test', timeout=1.0)
         assert len(result) == 1
+        assert len([w for w in record if 'timeout' in str(w.message)]) == 1
 
 
 class IntegrationTest:

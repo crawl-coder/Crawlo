@@ -11,10 +11,8 @@ HTTP Response 封装模块
 - Cookie 处理
 """
 
-import atexit
+import warnings
 import re
-import threading
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as _FuturesTimeoutError
 from typing import Dict, Any, List, Optional, Union, Pattern, Match
 from urllib.parse import urljoin as _urljoin
 from parsel import Selector, SelectorList
@@ -41,31 +39,21 @@ from crawlo.utils.request.response_helper import (
     get_header_value,
 )
 
-# 共享选择器执行器：替代"每次查询新建 daemon 线程"的做法，消除高并发下的
-# 线程创建开销；超时语义保持不变（超时后调用方返回空结果，任务在池内继续）。
-_SELECTOR_EXECUTOR: Optional[ThreadPoolExecutor] = None
-_SELECTOR_EXECUTOR_LOCK = threading.Lock()
-
-
-def _get_selector_executor() -> ThreadPoolExecutor:
-    global _SELECTOR_EXECUTOR
-    if _SELECTOR_EXECUTOR is None:
-        with _SELECTOR_EXECUTOR_LOCK:
-            if _SELECTOR_EXECUTOR is None:
-                _SELECTOR_EXECUTOR = ThreadPoolExecutor(
-                    max_workers=4,
-                    thread_name_prefix='crawlo-selector',
-                )
-    return _SELECTOR_EXECUTOR
-
-
-@atexit.register
-def _shutdown_selector_executor() -> None:
-    if _SELECTOR_EXECUTOR is not None:
-        _SELECTOR_EXECUTOR.shutdown(wait=False)
+# 非文本类型的响应不按内容猜编码（chardet 对二进制大文件很慢且无意义，HTTP-01）
+_TEXTUAL_CONTENT_HINTS = ('text/', 'json', 'xml', 'javascript', 'html', 'csv')
+_DEFAULT_SELECTOR_TIMEOUT = 5.0
 
 
 from crawlo.http.response_adaptive import ResponseAdaptiveMixin  # noqa: E402
+
+
+def _warn_selector_timeout(timeout: float) -> None:
+    if timeout != _DEFAULT_SELECTOR_TIMEOUT:
+        warnings.warn(
+            "Response.xpath()/css() 的 timeout 参数已弃用且被忽略（查询直接执行），计划 2.0 删除",
+            DeprecationWarning,
+            stacklevel=3,
+        )
 
 
 class Response(ResponseAdaptiveMixin):
@@ -123,8 +111,8 @@ class Response(ResponseAdaptiveMixin):
         # 请求标记（从 Request.flags 传递，供回调函数检查）
         self.flags: list = getattr(request, 'flags', []) if request else []
 
-        # 编码处理
-        self.encoding: str = self._determine_encoding()
+        # 编码惰性计算：首次访问 encoding / text 时才检测（HTTP-01）
+        self._encoding: Optional[str] = None
 
         # 缓存属性
         self._text_cache: Optional[str] = None
@@ -185,6 +173,26 @@ class Response(ResponseAdaptiveMixin):
 
     # ==================== 编码检测相关方法 ====================
 
+    @property
+    def encoding(self) -> str:
+        """响应编码（惰性检测并缓存；可赋值覆盖）"""
+        if self._encoding is None:
+            self._encoding = self._determine_encoding()
+        return self._encoding
+
+    @encoding.setter
+    def encoding(self, value: str) -> None:
+        self._encoding = value
+        self._text_cache = None
+        self._selector_instance = None
+
+    def _is_textual(self) -> bool:
+        content_type = get_header_value(self.headers, 'Content-Type') or ''
+        if not content_type:
+            return True  # 未声明类型时按文本处理（保持旧行为）
+        content_type = str(content_type).lower()
+        return any(hint in content_type for hint in _TEXTUAL_CONTENT_HINTS)
+
     def _determine_encoding(self) -> str:
         """
         智能检测响应编码
@@ -205,9 +213,12 @@ class Response(ResponseAdaptiveMixin):
         if self.request and getattr(self.request, 'encoding', None):
             declared_encoding = self.request.encoding
 
+        # 非文本类型只看声明（Request / Content-Type charset），不按内容猜测
+        body = self.body if self._is_textual() else b''
+
         # 使用 EncodingDetector 进行检测
         return EncodingDetector.detect(
-            body=self.body,
+            body=body,
             headers=self.headers,
             declared_encoding=declared_encoding,
         )
@@ -367,20 +378,15 @@ class Response(ResponseAdaptiveMixin):
             adaptive: 启用自适应追踪（命中时保存/更新指纹，失效时自动匹配）
             identifier: 指纹标识符（默认使用 query 字符串）
             percentage: 最低匹配百分比阈值（0-100）
-            timeout: 查询超时时间（秒），默认 5 秒
+            timeout: 已弃用、被忽略（1.8 起查询直接在当前线程执行，见 HTTP-01）
 
         Returns:
             SelectorList: 查询结果
         """
-        # 共享线程池执行 XPath 查询（带超时），避免每次查询新建线程的开销
-        future = _get_selector_executor().submit(self._selector.xpath, query)
-        try:
-            result = future.result(timeout=timeout)
-        except (TimeoutError, _FuturesTimeoutError):
-            get_logger('Response').warning(
-                f"XPath query timeout after {timeout}s: {query[:50]}..."
-            )
-            return SelectorList([])
+        _warn_selector_timeout(timeout)
+        # 直接执行：此前提交到 4 线程池并以 future.result() 阻塞事件循环等待，
+        # 超时还会静默返回空列表、查询仍在池内继续占用线程（[05 B21]）
+        result = self._selector.xpath(query)
 
         # 自适应处理委托给 Mixin
         if adaptive:
@@ -406,11 +412,13 @@ class Response(ResponseAdaptiveMixin):
             adaptive: 启用自适应追踪（命中时保存/更新指纹，失效时自动匹配）
             identifier: 指纹标识符（默认使用 query 字符串）
             percentage: 最低匹配百分比阈值（0-100）
-            timeout: 查询超时时间（秒），默认 5 秒
+            timeout: 已弃用、被忽略（1.8 起查询直接在当前线程执行，见 HTTP-01）
 
         Returns:
             SelectorList: 查询结果
         """
+        _warn_selector_timeout(timeout)
+        timeout = _DEFAULT_SELECTOR_TIMEOUT  # 已在此处告警，避免 xpath 重复告警
         # CSS 选择器转 XPath，复用 xpath 方法的自适应逻辑
         from parsel.csstranslator import HTMLTranslator
 
