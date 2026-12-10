@@ -6,9 +6,8 @@ Monitor crawler health status including response time, error rates etc.
 """
 
 import asyncio
-from collections import deque
 from datetime import datetime
-from typing import Any, Deque, Dict, Optional, Tuple
+from typing import Any, Dict, Optional
 
 from crawlo.event import CrawlerEvent
 from .monitor.base import BaseMonitorExtension
@@ -51,10 +50,6 @@ class HealthCheckExtension(BaseMonitorExtension):
             'error_responses': 0,
             'last_check_time': None,
         }
-
-        # filter/duplicate_rps 每秒采样环
-        # 每 1s 记录 (timestamp, dedup/count) 快照；用 60s 窗口内 delta/t 算 RPS
-        self._dedup_snapshots: Deque[Tuple[float, int]] = deque(maxlen=65)
         # 保存派生 task，在 spider_closed 时统一 cancel，避免 orphan task 在 logger=None 后仍写日志
         self._extra_tasks: list[asyncio.Task] = []
 
@@ -99,11 +94,8 @@ class HealthCheckExtension(BaseMonitorExtension):
 
     def _on_spider_closed_cleanup(self) -> None:
         """取消所有派生 task → 输出最终健康报告 → 清内部缓存。"""
-        # 先 cancel 派生 task：_dedup_rps_loop、以及历史遗留的旧 _log 类异步任务
+        # 先 cancel 派生 task（历史遗留的旧 _log 类异步任务）
         self._cancel_extra_tasks()
-
-        # 清缓存（break closure→crawler 引用链）
-        self._dedup_snapshots.clear()
 
         async def _log():
             try:
@@ -118,59 +110,11 @@ class HealthCheckExtension(BaseMonitorExtension):
     # ---- 事件回调 ----
 
     async def spider_opened(self) -> None:
-        """爬虫启动时记录起始时间，并启动 duplicate_rps 采样循环"""
+        """爬虫启动时记录起始时间（filter/duplicate_rps 改由 LogInterval 的 tick 写入，EXT-04）"""
         if not self.enabled:
             return
         self.stats['start_time'] = datetime.now()
-        # 启动每秒一次的 duplicate_rps 采样任务（fail-safe，异常不影响主循环）
-        self._track_task(self._dedup_rps_loop())
         await super().spider_opened()
-
-    async def _dedup_rps_loop(self) -> None:
-        """每秒拍一张 dedup 计数快照并写入 filter/duplicate_rps gauge。"""
-        import time as _time
-
-        while True:
-            try:
-                await asyncio.sleep(1.0)
-                # 直接用 StatsBackend 接口（get_value / set_value），避免 backend 差异。
-                crawler_stats = getattr(self.crawler, 'stats', None)
-                if crawler_stats is None:
-                    continue
-                # dedup/new_count：Pipeline 层新 item 接受数（随 item 处理持续增加）。
-                # {FilterClass}/filtered_count：Scheduler 层重复请求过滤数（请求级去重，优先作为 RPS 来源，列表页即产生）。
-                # dedup/duplicate_count：某些后端会写入重复请求计数；若存在则作为补充。
-                ordered_candidates = [
-                    'AioRedisFilter/filtered_count',  # 优先：Redis 持久化去重过滤的请求数
-                    'MemoryFilter/filtered_count',  # 其次：内存去重过滤的请求数
-                    'dedup/duplicate_count',  # 次选：通用重复请求计数
-                    'dedup/new_count',  # 兜底：新 item 接受数
-                ]
-                cur = 0
-                for key in ordered_candidates:
-                    v = crawler_stats.get_value(key, 0)
-                    if isinstance(v, (int, float)) and v > cur:
-                        cur = int(v)
-                        # 继续遍历后面的 candidate，取所有里的最大值
-                now = _time.monotonic()
-                self._dedup_snapshots.append((now, cur))
-
-                # 窗口（最多 60s）内 delta/t 算 RPS
-                if len(self._dedup_snapshots) >= 2:
-                    t0, v0 = self._dedup_snapshots[0]
-                    dt = now - t0
-                    if dt > 0:
-                        delta = max(0, cur - v0)
-                        rps = delta / min(60.0, dt)
-                        try:
-                            crawler_stats.set_value('filter/duplicate_rps', float(rps))
-                        except Exception as e:
-                            self.logger.debug("Suppressed exception: %s", e)
-            except asyncio.CancelledError:
-                break
-            except Exception as e:
-                self._safe_log('debug', f"dedup_rps_loop error (skipped): {e}")
-                await asyncio.sleep(1.0)
 
     def subscribed_handlers(self):
         """ExtensionManager 只为本扩展订阅 spider_closed；逐请求事件仅在

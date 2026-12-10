@@ -16,7 +16,7 @@ PROMETHEUS_LABELS = {'env': 'production', 'team': 'crawler'}
 
 # 扩展（按需）
 EXTENSIONS = [
- 'crawlo.extensions.HealthCheckExtension', # 健康检查 + duplicate_rps
+ 'crawlo.extensions.HealthCheckExtension', # 健康检查（duplicate_rps 1.8 起由 LogIntervalExtension 写入）
  'crawlo.extensions.EventloopLagProbe', # 事件循环延迟 P50/P95/P99
  'crawlo.extensions.LogStats', # 周期统计
 ]

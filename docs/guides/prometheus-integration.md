@@ -150,7 +150,7 @@ MEMORY_MONITOR_INTERVAL = 60
 **Gauge（瞬时值，`set_value` 写入）：**| Prometheus 指标名 | 框架统计 key | 说明 | 写入位置 |
 |-------------------|-------------|------|---------|
 | `crawlo_queue_backlog` | `queue/backlog` | 当前队列积压大小（每 tick 更新） | `LogIntervalExtension.interval_log()` |
-| `crawlo_filter_duplicate_rps` | `filter/duplicate_rps` | 最近 60s 窗口去重 RPS | `HealthCheckExtension._dedup_rps_loop()` |
+| `crawlo_filter_duplicate_rps` | `filter/duplicate_rps` | 上一个日志周期（`INTERVAL`，默认 60s）内的去重 RPS；需要更细粒度时对 `*/filtered_count` 用 `rate()` | `LogIntervalExtension` 每个周期写入（1.8 起） |
 | `crawlo_downloader_p99_response_ms` | `downloader/p99_response_ms` | 下载器最近 1000 条响应 RT 的 P99 | `LogIntervalExtension._write_p99_metrics()` ← `AioHttpDownloader.p99_response_ms` |
 | `crawlo_pipeline_item_p99_latency_ms` | `pipeline/item/p99_latency_ms` | Pipeline 单 item 处理延迟 P99 | `LogIntervalExtension._write_p99_metrics()` ← `GenericSQLPipeline.p99_latency_ms` |
 | `crawlo_resource_eventloop_lag_ms_p50` | `resource/eventloop_lag_ms_p50` | 事件循环 Lag P50（60s 窗口） | `EventloopLagProbe._publish_loop()` |

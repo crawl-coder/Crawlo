@@ -7,6 +7,7 @@ Periodic crawling statistics with backpressure monitoring
 
 import asyncio
 import inspect
+import time
 from typing import Any, Optional, Tuple
 
 from crawlo.logging import get_logger
@@ -30,6 +31,9 @@ class LogIntervalExtension:
         self.item_count = 0
         self.response_count = 0
         self.seconds = crawler.settings.get('INTERVAL', 60)
+        # filter/duplicate_rps：两次 tick 之间去重计数的增量 / 间隔（EXT-04，
+        # 取代 HealthCheck 每秒一次的采样循环）
+        self._dup_prev: Tuple[float, int] = (time.monotonic(), 0)
 
         # 修复时间单位计算逻辑
         if self.seconds % 60 == 0:
@@ -336,6 +340,7 @@ class LogIntervalExtension:
                     self.stats.set_value('queue/backlog', queue_size)
                     self.stats.set_value('queue/pending_count', pending_count)
                     self._write_p99_metrics()
+                    self._write_duplicate_rps()
                 except Exception as _e:
                     self.logger.debug(f"write D-direction gauges skipped: {_e}")
 
@@ -462,6 +467,30 @@ class LogIntervalExtension:
         self.logger.debug(debug_info)
 
     # ---- 组件属性 → Stats gauge 辅助方法 ----
+
+    # 去重计数来源（取最大者）：请求级过滤数优先，item 级去重数兜底
+    _DEDUP_COUNT_KEYS = (
+        'AioRedisFilter/filtered_count',
+        'MemoryFilter/filtered_count',
+        'dedup/duplicate_count',
+        'dedup/new_count',
+    )
+
+    def _write_duplicate_rps(self) -> None:
+        current = 0
+        for key in self._DEDUP_COUNT_KEYS:
+            value = self.stats.get_value(key, 0)
+            if isinstance(value, (int, float)) and value > current:
+                current = int(value)
+        now = time.monotonic()
+        prev_time, prev_count = self._dup_prev
+        elapsed = now - prev_time
+        if elapsed < 1.0:
+            return  # 启动瞬间的首个 tick：间隔太短，速率无意义
+        self.stats.set_value(
+            'filter/duplicate_rps', max(0, current - prev_count) / elapsed
+        )
+        self._dup_prev = (now, current)
 
     def _find_engine(self, crawler):
         """沿着 Crawler → engine 定位 Engine；找不到返回 None。"""
