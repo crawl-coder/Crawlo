@@ -9,6 +9,9 @@ Crawlo 组件基类与规格定义（从 factories.py 迁出）
 
 from __future__ import annotations
 
+from crawlo.core._module_deprecation import warn_module_deprecated
+
+
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Type
@@ -74,3 +77,7 @@ class DefaultComponentFactory(ComponentFactory):
     def clear_singletons(self):
         """Clear singleton instances (for testing)"""
         self._instances.clear()
+
+
+# 模块加载完成后再提示，避免夹在导入之间（BOOT-04）
+warn_module_deprecated(__name__, 'Crawler 直接构造各组件，无需注册')

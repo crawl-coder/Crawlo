@@ -12,6 +12,7 @@
 6. Registry — register() 不再发出 DeprecationWarning
 """
 
+import pytest
 import os
 import sys
 import types
@@ -19,6 +20,11 @@ import unittest
 import warnings
 import asyncio
 from typing import Any, Dict, List
+
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:crawlo\\.core\\..*已弃用:DeprecationWarning"
+)  # 本文件测试的就是已弃用的组件注册表（BOOT-04）
+
 
 # 添加项目根目录
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))

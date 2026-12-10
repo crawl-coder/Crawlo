@@ -18,7 +18,6 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Optional, Type
 
-from crawlo.core.factories import get_component_registry
 from crawlo.errors import NotConfigured
 from crawlo.event import CrawlerEvent
 from crawlo.http.response_adaptive import ResponseAdaptiveMixin
@@ -190,8 +189,9 @@ class Crawler:
         """Create Extension manager (backward compatibility)"""
         if self._extension is None:
             try:
-                registry = get_component_registry()
-                self._extension = registry.create('extension_manager', crawler=self)
+                from crawlo.extensions import ExtensionManager
+
+                self._extension = ExtensionManager.create_instance(self)
             except Exception as e:
                 if isinstance(e, NotConfigured):
                     self._logger.info(f"Extension manager not created (disabled): {e}")
@@ -255,14 +255,17 @@ class Crawler:
         init_start = time.time()
 
         try:
-            registry = get_component_registry()
+            # 直接构造组件（BOOT-04：不再经组件注册表）
+            from crawlo.core.engine import Engine
+            from crawlo.event import Subscriber
+            from crawlo.stats.collector import StatsCollector
 
-            self._subscriber = registry.create('subscriber')
+            self._subscriber = Subscriber()
             self._spider = self._create_spider()
             # adaptive 选择器读取本 crawler 的 ADAPTIVE_* 设置（MW-B6b）
             ResponseAdaptiveMixin._adaptive_settings = self._settings
 
-            self._engine = registry.create('engine', crawler=self)
+            self._engine = Engine(self)
             if self._engine and hasattr(self._engine, 'close'):
                 self._resource_manager.register(
                     self._engine,
@@ -271,7 +274,7 @@ class Crawler:
                     name="engine",
                 )
 
-            self._stats = registry.create('stats', crawler=self)
+            self._stats = StatsCollector(self)
             self._create_extension()
 
             self._metrics.initialization_duration = time.time() - init_start

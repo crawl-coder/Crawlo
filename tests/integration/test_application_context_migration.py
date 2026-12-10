@@ -14,6 +14,10 @@ from crawlo.core.application import (
     ApplicationContext,
 )
 
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:crawlo\\.core\\..*已弃用:DeprecationWarning"
+)  # 本文件测试的就是已弃用的组件注册表（BOOT-04）
+
 
 class TestPhase0_Infrastructure:
     """Phase 0: 基础设施加固"""

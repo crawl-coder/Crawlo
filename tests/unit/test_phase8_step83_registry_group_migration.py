@@ -19,6 +19,10 @@ from typing import Dict
 
 import pytest
 
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:crawlo\\.core\\..*已弃用:DeprecationWarning"
+)  # 本文件测试的就是已弃用的组件注册表（BOOT-04）
+
 
 @pytest.fixture(autouse=True)
 def _clean_default_container_and_global_ctx():

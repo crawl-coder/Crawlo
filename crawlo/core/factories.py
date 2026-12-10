@@ -20,6 +20,9 @@ Crawlo Component Factory System
 
 from __future__ import annotations
 
+from crawlo.core._module_deprecation import warn_module_deprecated
+
+
 import warnings
 from typing import Any, Type
 
@@ -255,3 +258,9 @@ def create_component(name, **kwargs):
     """创建组件实例（首次调用时自动完成 Crawler 组件注册）"""
     _ensure_components_registered()
     return _get_registry_impl().create(name, **kwargs)
+
+
+# 模块加载完成后再提示，避免夹在导入之间（BOOT-04）
+warn_module_deprecated(
+    __name__, 'Crawler 直接构造 Engine / StatsCollector / Subscriber / ExtensionManager'
+)

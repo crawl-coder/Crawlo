@@ -101,10 +101,15 @@ class TestMWB6bAdaptiveSettings:
         class AdaptiveSpider(Spider):
             name = 'mwb6b_spider'
 
-        registry = Mock()
-        registry.create = Mock(return_value=None)
         settings = SettingManager({'ADAPTIVE_SQLITE_PATH': 'x.db'})
-        with patch.object(crawler_mod, 'get_component_registry', return_value=registry):
+        # BOOT-04 起 Crawler 直接构造组件：替换掉组件类本身
+        with (
+            patch('crawlo.core.engine.Engine', return_value=None),
+            patch('crawlo.stats.collector.StatsCollector', return_value=None),
+            patch(
+                'crawlo.extensions.ExtensionManager.create_instance', return_value=None
+            ),
+        ):
             crawler = crawler_mod.Crawler(AdaptiveSpider, settings)
             await crawler._initialize_components()
         assert ResponseAdaptiveMixin._adaptive_settings is crawler.settings

@@ -12,6 +12,9 @@ Crawlo 组件注册表（从 factories.py 迁出）
 """
 
 from __future__ import annotations
+from crawlo.core._module_deprecation import warn_module_deprecated
+
+
 import logging
 
 from typing import Any, Dict, List, Optional, Type
@@ -182,3 +185,7 @@ def get_component_registry() -> ComponentRegistry:
         except Exception as _exc:  # nosec B110
             logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     return rctx.component_registry
+
+
+# 模块加载完成后再提示，避免夹在导入之间（BOOT-04）
+warn_module_deprecated(__name__, 'Crawler 直接构造各组件，无需注册')

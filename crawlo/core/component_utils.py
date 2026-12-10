@@ -11,6 +11,9 @@ Crawlo 组件注册与工厂构建工具（从 factories.py 迁出）
 
 from __future__ import annotations
 
+from crawlo.core._module_deprecation import warn_module_deprecated
+
+
 from typing import Any, Callable, Dict, List, Optional, Type, Union
 
 from crawlo.core.component_base import ComponentSpec
@@ -147,3 +150,7 @@ def create_crawler_component_factory(
             raise RuntimeError(f"Failed to create {component_name}: {e}")
 
     return factory_func
+
+
+# 模块加载完成后再提示，避免夹在导入之间（BOOT-04）
+warn_module_deprecated(__name__, 'Crawler 直接构造各组件，无需注册')

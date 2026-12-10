@@ -3,6 +3,7 @@
 
 #!/usr/bin/python
 # -*- coding: UTF-8 -*-
+import pytest
 import sys
 import os
 
@@ -19,21 +20,32 @@ import unittest
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from crawlo.core.component_registry import (
-    ComponentRegistry,
-)
+import warnings
 
-# 用 factories 层提供的顶层 API：首次调用会自动触发 register_crawler_components()，
-# 确保全局注册表中包含 engine / scheduler / stats / subscriber / extension_manager。
-from crawlo.core.factories import (
-    CrawlerComponentFactory,
-    get_component_registry,
-)
-from crawlo.core.component_base import (
-    ComponentFactory,
-    ComponentSpec,
-    DefaultComponentFactory,
-)
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:crawlo\\.core\\..*已弃用:DeprecationWarning"
+)  # 本文件测试的就是已弃用的组件注册表（BOOT-04）
+
+
+with warnings.catch_warnings():
+    warnings.simplefilter(
+        'ignore', DeprecationWarning
+    )  # 测试对象即已弃用模块（BOOT-04）
+    from crawlo.core.component_registry import (
+        ComponentRegistry,
+    )
+
+    # 用 factories 层提供的顶层 API：首次调用会自动触发 register_crawler_components()，
+    # 确保全局注册表中包含 engine / scheduler / stats / subscriber / extension_manager。
+    from crawlo.core.factories import (
+        CrawlerComponentFactory,
+        get_component_registry,
+    )
+    from crawlo.core.component_base import (
+        ComponentFactory,
+        ComponentSpec,
+        DefaultComponentFactory,
+    )
 
 
 class TestComponent:

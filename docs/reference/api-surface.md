@@ -99,7 +99,7 @@
 | `crawlo.event.CrawlerEvent` | frozen | 事件枚举（SPIDER_OPENED / SPIDER_CLOSED / REQUEST_SCHEDULED / RESPONSE_RECEIVED / ITEM_SUCCESSFUL / ITEM_DISCARD 等） |
 | `crawlo.event.Subscriber` / `NotifyResult` / `CRITICAL_EVENTS` | frozen | 发布/订阅 |
 | `crawlo.core.errors.Failure` / `ErrorContext` / `DetailedException` | frozen | 异常体系（详见 `docs/reference/api/index.md`） |
-| `crawlo.core.component_base` / `component_registry` / `factories` / `interfaces` | experimental | 组件基类与工厂（内部迁移中，1.0 前收口） |
+| `crawlo.core.component_base` / `component_registry` / `component_utils` / `factories` / `interfaces` | deprecated（1.8，2.0 删除） | 组件注册表已移除，Crawler 直接构造组件；模块仍可导入，导入时 DeprecationWarning |
 | `crawlo.core.get_framework_logger(name)` | frozen | 框架日志便捷函数 |
 
 ## 4. 爬虫与请求（`crawlo.spider` / `crawlo.http` / `crawlo.items`）
