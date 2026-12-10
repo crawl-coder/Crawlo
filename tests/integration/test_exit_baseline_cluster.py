@@ -318,11 +318,6 @@ class TestXclaimRecovery:
 
         assert spider_cls.parsed >= 1
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="QUE-B28：回收的消息有一部分不被处理、每次扫描被反复回收，回收又重置空闲计时，worker 无法空闲退出",
-    )
     @pytest.mark.asyncio
     async def test_all_reclaimed_and_worker_exits(self, site, cluster):
         project, _ = cluster

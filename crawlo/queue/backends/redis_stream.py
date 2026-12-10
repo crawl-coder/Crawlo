@@ -46,6 +46,13 @@ def _stream_id_tuple(stream_id: Any) -> Tuple[int, int]:
     return int(ms), int(seq or 0)
 
 
+# XREADGROUP BLOCK 必须短于客户端 socket_timeout：否则客户端先超时放弃这次读取，
+# 服务端却可能已把消息投递给该 consumer，消息永远停在 pending 里，只能等 XCLAIM
+# 回收后再次丢失（QUE-B28）。redis-py 8 默认 socket_timeout=5s，而空闲阻塞读可达 30s。
+_MAX_BLOCK_MS = 30000
+_SOCKET_TIMEOUT = 35.0
+
+
 class RedisStreamQueue:
     """
     基于 Redis Streams 的分布式队列。
@@ -253,6 +260,7 @@ class RedisStreamQueue:
                 max_connections=50,
                 health_check_interval=30,
                 retry_on_timeout=True,
+                socket_timeout=_SOCKET_TIMEOUT,
             )
             self.logger.info(f"Sentinel mode: {len(sentinels)} sentinel(s)")
         else:
@@ -263,6 +271,7 @@ class RedisStreamQueue:
                 max_connections=50,
                 health_check_interval=30,
                 retry_on_timeout=True,
+                socket_timeout=_SOCKET_TIMEOUT,
             )
 
         # 检测 Redis 版本（首次连接输出 INFO，后续仅 debug 避免重复日志）
@@ -1070,7 +1079,11 @@ class RedisStreamQueue:
 
         1. 若启用双 Stream：先非阻塞检查高优 Stream（10ms）
         2. 阻塞读取普通 Stream（带完整超时）
+
+        单次阻塞不超过 _MAX_BLOCK_MS（须短于 socket_timeout，见模块顶部说明）。
         """
+        if block and block > _MAX_BLOCK_MS:
+            block = _MAX_BLOCK_MS
         if self._priority_enabled and self._high_stream != self._stream:
             try:
                 high_msgs = await stream_read(

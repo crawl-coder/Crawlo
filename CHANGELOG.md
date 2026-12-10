@@ -20,6 +20,8 @@
 - 分布式：只剩一个 worker 时，运行中收到的 `crawlo cluster shutdown` 会被"清除上次残留 shutdown"的逻辑重置为 running，worker 不停止；现在该清除只在启动时的首次检查中进行（CLU-B20）。
 - 分布式：通过控制通道 shutdown 后关闭原因记为 `shutdown`（此前为 `finished`，CLU-B21）。
 
+- 分布式 / Redis 队列：阻塞出队的单次阻塞时长可能长于 Redis 客户端的 `socket_timeout`（redis-py 8 默认 5 秒），客户端超时放弃后服务端投递的消息无人接收：Stream 队列表现为消息长期挂在 pending、被反复回收、worker 无法空闲退出；ZSET 队列（`BZPOPMIN`）会直接丢失请求。现在 Stream 客户端显式设置 `socket_timeout=35` 且单次阻塞不超过 30 秒，`BZPOPMIN` 单次不超过 25 秒（QUE-B28）。
+
 ### Deprecated
 
 - `crawlo.project.load_class`、`crawlo.project.merge_settings`（计划 2.0 删除）。

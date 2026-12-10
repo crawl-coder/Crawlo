@@ -64,6 +64,10 @@ def get_module_error_handler() -> ErrorHandler:
     return ctx.runtime.queue_error_handler
 
 
+# 单次 BZPOPMIN 阻塞上限（秒），须短于连接池 socket_timeout=30
+_MAX_BZPOP_TIMEOUT = 25
+
+
 class RedisPriorityQueue:
     """
     基于 Redis 的分布式异步优先级队列
@@ -709,8 +713,13 @@ class RedisPriorityQueue:
             if not self._redis:
                 return None
 
-            # BZPOPMIN 要求 timeout 为整数（秒），None = 永久阻塞
-            bzpop_timeout = None if timeout is None else max(1, int(timeout))
+            # BZPOPMIN 要求 timeout 为整数（秒）。单次阻塞必须短于连接的 socket_timeout（30s）：
+            # 否则客户端先超时放弃，服务端随后弹出的元素无人接收、请求直接丢失（QUE-B28 同类）。
+            # timeout=None（永久阻塞）也按上限分段，由调用方循环等待。
+            limit = _MAX_BZPOP_TIMEOUT
+            bzpop_timeout = (
+                limit if timeout is None else min(limit, max(1, int(timeout)))
+            )
 
             # 集群模式：与 get() 一致的 hash tag 处理
             if self._is_cluster_mode():
