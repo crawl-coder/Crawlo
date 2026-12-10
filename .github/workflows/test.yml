@@ -102,10 +102,10 @@ jobs:
           pip install -e ".[cli,dates,monitoring,mcp,sqlite]"
           pip install -r requirements-ci.txt
 
-      - name: Run integration tests (no external-site dependency)
+      - name: Run integration + queue backend tests (no external-site dependency)
         run: |
           python -m pytest \
-            tests/integration \
+            tests/integration tests/queue \
             -m "not browser and not realsite" \
             --timeout=300 \
             -q --tb=short
