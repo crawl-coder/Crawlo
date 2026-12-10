@@ -26,7 +26,7 @@ from asyncio import create_task
 from crawlo.logging import get_logger
 from crawlo.event import CrawlerEvent
 from crawlo.utils.misc import load_object
-from crawlo.project import common_call
+from crawlo.utils.aio import common_call
 from crawlo.errors import PipelineInitError, InvalidOutputError
 from crawlo.items.exceptions import ItemDiscard
 

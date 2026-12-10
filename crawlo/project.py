@@ -1,11 +1,12 @@
 import configparser
 import os
 import sys
-from inspect import iscoroutinefunction
-from typing import Callable, Optional, Any
+import warnings
+from typing import Optional, Any
 
 from crawlo.settings.setting_manager import SettingManager
 from crawlo.logging import get_logger
+from crawlo.utils.aio import common_call  # noqa: F401  兼容旧导入路径（1.8 迁至 utils.aio）
 
 # Module-level logger (logging system is configured during framework startup)
 _logger = get_logger(__name__)
@@ -20,7 +21,15 @@ def load_class(path: str) -> Any:
 
     Returns:
         加载的类对象
+
+    .. deprecated:: 1.8
+        请改用 ``crawlo.utils.misc.load_object``；计划 2.0 删除。
     """
+    warnings.warn(
+        "crawlo.project.load_class 已弃用，请改用 crawlo.utils.misc.load_object（计划 2.0 删除）",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     # 使用工具模块的实现，避免循环依赖
     from crawlo.utils.misc import load_object as _load_class
 
@@ -34,7 +43,16 @@ def merge_settings(spider, settings):
     Args:
         spider: 爬虫实例
         settings: 全局设置管理器
+
+    .. deprecated:: 1.8
+        框架已在 CrawlerProcess 中合并 ``Spider.custom_settings``，无需手动调用；计划 2.0 删除。
     """
+    warnings.warn(
+        "crawlo.project.merge_settings 已弃用：CrawlerProcess 会自动合并 "
+        "Spider.custom_settings（计划 2.0 删除）",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     spider_name = getattr(spider, 'name', 'UnknownSpider')
     # Check if settings is SettingManager instance
     if not hasattr(settings, 'update_attributes'):
@@ -56,24 +74,6 @@ def merge_settings(spider, settings):
         settings.update_attributes(custom_settings)
     else:
         _logger.debug(f"Spider '{spider_name}' has no custom_settings, skipping merge")
-
-
-async def common_call(func: Callable, *args, **kwargs):
-    """
-    通用调用函数，自动处理同步和异步函数
-
-    Args:
-        func: 要调用的函数
-        *args: 位置参数
-        **kwargs: 关键字参数
-
-    Returns:
-        函数调用结果
-    """
-    if iscoroutinefunction(func):
-        return await func(*args, **kwargs)
-    else:
-        return func(*args, **kwargs)
 
 
 def read_crawlo_cfg(cfg_path: str) -> Optional[str]:

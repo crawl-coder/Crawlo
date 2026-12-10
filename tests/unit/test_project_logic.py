@@ -13,6 +13,7 @@ from unittest.mock import patch, MagicMock
 from pathlib import Path
 
 
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")  # 1.8 起弃用，行为仍需保持
 class TestLoadClass:
     """Test load_class function"""
 
@@ -31,6 +32,7 @@ class TestLoadClass:
             load_class('nonexistent.module.Class')
 
 
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")  # 1.8 起弃用，行为仍需保持
 class TestMergeSettings:
     """Test merge_settings function logic"""
 

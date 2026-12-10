@@ -11,7 +11,7 @@ import threading
 import time as _time
 from typing import Any, List, Optional
 
-from crawlo.core.singleton import SingletonMeta
+from crawlo.utils.singleton import SingletonMeta
 from crawlo.core.initialization.phases import (
     InitializationPhase,
     PhaseResult,

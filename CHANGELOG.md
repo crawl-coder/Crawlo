@@ -11,6 +11,13 @@
 
 - 定义爬虫类时若日志系统出错（如尚未初始化），`SpiderMeta` 在异常处理里再次调用同一个 `get_logger`，把异常重新抛出，导致类定义失败；现在忽略日志错误，照常注册。
 
+- `Spider.spider_closed` 写成同步方法时，关闭阶段 `await None` 抛 TypeError 并记为钩子失败；现在同步、异步写法都正常调用。
+- `common_call` 改用 `inspect.isawaitable` 判断，`functools.partial` 包装的协程函数、带 `async __call__` 的对象不再返回未执行的协程。
+
+### Deprecated
+
+- `crawlo.project.load_class`、`crawlo.project.merge_settings`（计划 2.0 删除）。
+
 ### Removed
 
 - `crawlo/crawler.py` 扁平模块（被同名包遮蔽、从未能被导入，删除无可观察变化）。

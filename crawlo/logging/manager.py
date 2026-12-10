@@ -18,10 +18,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 from .config import LogConfig
-from crawlo.core.singleton import SingletonMeta
 
 
-class LogManager(metaclass=SingletonMeta):
+class LogManager:
     """
     Log Manager - Singleton Pattern
 
@@ -37,10 +36,27 @@ class LogManager(metaclass=SingletonMeta):
     # Module-level logger
     logger = logging.getLogger(__name__)
 
+    # 进程内单例：日志是最底层的系统，不依赖上层的 SingletonMeta
+    _instance: Optional['LogManager'] = None
+    _instance_lock = threading.Lock()
+
+    def __new__(cls):
+        if cls._instance is None:
+            with cls._instance_lock:
+                if cls._instance is None:
+                    instance = super().__new__(cls)
+                    instance._config = None
+                    instance._configured = False
+                    instance._config_lock = threading.RLock()
+                    cls._instance = instance
+        return cls._instance
+
     def __init__(self):
-        self._config: Optional[LogConfig] = None
-        self._configured = False
-        self._config_lock = threading.RLock()
+        # 状态在 __new__ 中只初始化一次；这里保留签名，重复调用不会重置配置
+        pass
+
+    _config: Optional[LogConfig]
+    _configured: bool
 
     @property
     def config(self) -> Optional[LogConfig]:

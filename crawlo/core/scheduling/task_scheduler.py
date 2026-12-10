@@ -10,7 +10,7 @@ import traceback
 from typing import Optional, Callable
 
 from crawlo.logging import get_logger
-from crawlo.project import common_call
+from crawlo.utils.aio import common_call
 from crawlo.utils.misc import load_object, safe_get_config
 from crawlo.utils.request import set_request
 from crawlo.utils.errors import ErrorHandler, ErrorContext

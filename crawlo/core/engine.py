@@ -27,7 +27,7 @@ from typing import Any, Dict, Optional, Union
 
 from crawlo.spider import Spider
 from crawlo.event import CrawlerEvent
-from crawlo.project import common_call
+from crawlo.utils.aio import common_call
 from crawlo.errors import Failure, ErrorClassifier
 from crawlo.logging import get_logger
 from crawlo.core.scheduling.task_manager import TaskManager
@@ -651,7 +651,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 getattr(self.spider, 'spider_closed', None)
             ):
                 try:
-                    await self.spider.spider_closed()
+                    await common_call(self.spider.spider_closed)
                 except Exception as e:
                     self.logger.warning(f"spider_closed hook failed: {e}")
 
