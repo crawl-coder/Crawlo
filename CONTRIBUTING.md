@@ -10,7 +10,7 @@
 
 | 分支 | 用途 | 合入方式 |
 |---|---|---|
-| `master` | 已发布的稳定代码，每个提交都可发布；版本 tag 只打在这里 | 只接受来自 `develop` 或 `release/x.y` 的 PR |
+| `master` | 已发布的稳定代码，每个提交都可发布；正式版 tag 打在这里（或维护分支 `release/x.y`） | 只接受来自 `develop` 或 `release/x.y` 的 PR |
 | `develop` | 下一个次版本的开发主线 | 功能 / 修复分支的 PR |
 | `release/x.y` | 已发布次版本的维护线（如 `release/1.7`），只接收 bug 与安全修复 | 修复 PR，再按需同步到 `develop` |
 | `feat/*`、`fix/*`、`docs/*`… | 单个改动的工作分支，从 `develop`（或维护线）切出 | 提 PR 回到来源分支 |
@@ -97,3 +97,4 @@ crawlo release --dry-run                                      # 版本 / CHANGEL
 3. 在 `master` 的合并提交上打 tag 并推送：`git tag -a vx.y.z -m "vx.y.z" && git push origin vx.y.z`。
 4. `.github/workflows/release.yml` 自动完成：校验 tag 与版本号一致 → 全量测试 → 构建 → 发布到 PyPI → 创建 GitHub Release。
 5. 次版本发布后，从该 tag 切出维护分支 `release/x.y`。
+6. 预发布版本（`x.y.zaN` / `bN` / `rcN`）不合入 `master`：在 `develop` 上完成第 1 步后直接打 tag 推送，流水线允许预发布 tag 位于 `develop`，GitHub Release 自动标记为 pre-release。

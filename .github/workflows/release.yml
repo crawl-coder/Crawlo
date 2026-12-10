@@ -30,10 +30,21 @@ jobs:
           version="$(python -c "import runpy; print(runpy.run_path('crawlo/__version__.py')['__version__'])")"
           echo "tag=${tag} version=${version}"
           test "${tag}" = "${version}" || { echo "::error::tag ${GITHUB_REF_NAME} 与 __version__ ${version} 不一致"; exit 1; }
-      - name: Tag must point to a commit on master
+      # 正式版必须位于 master 或对应维护分支 release/X.Y；
+      # 预发布版（aN / bN / rcN）还可位于 develop
+      - name: Tag must point to a commit on the right branch
         run: |
-          git merge-base --is-ancestor "${GITHUB_SHA}" origin/master \
-            || { echo "::error::tag 必须打在 master 上的提交"; exit 1; }
+          minor="$(echo "${GITHUB_REF_NAME#v}" | cut -d. -f1,2)"
+          branches="origin/master origin/release/${minor}"
+          case "${GITHUB_REF_NAME}" in
+            *a[0-9]*|*b[0-9]*|*rc[0-9]*) branches="${branches} origin/develop" ;;
+          esac
+          for b in ${branches}; do
+            if git rev-parse -q --verify "${b}" >/dev/null && git merge-base --is-ancestor "${GITHUB_SHA}" "${b}"; then
+              echo "tag ${GITHUB_REF_NAME} 位于 ${b}"; exit 0
+            fi
+          done
+          echo "::error::tag ${GITHUB_REF_NAME} 必须打在以下分支的提交上：${branches}"; exit 1
       - name: Release readiness (CHANGELOG + release notes)
         run: |
           pip install -e .
