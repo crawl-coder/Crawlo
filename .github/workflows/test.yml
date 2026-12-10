@@ -72,7 +72,7 @@ jobs:
           COV_FLAG=""
           if [ "$COVERAGE" = "true" ]; then COV_FLAG="--cov=crawlo"; fi
           python -m pytest \
-            tests/unit tests/arch \
+            tests/unit tests/arch tests/downloader \
             -m "not browser" \
             $COV_FLAG \
             --timeout=300 \
