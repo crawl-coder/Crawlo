@@ -69,6 +69,10 @@ class DistributedCoordinator:
 
         self._idle_since_ref = _idle_ref
 
+        # 首次成功读取 control:state 之前为 False："清除上次残留的 shutdown"只允许在
+        # 启动时的这一次检查里发生；运行中收到的 shutdown 必须生效（CLU-B20）
+        self._startup_state_checked = False
+
     # ------------------------------------------------------------------
     # control state（对应旧 _check_control_state）
     # ------------------------------------------------------------------
@@ -85,6 +89,8 @@ class DistributedCoordinator:
             if self._cluster_state.dynamic_config is None:
                 return True
             state = await self._cluster_state.dynamic_config.get_control_state()
+            at_startup = not self._startup_state_checked
+            self._startup_state_checked = True
             if state == "paused":
                 self._cluster_state.paused = True
             elif state == "running":
@@ -94,7 +100,7 @@ class DistributedCoordinator:
                     self._settings, 'CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START', True, bool
                 )
                 registry = getattr(self._cluster_state, 'registry', None)
-                if auto_clear and registry is not None:
+                if at_startup and auto_clear and registry is not None:
                     active_workers = await registry.get_active_workers()
                     others_alive = [
                         w
@@ -113,7 +119,8 @@ class DistributedCoordinator:
                         return True
 
                 self._logger.warning("Persistent shutdown state detected, exiting")
-                self.engine.running = False
+                # 关闭原因记为 shutdown（此前只置 running=False，原因仍为 finished，CLU-B21）
+                self.engine.request_stop('shutdown')
                 return False
         except Exception as e:
             # 检查代码出异常不应影响 run_mode != distributed 的路径

@@ -228,11 +228,6 @@ class TestControlShutdown:
         assert spider_cls.parsed < 30
         assert await _stream_backlog(client, project, spider_cls) > 0
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="CLU-B20：shutdown 自动清除逻辑在运行中每轮生效，单 worker 收到的 shutdown 被重置为 running",
-    )
     @pytest.mark.asyncio
     async def test_single_worker_shutdown_with_default_settings(self, site, cluster):
         project, client = cluster
@@ -245,11 +240,6 @@ class TestControlShutdown:
 
         assert spider_cls.parsed < 30
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="CLU-B21：控制通道 shutdown 后关闭原因记为 finished",
-    )
     @pytest.mark.asyncio
     async def test_shutdown_reason(self, site, cluster, observed):
         project, client = cluster

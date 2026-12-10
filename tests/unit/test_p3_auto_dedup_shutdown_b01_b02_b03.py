@@ -13,6 +13,8 @@ AioRedisFilter + RedisDedupPipeline（此前误用 MemoryFilter 导致跨运行�
 - test_factories_redis_unavailable 用 Mock 强制 Redis ping 失败 → 验证 fallback 到 MemoryFilter
 """
 
+import asyncio
+
 import pytest
 from unittest.mock import patch, MagicMock
 
@@ -161,6 +163,8 @@ class TestP3B02AutoClearShutdownFlag:
         engine._cluster_state = MagicMock()
         engine._cluster_state.worker_id = "W-newbie"
         engine._cluster_state.paused = False
+        engine._close_reason = "finished"
+        engine._request_available = asyncio.Event()
         engine._cluster_state.dynamic_config = MagicMock()
         engine._cluster_state.dynamic_config.get_control_state = UAsyncMock(
             return_value="shutdown"

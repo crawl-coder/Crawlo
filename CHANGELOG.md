@@ -17,6 +17,9 @@
 - callback / 下载中出现 `MemoryError`、`RecursionError`、`SystemError` 等关键错误时，此前错误被抛进无人等待的后台任务、爬虫照常以 `finished` 结束；现在停止爬取，关闭原因记为 `error`。
 - `start_requests` 抛错时此前以 `finished` 结束并清除检查点；现在关闭原因为 `error`、保留检查点，已入队的请求照常处理完。
 
+- 分布式：只剩一个 worker 时，运行中收到的 `crawlo cluster shutdown` 会被"清除上次残留 shutdown"的逻辑重置为 running，worker 不停止；现在该清除只在启动时的首次检查中进行（CLU-B20）。
+- 分布式：通过控制通道 shutdown 后关闭原因记为 `shutdown`（此前为 `finished`，CLU-B21）。
+
 ### Deprecated
 
 - `crawlo.project.load_class`、`crawlo.project.merge_settings`（计划 2.0 删除）。
