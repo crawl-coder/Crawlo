@@ -2,6 +2,9 @@ name: Release
 
 # 推送版本 tag（如 v1.7.4、v1.8.0a1）时触发：
 # 校验 → 全量测试 → 构建 → 发布 PyPI（可信发布，无需 API token）→ GitHub Release
+#
+# 若该版本已在 PyPI 上（例如此前手动上传过），则跳过上传，并改用 PyPI 上的原始文件
+# （校验 sha256）作为 GitHub Release 附件，保证 Release 附件与用户安装到的文件一致。
 on:
   push:
     tags: ["v*"]
@@ -46,16 +49,45 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      on_pypi: ${{ steps.pypi.outputs.on_pypi }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Check whether this version is already on PyPI
+        id: pypi
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          code="$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/crawlo/${version}/json")"
+          echo "PyPI status for ${version}: ${code}"
+          if [ "${code}" = "200" ]; then echo "on_pypi=true" >> "$GITHUB_OUTPUT"; else echo "on_pypi=false" >> "$GITHUB_OUTPUT"; fi
       - name: Build sdist and wheel
+        if: steps.pypi.outputs.on_pypi != 'true'
         run: |
           pip install build twine
           python -m build
           twine check --strict dist/*
+      - name: Use the files already published on PyPI
+        if: steps.pypi.outputs.on_pypi == 'true'
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, urllib.request
+          version = os.environ["GITHUB_REF_NAME"][1:]
+          with urllib.request.urlopen(f"https://pypi.org/pypi/crawlo/{version}/json") as resp:
+              files = json.load(resp)["urls"]
+          assert files, f"PyPI has no files for {version}"
+          os.makedirs("dist", exist_ok=True)
+          for f in files:
+              data = urllib.request.urlopen(f["url"]).read()
+              digest = hashlib.sha256(data).hexdigest()
+              assert digest == f["digests"]["sha256"], f"sha256 mismatch for {f['filename']}"
+              with open(os.path.join("dist", f["filename"]), "wb") as out:
+                  out.write(data)
+              print(f"downloaded {f['filename']} sha256={digest}")
+          PY
+          ls -l dist
       - uses: actions/upload-artifact@v4
         with:
           name: dist
@@ -64,6 +96,8 @@ jobs:
   publish-pypi:
     name: Publish to PyPI
     needs: build
+    # 版本已在 PyPI 上时跳过（PyPI 不允许重复上传同一版本）
+    if: needs.build.outputs.on_pypi != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -80,7 +114,11 @@ jobs:
 
   github-release:
     name: GitHub Release
-    needs: publish-pypi
+    needs: [build, publish-pypi]
+    # publish-pypi 因版本已存在而跳过时仍要创建 Release；任一前置失败则不创建
+    if: >-
+      always() && needs.build.result == 'success' &&
+      (needs.publish-pypi.result == 'success' || needs.publish-pypi.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
