@@ -21,6 +21,10 @@ from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 
+# 用当前解释器，避免依赖 PATH 上的 python（未激活虚拟环境时不存在或版本不对）
+PY = f'"{sys.executable}"'
+
+
 def run_command(cmd, cwd=None, capture_output=True):
     """运行命令并返回结果"""
     try:
@@ -44,12 +48,12 @@ def test_help_command():
     print("测试 help 命令...")
 
     # 测试 -h 参数
-    code, stdout, stderr = run_command("python -m crawlo.cli -h")
+    code, stdout, stderr = run_command(f"{PY} -m crawlo.cli -h")
     assert code == 0, f"help 命令失败: {stderr}"
     assert "Crawlo" in stdout, "help 输出不包含框架名称"
 
     # 测试 --help 参数
-    code, stdout, stderr = run_command("python -m crawlo.cli --help")
+    code, stdout, stderr = run_command(f"{PY} -m crawlo.cli --help")
     assert code == 0, f"help 命令失败: {stderr}"
     assert "Crawlo" in stdout, "help 输出不包含框架名称"
 
@@ -61,12 +65,12 @@ def test_version_command():
     print("测试 version 命令...")
 
     # 测试 -v 参数
-    code, stdout, stderr = run_command("python -m crawlo.cli -v")
+    code, stdout, stderr = run_command(f"{PY} -m crawlo.cli -v")
     assert code == 0, f"version 命令失败: {stderr}"
     assert "Crawlo" in stdout, "version 输出不包含框架名称"
 
     # 测试 --version 参数
-    code, stdout, stderr = run_command("python -m crawlo.cli --version")
+    code, stdout, stderr = run_command(f"{PY} -m crawlo.cli --version")
     assert code == 0, f"version 命令失败: {stderr}"
     assert "Crawlo" in stdout, "version 输出不包含框架名称"
 
@@ -84,7 +88,7 @@ def test_startproject_command():
 
         # 测试创建项目
         code, stdout, stderr = run_command(
-            f"python -m crawlo.cli startproject {project_name}", cwd=temp_dir
+            f"{PY} -m crawlo.cli startproject {project_name}", cwd=temp_dir
         )
 
         # 检查项目是否创建成功
@@ -115,13 +119,13 @@ def test_list_command():
     example_dir = Path(__file__).parent.parent.parent / "examples" / "ofweek_standalone"
 
     # 测试普通 list 命令
-    code, stdout, stderr = run_command("python -m crawlo.cli list", cwd=example_dir)
+    code, stdout, stderr = run_command(f"{PY} -m crawlo.cli list", cwd=example_dir)
     # list 命令可能会因为环境问题失败，但我们检查是否有输出
     assert code == 0 or len(stdout) > 0, f"list 命令失败: {stderr}"
 
     # 测试 --json 参数
     code, stdout, stderr = run_command(
-        "python -m crawlo.cli list --json", cwd=example_dir
+        f"{PY} -m crawlo.cli list --json", cwd=example_dir
     )
     # list 命令可能会因为环境问题失败，但我们检查是否有输出
     assert code == 0 or len(stdout) > 0, f"list --json 命令失败: {stderr}"
@@ -140,7 +144,7 @@ def test_genspider_command():
 
         # 先创建项目
         code, stdout, stderr = run_command(
-            f"python -m crawlo.cli startproject {project_name}", cwd=temp_dir
+            f"{PY} -m crawlo.cli startproject {project_name}", cwd=temp_dir
         )
         assert code == 0, f"创建项目失败: {stderr}"
 
@@ -148,7 +152,7 @@ def test_genspider_command():
         spider_name = "test_spider"
         domain = "example.com"
         code, stdout, stderr = run_command(
-            f"python -m crawlo.cli genspider {spider_name} {domain}", cwd=project_path
+            f"{PY} -m crawlo.cli genspider {spider_name} {domain}", cwd=project_path
         )
         assert code == 0, f"genspider 命令失败: {stderr}"
 
@@ -173,7 +177,7 @@ def test_check_command():
     example_dir = Path(__file__).parent.parent.parent / "examples" / "ofweek_standalone"
 
     # 测试普通 check 命令
-    code, stdout, stderr = run_command("python -m crawlo.cli check", cwd=example_dir)
+    code, stdout, stderr = run_command(f"{PY} -m crawlo.cli check", cwd=example_dir)
     # check 命令可能会因为环境问题失败，但我们检查是否有输出
     assert code == 0 or len(stdout) > 0, f"check 命令失败: {stderr}"
 
@@ -188,7 +192,7 @@ def test_stats_command():
     example_dir = Path(__file__).parent.parent.parent / "examples" / "ofweek_standalone"
 
     # 测试普通 stats 命令
-    code, stdout, stderr = run_command("python -m crawlo.cli stats", cwd=example_dir)
+    code, stdout, stderr = run_command(f"{PY} -m crawlo.cli stats", cwd=example_dir)
     # stats 命令可能会因为没有统计数据而返回非0，但我们检查是否有输出
     assert code == 0 or len(stdout) > 0, f"stats 命令失败: {stderr}"
 

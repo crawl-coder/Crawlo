@@ -12,6 +12,10 @@ import subprocess
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 
+# 用当前解释器，避免依赖 PATH 上的 python
+PY = f'"{sys.executable}"'
+
+
 def run_command(cmd, cwd=None):
     """运行命令并返回结果"""
     try:
@@ -30,12 +34,12 @@ def test_help_command():
     print("测试 help 命令...")
 
     # 测试 -h 参数
-    code, stdout, stderr = run_command("python -m crawlo.cli -h")
+    code, stdout, stderr = run_command(f"{PY} -m crawlo.cli -h")
     assert code == 0, f"help 命令失败: {stderr}"
     assert "Crawlo" in stdout, "help 输出不包含框架名称"
 
     # 测试 --help 参数
-    code, stdout, stderr = run_command("python -m crawlo.cli --help")
+    code, stdout, stderr = run_command(f"{PY} -m crawlo.cli --help")
     assert code == 0, f"help 命令失败: {stderr}"
     assert "Crawlo" in stdout, "help 输出不包含框架名称"
 
@@ -47,12 +51,12 @@ def test_version_command():
     print("测试 version 命令...")
 
     # 测试 -v 参数
-    code, stdout, stderr = run_command("python -m crawlo.cli -v")
+    code, stdout, stderr = run_command(f"{PY} -m crawlo.cli -v")
     assert code == 0, f"version 命令失败: {stderr}"
     assert "Crawlo" in stdout, "version 输出不包含框架名称"
 
     # 测试 --version 参数
-    code, stdout, stderr = run_command("python -m crawlo.cli --version")
+    code, stdout, stderr = run_command(f"{PY} -m crawlo.cli --version")
     assert code == 0, f"version 命令失败: {stderr}"
     assert "Crawlo" in stdout, "version 输出不包含框架名称"
 
@@ -66,7 +70,7 @@ def test_command_help():
     commands = ["startproject", "genspider", "run", "check", "list", "stats"]
 
     for command in commands:
-        code, stdout, stderr = run_command(f"python -m crawlo.cli {command} --help")
+        code, stdout, stderr = run_command(f"{PY} -m crawlo.cli {command} --help")
         # 命令帮助通常返回非0状态码，但我们检查输出
         assert len(stdout) > 0 or len(stderr) > 0, f"{command} 命令帮助无输出"
         print(f"✅ {command} 命令帮助测试通过")
@@ -76,7 +80,7 @@ def test_invalid_command():
     """测试无效命令"""
     print("测试无效命令...")
 
-    code, stdout, stderr = run_command("python -m crawlo.cli invalid_command")
+    code, stdout, stderr = run_command(f"{PY} -m crawlo.cli invalid_command")
     assert code != 0, "无效命令应该返回非0状态码"
     assert "Unknown command" in stderr or "Unknown command" in stdout, (
         "应该提示未知命令"
