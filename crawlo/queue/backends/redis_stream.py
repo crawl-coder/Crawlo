@@ -872,8 +872,11 @@ class RedisStreamQueue:
         for stream in {self._stream, self._high_stream}:
             try:
                 length = await self._redis.xlen(stream)
-            except Exception:
-                continue  # Stream 尚未创建
+            except Exception as e:  # Stream 尚未创建或连接异常：按 0 计
+                self.logger.debug("backlog: xlen(%s) failed: %s", stream, e)
+                length = 0
+            if not length:
+                continue
             pending = 0
             try:
                 summary = await self._redis.xpending(stream, self._group_name)
