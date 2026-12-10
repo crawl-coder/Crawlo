@@ -1,0 +1,135 @@
+{
+ "redis": [
+  {
+   "key_suffix": "stream:tasks",
+   "type": "stream",
+   "entries": [
+    [
+     "1796946846743-0",
+     [
+      [
+       "ZGF0YQ==",
+       "3gAUo3VybL5odHRwczovL2NvbXBhdC5leGFtcGxlLmNvbS9yYXembWV0aG9kpFBPU1SnaGVhZGVyc4GsQ29udGVudC1UeXBluXRleHQvcGxhaW47IGNoYXJzZXQ9dXRmLTikYm9keblyYXc9MSZ0ZXh0PeS4reaWhyZzeW09JTI2qWZvcm1fZGF0YcCpanNvbl9ib2R5wKZwYXJhbXPAqWNiX2t3YXJnc4CnY29va2llc4CkbWV0YYKka2luZKNyYXeuX2NhbGxiYWNrX2luZm+CrHNwaWRlcl9jbGFzc6xDb21wYXRTcGlkZXKrbWV0aG9kX25hbWWqcGFyc2VfbGlzdKhwcmlvcml0eQCrZG9udF9maWx0ZXLCp3RpbWVvdXTApXByb3h5wK9hbGxvd19yZWRpcmVjdHPDpGF1dGjApnZlcmlmecOlZmxhZ3OQqGVuY29kaW5nwLJ1c2VfZHluYW1pY19sb2FkZXLC"
+      ],
+      [
+       "cHJpb3JpdHk=",
+       "MA=="
+      ],
+      [
+       "ZW5xdWV1ZWRfYXQ=",
+       "MTc5Njk0Njg0Ni43NDMyNDM="
+      ],
+      [
+       "cmV0cnlfY291bnQ=",
+       "MA=="
+      ]
+     ]
+    ],
+    [
+     "1796946846743-1",
+     [
+      [
+       "ZGF0YQ==",
+       "3gAUo3VybNklaHR0cHM6Ly9jb21wYXQuZXhhbXBsZS5jb20vYXBpL3NlYXJjaKZtZXRob2SkUE9TVKdoZWFkZXJzgaxDb250ZW50LVR5cGWwYXBwbGljYXRpb24vanNvbqRib2R52T57InEiOiAiY3Jhd2xvIiwgIm4iOiBbMSwgMl0sICJuZXN0ZWQiOiB7ImEiOiB0cnVlLCAiYiI6IG51bGx9falmb3JtX2RhdGHAqWpzb25fYm9keYOhcaZjcmF3bG+hbpIBAqZuZXN0ZWSCoWHDoWLApnBhcmFtc8CpY2Jfa3dhcmdzgaZzb3VyY2WjYXBpp2Nvb2tpZXOApG1ldGGBrl9jYWxsYmFja19pbmZvgqxzcGlkZXJfY2xhc3OsQ29tcGF0U3BpZGVyq21ldGhvZF9uYW1lrHBhcnNlX2RldGFpbKhwcmlvcml0efurZG9udF9maWx0ZXLCp3RpbWVvdXTApXByb3h5wK9hbGxvd19yZWRpcmVjdHPDpGF1dGjApnZlcmlmecOlZmxhZ3OQqGVuY29kaW5nwLJ1c2VfZHluYW1pY19sb2FkZXLC"
+      ],
+      [
+       "cHJpb3JpdHk=",
+       "NQ=="
+      ],
+      [
+       "ZW5xdWV1ZWRfYXQ=",
+       "MTc5Njk0Njg0Ni43NDMzNzg5"
+      ],
+      [
+       "cmV0cnlfY291bnQ=",
+       "MA=="
+      ]
+     ]
+    ],
+    [
+     "1796946846743-2",
+     [
+      [
+       "ZGF0YQ==",
+       "3gAUo3VybNknaHR0cHM6Ly9jb21wYXQuZXhhbXBsZS5jb20vcGxhaW4/cGFnZT0ypm1ldGhvZKNHRVSnaGVhZGVyc4GnUmVmZXJlcrtodHRwczovL2NvbXBhdC5leGFtcGxlLmNvbS+kYm9kecCpZm9ybV9kYXRhwKlqc29uX2JvZHnApnBhcmFtc8CpY2Jfa3dhcmdzgKdjb29raWVzgKRtZXRhgaRsaXN0kwGjdHdvy0AMAAAAAAAAqHByaW9yaXR57Ktkb250X2ZpbHRlcsKndGltZW91dMClcHJveHnAr2FsbG93X3JlZGlyZWN0c8OkYXV0aMCmdmVyaWZ5w6VmbGFnc5CoZW5jb2RpbmfAsnVzZV9keW5hbWljX2xvYWRlcsI="
+      ],
+      [
+       "cHJpb3JpdHk=",
+       "MjA="
+      ],
+      [
+       "ZW5xdWV1ZWRfYXQ=",
+       "MTc5Njk0Njg0Ni43NDM2NTY="
+      ],
+      [
+       "cmV0cnlfY291bnQ=",
+       "MA=="
+      ]
+     ]
+    ]
+   ],
+   "groups": [
+    {
+     "name": "crawlo:compat175_61c8f339:stream_msgpack:group:workers",
+     "last_delivered_id": "0-0",
+     "pending": 0
+    }
+   ]
+  },
+  {
+   "key_suffix": "stream:tasks:high",
+   "type": "stream",
+   "entries": [
+    [
+     "1796946846743-0",
+     [
+      [
+       "ZGF0YQ==",
+       "3gAUo3VybNkhaHR0cHM6Ly9jb21wYXQuZXhhbXBsZS5jb20vZGV0YWlspm1ldGhvZKNHRVSnaGVhZGVyc4KtQXV0aG9yaXphdGlvbqpCZWFyZXIgdDBrp1gtVHJhY2WjYS9ipGJvZHnAqWZvcm1fZGF0YcCpanNvbl9ib2R5wKZwYXJhbXOComlkKqFxpuS4reaWh6ljYl9rd2FyZ3OCpHBhZ2UBpHRhZ3OSoWGhYqdjb29raWVzgqNzaWSmYWJjMTIzpGxhbmeiemikbWV0YYSlZGVwdGgBo2N0eIOha5MBAoGheKF5onpopuS4reaWh6Rub25lwKRmbGFnw65fY2FsbGJhY2tfaW5mb4Ksc3BpZGVyX2NsYXNzrENvbXBhdFNwaWRlcqttZXRob2RfbmFtZaxwYXJzZV9kZXRhaWyocHJpb3JpdHkKq2RvbnRfZmlsdGVywqd0aW1lb3V0wKVwcm94ecCvYWxsb3dfcmVkaXJlY3Rzw6RhdXRowKZ2ZXJpZnnDpWZsYWdzkKhlbmNvZGluZ8CydXNlX2R5bmFtaWNfbG9hZGVywg=="
+      ],
+      [
+       "cHJpb3JpdHk=",
+       "LTEw"
+      ],
+      [
+       "ZW5xdWV1ZWRfYXQ=",
+       "MTc5Njk0Njg0Ni43NDMwODk="
+      ],
+      [
+       "cmV0cnlfY291bnQ=",
+       "MA=="
+      ]
+     ]
+    ],
+    [
+     "1796946846743-1",
+     [
+      [
+       "ZGF0YQ==",
+       "3gAUo3VybNkgaHR0cHM6Ly9jb21wYXQuZXhhbXBsZS5jb20vbG9naW6mbWV0aG9kpFBPU1SnaGVhZGVyc4GsQ29udGVudC1UeXBl2SFhcHBsaWNhdGlvbi94LXd3dy1mb3JtLXVybGVuY29kZWSkYm9kebF1c2VyPXUmcHc9cCsxJTI2Mqlmb3JtX2RhdGGCpHVzZXKhdaJwd6VwIDEmMqlqc29uX2JvZHnApnBhcmFtc8CpY2Jfa3dhcmdzgKdjb29raWVzgaljc3JmdG9rZW6jeHl6pG1ldGGBrl9jYWxsYmFja19pbmZvgqxzcGlkZXJfY2xhc3OsQ29tcGF0U3BpZGVyq21ldGhvZF9uYW1lqnBhcnNlX2xpc3SocHJpb3JpdHkDq2RvbnRfZmlsdGVyw6d0aW1lb3V0wKVwcm94ecCvYWxsb3dfcmVkaXJlY3Rzw6RhdXRowKZ2ZXJpZnnDpWZsYWdzkKhlbmNvZGluZ8CydXNlX2R5bmFtaWNfbG9hZGVywg=="
+      ],
+      [
+       "cHJpb3JpdHk=",
+       "LTM="
+      ],
+      [
+       "ZW5xdWV1ZWRfYXQ=",
+       "MTc5Njk0Njg0Ni43NDM1MjE="
+      ],
+      [
+       "cmV0cnlfY291bnQ=",
+       "MA=="
+      ]
+     ]
+    ]
+   ],
+   "groups": [
+    {
+     "name": "crawlo:compat175_61c8f339:stream_msgpack:group:workers",
+     "last_delivered_id": "0-0",
+     "pending": 0
+    }
+   ]
+  }
+ ]
+}

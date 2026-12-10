@@ -210,3 +210,6 @@ local_config.py
 
 # 副业相关内容（接单/数据产品/内容营销素材），不入库
 side-business/
+
+# TEST-12：1.7.5 生成的数据兼容夹具必须入库（覆盖上面的 *.json / *.db 忽略规则）
+!tests/compat/fixtures/**

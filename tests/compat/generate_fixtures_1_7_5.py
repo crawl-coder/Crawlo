@@ -14,7 +14,7 @@
 
 重新生成（在仓库外运行，使 1.7.5 优先于仓库内 crawlo 被导入；需要 127.0.0.1:6379）::
 
-    REPO=/Users/lijunxin/Infinity_buddy/Crawlo
+    REPO=$(git rev-parse --show-toplevel)   # 在仓库内执行；或改为仓库根目录的路径
     # 首次：导出 v1.7.5 源码（只读，不改动工作区）
     mkdir -p /tmp/crawlo-v1.7.5 && git -C $REPO archive v1.7.5 | tar -x -C /tmp/crawlo-v1.7.5
     cd /tmp && PYTHONHASHSEED=0 PYTHONPATH=/tmp/crawlo-v1.7.5 \\

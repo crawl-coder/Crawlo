@@ -105,7 +105,7 @@ jobs:
       - name: Run integration + queue backend tests (no external-site dependency)
         run: |
           python -m pytest \
-            tests/integration tests/queue \
+            tests/integration tests/queue tests/compat \
             -m "not browser and not realsite" \
             --timeout=300 \
             -q --tb=short

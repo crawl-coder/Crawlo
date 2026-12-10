@@ -1,0 +1,564 @@
+{
+ "crawlo_version": "1.7.5",
+ "generator": "tests/compat/generate_fixtures_1_7_5.py",
+ "spider": {
+  "class": "CompatSpider",
+  "name": "compat_spider",
+  "methods": [
+   "parse",
+   "parse_detail",
+   "parse_list",
+   "handle_error"
+  ]
+ },
+ "notes": [
+  "Redis 夹具的 key 以 key_suffix 记录（相对 crawlo:<source_project>:<source_spider>:），ZSET member / HASH field 中的 <source_project>:<source_spider> 前缀装载时需替换为新命名空间",
+  "所有字节串为 base64；requests 以 URL 为键，是 1.7.5 内存中 Request 对象的逻辑内容，各夹具的 request_urls 引用其中的条目",
+  "priority_user 为用户传入值，priority_internal 为 Request.priority（取负后的内部值）",
+  "errback：1.7.5 的 Request.to_dict() 不保存 errback（MW-B19），所有夹具载荷中都没有"
+ ],
+ "requests": {
+  "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87": {
+   "url": "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+   "method": "GET",
+   "body_b64": "",
+   "body_text": "",
+   "headers": {
+    "Authorization": "Bearer t0k",
+    "X-Trace": "a/b"
+   },
+   "cookies": {
+    "sid": "abc123",
+    "lang": "zh"
+   },
+   "meta": {
+    "depth": 1,
+    "ctx": {
+     "k": [
+      1,
+      2,
+      {
+       "x": "y"
+      }
+     ],
+     "zh": "中文",
+     "none": null
+    },
+    "flag": true
+   },
+   "cb_kwargs": {
+    "page": 1,
+    "tags": [
+     "a",
+     "b"
+    ]
+   },
+   "priority_user": 10,
+   "priority_internal": -10,
+   "dont_filter": false,
+   "callback": "parse_detail",
+   "errback": "handle_error"
+  },
+  "https://compat.example.com/raw": {
+   "url": "https://compat.example.com/raw",
+   "method": "POST",
+   "body_b64": "cmF3PTEmdGV4dD3kuK3mlocmc3ltPSUyNg==",
+   "body_text": "raw=1&text=中文&sym=%26",
+   "headers": {
+    "Content-Type": "text/plain; charset=utf-8"
+   },
+   "cookies": {},
+   "meta": {
+    "kind": "raw"
+   },
+   "cb_kwargs": {},
+   "priority_user": 0,
+   "priority_internal": 0,
+   "dont_filter": false,
+   "callback": "parse_list",
+   "errback": null
+  },
+  "https://compat.example.com/api/search": {
+   "url": "https://compat.example.com/api/search",
+   "method": "POST",
+   "body_b64": "eyJxIjogImNyYXdsbyIsICJuIjogWzEsIDJdLCAibmVzdGVkIjogeyJhIjogdHJ1ZSwgImIiOiBudWxsfX0=",
+   "body_text": "{\"q\": \"crawlo\", \"n\": [1, 2], \"nested\": {\"a\": true, \"b\": null}}",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "cookies": {},
+   "meta": {},
+   "cb_kwargs": {
+    "source": "api"
+   },
+   "priority_user": -5,
+   "priority_internal": 5,
+   "dont_filter": false,
+   "callback": "parse_detail",
+   "errback": "handle_error"
+  },
+  "https://compat.example.com/login": {
+   "url": "https://compat.example.com/login",
+   "method": "POST",
+   "body_b64": "dXNlcj11JnB3PXArMSUyNjI=",
+   "body_text": "user=u&pw=p+1%262",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "cookies": {
+    "csrftoken": "xyz"
+   },
+   "meta": {},
+   "cb_kwargs": {},
+   "priority_user": 3,
+   "priority_internal": -3,
+   "dont_filter": true,
+   "callback": "parse_list",
+   "errback": null
+  },
+  "https://compat.example.com/plain?page=2": {
+   "url": "https://compat.example.com/plain?page=2",
+   "method": "GET",
+   "body_b64": "",
+   "body_text": "",
+   "headers": {
+    "Referer": "https://compat.example.com/"
+   },
+   "cookies": {},
+   "meta": {
+    "list": [
+     1,
+     "two",
+     3.5
+    ]
+   },
+   "cb_kwargs": {},
+   "priority_user": -20,
+   "priority_internal": 20,
+   "dont_filter": false,
+   "callback": null,
+   "errback": null
+  }
+ },
+ "fixtures": {
+  "zset_msgpack": {
+   "kind": "zset",
+   "file": "zset_msgpack.json",
+   "source_project": "compat175_61c8f339",
+   "source_spider": "zset_msgpack",
+   "serialization_format": "msgpack",
+   "description": "RedisPriorityQueue 队列，msgpack 载荷；ZSET member=namespace:url:hash(url)，score=内部优先级（用户优先级取负），HASH 存载荷",
+   "expected_order": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/login",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search",
+    "https://compat.example.com/plain?page=2"
+   ],
+   "request_urls": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search",
+    "https://compat.example.com/login",
+    "https://compat.example.com/plain?page=2"
+   ]
+  },
+  "zset_json": {
+   "kind": "zset",
+   "file": "zset_json.json",
+   "source_project": "compat175_61c8f339",
+   "source_spider": "zset_json",
+   "serialization_format": "json",
+   "description": "RedisPriorityQueue 队列，json 载荷；ZSET member=namespace:url:hash(url)，score=内部优先级（用户优先级取负），HASH 存载荷",
+   "expected_order": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/login",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search",
+    "https://compat.example.com/plain?page=2"
+   ],
+   "request_urls": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search",
+    "https://compat.example.com/login",
+    "https://compat.example.com/plain?page=2"
+   ]
+  },
+  "stream_msgpack": {
+   "kind": "stream",
+   "file": "stream_msgpack.json",
+   "source_project": "compat175_61c8f339",
+   "source_spider": "stream_msgpack",
+   "serialization_format": "msgpack",
+   "stream_compact": false,
+   "description": "RedisStreamQueue 队列，msgpack 载荷，STREAM_COMPACT=False；内部优先级 < 0 进 :high 流，消息字段 priority 为内部优先级",
+   "expected_order": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/login",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search",
+    "https://compat.example.com/plain?page=2"
+   ],
+   "request_urls": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search",
+    "https://compat.example.com/login",
+    "https://compat.example.com/plain?page=2"
+   ]
+  },
+  "stream_json": {
+   "kind": "stream",
+   "file": "stream_json.json",
+   "source_project": "compat175_61c8f339",
+   "source_spider": "stream_json",
+   "serialization_format": "json",
+   "stream_compact": false,
+   "description": "RedisStreamQueue 队列，json 载荷，STREAM_COMPACT=False；内部优先级 < 0 进 :high 流，消息字段 priority 为内部优先级",
+   "expected_order": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/login",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search",
+    "https://compat.example.com/plain?page=2"
+   ],
+   "request_urls": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search",
+    "https://compat.example.com/login",
+    "https://compat.example.com/plain?page=2"
+   ]
+  },
+  "stream_compact_msgpack": {
+   "kind": "stream",
+   "file": "stream_compact_msgpack.json",
+   "source_project": "compat175_61c8f339",
+   "source_spider": "stream_compact_msgpack",
+   "serialization_format": "msgpack",
+   "stream_compact": true,
+   "description": "RedisStreamQueue 队列，msgpack 载荷，STREAM_COMPACT=True；内部优先级 < 0 进 :high 流，消息字段 priority 为内部优先级",
+   "expected_order": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/login",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search",
+    "https://compat.example.com/plain?page=2"
+   ],
+   "request_urls": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search",
+    "https://compat.example.com/login",
+    "https://compat.example.com/plain?page=2"
+   ]
+  },
+  "stream_compact_json": {
+   "kind": "stream",
+   "file": "stream_compact_json.json",
+   "source_project": "compat175_61c8f339",
+   "source_spider": "stream_compact_json",
+   "serialization_format": "json",
+   "stream_compact": true,
+   "description": "RedisStreamQueue 队列，json 载荷，STREAM_COMPACT=True；内部优先级 < 0 进 :high 流，消息字段 priority 为内部优先级",
+   "expected_order": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/login",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search",
+    "https://compat.example.com/plain?page=2"
+   ],
+   "request_urls": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search",
+    "https://compat.example.com/login",
+    "https://compat.example.com/plain?page=2"
+   ]
+  },
+  "legacy_zset_pickle": {
+   "kind": "legacy_zset",
+   "file": "legacy_zset_pickle.json",
+   "source_project": "compat175_61c8f339",
+   "source_spider": "legacy_zset",
+   "serialization_format": "msgpack",
+   "description": "1.7.3 pickle 载荷（pickle.dumps(Request.to_dict())），已被 1.7.5 get() 隔离：主 ZSET 为空，key 在 <queue>:legacy ZSET，载荷仍在 data HASH；1.8 经 crawlo migrate-queue（msgpack）迁回主队列后读取",
+   "expected_order": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search"
+   ],
+   "request_urls": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search"
+   ]
+  },
+  "legacy_stream_pickle": {
+   "kind": "legacy_stream",
+   "file": "legacy_stream_pickle.json",
+   "source_project": "compat175_61c8f339",
+   "source_spider": "legacy_stream",
+   "serialization_format": "json",
+   "stream_compact": true,
+   "description": "1.7.3 pickle 载荷的 Stream 消息，已被 1.7.5 get() 移入 stream:legacy（带 source_stream 字段，原消息 XACK+XDEL）；1.8 经 crawlo migrate-queue（json）放回来源 Stream 后读取",
+   "expected_order": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search"
+   ],
+   "request_urls": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search"
+   ]
+  },
+  "dedup_redis_request": {
+   "kind": "dedup_redis_request",
+   "file": "dedup_redis_request.json",
+   "source_project": "compat175_61c8f339",
+   "source_spider": "dedup_redis",
+   "description": "AioRedisFilter 请求指纹集合 crawlo:<P>:<S>:dedup:request（SET）",
+   "probes": [
+    {
+     "url": "https://compat.example.com/seen/1?p=1",
+     "method": "GET",
+     "body_b64": "",
+     "fingerprint_1_7_5": "144191d7078af72eb95a8b5c659986d6",
+     "expected_duplicate": true
+    },
+    {
+     "url": "https://compat.example.com/seen/form",
+     "method": "POST",
+     "body_b64": "YT0xJmI9JUU0JUI4JUFEJUU2JTk2JTg3",
+     "fingerprint_1_7_5": "51b4f721524f4d0e98508058211dc0b7",
+     "expected_duplicate": true
+    },
+    {
+     "url": "https://compat.example.com/never-seen",
+     "method": "GET",
+     "body_b64": "",
+     "fingerprint_1_7_5": "890093967f87e0fca0ce35fc7102d047",
+     "expected_duplicate": false
+    }
+   ]
+  },
+  "dedup_redis_item": {
+   "kind": "dedup_redis_item",
+   "file": "dedup_redis_item.json",
+   "source_project": "compat175_61c8f339",
+   "source_spider": "dedup_item",
+   "description": "RedisDedupPipeline 数据项指纹集合 crawlo:<P>:<S>:dedup:item（SET，指纹 v1:sha256），Item 类 CompatItem(title, price, tags)",
+   "probes": [
+    {
+     "item": {
+      "title": "商品A",
+      "price": 9.9,
+      "tags": [
+       "x",
+       "y"
+      ]
+     },
+     "fingerprint_1_7_5": "v1:14592fd92cf1545ff42edb216300032d2313f372e2c21c6a1b7676c8fb34221d",
+     "expected_duplicate": true
+    },
+    {
+     "item": {
+      "title": "B",
+      "price": 10,
+      "tags": null
+     },
+     "fingerprint_1_7_5": "v1:e547de75bcd68a2dbaaf4fb98c12fad07ab64b532b51784c6538d7b57d7a77a9",
+     "expected_duplicate": true
+    },
+    {
+     "item": {
+      "title": "商品A",
+      "price": 9.91,
+      "tags": [
+       "x",
+       "y"
+      ]
+     },
+     "fingerprint_1_7_5": "v1:edbcae7abf63c4abc1e8c10cc016b731edbffeba074f889017e073ec3ad15c7e",
+     "expected_duplicate": false
+    }
+   ]
+  },
+  "dedup_memory_file": {
+   "kind": "dedup_memory_file",
+   "file": "dedup_memory_file/request_fingerprints.txt",
+   "description": "MemoryFileFilter 持久化指纹文件 <REQUEST_DIR>/request_fingerprints.txt",
+   "probes": [
+    {
+     "url": "https://compat.example.com/seen/1?p=1",
+     "method": "GET",
+     "body_b64": "",
+     "fingerprint_1_7_5": "144191d7078af72eb95a8b5c659986d6",
+     "expected_duplicate": true
+    },
+    {
+     "url": "https://compat.example.com/seen/form",
+     "method": "POST",
+     "body_b64": "YT0xJmI9JUU0JUI4JUFEJUU2JTk2JTg3",
+     "fingerprint_1_7_5": "51b4f721524f4d0e98508058211dc0b7",
+     "expected_duplicate": true
+    },
+    {
+     "url": "https://compat.example.com/never-seen",
+     "method": "GET",
+     "body_b64": "",
+     "fingerprint_1_7_5": "890093967f87e0fca0ce35fc7102d047",
+     "expected_duplicate": false
+    }
+   ]
+  },
+  "checkpoint_json": {
+   "kind": "checkpoint_json",
+   "file": "checkpoint_json/compat_spider.json",
+   "source_project": "compat175",
+   "source_spider": "compat_spider",
+   "checkpoint_storage": "json",
+   "description": "CheckpointManager.save() 写出的 json 检查点（待处理请求为 Request.to_dict() 格式 + MemoryFilter 指纹）",
+   "request_urls": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search",
+    "https://compat.example.com/login",
+    "https://compat.example.com/plain?page=2"
+   ],
+   "probes": [
+    {
+     "url": "https://compat.example.com/seen/1?p=1",
+     "method": "GET",
+     "body_b64": "",
+     "fingerprint_1_7_5": "144191d7078af72eb95a8b5c659986d6",
+     "expected_duplicate": true
+    },
+    {
+     "url": "https://compat.example.com/seen/form",
+     "method": "POST",
+     "body_b64": "YT0xJmI9JUU0JUI4JUFEJUU2JTk2JTg3",
+     "fingerprint_1_7_5": "51b4f721524f4d0e98508058211dc0b7",
+     "expected_duplicate": true
+    },
+    {
+     "url": "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+     "method": "GET",
+     "body_b64": "",
+     "fingerprint_1_7_5": "324b7f5cf59ebd63c3804dc09b2ec4f1",
+     "expected_duplicate": true
+    },
+    {
+     "url": "https://compat.example.com/raw",
+     "method": "POST",
+     "body_b64": "cmF3PTEmdGV4dD3kuK3mlocmc3ltPSUyNg==",
+     "fingerprint_1_7_5": "9ba7e249e4ffd4cdb5c640f0e0dac622",
+     "expected_duplicate": true
+    },
+    {
+     "url": "https://compat.example.com/api/search",
+     "method": "POST",
+     "body_b64": "eyJxIjogImNyYXdsbyIsICJuIjogWzEsIDJdLCAibmVzdGVkIjogeyJhIjogdHJ1ZSwgImIiOiBudWxsfX0=",
+     "fingerprint_1_7_5": "ab6a5b4eb7bd12cfc97fbd006260f67f",
+     "expected_duplicate": true
+    },
+    {
+     "url": "https://compat.example.com/login",
+     "method": "POST",
+     "body_b64": "dXNlcj11JnB3PXArMSUyNjI=",
+     "fingerprint_1_7_5": "3987a0c20e8cba6c759547f294a036db",
+     "expected_duplicate": false
+    },
+    {
+     "url": "https://compat.example.com/plain?page=2",
+     "method": "GET",
+     "body_b64": "",
+     "fingerprint_1_7_5": "01ac6d9f7bd2c463e0cd7366b6439a55",
+     "expected_duplicate": true
+    },
+    {
+     "url": "https://compat.example.com/never-seen",
+     "method": "GET",
+     "body_b64": "",
+     "fingerprint_1_7_5": "890093967f87e0fca0ce35fc7102d047",
+     "expected_duplicate": false
+    }
+   ]
+  },
+  "checkpoint_sqlite": {
+   "kind": "checkpoint_sqlite",
+   "file": "checkpoint_sqlite/compat_spider.db",
+   "source_project": "compat175",
+   "source_spider": "compat_spider",
+   "checkpoint_storage": "sqlite",
+   "description": "CheckpointManager.save() 写出的 sqlite 检查点（待处理请求为 Request.to_dict() 格式 + MemoryFilter 指纹）",
+   "request_urls": [
+    "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+    "https://compat.example.com/raw",
+    "https://compat.example.com/api/search",
+    "https://compat.example.com/login",
+    "https://compat.example.com/plain?page=2"
+   ],
+   "probes": [
+    {
+     "url": "https://compat.example.com/seen/1?p=1",
+     "method": "GET",
+     "body_b64": "",
+     "fingerprint_1_7_5": "144191d7078af72eb95a8b5c659986d6",
+     "expected_duplicate": true
+    },
+    {
+     "url": "https://compat.example.com/seen/form",
+     "method": "POST",
+     "body_b64": "YT0xJmI9JUU0JUI4JUFEJUU2JTk2JTg3",
+     "fingerprint_1_7_5": "51b4f721524f4d0e98508058211dc0b7",
+     "expected_duplicate": true
+    },
+    {
+     "url": "https://compat.example.com/detail?id=42&q=%E4%B8%AD%E6%96%87",
+     "method": "GET",
+     "body_b64": "",
+     "fingerprint_1_7_5": "324b7f5cf59ebd63c3804dc09b2ec4f1",
+     "expected_duplicate": true
+    },
+    {
+     "url": "https://compat.example.com/raw",
+     "method": "POST",
+     "body_b64": "cmF3PTEmdGV4dD3kuK3mlocmc3ltPSUyNg==",
+     "fingerprint_1_7_5": "9ba7e249e4ffd4cdb5c640f0e0dac622",
+     "expected_duplicate": true
+    },
+    {
+     "url": "https://compat.example.com/api/search",
+     "method": "POST",
+     "body_b64": "eyJxIjogImNyYXdsbyIsICJuIjogWzEsIDJdLCAibmVzdGVkIjogeyJhIjogdHJ1ZSwgImIiOiBudWxsfX0=",
+     "fingerprint_1_7_5": "ab6a5b4eb7bd12cfc97fbd006260f67f",
+     "expected_duplicate": true
+    },
+    {
+     "url": "https://compat.example.com/login",
+     "method": "POST",
+     "body_b64": "dXNlcj11JnB3PXArMSUyNjI=",
+     "fingerprint_1_7_5": "3987a0c20e8cba6c759547f294a036db",
+     "expected_duplicate": false
+    },
+    {
+     "url": "https://compat.example.com/plain?page=2",
+     "method": "GET",
+     "body_b64": "",
+     "fingerprint_1_7_5": "01ac6d9f7bd2c463e0cd7366b6439a55",
+     "expected_duplicate": true
+    },
+    {
+     "url": "https://compat.example.com/never-seen",
+     "method": "GET",
+     "body_b64": "",
+     "fingerprint_1_7_5": "890093967f87e0fca0ce35fc7102d047",
+     "expected_duplicate": false
+    }
+   ]
+  }
+ }
+}

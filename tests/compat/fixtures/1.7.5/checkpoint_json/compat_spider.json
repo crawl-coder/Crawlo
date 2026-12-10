@@ -1,0 +1,208 @@
+{
+  "version": 1,
+  "saved_at": 1796946847.432925,
+  "project_name": "compat175",
+  "spider_name": "compat_spider",
+  "pending_count": 5,
+  "fingerprints": [
+    "144191d7078af72eb95a8b5c659986d6",
+    "01ac6d9f7bd2c463e0cd7366b6439a55",
+    "9ba7e249e4ffd4cdb5c640f0e0dac622",
+    "324b7f5cf59ebd63c3804dc09b2ec4f1",
+    "ab6a5b4eb7bd12cfc97fbd006260f67f",
+    "51b4f721524f4d0e98508058211dc0b7"
+  ],
+  "requests": [
+    {
+      "url": "https://compat.example.com/detail",
+      "method": "GET",
+      "headers": {
+        "Authorization": "Bearer t0k",
+        "X-Trace": "a/b"
+      },
+      "body": null,
+      "form_data": null,
+      "json_body": null,
+      "params": {
+        "id": 42,
+        "q": "中文"
+      },
+      "cb_kwargs": {
+        "page": 1,
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      "cookies": {
+        "sid": "abc123",
+        "lang": "zh"
+      },
+      "meta": {
+        "depth": 1,
+        "ctx": {
+          "k": [
+            1,
+            2,
+            {
+              "x": "y"
+            }
+          ],
+          "zh": "中文",
+          "none": null
+        },
+        "flag": true,
+        "_callback_info": {
+          "spider_class": "CompatSpider",
+          "method_name": "parse_detail"
+        }
+      },
+      "priority": 10,
+      "dont_filter": false,
+      "timeout": null,
+      "proxy": null,
+      "allow_redirects": true,
+      "auth": null,
+      "verify": true,
+      "flags": [],
+      "encoding": null,
+      "use_dynamic_loader": false
+    },
+    {
+      "url": "https://compat.example.com/login",
+      "method": "POST",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "user=u&pw=p+1%262",
+      "form_data": {
+        "user": "u",
+        "pw": "p 1&2"
+      },
+      "json_body": null,
+      "params": null,
+      "cb_kwargs": {},
+      "cookies": {
+        "csrftoken": "xyz"
+      },
+      "meta": {
+        "_callback_info": {
+          "spider_class": "CompatSpider",
+          "method_name": "parse_list"
+        }
+      },
+      "priority": 3,
+      "dont_filter": true,
+      "timeout": null,
+      "proxy": null,
+      "allow_redirects": true,
+      "auth": null,
+      "verify": true,
+      "flags": [],
+      "encoding": null,
+      "use_dynamic_loader": false
+    },
+    {
+      "url": "https://compat.example.com/raw",
+      "method": "POST",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body": "raw=1&text=中文&sym=%26",
+      "form_data": null,
+      "json_body": null,
+      "params": null,
+      "cb_kwargs": {},
+      "cookies": {},
+      "meta": {
+        "kind": "raw",
+        "_callback_info": {
+          "spider_class": "CompatSpider",
+          "method_name": "parse_list"
+        }
+      },
+      "priority": 0,
+      "dont_filter": false,
+      "timeout": null,
+      "proxy": null,
+      "allow_redirects": true,
+      "auth": null,
+      "verify": true,
+      "flags": [],
+      "encoding": null,
+      "use_dynamic_loader": false
+    },
+    {
+      "url": "https://compat.example.com/api/search",
+      "method": "POST",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"q\": \"crawlo\", \"n\": [1, 2], \"nested\": {\"a\": true, \"b\": null}}",
+      "form_data": null,
+      "json_body": {
+        "q": "crawlo",
+        "n": [
+          1,
+          2
+        ],
+        "nested": {
+          "a": true,
+          "b": null
+        }
+      },
+      "params": null,
+      "cb_kwargs": {
+        "source": "api"
+      },
+      "cookies": {},
+      "meta": {
+        "_callback_info": {
+          "spider_class": "CompatSpider",
+          "method_name": "parse_detail"
+        }
+      },
+      "priority": -5,
+      "dont_filter": false,
+      "timeout": null,
+      "proxy": null,
+      "allow_redirects": true,
+      "auth": null,
+      "verify": true,
+      "flags": [],
+      "encoding": null,
+      "use_dynamic_loader": false
+    },
+    {
+      "url": "https://compat.example.com/plain?page=2",
+      "method": "GET",
+      "headers": {
+        "Referer": "https://compat.example.com/"
+      },
+      "body": null,
+      "form_data": null,
+      "json_body": null,
+      "params": null,
+      "cb_kwargs": {},
+      "cookies": {},
+      "meta": {
+        "list": [
+          1,
+          "two",
+          3.5
+        ]
+      },
+      "priority": -20,
+      "dont_filter": false,
+      "timeout": null,
+      "proxy": null,
+      "allow_redirects": true,
+      "auth": null,
+      "verify": true,
+      "flags": [],
+      "encoding": null,
+      "use_dynamic_loader": false
+    }
+  ],
+  "stats": {}
+}

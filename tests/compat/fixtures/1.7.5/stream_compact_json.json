@@ -1,0 +1,135 @@
+{
+ "redis": [
+  {
+   "key_suffix": "stream:tasks",
+   "type": "stream",
+   "entries": [
+    [
+     "1796946846753-0",
+     [
+      [
+       "ZGF0YQ==",
+       "eyJ1cmwiOiAiaHR0cHM6Ly9jb21wYXQuZXhhbXBsZS5jb20vcmF3IiwgIm1ldGhvZCI6ICJQT1NUIiwgImhlYWRlcnMiOiB7IkNvbnRlbnQtVHlwZSI6ICJ0ZXh0L3BsYWluOyBjaGFyc2V0PXV0Zi04In0sICJib2R5IjogInJhdz0xJnRleHQ95Lit5paHJnN5bT0lMjYiLCAibWV0YSI6IHsia2luZCI6ICJyYXciLCAiX2NhbGxiYWNrX2luZm8iOiB7InNwaWRlcl9jbGFzcyI6ICJDb21wYXRTcGlkZXIiLCAibWV0aG9kX25hbWUiOiAicGFyc2VfbGlzdCJ9fX0="
+      ],
+      [
+       "cHJpb3JpdHk=",
+       "MA=="
+      ],
+      [
+       "ZW5xdWV1ZWRfYXQ=",
+       "MTc5Njk0Njg0Ni43NTI5Nzk="
+      ],
+      [
+       "cmV0cnlfY291bnQ=",
+       "MA=="
+      ]
+     ]
+    ],
+    [
+     "1796946846753-1",
+     [
+      [
+       "ZGF0YQ==",
+       "eyJ1cmwiOiAiaHR0cHM6Ly9jb21wYXQuZXhhbXBsZS5jb20vYXBpL3NlYXJjaCIsICJtZXRob2QiOiAiUE9TVCIsICJoZWFkZXJzIjogeyJDb250ZW50LVR5cGUiOiAiYXBwbGljYXRpb24vanNvbiJ9LCAiYm9keSI6ICJ7XCJxXCI6IFwiY3Jhd2xvXCIsIFwiblwiOiBbMSwgMl0sIFwibmVzdGVkXCI6IHtcImFcIjogdHJ1ZSwgXCJiXCI6IG51bGx9fSIsICJqc29uX2JvZHkiOiB7InEiOiAiY3Jhd2xvIiwgIm4iOiBbMSwgMl0sICJuZXN0ZWQiOiB7ImEiOiB0cnVlLCAiYiI6IG51bGx9fSwgImNiX2t3YXJncyI6IHsic291cmNlIjogImFwaSJ9LCAibWV0YSI6IHsiX2NhbGxiYWNrX2luZm8iOiB7InNwaWRlcl9jbGFzcyI6ICJDb21wYXRTcGlkZXIiLCAibWV0aG9kX25hbWUiOiAicGFyc2VfZGV0YWlsIn19fQ=="
+      ],
+      [
+       "cHJpb3JpdHk=",
+       "NQ=="
+      ],
+      [
+       "ZW5xdWV1ZWRfYXQ=",
+       "MTc5Njk0Njg0Ni43NTMxMTEx"
+      ],
+      [
+       "cmV0cnlfY291bnQ=",
+       "MA=="
+      ]
+     ]
+    ],
+    [
+     "1796946846753-2",
+     [
+      [
+       "ZGF0YQ==",
+       "eyJ1cmwiOiAiaHR0cHM6Ly9jb21wYXQuZXhhbXBsZS5jb20vcGxhaW4/cGFnZT0yIiwgImhlYWRlcnMiOiB7IlJlZmVyZXIiOiAiaHR0cHM6Ly9jb21wYXQuZXhhbXBsZS5jb20vIn0sICJtZXRhIjogeyJsaXN0IjogWzEsICJ0d28iLCAzLjVdfX0="
+      ],
+      [
+       "cHJpb3JpdHk=",
+       "MjA="
+      ],
+      [
+       "ZW5xdWV1ZWRfYXQ=",
+       "MTc5Njk0Njg0Ni43NTMzNjU="
+      ],
+      [
+       "cmV0cnlfY291bnQ=",
+       "MA=="
+      ]
+     ]
+    ]
+   ],
+   "groups": [
+    {
+     "name": "crawlo:compat175_61c8f339:stream_compact_json:group:workers",
+     "last_delivered_id": "0-0",
+     "pending": 0
+    }
+   ]
+  },
+  {
+   "key_suffix": "stream:tasks:high",
+   "type": "stream",
+   "entries": [
+    [
+     "1796946846752-0",
+     [
+      [
+       "ZGF0YQ==",
+       "eyJ1cmwiOiAiaHR0cHM6Ly9jb21wYXQuZXhhbXBsZS5jb20vZGV0YWlsIiwgImhlYWRlcnMiOiB7IkF1dGhvcml6YXRpb24iOiAiQmVhcmVyIHQwayIsICJYLVRyYWNlIjogImEvYiJ9LCAicGFyYW1zIjogeyJpZCI6IDQyLCAicSI6ICLkuK3mlocifSwgImNiX2t3YXJncyI6IHsicGFnZSI6IDEsICJ0YWdzIjogWyJhIiwgImIiXX0sICJjb29raWVzIjogeyJzaWQiOiAiYWJjMTIzIiwgImxhbmciOiAiemgifSwgIm1ldGEiOiB7ImRlcHRoIjogMSwgImN0eCI6IHsiayI6IFsxLCAyLCB7IngiOiAieSJ9XSwgInpoIjogIuS4reaWhyIsICJub25lIjogbnVsbH0sICJmbGFnIjogdHJ1ZSwgIl9jYWxsYmFja19pbmZvIjogeyJzcGlkZXJfY2xhc3MiOiAiQ29tcGF0U3BpZGVyIiwgIm1ldGhvZF9uYW1lIjogInBhcnNlX2RldGFpbCJ9fX0="
+      ],
+      [
+       "cHJpb3JpdHk=",
+       "LTEw"
+      ],
+      [
+       "ZW5xdWV1ZWRfYXQ=",
+       "MTc5Njk0Njg0Ni43NTI4Mzg="
+      ],
+      [
+       "cmV0cnlfY291bnQ=",
+       "MA=="
+      ]
+     ]
+    ],
+    [
+     "1796946846753-0",
+     [
+      [
+       "ZGF0YQ==",
+       "eyJ1cmwiOiAiaHR0cHM6Ly9jb21wYXQuZXhhbXBsZS5jb20vbG9naW4iLCAibWV0aG9kIjogIlBPU1QiLCAiaGVhZGVycyI6IHsiQ29udGVudC1UeXBlIjogImFwcGxpY2F0aW9uL3gtd3d3LWZvcm0tdXJsZW5jb2RlZCJ9LCAiYm9keSI6ICJ1c2VyPXUmcHc9cCsxJTI2MiIsICJmb3JtX2RhdGEiOiB7InVzZXIiOiAidSIsICJwdyI6ICJwIDEmMiJ9LCAiY29va2llcyI6IHsiY3NyZnRva2VuIjogInh5eiJ9LCAibWV0YSI6IHsiX2NhbGxiYWNrX2luZm8iOiB7InNwaWRlcl9jbGFzcyI6ICJDb21wYXRTcGlkZXIiLCAibWV0aG9kX25hbWUiOiAicGFyc2VfbGlzdCJ9fSwgImRvbnRfZmlsdGVyIjogdHJ1ZX0="
+      ],
+      [
+       "cHJpb3JpdHk=",
+       "LTM="
+      ],
+      [
+       "ZW5xdWV1ZWRfYXQ=",
+       "MTc5Njk0Njg0Ni43NTMyMzky"
+      ],
+      [
+       "cmV0cnlfY291bnQ=",
+       "MA=="
+      ]
+     ]
+    ]
+   ],
+   "groups": [
+    {
+     "name": "crawlo:compat175_61c8f339:stream_compact_json:group:workers",
+     "last_delivered_id": "0-0",
+     "pending": 0
+    }
+   ]
+  }
+ ]
+}

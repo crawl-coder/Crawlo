@@ -1,0 +1,12 @@
+{
+ "redis": [
+  {
+   "key_suffix": "dedup:item",
+   "type": "set",
+   "members": [
+    "djE6MTQ1OTJmZDkyY2YxNTQ1ZmY0MmVkYjIxNjMwMDAzMmQyMzEzZjM3MmUyYzIxYzZhMWI3Njc2YzhmYjM0MjIxZA==",
+    "djE6ZTU0N2RlNzViY2Q2OGEyZGJhYWY0ZmI5OGMxMmZhZDA3YWI2NGI1MzJiNTE3ODRjNjUzOGQ3YjU3ZDdhNzdhOQ=="
+   ]
+  }
+ ]
+}
