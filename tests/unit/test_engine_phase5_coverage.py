@@ -225,9 +225,10 @@ class TestCrawl:
         engine.crawler.stats.inc_value.assert_any_call('downloader/exception_count')
 
     @pytest.mark.asyncio
-    async def test_critical_error_propagates(self):
+    async def test_critical_error_requests_stop(self):
+        """关键错误不再抛进无人等待的后台任务，而是以 error 原因停止爬取（CORE-02）"""
         engine, request = self._setup(fetch_error=MemoryError('oom'))
-        # 真实行为：crawl_task 以后台任务运行，关键错误在任务内重新抛出
+        engine.running = True
         captured = {}
 
         def schedule(coro):
@@ -237,8 +238,11 @@ class TestCrawl:
 
         engine.task_manager.create_task_nowait = schedule
         await engine._crawl(request)
-        with pytest.raises(MemoryError):
-            await captured['task']
+        await captured['task']  # 任务正常结束
+
+        assert engine.close_reason == 'error'
+        assert engine.running is False
+        assert engine._request_available.is_set()
 
     @pytest.mark.asyncio
     async def test_create_task_failure_closes_coro(self):

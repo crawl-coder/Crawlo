@@ -222,6 +222,7 @@ class Crawler:
     async def _lifecycle_manager(self):
         self._metrics.start_time = time.time()
         cleaned_up = False
+        failed = False
         try:
             yield
         except asyncio.CancelledError:
@@ -230,6 +231,7 @@ class Crawler:
             await self._cleanup(reason='shutdown')
             raise
         except Exception as e:
+            failed = True
             await self._handle_error(e)
             raise
         finally:
@@ -238,7 +240,10 @@ class Crawler:
             if self._metrics is not None:
                 self._metrics.end_time = time.time()
             if not cleaned_up:
-                await self._cleanup()
+                # 关闭原因以引擎记录为准（关键错误、种子失败时为 error，CORE-02）
+                engine = getattr(self, '_engine', None)
+                reason = engine.close_reason if engine is not None else 'finished'
+                await self._cleanup(reason='error' if failed else reason)
 
     async def _initialize_components(self) -> None:
         """Initialize components"""

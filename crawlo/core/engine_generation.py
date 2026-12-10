@@ -33,6 +33,12 @@ class RequestGenerationMixin:
     _backpressure_ctrl: Any
     logger: Any
     running: bool
+    _close_reason: str
+
+    def _mark_seed_error(self) -> None:
+        """种子生成失败：关闭原因记为 error（shutdown 优先），不打断已入队请求的处理"""
+        if self._close_reason != 'shutdown':
+            self._close_reason = 'error'
 
     async def enqueue_request(self, request, **kwargs):  # 由 Engine 提供
         raise NotImplementedError
@@ -87,17 +93,13 @@ class RequestGenerationMixin:
                     self.logger.debug(f"所有起始请求处理完成，共 {processed_count} 个")
                     break
                 except Exception as exp:
-                    self.logger.error(f"处理请求时发生异常: {exp}")
-                    import traceback
-
-                    self.logger.error(traceback.format_exc())
-                    if not await self._exit():
-                        continue
-                    self.running = False
-                    if self._start_requests_source is not None:
-                        self.logger.error(
-                            f"Error occurred while starting request: {str(exp)}"
-                        )
+                    # 生成器抛错后即已结束，不会再产出种子：记录 error 并停止生成，
+                    # 已入队的请求照常处理；close_reason='error' 时不清除检查点（[01 B12]，决策 9）
+                    self.logger.error(
+                        f"start_requests 抛出异常，停止生成种子: {exp}", exc_info=True
+                    )
+                    self._mark_seed_error()
+                    break
                 # 短暂让出控制权
                 await asyncio.sleep(0.00001)
         finally:
@@ -149,7 +151,8 @@ class RequestGenerationMixin:
                 total_generated += generated
 
         except Exception as e:
-            self.logger.error(f"受控请求生成失败: {e}")
+            self.logger.error(f"受控请求生成失败: {e}", exc_info=True)
+            self._mark_seed_error()
 
         finally:
             # 确保异步生成器被正确关闭，避免资源泄露

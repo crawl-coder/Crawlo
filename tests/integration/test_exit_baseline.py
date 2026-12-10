@@ -169,11 +169,6 @@ class TestCallbackCriticalError:
         assert _run(spider_cls) < 10
         assert spider_cls.closed_calls == 1
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="[01 B2] 关键错误 raise 进无人等待的任务，关闭原因仍为 finished（CORE-02 修复）",
-    )
     def test_close_reason_is_error(self, site, observed):
         _run(_make_spider(site, "memory_error"))
 
@@ -187,21 +182,11 @@ class TestStartRequestsError:
         assert _run(spider_cls) < 10
         assert spider_cls.closed_calls == 1
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="[01 B12] start_requests 抛错时以 finished 结束（CORE-02 修复，见决策 9）",
-    )
     def test_close_reason_is_error(self, site, observed):
         _run(_make_spider(site, "start_error"))
 
         assert observed["reasons"] == ["error"]
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="[01 B12] start_requests 抛错时清除了检查点，断点续爬无从恢复（CORE-02 修复）",
-    )
     def test_checkpoint_kept(self, site, observed):
         _run(_make_spider(site, "start_error"))
 

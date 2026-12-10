@@ -14,6 +14,9 @@
 - `Spider.spider_closed` 写成同步方法时，关闭阶段 `await None` 抛 TypeError 并记为钩子失败；现在同步、异步写法都正常调用。
 - `common_call` 改用 `inspect.isawaitable` 判断，`functools.partial` 包装的协程函数、带 `async __call__` 的对象不再返回未执行的协程。
 
+- callback / 下载中出现 `MemoryError`、`RecursionError`、`SystemError` 等关键错误时，此前错误被抛进无人等待的后台任务、爬虫照常以 `finished` 结束；现在停止爬取，关闭原因记为 `error`。
+- `start_requests` 抛错时此前以 `finished` 结束并清除检查点；现在关闭原因为 `error`、保留检查点，已入队的请求照常处理完。
+
 ### Deprecated
 
 - `crawlo.project.load_class`、`crawlo.project.merge_settings`（计划 2.0 删除）。

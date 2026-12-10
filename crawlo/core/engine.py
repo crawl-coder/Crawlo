@@ -472,7 +472,10 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                     handled_error = outputs.value
                     await self._handle_request_failure(request, handled_error, outputs)
                     if ErrorClassifier.is_critical(handled_error):
-                        raise handled_error
+                        self.logger.critical(
+                            f"遇到关键错误，停止爬虫: {type(handled_error).__name__}: {handled_error}"
+                        )
+                        self.request_stop('error')
                     return None
 
                 response_time = time.time() - start_time
@@ -493,10 +496,12 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 if e is not handled_error:
                     await self._handle_request_failure(request, e)
                 if ErrorClassifier.is_critical(e):
+                    # 此前 raise 进由 TaskManager 创建、无人等待的任务，错误被吞掉，
+                    # 爬虫照常以 finished 结束（[01 B2]）
                     self.logger.critical(
                         f"遇到关键错误，停止爬虫: {type(e).__name__}: {e}"
                     )
-                    raise
+                    self.request_stop('error')
 
                 return None
 
@@ -607,6 +612,22 @@ class Engine(RequestGenerationMixin, ClusterMixin):
         return await self._dispatcher.should_exit(last_component_states)
 
     # ======================================================================
+    @property
+    def close_reason(self) -> str:
+        """本次爬取的关闭原因（finished / shutdown / error）"""
+        return self._close_reason
+
+    def request_stop(self, reason: str = 'error') -> None:
+        """请求停止爬取：记录关闭原因、结束主循环（CORE-02）。
+
+        供无法直接 return 到主流程的位置使用（爬取任务中的关键错误、种子生成失败）。
+        在途任务由 close_spider 等待完成；'shutdown' 优先级最高，不会被覆盖。
+        """
+        if self._close_reason != 'shutdown':
+            self._close_reason = reason
+        self.running = False
+        self._request_available.set()
+
     # close_spider（生命周期，保留）
     # ======================================================================
     async def close_spider(self, reason='finished'):
