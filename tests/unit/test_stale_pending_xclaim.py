@@ -13,7 +13,6 @@ P0: 分布式 Worker 主动 XCLAIM 扫描 — 单元测试
 """
 
 import asyncio
-import inspect
 import pytest
 from unittest.mock import Mock, AsyncMock, MagicMock, patch
 
@@ -611,16 +610,46 @@ class TestXclaimSettings:
         assert safe_get_config({}, 'DISTRIBUTED_IDLE_XCLAIM_BATCH', 200, int) == 200
 
 
+_PICKLE_EXECUTED = []
+
+
+def _pickle_bomb_trigger():
+    _PICKLE_EXECUTED.append(True)
+
+
+class _PickleBomb:
+    """反序列化时会执行 _pickle_bomb_trigger 的对象"""
+
+    def __reduce__(self):
+        return (_pickle_bomb_trigger, ())
+
+
 class TestRedisQueueSafeSerialization:
     """Redis 队列不得通过 pickle.loads 反序列化外部数据"""
 
-    def test_redis_backends_have_no_pickle_loads(self):
+    def test_redis_backends_do_not_unpickle_payloads(self):
+        """Redis 中的 pickle 载荷不得被反序列化执行"""
+        import pickle
+
         from crawlo.queue.backends.redis_priority import RedisPriorityQueue
 
-        for cls in (RedisPriorityQueue, RedisStreamQueue):
-            source = inspect.getsource(cls)
-            assert 'pickle.loads' not in source
-            assert 'import pickle' not in source
+        _PICKLE_EXECUTED.clear()
+        payload = pickle.dumps(_PickleBomb())
+
+        priority = RedisPriorityQueue.__new__(RedisPriorityQueue)
+        priority.serialization_format = 'msgpack'
+        try:
+            priority._deserialize(payload)
+        except Exception:
+            pass
+
+        stream = RedisStreamQueue.__new__(RedisStreamQueue)
+        stream._serialization_format = 'msgpack'
+        stream._stream_compact = False
+        stream.logger = Mock()
+        assert stream._deserialize_request(payload) is None
+
+        assert _PICKLE_EXECUTED == []
 
     def test_pickle_config_is_normalized_to_msgpack(self):
         from crawlo.queue.backends.redis_priority import RedisPriorityQueue

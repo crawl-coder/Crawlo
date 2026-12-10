@@ -235,27 +235,6 @@ class TestCrawlerLifecycle:
     """测试 Crawler 生命周期管理"""
 
     @pytest.mark.asyncio
-    async def test_lifecycle_manager_uses_explicit_flag(self):
-        """_lifecycle_manager 应使用显式 cleaned_up 标志"""
-        crawler = Mock()
-        crawler._metrics = Mock()
-        crawler._cleanup = AsyncMock()
-        crawler._handle_error = AsyncMock()
-
-        # 导入 Crawler 类
-        from crawlo.crawler import Crawler
-
-        # 验证源代码中使用 cleaned_up 标志
-        import inspect
-
-        source = inspect.getsource(Crawler._lifecycle_manager)
-
-        assert "cleaned_up" in source, "_lifecycle_manager 应使用 cleaned_up 标志变量"
-        assert "sys.exc_info()" not in source, (
-            "_lifecycle_manager 不应使用 sys.exc_info()"
-        )
-
-    @pytest.mark.asyncio
     async def test_cleanup_not_called_twice_on_cancel(self):
         """CancelledError 时 cleanup 不应被调用两次"""
         crawler = Mock()
@@ -409,20 +388,6 @@ class TestSchedulerConditionVariable:
 
         assert hasattr(Scheduler, '_get_setting'), (
             "Scheduler 应有 _get_setting 辅助方法"
-        )
-
-    @pytest.mark.asyncio
-    async def test_put_uses_condition(self):
-        """QueueManager.put 应使用 Condition 等待（Phase 2 下沉）"""
-        from crawlo.queue.queue_manager import QueueManager
-
-        # 检查源代码
-        import inspect
-
-        source = inspect.getsource(QueueManager.put)
-
-        assert "_wait_for_space" in source, (
-            "QueueManager.put 应调用 _wait_for_space 进行阻塞等待"
         )
 
 

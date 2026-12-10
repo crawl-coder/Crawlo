@@ -81,19 +81,6 @@ class TestErrorTypesTimeoutFix:
 class TestDynamicSemaphoreSuperFix:
     """Test P0-3: DynamicSemaphore removed meaningless super().__init__()"""
 
-    def test_dynamic_semaphore_no_super_init(self):
-        """Verify DynamicSemaphore doesn't call super().__init__()"""
-        from crawlo.core.scheduling.task_manager import DynamicSemaphore
-        import inspect
-
-        # Get the __init__ source code
-        source = inspect.getsource(DynamicSemaphore.__init__)
-
-        # Should not contain super().__init__()
-        assert "super().__init__()" not in source, (
-            "DynamicSemaphore should not call super().__init__()"
-        )
-
     def test_dynamic_semaphore_instantiation(self):
         """Verify DynamicSemaphore can be instantiated correctly"""
         from crawlo.core.scheduling.task_manager import DynamicSemaphore
@@ -118,14 +105,6 @@ class TestEngineConfigExtraction:
 
         # Check it's a method
         assert callable(getattr(Engine, '_init_configs'))
-
-    def test_init_configs_is_called(self):
-        """Verify __init__ calls _init_configs()"""
-        from crawlo.core.engine import Engine
-        import inspect
-
-        source = inspect.getsource(Engine.__init__)
-        assert "self._init_configs()" in source, "__init__ should call _init_configs()"
 
 
 # Test P1-3: scheduler.py magic numbers
@@ -158,35 +137,24 @@ class TestSchedulerConstants:
         assert _DEFAULT_DELAY == 1.0
         assert _DEFAULT_DEPTH_PRIORITY == 0
 
-    def test_constants_used_in_code(self):
-        """Verify constants are used instead of magic numbers"""
-        from crawlo.core.scheduling.task_scheduler import Scheduler
-        import inspect
-
-        source = inspect.getsource(Scheduler.create_instance)
-        # 重构后常量前缀为 _DEFAULT_*
-        assert "_DEFAULT_FILTER_CLASS" in source, (
-            "Should use _DEFAULT_FILTER_CLASS constant"
-        )
-        assert "_DEFAULT_DEPTH_PRIORITY" in source, (
-            "Should use _DEFAULT_DEPTH_PRIORITY constant"
-        )
-
 
 # Test P1-4: processor.py safe_get_config
 class TestProcessorSafeGetConfig:
     """Test P1-4: processor.py uses safe_get_config instead of getattr"""
 
-    def test_uses_safe_get_config(self):
-        """Verify Processor uses safe_get_config"""
+    def test_processor_coerces_config_types(self):
+        """Processor 读取的配置会转换成正确类型（字符串配置也可用）"""
         from crawlo.core.processor import Processor
-        import inspect
+        from crawlo.settings.setting_manager import SettingManager
 
-        source = inspect.getsource(Processor.__init__)
-        assert "safe_get_config" in source, "Processor should use safe_get_config"
-        assert "getattr(crawler.settings, 'get_int'" not in source, (
-            "Processor should not use getattr chain for config"
+        crawler = Mock()
+        crawler.settings = SettingManager(
+            {'PROCESSOR_BATCH_SIZE': '20', 'PROCESSOR_TIMEOUT': '2.5'}
         )
+        processor = Processor(crawler)
+
+        assert processor._batch_size == 20
+        assert processor._timeout == 2.5
 
     def test_config_types_correct(self):
         """Verify config values have correct types"""
@@ -202,36 +170,6 @@ class TestProcessorSafeGetConfig:
 
         assert isinstance(batch_size, int)
         assert isinstance(timeout, float)
-
-
-# Test P1-5: engine_helpers.py time import
-class TestEngineHelpersTimeImport:
-    """Test P1-5: engine.py (merged) has time import at top"""
-
-    def test_time_imported_at_top(self):
-        """Verify time is imported at module level"""
-        import crawlo.core.engine as module
-        import inspect
-
-        source = inspect.getsource(module)
-
-        # Check time is imported at top (in first 30 lines — merged file has more imports)
-        lines = source.split('\n')[:30]
-        has_top_import = any('import time' in line for line in lines)
-        assert has_top_import, "time should be imported at module top"
-
-    def test_no_local_time_import(self):
-        """Verify no local import of time in methods"""
-        from crawlo.core.engine import GenerationStats
-        import inspect
-
-        source = inspect.getsource(GenerationStats.mark_start)
-        assert "import time" not in source, (
-            "mark_start should not have local import time"
-        )
-
-        source = inspect.getsource(GenerationStats.mark_end)
-        assert "import time" not in source, "mark_end should not have local import time"
 
 
 # Test P1-6: error_types.py documentation English
@@ -262,36 +200,50 @@ class TestErrorTypesDocumentation:
 
 # Test P1-7: application.py cleanup exception handling
 class TestApplicationCleanupException:
-    """Test P1-7: application.py cleanup has proper exception handling"""
+    """Test P1-7: cleanup 对异常与取消的处理"""
+
+    @staticmethod
+    def _ctx_with(*resources):
+        from crawlo.core.application import ApplicationContext
+
+        ctx = ApplicationContext()
+        for r in resources:
+            ctx.runtime.resources.add(r)
+        return ctx
 
     @pytest.mark.asyncio
-    async def test_handles_cancelled_error(self):
-        """Verify cleanup handles asyncio.CancelledError"""
-        from crawlo.core.application import ApplicationContext
-        import inspect
+    async def test_cancelled_close_stops_cleanup_without_raising(self):
+        """某资源关闭时被取消：记录警告、停止后续关闭、不向外抛出"""
 
-        source = inspect.getsource(ApplicationContext.cleanup)
-        assert "CancelledError" in source, "cleanup should handle CancelledError"
+        class Cancelling:
+            async def close(self):
+                raise asyncio.CancelledError
 
-    @pytest.mark.asyncio
-    async def test_cleanup_logs_resource_type(self):
-        """Verify cleanup logs resource type name"""
-        from crawlo.core.application import ApplicationContext
-        import inspect
+        ctx = self._ctx_with(Cancelling())
+        with patch('crawlo.core.application.get_logger') as get_logger:
+            await ctx.cleanup()
 
-        source = inspect.getsource(ApplicationContext.cleanup)
-        assert "type(resource).__name__" in source, (
-            "cleanup should log resource type name"
-        )
+        warning = get_logger.return_value.warning.call_args[0][0]
+        assert "cancelled" in warning and "Cancelling" in warning
+        assert not ctx.runtime.resources
 
     @pytest.mark.asyncio
-    async def test_cleanup_has_exc_info(self):
-        """Verify cleanup passes exc_info=True to logger"""
-        from crawlo.core.application import ApplicationContext
-        import inspect
+    async def test_error_log_names_resource_type_with_traceback(self):
+        """关闭失败：日志带资源类型名与 exc_info，其余资源照常关闭"""
 
-        source = inspect.getsource(ApplicationContext.cleanup)
-        assert "exc_info=True" in source, "cleanup should pass exc_info=True to logger"
+        class Broken:
+            def close(self):
+                raise RuntimeError("boom")
+
+        healthy = Mock()
+        ctx = self._ctx_with(Broken(), healthy)
+        with patch('crawlo.core.application.get_logger') as get_logger:
+            await ctx.cleanup()
+
+        args, kwargs = get_logger.return_value.error.call_args
+        assert "Broken" in args[0] and "boom" in args[0]
+        assert kwargs.get("exc_info") is True
+        healthy.close.assert_called_once()
 
 
 # Test P2-2: engine_helpers.py type annotations

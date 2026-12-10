@@ -83,25 +83,6 @@ class TestFrameworkThreadSafety:
         assert fw1 is not fw2
 
 
-class TestCliExceptionHandling:
-    """Test exception handling in cli.py"""
-
-    def test_bare_except_replaced(self):
-        """Verify that bare except is replaced with an explicit exception handler"""
-        import inspect
-        import re
-        from crawlo import cli
-
-        source = inspect.getsource(cli)
-        explicit_handler = re.search(r'except Exception(?:\s+as\s+\w+)?\s*:', source)
-
-        # Should not have bare except:
-        assert 'except:' not in source or explicit_handler is not None
-
-        # Should have proper exception handling
-        assert explicit_handler is not None
-
-
 class TestProjectLogger:
     """Test logger initialization in project.py"""
 

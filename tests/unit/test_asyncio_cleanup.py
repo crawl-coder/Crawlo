@@ -103,26 +103,54 @@ class TestCrawlerProcessCleanup:
 
         assert hasattr(CrawlerProcess, '_shutdown_loop_transports')
 
-    def test_crawl_has_finally_cleanup(self):
-        """测试 crawl 方法在 finally 中调用 _shutdown_loop_transports"""
-        import inspect
+    @pytest.mark.parametrize("outcome", ["ok", "error"])
+    def test_crawl_always_shuts_down_transports(self, outcome):
+        """crawl 无论成功还是异常，都会执行 _shutdown_loop_transports"""
+        from unittest.mock import AsyncMock, MagicMock, patch
+
         from crawlo.crawler import CrawlerProcess
 
-        source = inspect.getsource(CrawlerProcess.crawl)
-        assert '_shutdown_loop_transports' in source
-        assert 'finally' in source
+        process = CrawlerProcess.__new__(CrawlerProcess)
+        process._signal_handler = MagicMock()
+        process._logger = MagicMock()
+        process._graceful_shutdown = AsyncMock()
+        side = RuntimeError("boom") if outcome == "error" else None
+        with (
+            patch.object(CrawlerProcess, "_crawl_single", AsyncMock(side_effect=side)),
+            patch.object(
+                CrawlerProcess, "_shutdown_loop_transports", AsyncMock()
+            ) as shutdown,
+        ):
+            coro = process.crawl("any")
+            if side:
+                with pytest.raises(RuntimeError):
+                    asyncio.run(coro)
+            else:
+                asyncio.run(coro)
+        shutdown.assert_awaited_once()
 
 
 class TestInitAutoPatch:
     """测试 __init__.py 自动应用补丁"""
 
-    def test_init_imports_patch(self):
-        """测试 __init__.py 包含自动补丁代码"""
-        import inspect
+    @pytest.mark.parametrize("platform,expected", [("win32", 1), ("linux", 0)])
+    def test_init_applies_patch_only_on_windows(self, platform, expected):
+        """导入 crawlo 时仅在 Windows 上调用 apply_windows_patches"""
+        import importlib.util
+        from unittest.mock import patch
+
         import crawlo
 
-        source = inspect.getsource(crawlo)
-        assert 'apply_windows_patches' in source
+        spec = importlib.util.spec_from_file_location(
+            "_crawlo_init_probe", crawlo.__file__
+        )
+        module = importlib.util.module_from_spec(spec)
+        with (
+            patch.object(sys, "platform", platform),
+            patch("crawlo.utils.concurrency.apply_windows_patches") as apply,
+        ):
+            spec.loader.exec_module(module)
+        assert apply.call_count == expected
 
 
 if __name__ == '__main__':

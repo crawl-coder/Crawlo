@@ -14,7 +14,6 @@ Phase 4: Engine 覆盖率补全测试
 """
 
 import asyncio
-import inspect
 import pytest
 from unittest.mock import Mock, AsyncMock, MagicMock, patch, PropertyMock
 
@@ -530,9 +529,43 @@ class TestRequestDispatcherFlowControl:
         engine.task_manager.semaphore.current_value = 24
         assert dispatcher._current_max_inflight() == 27
 
-    def test_dispatch_requests_has_no_sleep_poll(self):
-        source = inspect.getsource(RequestDispatcher.dispatch_requests)
-        assert 'asyncio.sleep' not in source
+    @pytest.mark.asyncio
+    async def test_dispatch_requests_does_not_sleep_poll(self):
+        """槽位满时靠事件唤醒，而不是 asyncio.sleep 轮询"""
+        import crawlo.core.engine_dispatch as dispatch_mod
+
+        class _NoSleepAsyncio:
+            def __getattr__(self, name):
+                return getattr(asyncio, name)
+
+            async def sleep(self, *args, **kwargs):
+                raise AssertionError("dispatch_requests 不应 sleep 轮询")
+
+        engine = _make_minimal_engine()
+        engine._crawl = AsyncMock()
+        dispatcher = RequestDispatcher(engine)
+        blocker = asyncio.Event()
+
+        def create_task(coro):
+            task = asyncio.create_task(coro)
+            engine._background_tasks.add(task)
+            task.add_done_callback(engine._background_tasks.discard)
+            task.add_done_callback(dispatcher._notify_slot_available)
+            return task
+
+        engine._create_background_task = create_task
+        create_task(blocker.wait())
+
+        with patch.object(dispatch_mod, "asyncio", _NoSleepAsyncio()):
+            dispatch_task = asyncio.create_task(
+                dispatcher.dispatch_requests([Mock(), Mock()], max_inflight=1)
+            )
+            for _ in range(5):
+                await asyncio.sleep(0)
+            assert not dispatch_task.done()
+            blocker.set()
+            await asyncio.wait_for(dispatch_task, timeout=1)
+        assert engine._crawl.call_count == 2
 
     @pytest.mark.asyncio
     async def test_dispatch_waits_for_slot_event(self):

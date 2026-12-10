@@ -103,29 +103,36 @@ class TestCrawlerCleanupNoDoubleEngine:
         settings.attributes = {}
         return settings
 
-    def test_cleanup_does_not_call_cleanup_engine(self, mock_settings):
-        """验证 _cleanup 方法中不再调用 _cleanup_engine"""
-        import inspect
-        import ast
-        import textwrap
-        from crawlo.crawler import Crawler
+    @pytest.mark.asyncio
+    async def test_cleanup_does_not_close_engine_again(self, mock_settings):
+        """_cleanup 只断开引擎引用，不再调用 engine.close / close_spider
+        （Engine.crawl 的 finally 已负责关闭）"""
+        from crawlo.crawler import Crawler, CrawlerState
 
-        # 解析 _cleanup 的 AST，确保没有 _cleanup_engine 的调用
-        source = textwrap.dedent(inspect.getsource(Crawler._cleanup))
-        tree = ast.parse(source)
-
-        call_names = []
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call):
-                if isinstance(node.func, ast.Attribute):
-                    call_names.append(node.func.attr)
-                elif isinstance(node.func, ast.Name):
-                    call_names.append(node.func.id)
-
-        assert '_cleanup_engine' not in call_names, (
-            "_cleanup() should not call _cleanup_engine() since "
-            "Engine.close_spider() is already called in Engine.crawl() finally block"
+        crawler = Crawler.__new__(Crawler)
+        crawler._state = CrawlerState.RUNNING
+        crawler._state_lock = asyncio.Lock()
+        crawler._resource_manager = MagicMock()
+        crawler._resource_manager.cleanup_all = AsyncMock(
+            return_value={'success': 0, 'errors': 0, 'duration': 0.0}
         )
+        engine = MagicMock()
+        engine.close = AsyncMock()
+        engine.close_spider = AsyncMock()
+        crawler._engine = engine
+        crawler._stats = None
+        crawler._spider = None
+        crawler._subscriber = None
+        crawler._metrics = None
+        crawler._settings = None
+        crawler._logger = MagicMock()
+        crawler._close_logger_handlers = MagicMock()
+
+        await crawler._cleanup(reason='finished')
+
+        engine.close.assert_not_awaited()
+        engine.close_spider.assert_not_awaited()
+        assert crawler._engine is None
 
     @pytest.mark.asyncio
     async def test_cleanup_calls_stats(self, mock_settings):

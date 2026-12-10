@@ -289,14 +289,19 @@ class TestFrameworkInitializerFallbackRemoved:
 
     def test_fallback_raises_runtime_error(self):
         """ctx 未就绪时抛 RuntimeError，不回退到全局单例"""
-        from crawlo.core import get_framework_initializer
+        import warnings
+        from unittest.mock import patch
 
-        # 确保 ctx 未就绪时会抛 RuntimeError（而非 DeprecationWarning + 回退）
-        import inspect
+        import crawlo.core as core
 
-        source = inspect.getsource(get_framework_initializer)
-        assert 'DeprecationWarning' not in source
-        assert 'RuntimeError' in source
+        with (
+            patch.object(core, "_FRAMEWORK_INITIALIZER_OVERRIDE", None),
+            patch("crawlo.core.application.get_global_context", return_value=None),
+            warnings.catch_warnings(),
+        ):
+            warnings.simplefilter("error", DeprecationWarning)
+            with pytest.raises(RuntimeError):
+                core.get_framework_initializer()
 
 
 # ============================================================================

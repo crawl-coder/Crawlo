@@ -9,107 +9,46 @@
 3. Processor.idle_async() 使用锁保证原子性
 """
 
-import asyncio
-import inspect
-import ast
-import textwrap
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 
+def _engine_with_processor_racing():
+    """组件全部空闲，但 processor 同步 idle() 与加锁 idle_async() 结论不同：
+    idle() 说空闲（竞态下读到的过期状态），idle_async() 说忙"""
+    from tests.unit.test_engine_phase4 import _make_minimal_engine
+
+    engine = _make_minimal_engine(settings={'RUN_MODE': 'standalone'})
+    engine.scheduler = MagicMock()
+    engine.scheduler.async_idle = AsyncMock(return_value=True)
+    engine.scheduler.pending_enqueue_count = 0
+    engine.downloader = MagicMock()
+    engine.downloader.idle = MagicMock(return_value=True)
+    engine.task_manager = MagicMock()
+    engine.task_manager.all_done = MagicMock(return_value=True)
+    engine.processor = MagicMock()
+    engine.processor.idle = MagicMock(return_value=True)
+    engine.processor.idle_async = AsyncMock(return_value=False)
+    return engine
+
+
 class TestEngineUsesIdleAsync:
-    """测试 Engine 使用 idle_async() 替代 idle()
+    """Engine 的退出判定以 processor.idle_async() 为准，而不是无锁的 idle()"""
 
-    Phase 4 更新：Engine._exit/_should_exit 已重构为通过 ``_check_components_idle``
-    统一入口（单方法，不再在两处写 idle 检查）。语义上仍通过 processor.idle_async()
-    做 Processor 空闲判定，此处验证两种方式之一：
-        1. 方法体直接引用 idle_async；或
-        2. 方法体调用了 _check_components_idle，且该方法内部引用 processor.idle_async
-    """
+    @pytest.mark.asyncio
+    async def test_exit_uses_idle_async(self):
+        engine = _engine_with_processor_racing()
 
-    @staticmethod
-    def _calls_idle_async_via(klass, method_name) -> str:
-        """返回 idle_async 被引入的位置（direct / via_unified_gate / via_dispatcher / missing）
+        assert await engine._exit() is False
+        engine.processor.idle_async.assert_awaited()
 
-        P4 Week1 A3：Engine._exit / _should_exit 等已变成薄代理，转给 self._dispatcher.<target>，
-        所以此处允许"薄代理 → dispatcher → idle_async / _check_components_idle"三跳。
-        """
-        import textwrap, inspect, ast
-        from crawlo.core.engine_dispatch import RequestDispatcher
+    @pytest.mark.asyncio
+    async def test_should_exit_uses_idle_async(self):
+        engine = _engine_with_processor_racing()
 
-        method_src = textwrap.dedent(inspect.getsource(getattr(klass, method_name)))
-        tree = ast.parse(method_src)
-        direct_attrs = []
-        dispatcher_targets = []
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                direct_attrs.append(node.func.attr)
-                # 识别 self._dispatcher.<method>()
-                if (
-                    isinstance(node.func.value, ast.Attribute)
-                    and node.func.value.attr == '_dispatcher'
-                ):
-                    dispatcher_targets.append(node.func.attr)
-        if 'idle_async' in direct_attrs:
-            return 'direct'
-        if '_check_components_idle' in direct_attrs:
-            gate_src = textwrap.dedent(inspect.getsource(klass._check_components_idle))
-            gate_tree = ast.parse(gate_src)
-            for node in ast.walk(gate_tree):
-                if (
-                    isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Attribute)
-                    and node.func.attr == 'idle_async'
-                ):
-                    return 'via_unified_gate'
-        # P4 Week1 薄代理到 RequestDispatcher
-        for target in dispatcher_targets:
-            if not hasattr(RequestDispatcher, target):
-                continue
-            target_src = textwrap.dedent(
-                inspect.getsource(getattr(RequestDispatcher, target))
-            )
-            target_tree = ast.parse(target_src)
-            for node in ast.walk(target_tree):
-                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                    if node.func.attr == 'idle_async':
-                        return 'via_dispatcher'
-                    # RequestDispatcher 内部统一入口叫 check_components_idle（无下划线），
-                    # Engine 薄代理统一入口叫 _check_components_idle（私有前缀）。两种都要识别。
-                    if node.func.attr in (
-                        '_check_components_idle',
-                        'check_components_idle',
-                    ):
-                        # 间接再转：dispatcher 方法里又调用了自己的 check_components_idle
-                        sub_gate = getattr(RequestDispatcher, node.func.attr, None)
-                        if sub_gate is not None:
-                            sub_src = textwrap.dedent(inspect.getsource(sub_gate))
-                            sub_tree = ast.parse(sub_src)
-                            for sub_node in ast.walk(sub_tree):
-                                if (
-                                    isinstance(sub_node, ast.Call)
-                                    and isinstance(sub_node.func, ast.Attribute)
-                                    and sub_node.func.attr == 'idle_async'
-                                ):
-                                    return 'via_dispatcher_gate'
-        return 'missing'
-
-    def test_exit_uses_idle_async(self):
-        """Engine._exit() 语义上应调用 processor.idle_async()（直接或通过统一入口）"""
-        from crawlo.core.engine import Engine
-
-        how = self._calls_idle_async_via(Engine, '_exit')
-        assert how != 'missing', (
-            "Engine._exit() 未触达 processor.idle_async()："
-            "既无直接调用，也未调用内部统一入口 _check_components_idle"
-        )
-
-    def test_should_exit_uses_idle_async(self):
-        """Engine._should_exit() 语义上应调用 processor.idle_async()"""
-        from crawlo.core.engine import Engine
-
-        how = self._calls_idle_async_via(Engine, '_should_exit')
-        assert how != 'missing', "Engine._should_exit() 未触达 processor.idle_async()"
+        should, _ = await engine._should_exit(last_component_states=None)
+        assert should is False
+        engine.processor.idle_async.assert_awaited()
 
 
 class TestProcessorIdleAsyncAtomic:
