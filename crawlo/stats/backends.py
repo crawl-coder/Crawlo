@@ -14,8 +14,10 @@
 """
 
 import json
+import threading
+import time
 from abc import ABC, abstractmethod
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import Any, Dict, Optional
 
 from crawlo.logging import get_logger
@@ -123,15 +125,29 @@ class MemoryStatsBackend(StatsBackend):
 
 
 class RedisStatsBackend(StatsBackend):
-    """Redis 存储后端"""
+    """Redis 存储后端
+
+    STAT-02：``inc_value`` 只在本地 ``Counter`` 中累计，由 ``flush()`` 以一个 pipeline 批量
+    ``HINCRBY`` 写入 Redis（``close()`` 时、或距上次写入超过 ``flush_interval`` 秒时自动执行）。
+    此前每次计数都是一次同步网络往返，阻塞事件循环（每个请求有多次计数）。
+    读取（``get_value`` / ``get_stats``）返回 Redis 中的值加上尚未写入的本地增量。
+    """
 
     def __init__(
-        self, redis_client, key: str = "crawlo:stats", expire: Optional[int] = None
+        self,
+        redis_client,
+        key: str = "crawlo:stats",
+        expire: Optional[int] = None,
+        flush_interval: Optional[float] = None,
     ):
         self._redis = redis_client
         self._key = key
         self._expire = expire
         self._logger = get_logger(self.__class__.__name__)
+        self._pending: Counter = Counter()
+        self._lock = threading.Lock()
+        self._flush_interval = flush_interval or 0
+        self._last_flush = time.monotonic()
 
     @staticmethod
     def _parse_value(value: Any) -> Any:
@@ -152,22 +168,56 @@ class RedisStatsBackend(StatsBackend):
             return value
 
     def inc_value(self, key: str, count: int = 1) -> None:
+        with self._lock:
+            self._pending[key] += count
+        if (
+            self._flush_interval
+            and time.monotonic() - self._last_flush >= self._flush_interval
+        ):
+            self.flush()
+
+    def flush(self) -> None:
+        """把本地累计的增量批量写入 Redis（一个 pipeline）；失败时增量保留，下次重试"""
+        with self._lock:
+            pending, self._pending = self._pending, Counter()
+            self._last_flush = time.monotonic()
+        if not pending:
+            return
         try:
-            self._redis.hincrby(self._key, key, count)
+            pipe = self._redis.pipeline(transaction=False)
+            for key, count in pending.items():
+                pipe.hincrby(self._key, key, count)
+            if self._expire:
+                pipe.expire(self._key, self._expire)
+            pipe.execute()
         except Exception as e:
-            self._logger.error(f"Redis hincrby error: {e}")
+            with self._lock:
+                self._pending.update(pending)
+            self._logger.error(f"Redis stats flush error: {e}")
+
+    def _with_pending(self, key: str, value: Any) -> Any:
+        delta = self._pending.get(key)
+        if not delta:
+            return value
+        if value is None:
+            return delta
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return value + delta
+        return value
 
     def get_value(self, key: str, default: Any = None) -> Any:
         try:
             value = self._redis.hget(self._key, key)
-            if value is None:
-                return default
-            return self._parse_value(value)
+            value = None if value is None else self._parse_value(value)
         except Exception as e:
             self._logger.error(f"Redis hget error: {e}")
-            return default
+            value = None
+        value = self._with_pending(key, value)
+        return default if value is None else value
 
     def set_value(self, key: str, value: Any) -> None:
+        with self._lock:
+            self._pending.pop(key, None)  # 覆盖写：此前的本地增量作废
         try:
             if isinstance(value, (dict, list)):
                 value = json.dumps(value)
@@ -178,22 +228,28 @@ class RedisStatsBackend(StatsBackend):
             self._logger.error(f"Redis hset error: {e}")
 
     def get_stats(self) -> Dict[str, Any]:
+        result: Dict[str, Any] = {}
         try:
             data = self._redis.hgetall(self._key)
-            result = {}
             for k, v in data.items():
                 key = k.decode() if isinstance(k, bytes) else k
                 result[key] = self._parse_value(v)
-            return result
         except Exception as e:
             self._logger.error(f"Redis hgetall error: {e}")
-            return {}
+        for key in list(self._pending):
+            result[key] = self._with_pending(key, result.get(key))
+        return result
 
     def clear(self) -> None:
+        with self._lock:
+            self._pending.clear()
         try:
             self._redis.delete(self._key)
         except Exception as e:
             self._logger.error(f"Redis delete error: {e}")
+
+    def close(self) -> None:
+        self.flush()
 
 
 # ==================== 文件后端 ====================
@@ -310,6 +366,9 @@ class StatsBackendFactory:
                     client,
                     key=settings.get('STATS_REDIS_KEY', 'crawlo:stats'),
                     expire=settings.get_int('STATS_REDIS_EXPIRE', 0) or None,
+                    flush_interval=settings.get_float(
+                        'STATS_REDIS_FLUSH_INTERVAL', 5.0
+                    ),
                 )
             except ImportError:
                 get_logger(cls.__name__).warning(

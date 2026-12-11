@@ -1680,6 +1680,12 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         'STATS_REDIS_EXPIRE',
         doc="STATS_BACKEND='redis' 时统计键的过期秒数（未设置时为 0 = 不过期）",
     ),
+    Setting(
+        'STATS_REDIS_FLUSH_INTERVAL',
+        doc="STATS_BACKEND='redis' 时本地累计的计数写入 Redis 的最长间隔秒数"
+        "（未设置时为 5.0；0 = 只在关闭时写入）",
+        since='1.8.0',
+    ),
     Setting('USER_AGENT_ROTATION', doc='是否轮换 User-Agent（未设置时为 False）'),
     Setting(
         'USER_AGENT_TYPE',

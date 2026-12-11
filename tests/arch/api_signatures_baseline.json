@@ -553,7 +553,7 @@
     "set_value": "c8dec5943fac70b06d6bf6fe8360416fc9dc3304a156a4783ddcaae8f4e7b5f7"
   },
   "crawlo.stats.backends.RedisStatsBackend": {
-    "__init__": "030b9e23c4c1552d28a3cba3380129146e8b2025a4a20aa814b96819213bdc24",
+    "__init__": "9ed2aacd4e0917624ad20157bf59aed6008e1c9d958ce61f58913322ffdd9fde",
     "append_value": "974778034d687de0d16422244cc0103b947feecb37f63e60dfd5d89c490873e4",
     "clear": "dd3465370dab9644091b2adc85fb7e6fa6af956ab5853a9986c9f75997dae8bf",
     "close": "57595719c388c9e1859af92ca830a3a26f611820a328e6428de2fae25de39280",

@@ -2,7 +2,7 @@
 
 <!-- 本文件由 scripts/gen_settings_doc.py 根据 crawlo/settings/schema.py 生成，请勿手工编辑 -->
 
-共 450 个配置项：382 个有默认值（即 `crawlo/settings/default_settings.py` 中的模块属性），68 个只登记名字（框架会读取，但没有默认值）。
+共 451 个配置项：382 个有默认值（即 `crawlo/settings/default_settings.py` 中的模块属性），69 个只登记名字（框架会读取，但没有默认值）。
 
 - **类型**：配置校验（`SETTINGS_VALIDATION`）期望的类型；默认值为 `None` 的配置不做类型校验。
   与框架读取方式一致的写法视为合法，例如整数写成 `"8"`、列表写成逗号分隔字符串、布尔写成 `"true"`。
@@ -805,6 +805,7 @@
 | `STATS_FILE` | — | — |  | STATS_BACKEND='file' 时的统计文件路径（未设置时为 'stats.json'） |  |
 | `STATS_REDIS_KEY` | — | — |  | STATS_BACKEND='redis' 时的统计键（未设置时为 'crawlo:stats'） |  |
 | `STATS_REDIS_EXPIRE` | — | — |  | STATS_BACKEND='redis' 时统计键的过期秒数（未设置时为 0 = 不过期） |  |
+| `STATS_REDIS_FLUSH_INTERVAL` | — | — |  | STATS_BACKEND='redis' 时本地累计的计数写入 Redis 的最长间隔秒数（未设置时为 5.0；0 = 只在关闭时写入） | 1.8.0 |
 | `USER_AGENT_ROTATION` | — | — |  | 是否轮换 User-Agent（未设置时为 False） |  |
 | `USER_AGENT_TYPE` | — | — |  | 轮换 User-Agent 的设备类型：desktop \| mobile \| all（未设置时为 'desktop'） |  |
 | `WORKER_ID` | — | — |  | Worker 标识（分布式，框架运行时写入） |  |
