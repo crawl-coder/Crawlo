@@ -268,60 +268,70 @@ class AioRedisFilter(BaseFilter):
             "Use requested_async() for proper Redis deduplication."
         )
 
-    async def requested_async(self, request: 'Request') -> bool:
+    def _dedup_key(self) -> str:
+        """指纹集合 key（集群模式加 hash tag）"""
+        return (
+            f"{self.redis_key}{{filter}}" if self._is_cluster_mode() else self.redis_key
+        )
+
+    async def _sadd_once(self, redis_client, fp: str) -> bool:
         """
-        Async check if request already exists
+        单次 SADD 原子地"检查并添加"，由其返回值决定是否新加入（QUE-B14）；
+        仅在新加入后再 EXPIRE，保证首次创建的集合也带 TTL（QUE-B15：旧版先 EXPIRE 再 SADD）。
+        """
+        redis_key = self._dedup_key()
+        added = redis_client.sadd(redis_key, fp)
+        if inspect.isawaitable(added):
+            added = await added
+        self._pipeline_operations += 1
+        added = bool(added)
+        if added and self.ttl and self.ttl > 0:
+            expire_result = redis_client.expire(redis_key, self.ttl)
+            if inspect.isawaitable(expire_result):
+                await expire_result
+        return added
 
-        Args:
-            request: Request object
+    def _record_bypass(self, reason: str) -> None:
+        """Redis 不可用、请求不去重直接放行：计数写 stats（QUE-B16）"""
+        if self.stats is not None:
+            try:
+                self.stats.inc_value(f'{self}/dedup_bypassed_count')
+            except Exception as e:  # 统计失败不影响放行
+                self.logger.debug(f"Failed to record dedup bypass stat: {e}")
+        if self.debug:
+            self.logger.debug(f"Dedup bypassed: {reason}")
 
-        Returns:
-            True if duplicate, False if new request
+    async def _add(self, fp: str) -> bool:
+        """
+        BaseFilter.requested_async 的原子写入点：一次 SADD。
+
+        Redis 不可用 / 出错时返回 True（视为新请求放行）：宁可重复，不可丢失。
         """
         try:
-            # 确保Redis客户端已初始化
             redis_client = await self._get_redis_client()
-
-            # If Redis unavailable, return False to avoid losing requests
             if redis_client is None:
-                return False
-
-            # Use base class fingerprint generation method
-            fp = str(self._get_fingerprint(request))
-            self._redis_operations += 1
-
-            # 单次 SADD 原子地"检查并添加"，由其返回值决定是否重复（QUE-B14）：
-            # 此前 SISMEMBER→SADD 两步非原子，多 worker 并发遇到同一新 URL 会都放行。
-            redis_key = (
-                f"{self.redis_key}{{filter}}"
-                if self._is_cluster_mode()
-                else self.redis_key
-            )
-            added = redis_client.sadd(redis_key, fp)
-            if inspect.isawaitable(added):
-                added = await added
-
-            self._pipeline_operations += 1
-
-            if not added:
-                if self.debug:
-                    self.logger.debug(f"Found duplicate request: {fp}")
+                self._record_bypass("redis client unavailable")
                 return True
 
-            if self.ttl and self.ttl > 0:
-                expire_result = redis_client.expire(redis_key, self.ttl)
-                if inspect.isawaitable(expire_result):
-                    await expire_result
+            fp = str(fp)
+            self._redis_operations += 1
+            added = await self._sadd_once(redis_client, fp)
             if self.debug:
-                self.logger.debug(f"Added new fingerprint: {fp[:20]}...")
-            return False
-
-        except Exception:
+                if added:
+                    self.logger.debug(f"Added new fingerprint: {fp[:20]}...")
+                else:
+                    self.logger.debug(f"Found duplicate request: {fp}")
+            return added
+        except Exception as e:
             self.logger.warning(
-                f"Redis unavailable, allowing request without dedup: {getattr(request, 'url', 'Unknown URL')}. "
-                f"Duplicates possible but no data will be lost."
+                f"Redis unavailable, allowing request without dedup "
+                f"(fingerprint {str(fp)[:20]}...). "
+                f"Duplicates possible but no data will be lost: {e}"
             )
-            return False  # 宁可重复，不可丢失
+            self._record_bypass(str(e))
+            return True
+
+    # requested_async：使用 BaseFilter 默认实现（fp → await _add → 统计单点）
 
     def add_fingerprint(self, fp: str) -> None:
         """
@@ -343,68 +353,19 @@ class AioRedisFilter(BaseFilter):
             fp: Request fingerprint string
 
         Returns:
-            bool: Whether successfully added (True = new, False = exists)
+            bool: Whether successfully added (True = new, False = exists / Redis unavailable)
         """
         try:
-            # Ensure Redis client is initialized
             redis_client = await self._get_redis_client()
-
-            # If Redis unavailable, return False
             if redis_client is None:
                 return False
-
             fp = str(fp)
-
-            # Define add fingerprint operation
-            def _add_fingerprint_operation(cluster_mode=False):
-                if cluster_mode:
-                    # Cluster mode: use hash tag
-                    hash_tag = "{filter}"
-                    redis_key_with_tag = f"{self.redis_key}{hash_tag}"
-                    result = redis_client.sadd(redis_key_with_tag, fp)
-                    if self.ttl and self.ttl > 0:
-                        expire_result = redis_client.expire(
-                            redis_key_with_tag, self.ttl
-                        )
-                        return result, expire_result
-                    return result, None
-                else:
-                    result = redis_client.sadd(self.redis_key, fp)
-                    if self.ttl and self.ttl > 0:
-                        expire_result = redis_client.expire(self.redis_key, self.ttl)
-                        return result, expire_result
-                    return result, None
-
-            # Execute operation
-            result_data = self._execute_with_cluster_support(_add_fingerprint_operation)
-
-            # Handle result
-            if isinstance(result_data, tuple):
-                result, expire_result = result_data
-                # Wait for async expire operation
-                if asyncio.iscoroutine(expire_result):
-                    await expire_result
-            else:
-                result = result_data
-
-            # Handle add result
-            if asyncio.iscoroutine(result):
-                added = await result
-            else:
-                added = result
-
-            self._pipeline_operations += 1
-
-            # sadd returns 1 if newly added
-            added = added == 1
-
+            added = await self._sadd_once(redis_client, fp)
             if self.debug and added:
                 self.logger.debug(f"Added new fingerprint: {fp[:20]}...")
-
-            return bool(added)
-
+            return added
         except Exception as e:
-            self.logger.error(f"Failed to add fingerprint: {fp[:20]}... - {e}")
+            self.logger.error(f"Failed to add fingerprint: {str(fp)[:20]}... - {e}")
             return False
 
     def __contains__(self, fp: str) -> bool:

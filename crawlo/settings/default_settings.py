@@ -129,6 +129,9 @@ QUEUE_TIMEOUT = 300  # 队列操作超时时间（秒）
 # 安全修复：Redis 队列不再支持 pickle 反序列化，避免共享 Redis 被写入恶意数据时 RCE
 # 可选格式为 msgpack（默认）与 json；显式设置 pickle 会被归一化为 msgpack
 QUEUE_SERIALIZATION_FORMAT = 'msgpack'  # 序列化格式：msgpack（默认）| json
+# 请求 dict 格式（HTTP-04）：'v2'（默认：二进制 body、errback 可恢复）| 'v1'（1.7 格式）。
+# 从 1.7 滚动升级分布式集群时先设为 'v1'，全部 worker 升级后再改回 'v2'；读取两种格式都支持
+QUEUE_SERIALIZATION_COMPAT = 'v2'
 
 # Stream 配置（仅 QUEUE_TYPE='redis_stream' 时生效）
 STREAM_MAX_LENGTH = 100000  # Stream 最大长度（近似修剪）
@@ -565,6 +568,12 @@ DEFAULT_DEDUP_PIPELINE = 'crawlo.pipelines.MemoryDedupPipeline'
 FILTER_CLASS = 'crawlo.filters.MemoryFilter'
 DUPEFILTER_INCLUDE_HEADERS = []  # 纳入请求去重指纹的 header 列表（默认空=不参与，与 Scrapy 一致）
 DUPEFILTER_INCLUDE_META = []  # 纳入请求去重指纹的 meta key 列表（默认空=不参与）
+# MemoryFileFilter 落盘策略（QUE-09）：'interval'（默认，最多每 1 秒 flush+fsync 一次）|
+# 'always'（每条指纹 fsync，1.7 行为）| 'close'（只在关闭时 fsync）
+FILTER_FSYNC = 'interval'
+# MemoryFilter 达到 MEMORY_FILTER_MAX_CAPACITY 时：默认只告警、不删除指纹（避免重复抓取）；
+# True 恢复 1.7 的随机淘汰（QUE-09，计划 2.0 删除）
+LEGACY_MEMORY_FILTER_EVICT = False
 BLOOM_FILTER_CAPACITY = 1000000  # Bloom 过滤器容量
 BLOOM_FILTER_ERROR_RATE = 0.001  # Bloom 过滤器错误率
 

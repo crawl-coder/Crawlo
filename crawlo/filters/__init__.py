@@ -12,9 +12,11 @@ Filter Types:
 
 Core Interface:
 - BaseFilter: Base class for all filters
-- requested(): Main method for checking request duplication
+- requested_async(): Main method for checking request duplication (QUE-08)
+- requested(): Sync interface (frozen)
 """
 
+import inspect
 from abc import ABC, abstractmethod
 
 from crawlo.utils.request.fingerprint import generate_request_fingerprint
@@ -41,6 +43,8 @@ class BaseFilter(ABC):
         self.debug = debug
         self._request_count = 0
         self._duplicate_count = 0
+        # 最近一次已由 requested* 计数的重复请求（见 log_stats）
+        self._counted_request = None
 
     @classmethod
     def create_instance(cls, *args, **kwargs) -> 'BaseFilter':
@@ -81,23 +85,96 @@ class BaseFilter(ABC):
             include_headers,
         )
 
+    # ------------------------------------------------------------------
+    # 去重主入口（QUE-08）
+    #
+    # 语义："检查并添加"必须是原子的一步——由 ``_add(fp)`` 的返回值
+    # （True=新加入，False=已存在）决定是否重复，不再"先 in 再 add"。
+    # 统计只在 ``_record_request`` / ``_record_duplicate`` 一处完成（[03 B13]）。
+    # ------------------------------------------------------------------
+
     def requested(self, request) -> bool:
         """
-        Check if request is duplicate (main interface)
+        Check if request is duplicate (sync interface, frozen)
 
         :param request: Request object
         :return: True if duplicate, False if new request
         """
-        self._request_count += 1
         fp = self._get_fingerprint(request)
+        return self._finish_requested(request, self._add_nowait(fp))
 
+    async def requested_async(self, request) -> bool:
+        """
+        异步判重（框架唯一调用入口）
+
+        默认实现：``fp → added = await self._add(fp) → return not added``，
+        统计在基类完成。子类只需实现原子的 ``_add`` / ``_add_nowait``。
+
+        兼容：只重写了同步 ``requested``、未实现 ``_add`` 的旧自定义子类，
+        委托给其 ``requested``（Scheduler 以前对它们走的就是同步路径）。
+
+        :param request: Request object
+        :return: True if duplicate, False if new request
+        """
+        cls = type(self)
+        if (
+            cls.requested is not BaseFilter.requested
+            and cls._add is BaseFilter._add
+            and cls._add_nowait is BaseFilter._add_nowait
+        ):
+            result = self.requested(request)
+            if inspect.isawaitable(result):
+                result = await result
+            return bool(result)
+
+        fp = self._get_fingerprint(request)
+        added = await self._add(fp)
+        return self._finish_requested(request, added)
+
+    async def _add(self, fp: str) -> bool:
+        """
+        原子地"检查并添加"指纹（异步）
+
+        :return: True = 新加入（非重复），False = 已存在（重复）
+        """
+        return self._add_nowait(fp)
+
+    def _add_nowait(self, fp: str) -> bool:
+        """
+        原子地"检查并添加"指纹（同步，不得 await）
+
+        默认基于 ``__contains__`` + ``add_fingerprint`` 实现；两步之间没有
+        await，单事件循环内即原子。内存类过滤器应重写为直接操作集合。
+        """
         if fp in self:
-            self._duplicate_count += 1
-            self.log_stats(request)
-            return True
-
+            return False
         self.add_fingerprint(fp)
-        return False
+        return True
+
+    def _finish_requested(self, request, added: bool) -> bool:
+        """根据 ``_add`` 结果完成统计，返回是否重复"""
+        self._record_request()
+        if added:
+            return False
+        self._record_duplicate(request)
+        return True
+
+    def _record_request(self) -> None:
+        self._request_count += 1
+
+    def _record_duplicate(self, request) -> None:
+        """统计单点：重复数 + ``{self}/filtered_count``"""
+        self._duplicate_count += 1
+        self._inc_filtered_stat(request)
+        # 标记"本请求已计数"：调用方（旧版 Scheduler）紧接着再调
+        # log_stats(request) 时不会重复计数（[03 B13]）
+        self._counted_request = request
+
+    def _inc_filtered_stat(self, request) -> None:
+        if self.debug:
+            self.logger.debug(f'Filtered duplicate request: {request}')
+        if self.stats is not None:
+            self.stats.inc_value(f'{self}/filtered_count')
 
     @abstractmethod
     def add_fingerprint(self, fp: str) -> None:
@@ -120,13 +197,18 @@ class BaseFilter(ABC):
 
     def log_stats(self, request) -> None:
         """
-        Log statistics
+        Log statistics (frozen)
+
+        ``requested`` / ``requested_async`` 已在基类计数；对刚被它们计过数的
+        同一请求再次调用时不重复计数（修 [03 B13] 双计数）。
+        直接调用（未经 requested*）时仍计数一次，保持旧行为。
 
         :param request: Duplicate request object
         """
-        if self.debug:
-            self.logger.debug(f'Filtered duplicate request: {request}')
-        self.stats.inc_value(f'{self}/filtered_count')
+        if request is not None and getattr(self, '_counted_request', None) is request:
+            self._counted_request = None
+            return
+        self._inc_filtered_stat(request)
 
     def get_stats(self) -> dict:
         """
