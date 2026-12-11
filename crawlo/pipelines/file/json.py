@@ -3,28 +3,35 @@
 JSON Pipeline — 重构后继承 FileBasedPipeline
 =============================================
 - JsonLinesPipeline: 合并原 JsonPipeline，支持紧凑格式 + 可选元数据 + 计数
-- JsonArrayPipeline: 所有 item 组成 JSON 数组输出，异步 I/O
+- JsonArrayPipeline: 所有 item 组成 JSON 数组输出，流式写入
+
+写入策略（PIPE-05）：序列化在事件循环中逐条完成（坏 item 按条丢弃），
+序列化后的文本先进内存缓冲，攒满一批后通过 asyncio.to_thread 一次性落盘，
+关闭时刷出剩余部分。
 
 设计文档：docs/internal/non-db-pipelines-design.md §3.1, §3.5
 """
 
 import json
 import asyncio
+import os
 from pathlib import Path
-from typing import Optional
+from typing import Optional, List, Any
 from datetime import datetime
 
 from crawlo.items import Item
 from crawlo.items.exceptions import ItemDiscard
 from crawlo.pipelines.base_pipeline import FileBasedPipeline
+from crawlo.pipelines.base_pipeline import AIOFILES_AVAILABLE  # noqa: F401  向后兼容导出
 
-# 尝试导入 aiofiles
-try:
-    import aiofiles
+# 每批落盘的条数（JSON Lines / JSON Array 共用）
+WRITE_BATCH_SIZE = 100
 
-    AIOFILES_AVAILABLE = True
-except ImportError:
-    AIOFILES_AVAILABLE = False
+
+def _write_text(file_handle, text: str) -> None:
+    """在工作线程中写入一批文本并 flush"""
+    file_handle.write(text)
+    file_handle.flush()
 
 
 class JsonLinesPipeline(FileBasedPipeline):
@@ -41,8 +48,12 @@ class JsonLinesPipeline(FileBasedPipeline):
 
     def __init__(self, crawler):
         super().__init__(crawler)
+        # 落盘在工作线程中进行，需要同步文件对象
+        self._use_sync_io = True
         self.items_count = 0
         self.add_metadata = self.settings.get_bool('JSON_ADD_METADATA', False)
+        self.batch_size = WRITE_BATCH_SIZE
+        self._buffer: List[str] = []
 
     # ── 生命周期 ──
 
@@ -52,6 +63,8 @@ class JsonLinesPipeline(FileBasedPipeline):
         self.logger.info(f"JSON Lines file created: {self.file_path}")
 
     async def _cleanup_resources(self):
+        async with self._file_lock:
+            await self._flush_buffer()
         if self.file_handle:
             self.logger.info(
                 f"JSON Lines file closed: {self.file_path} ({self.items_count} items)"
@@ -75,11 +88,9 @@ class JsonLinesPipeline(FileBasedPipeline):
                     item_dict, ensure_ascii=False, separators=(',', ':')
                 )
 
-                if AIOFILES_AVAILABLE:
-                    await self.file_handle.write(json_line + '\n')
-                else:
-                    self.file_handle.write(json_line + '\n')
-                    self.file_handle.flush()
+                self._buffer.append(json_line + '\n')
+                if len(self._buffer) >= self.batch_size:
+                    await self._flush_buffer()
 
                 self.items_count += 1
                 self.crawler.stats.inc_value('json_pipeline/items_written')
@@ -98,49 +109,89 @@ class JsonLinesPipeline(FileBasedPipeline):
         if self.file_handle is None:
             await self._initialize_resources()
 
+    async def _flush_buffer(self):
+        """批量落盘（调用方需持有 _file_lock）"""
+        if not self._buffer or self.file_handle is None:
+            return
+        text = ''.join(self._buffer)
+        self._buffer.clear()
+        await asyncio.to_thread(_write_text, self.file_handle, text)
+
 
 class JsonArrayPipeline(FileBasedPipeline):
-    """JSON 数组格式输出管道（所有 item 组成一个 JSON 数组）"""
+    """
+    JSON 数组格式输出管道（所有 item 组成一个 JSON 数组）
+
+    流式写入：先写到 ``<文件名>.part``，以 ``[`` 开头、逐条以逗号加换行追加，
+    关闭时补 ``]`` 并原子替换为最终文件。内存中只保留一批已序列化的文本，
+    最终文件与 ``json.dumps(items, ensure_ascii=False, indent=2)`` 逐字节一致；
+    没有 item 时输出 ``[]``。
+    """
 
     _PREFIX = 'JSON_ARRAY'
 
     def __init__(self, crawler):
         super().__init__(crawler)
-        self.items = []  # 内存中暂存
+        # JSON_ARRAY_MAX_ITEMS 原为内存限流阈值，现作为单批条数上限
         self.max_items = self.settings.get_int('JSON_ARRAY_MAX_ITEMS', 100000)
-        self.temp_files = []
-        self.temp_counter = 0
+        self.batch_size = max(1, min(WRITE_BATCH_SIZE, self.max_items))
+        self._buffer: List[str] = []
+        # 向后兼容：旧版 self.items 为内存中暂存的 item，现为尚未落盘的已序列化文本
+        self.items = self._buffer
+        self._part_path: Optional[Path] = None
+        self._part_handle: Any = None
+        self.items_count = 0
+        self._finalized = False
 
     # ── 生命周期 ──
 
     async def _initialize_resources(self):
-        # 文件路径延迟到最终写入时确定
         self.file_path = self._get_file_path('JSON_ARRAY_FILE', 'json_array', 'json')
+        self._part_path = self.file_path.with_name(self.file_path.name + '.part')
 
     async def _cleanup_resources(self):
-        """最终合并写入 JSON 数组"""
-        # 1. 刷新剩余内存数据
-        if self.items:
-            await self._flush_to_temp_file()
+        """刷出剩余数据，补 ``]`` 并替换为最终文件"""
+        async with self._file_lock:
+            if not getattr(self, '_initialized', False):
+                # 从未收到 item：与旧版一致，不创建文件
+                self.logger.warning("No items to save in JSON array")
+                return
+            if self._finalized:
+                return
+            self._finalized = True
+            await self._flush_buffer()
+            tail = '\n]' if self.items_count else '[]'
+            await asyncio.to_thread(self._finalize, tail)
+            self._part_handle = None
 
-        # 2. 合并临时文件 + 写入最终文件
-        await self._write_final_array()
+        if self.items_count:
+            self.logger.info(
+                f"JSON array saved: {self.items_count} items -> {self.file_path}"
+            )
+        else:
+            self.logger.warning("No items to save in JSON array")
+        self.crawler.stats.set_value(
+            'json_array_pipeline/total_items', self.items_count
+        )
 
     # ── 写入逻辑 ──
 
     async def process_item(self, item: Item, spider, **kwargs) -> Optional[Item]:
         try:
-            # 先确保 file_path 已初始化（_initialize_resources 惰性设置路径）
             await self._ensure_lazy_init(
                 '_initialized', '_init_lock', self._initialize_resources
             )
+            # 与 json.dumps(list, indent=2) 中数组元素的缩进保持一致
+            text = '  ' + json.dumps(dict(item), ensure_ascii=False, indent=2).replace(
+                '\n', '\n  '
+            )
             async with self._file_lock:
-                item_dict = dict(item)
-                self.items.append(item_dict)
+                sep = '[\n' if self.items_count == 0 else ',\n'
+                self._buffer.append(sep + text)
+                self.items_count += 1
                 self.crawler.stats.inc_value('json_array_pipeline/items_collected')
-
-                if len(self.items) >= self.max_items:
-                    await self._flush_to_temp_file()
+                if len(self._buffer) >= self.batch_size:
+                    await self._flush_buffer()
 
             return item
 
@@ -149,77 +200,22 @@ class JsonArrayPipeline(FileBasedPipeline):
             self.logger.error(f"JSON Array collect failed: {e}")
             raise ItemDiscard(f"JSON Array Pipeline failed: {e}")
 
-    # ── 临时文件 + 合并（异步化）──
+    # ── 落盘（工作线程）──
 
-    async def _flush_to_temp_file(self):
-        """内存数据刷新到临时文件（异步 I/O）"""
-        if not self.items:
+    async def _flush_buffer(self):
+        """批量追加到 .part 文件（调用方需持有 _file_lock）"""
+        if not self._buffer:
             return
+        text = ''.join(self._buffer)
+        self._buffer.clear()
+        await asyncio.to_thread(self._append, text)
 
-        temp_path = self.file_path.with_name(
-            f"{self.file_path.stem}_temp_{self.temp_counter}{self.file_path.suffix}"
-        )
-        self.temp_counter += 1
-        data = self.items[:]
-        self.items.clear()
+    def _append(self, text: str) -> None:
+        if self._part_handle is None:
+            self._part_handle = open(self._part_path, 'w', encoding='utf-8')
+        _write_text(self._part_handle, text)
 
-        if AIOFILES_AVAILABLE:
-            async with aiofiles.open(temp_path, 'w', encoding='utf-8') as f:
-                await f.write(json.dumps(data, ensure_ascii=False, indent=2))
-        else:
-            loop = asyncio.get_event_loop()
-            await loop.run_in_executor(None, self._sync_write_json, temp_path, data)
-
-        self.temp_files.append(temp_path)
-        self.logger.info(f"Flushed {len(data)} items to temp file: {temp_path}")
-
-    @staticmethod
-    def _sync_write_json(path: Path, data: list):
-        with open(path, 'w', encoding='utf-8') as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-
-    async def _write_final_array(self):
-        """合并临时文件写入最终 JSON 数组（异步 I/O）"""
-        all_items = []
-
-        # 合并临时文件
-        for temp_path in self.temp_files:
-            if AIOFILES_AVAILABLE:
-                async with aiofiles.open(temp_path, 'r', encoding='utf-8') as f:
-                    content = await f.read()
-                    all_items.extend(json.loads(content))
-            else:
-                loop = asyncio.get_event_loop()
-                items = await loop.run_in_executor(
-                    None, self._sync_read_json, temp_path
-                )
-                all_items.extend(items)
-            temp_path.unlink()
-
-        self.temp_files.clear()
-
-        # 写入最终文件
-        if all_items:
-            if AIOFILES_AVAILABLE:
-                async with aiofiles.open(self.file_path, 'w', encoding='utf-8') as f:
-                    await f.write(json.dumps(all_items, ensure_ascii=False, indent=2))
-            else:
-                loop = asyncio.get_event_loop()
-                await loop.run_in_executor(
-                    None, self._sync_write_json, self.file_path, all_items
-                )
-
-            self.logger.info(
-                f"JSON array saved: {len(all_items)} items -> {self.file_path}"
-            )
-            self.crawler.stats.set_value(
-                'json_array_pipeline/total_items', len(all_items)
-            )
-        else:
-            self.logger.warning("No items to save in JSON array")
-        # 注意：文件句柄由 ResourceManager 自动关闭
-
-    @staticmethod
-    def _sync_read_json(path: Path) -> list:
-        with open(path, 'r', encoding='utf-8') as f:
-            return json.load(f)
+    def _finalize(self, tail: str) -> None:
+        self._append(tail)
+        self._part_handle.close()
+        os.replace(self._part_path, self.file_path)

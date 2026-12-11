@@ -117,11 +117,10 @@ class TestJsonArrayPipelineMemoryLimit:
             item = MockItem(id=i)
             await pipeline.process_item(item, crawler.spider)
 
-        # 验证内存已清空（刷新到临时文件）
+        # PIPE-05：流式写入 .part 文件，内存中最多保留一批（10 个 item、上限 5 → 已全部落盘）
         assert len(pipeline.items) == 0
-
-        # 验证创建了临时文件（10个item，每5个刷新一次 = 2次）
-        assert len(pipeline.temp_files) == 2  # 2次刷新
+        assert (tmp_path / 'test_array.json.part').exists()
+        assert not output_file.exists()  # 关闭时才原子替换为最终文件
 
     @pytest.mark.asyncio
     async def test_merge_temp_files_on_close(self, tmp_path):
@@ -164,8 +163,8 @@ class TestJsonArrayPipelineMemoryLimit:
             assert data[0]['id'] == 0
             assert data[6]['id'] == 6
 
-        # 验证临时文件已合并删除（重构后 _write_final_array 会清空 temp_files）
-        assert len(pipeline.temp_files) == 0
+        # PIPE-05：关闭后 .part 已原子替换为最终文件，不留中间文件
+        assert not (tmp_path / 'test_array.json.part').exists()
 
 
 class TestMongoPipelineFailedBatchSave:

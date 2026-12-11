@@ -48,6 +48,8 @@
 - 预发布版本（a/b/rc）可从 `develop` 打 tag 发布。
 - 事件开销（CORE-03）：新增 `Subscriber.emit_nowait()` / `has_subscribers()`；无订阅者的事件不再创建任务，单订阅者直接 await；本地 50 页基准中每请求创建的任务数 12.4 → 11.4。
 - `crawlo cluster` / `dead-letter` / `migrate-queue` 等命令的 `--redis-url` 支持 `--redis-url=URL` 写法（UTIL-11）。
+- 文件管道（PIPE-05）：CSV / CsvDict / JSON Lines 缓冲后经 `asyncio.to_thread` 批量落盘；JsonArray 改为流式写 `<文件>.part`、关闭时原子替换，不再把全部数据留在内存，单个不可序列化的 item 只丢弃自身（此前关闭时整体失败）；输出字节不变。
+- HBase / ClickHouse / 文档管道的同步调用改用 `asyncio.to_thread`（替代 `get_event_loop().run_in_executor`），失败批次落盘时正确关闭文件（PIPE-09）。
 - 日志文件轮转（LOG-02）：此前每个 logger 各有一个指向同一文件的轮转 handler，轮转时其余 handler 继续写进已被重命名的备份并误报"重命名失败"，还可能删掉其他备份（[06 B11]）；现在全部 logger 共用一个文件 handler，logger 名称不变。
 - 每请求任务数（a1 退出标准）：aiohttp 下载的绝对超时在 Python 3.11+ 改用 `asyncio.timeout`，不再每请求多建一个任务；DynamicSemaphore 只在到期时才创建调整任务。本地 1000 页基准每请求任务数 4.0 → 2.0。副作用：Python 3.11+ 上 SIGINT 等关闭时被取消的在途请求不再被记为下载失败（CORE-B15）。
 - 下载器懒加载（DL-02）：`import crawlo.downloader` 不再导入全部实现与 HTTP 库；依赖缺失时访问类抛 `ImportError`（此前为 `None`）；新增 `available_downloaders()`；不再改写下载器类的 `__module__`。

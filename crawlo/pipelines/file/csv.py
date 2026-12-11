@@ -5,9 +5,14 @@ CSV Pipeline — 重构后继承 FileBasedPipeline
 - CsvPipeline: 合并 CsvBatchPipeline 的批量缓冲功能
 - CsvDictPipeline: 使用 csv.DictWriter，支持字段映射
 
+写入策略（PIPE-05）：行先进内存缓冲，攒满 CSV_BATCH_SIZE（未开启 CSV_USE_BUFFER 时为 1）
+后通过 asyncio.to_thread 在工作线程中一次性 writerows + flush，关闭时刷出剩余行；
+事件循环里不再做同步文件写。输出字节与逐行写完全一致。
+
 设计文档：docs/internal/non-db-pipelines-design.md §3.1
 """
 
+import asyncio
 import csv
 from typing import Optional, List
 
@@ -38,9 +43,16 @@ class CsvPipeline(FileBasedPipeline):
         self.quotechar = self.settings.get('CSV_QUOTECHAR', '"')
         self.include_headers = self.settings.get_bool('CSV_INCLUDE_HEADERS', True)
 
-        # 批量缓冲（合并 CsvBatchPipeline）
+        # 批量缓冲（合并 CsvBatchPipeline）；未开启时每行单独落盘（仍在工作线程中）
         self.buffer_enabled = self.settings.get_bool('CSV_USE_BUFFER', False)
-        self.batch_buffer = [] if self.buffer_enabled else []
+        self.batch_size = (
+            max(1, self.settings.get_int('CSV_BATCH_SIZE', 100))
+            if self.buffer_enabled
+            else 1
+        )
+        self.batch_buffer: list = []
+        # 待落盘的表头（随首批数据一起写入，不占用 batch_buffer）
+        self._pending_header: Optional[list] = None
 
     # ── 生命周期 ──
 
@@ -59,7 +71,7 @@ class CsvPipeline(FileBasedPipeline):
 
     async def _cleanup_resources(self):
         """刷新缓冲区并清理"""
-        if self.buffer_enabled and self.batch_buffer:
+        async with self._file_lock:
             await self._flush_buffer()
         if self.csv_writer:
             self.csv_writer = None
@@ -78,25 +90,14 @@ class CsvPipeline(FileBasedPipeline):
             async with self._file_lock:
                 if self._columns is None:
                     self._columns = list(item_dict.keys())
-                # 写入表头
+                # 表头随首批数据一起落盘
                 if not self.headers_written and self.include_headers:
-                    self.csv_writer.writerow(self._columns)
-                    self.file_handle.flush()
+                    self._pending_header = list(self._columns)
                     self.headers_written = True
-                    self.logger.debug("CSV headers written")
 
-                # 批量模式
-                if self.buffer_enabled:
-                    values = self._row_values(item_dict)
-                    self.batch_buffer.append(values)
-                    if len(self.batch_buffer) >= self.settings.get_int(
-                        'CSV_BATCH_SIZE', 100
-                    ):
-                        await self._flush_buffer()
-                else:
-                    values = self._row_values(item_dict)
-                    self.csv_writer.writerow(values)
-                    self.file_handle.flush()
+                self.batch_buffer.append(self._row_values(item_dict))
+                if len(self.batch_buffer) >= self.batch_size:
+                    await self._flush_buffer()
 
             self.crawler.stats.inc_value('csv_pipeline/items_written')
             return item
@@ -120,15 +121,18 @@ class CsvPipeline(FileBasedPipeline):
             await self._initialize_resources()
 
     async def _flush_buffer(self):
-        """刷新批量缓冲区"""
-        if not self.batch_buffer:
+        """刷新批量缓冲区（调用方需持有 _file_lock；写盘在工作线程中执行）"""
+        if self.csv_writer is None or not (self.batch_buffer or self._pending_header):
             return
-        batch = self.batch_buffer[:]
-        self.batch_buffer.clear()
-        self.csv_writer.writerows(batch)
-        self.file_handle.flush()
-        self.crawler.stats.inc_value('csv_pipeline/batch_flushed')
-        self.crawler.stats.inc_value('csv_pipeline/items_written', count=len(batch))
+        batch = self.batch_buffer
+        self.batch_buffer = []
+        rows = batch
+        if self._pending_header is not None:
+            rows = [self._pending_header, *batch]
+            self._pending_header = None
+        await asyncio.to_thread(_write_rows, self.csv_writer, self.file_handle, rows)
+        if self.buffer_enabled:
+            self.crawler.stats.inc_value('csv_pipeline/batch_flushed')
         self.logger.debug(f"CSV batch flushed: {len(batch)} rows")
 
 
@@ -150,6 +154,15 @@ class CsvDictPipeline(FileBasedPipeline):
         self.include_headers = self.settings.get_bool('CSV_INCLUDE_HEADERS', True)
         self.extrasaction = self.settings.get('CSV_EXTRASACTION', 'ignore')
 
+        # 批量缓冲（与 CsvPipeline 共用 CSV_USE_BUFFER / CSV_BATCH_SIZE）
+        self.buffer_enabled = self.settings.get_bool('CSV_USE_BUFFER', False)
+        self.batch_size = (
+            max(1, self.settings.get_int('CSV_BATCH_SIZE', 100))
+            if self.buffer_enabled
+            else 1
+        )
+        self.batch_buffer: list = []
+
     # ── 生命周期 ──
 
     async def _initialize_resources(self):
@@ -157,8 +170,18 @@ class CsvDictPipeline(FileBasedPipeline):
         await self._open_file('w', newline='', encoding='utf-8')
 
     async def _cleanup_resources(self):
+        async with self._file_lock:
+            await self._flush_buffer()
         if self.csv_writer:
             self.csv_writer = None
+
+    async def _flush_buffer(self):
+        """刷新批量缓冲区（调用方需持有 _file_lock；写盘在工作线程中执行）"""
+        if not self.batch_buffer or self.csv_writer is None:
+            return
+        batch = self.batch_buffer
+        self.batch_buffer = []
+        await asyncio.to_thread(_write_rows, self.csv_writer, self.file_handle, batch)
 
     # ── 字段名获取 ──
 
@@ -195,7 +218,8 @@ class CsvDictPipeline(FileBasedPipeline):
                 extrasaction=self.extrasaction,
             )
             if self.include_headers:
-                self.csv_writer.writeheader()
+                # 表头随首批一起落盘（与 DictWriter.writeheader 输出相同）
+                self.batch_buffer.append(dict(zip(self.fieldnames, self.fieldnames)))
             self.logger.info(
                 f"CSV Dict file created: {self.file_path}, fields: {self.fieldnames}"
             )
@@ -210,9 +234,20 @@ class CsvDictPipeline(FileBasedPipeline):
             # 避免在下面 _file_lock 内再次进入 _ensure_open_with_fields 造成不可重入锁死锁
             await self._ensure_open_with_fields(item_dict)
 
+            # 缓冲写时 DictWriter 的多余字段校验会推迟到批量落盘，这里提前做，
+            # 保证坏 item 仍按条丢弃，不连累同批其他行
+            if self.extrasaction == 'raise':
+                wrong_fields = item_dict.keys() - set(self.fieldnames)
+                if wrong_fields:
+                    raise ValueError(
+                        "dict contains fields not in fieldnames: "
+                        + ", ".join([repr(x) for x in wrong_fields])
+                    )
+
             async with self._file_lock:
-                self.csv_writer.writerow(item_dict)
-                self.file_handle.flush()
+                self.batch_buffer.append(item_dict)
+                if len(self.batch_buffer) >= self.batch_size:
+                    await self._flush_buffer()
 
             self.crawler.stats.inc_value('csv_dict_pipeline/items_written')
             return item
@@ -227,3 +262,9 @@ class CsvDictPipeline(FileBasedPipeline):
         if file_handle and not file_handle.closed:
             file_handle.close()
             self.logger.info(f"CSV Dict file closed: {self.file_path}")
+
+
+def _write_rows(writer, file_handle, rows: list) -> None:
+    """在工作线程中批量写行并 flush（csv.writer / DictWriter 通用）"""
+    writer.writerows(rows)
+    file_handle.flush()

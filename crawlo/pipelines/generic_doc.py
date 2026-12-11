@@ -301,6 +301,12 @@ class GenericDocumentPipeline(ResourceManagedPipeline):
                 docs, RuntimeError(f"{failed} docs failed in fallback")
             )
 
+    @staticmethod
+    def _write_json_file(path: Path, data: Any) -> None:
+        """同步写 JSON 文件（在工作线程中执行）"""
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+
     async def _save_failed_batch(self, docs: list, error: Exception):
         """保存失败的批量数据到文件"""
         try:
@@ -319,17 +325,8 @@ class GenericDocumentPipeline(ResourceManagedPipeline):
                 'data': docs,
             }
 
-            # 使用 run_in_executor 避免阻塞事件循环
-            loop = asyncio.get_event_loop()
-            await loop.run_in_executor(
-                None,
-                lambda: json.dump(
-                    error_data,
-                    open(error_file, 'w', encoding='utf-8'),
-                    ensure_ascii=False,
-                    indent=2,
-                ),
-            )
+            # 放到线程池落盘，避免阻塞事件循环；with 保证文件句柄关闭
+            await asyncio.to_thread(self._write_json_file, error_file, error_data)
 
             self.logger.info(f"Failed docs saved to: {error_file}")
         except Exception as save_error:
