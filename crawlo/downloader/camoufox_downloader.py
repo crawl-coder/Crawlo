@@ -60,7 +60,7 @@ class CamoufoxDownloader(DownloaderBase):
         self.proxy = get_browser_config(s, "CAMOUFOX", "PROXY", None)
         self.humanize = get_browser_config_bool(s, "CAMOUFOX", "HUMANIZE", True)
         self.timeout = get_browser_config_int(s, "CAMOUFOX", "TIMEOUT", 30000)
-        self.load_timeout = get_browser_config_int(s, "CAMOUFOX", "LOAD_TIMEOUT", 60000)
+        self.load_timeout = get_browser_config_int(s, "CAMOUFOX", "LOAD_TIMEOUT", 10000)
         self.viewport_width = get_browser_config_int(
             s, "CAMOUFOX", "VIEWPORT_WIDTH", 1280
         )

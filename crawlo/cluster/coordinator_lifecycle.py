@@ -64,7 +64,7 @@ class ClusterLifecycleMixin:
         - TaskTracker: 任务生命周期追踪
         """
         run_mode = safe_get_config(self.settings, 'RUN_MODE', 'standalone')
-        queue_type = safe_get_config(self.settings, 'QUEUE_TYPE', 'memory')
+        queue_type = safe_get_config(self.settings, 'QUEUE_TYPE', 'auto')
 
         # distributed 模式下，_determine_queue_type 会将 QUEUE_TYPE=redis 升级为 redis_stream
         # 此处需同步判断：只要 run_mode=distributed 且配置的 queue_type 属于 Redis 系列，就应初始化集群组件
@@ -162,7 +162,7 @@ class ClusterLifecycleMixin:
                 self.settings, 'CLUSTER_HEARTBEAT_INTERVAL', 15
             )
             failover_interval = safe_get_config(
-                self.settings, 'CLUSTER_FAILOVER_CHECK_INTERVAL', 30
+                self.settings, 'CLUSTER_FAILOVER_CHECK_INTERVAL', 15
             )
 
             # 1. WorkerRegistry

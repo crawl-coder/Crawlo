@@ -54,7 +54,7 @@ class MemoryFilter(BaseFilter):
         # 安全初始化日志和统计
         debug = False
         if crawler and crawler.settings is not None:
-            debug = safe_get_config(crawler.settings, 'FILTER_DEBUG', False, bool)
+            debug = safe_get_config(crawler.settings, 'FILTER_DEBUG', True, bool)
         else:
             debug = False
 
@@ -287,7 +287,7 @@ class MemoryFileFilter(BaseFilter):
         self._last_sync = time.monotonic()
         self._sync_handle: Optional[asyncio.TimerHandle] = None
 
-        debug = crawler.settings.get_bool("FILTER_DEBUG", False)
+        debug = crawler.settings.get_bool("FILTER_DEBUG", True)
         logger = get_logger(self.__class__.__name__)
         super().__init__(logger, crawler.stats, debug)
 

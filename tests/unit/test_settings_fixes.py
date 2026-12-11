@@ -112,7 +112,7 @@ class TestGetDefaultValue:
         # 禁用默认配置加载
         settings.attributes.clear()
 
-        # 测试不在默认配置中的键，应该返回内置默认值
+        # 测试不在默认配置中的键，应该返回 schema 默认值（SET-05：不再有第二张默认值表）
         # 字符串类型
         assert settings.get('REDIS_USER') == ''
         assert settings.get('FEISHU_WEBHOOK') == ''
@@ -122,8 +122,14 @@ class TestGetDefaultValue:
         assert settings.get('PROXY_LIST') == []
         assert settings.get('ALLOWED_DOMAINS') == []
 
-        # 字典类型
-        assert settings.get('DEFAULT_REQUEST_HEADERS') == {}
+        # 字典类型：与 schema 默认值一致，且每次返回副本（修改不影响 schema）
+        from crawlo.settings.schema import default_of
+
+        headers = settings.get('DEFAULT_REQUEST_HEADERS')
+        assert headers == default_of('DEFAULT_REQUEST_HEADERS')
+        assert 'Accept' in headers
+        headers['X-Probe'] = '1'
+        assert 'X-Probe' not in settings.get('DEFAULT_REQUEST_HEADERS')
 
         # 未知键返回 None
         assert settings.get('COMPLETELY_UNKNOWN_KEY') is None

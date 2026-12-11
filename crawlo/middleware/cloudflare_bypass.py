@@ -96,7 +96,7 @@ class CloudflareBypassMiddleware:
         )
 
         # Progressive downloader chain
-        raw_chain = crawler.settings.get("CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN", None)
+        raw_chain = crawler.settings.get("CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN")
         if raw_chain:
             self._downloader_chain = list(raw_chain)
         else:

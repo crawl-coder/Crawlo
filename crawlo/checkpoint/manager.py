@@ -68,9 +68,7 @@ class CheckpointManager:
                 self.settings, 'CHECKPOINT_STORAGE', 'json', str
             )
             checkpoint_dir = safe_get_config(self.settings, 'CHECKPOINT_DIR', None, str)
-            project_name = safe_get_config(
-                self.settings, 'PROJECT_NAME', 'default', str
-            )
+            project_name = safe_get_config(self.settings, 'PROJECT_NAME', 'crawlo', str)
             self._storage = self._create_storage(
                 storage_type=storage_type,
                 spider_name=self.spider_name,
@@ -133,9 +131,7 @@ class CheckpointManager:
             stats_data = self._extract_stats(stats)
 
             # 4. 获取项目名称
-            project_name = safe_get_config(
-                self.settings, 'PROJECT_NAME', 'default', str
-            )
+            project_name = safe_get_config(self.settings, 'PROJECT_NAME', 'crawlo', str)
 
             # 5. 写入存储
             data = {

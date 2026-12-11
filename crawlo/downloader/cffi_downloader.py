@@ -70,8 +70,11 @@ class CurlCffiDownloader(HttpDownloaderBase):
         self._timeout_secs = timeout_secs
 
         # 浏览器指纹模拟配置
-        user_browser_map = safe_get_config(
-            self.crawler.settings, "CURL_BROWSER_VERSION_MAP", {}, dict
+        user_browser_map = (
+            safe_get_config(
+                self.crawler.settings, "CURL_BROWSER_VERSION_MAP", value_type=dict
+            )
+            or {}
         )
         default_browser_map = self._get_default_browser_map()
         effective_browser_map = {**default_browser_map, **user_browser_map}

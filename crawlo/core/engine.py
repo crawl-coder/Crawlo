@@ -166,9 +166,9 @@ class Engine(RequestGenerationMixin, ClusterMixin):
         concurrency = safe_get_config(self.settings, 'CONCURRENCY', 8, int)
         self.task_manager: Optional[TaskManager] = TaskManager(concurrency)
 
-        self.days = safe_get_config(self.settings, 'LOG_RETENTION_DAYS', 1, int)
+        self.days = safe_get_config(self.settings, 'LOG_RETENTION_DAYS', 7, int)
         self.max_queue_size = safe_get_config(
-            self.settings, 'SCHEDULER_MAX_QUEUE_SIZE', 10000, int
+            self.settings, 'SCHEDULER_MAX_QUEUE_SIZE', 50000, int
         )
         self.generation_batch_size = safe_get_config(
             self.settings, 'REQUEST_GENERATION_BATCH_SIZE', 10, int
@@ -177,7 +177,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
             self.settings, 'REQUEST_GENERATION_INTERVAL', 0.01, float
         )
         self.backpressure_ratio = safe_get_config(
-            self.settings, 'BACKPRESSURE_RATIO', 0.9, float
+            self.settings, 'BACKPRESSURE_RATIO', 0.75, float
         )
         self.backpressure_strategy = safe_get_config(
             self.settings, 'BACKPRESSURE_STRATEGY', 'queue_size', str
@@ -193,7 +193,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
         )
 
         self._worker_idle_timeout = safe_get_config(
-            self.settings, 'DISTRIBUTED_WORKER_IDLE_TIMEOUT', 300, int
+            self.settings, 'DISTRIBUTED_WORKER_IDLE_TIMEOUT', 120, int
         )
 
         self._distributed_idle_xclaim_scan_interval = safe_get_config(

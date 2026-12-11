@@ -146,6 +146,7 @@ nav:
   - 🔧 API参考:
     - 概览: reference/index.md
     - 命令行参考: reference/cli-reference.md
+    - 配置参考（由 schema 生成）: reference/settings.md
     - 核心 API: reference/api/index.md
     - API 面（冻结清单）: reference/api-surface.md
     - Deprecation 周期: reference/DEPRECATION.md

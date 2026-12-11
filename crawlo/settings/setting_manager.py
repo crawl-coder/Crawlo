@@ -31,6 +31,7 @@ from typing import Any, Dict, List, Optional, Union, Type
 from enum import Enum
 
 from crawlo.settings import default_settings
+from crawlo.settings.schema import default_of
 
 # EnvConfigManager 定义在无依赖的 _env_config 中（default_settings 导入时需要它，
 # 放在本模块会与 default_settings 形成循环导入），此处重新导出以保持兼容。
@@ -216,7 +217,7 @@ class SettingManager(MutableMapping):
         if not dedup_pipeline:
             return
 
-        pipelines = self.attributes.get('PIPELINES', {})
+        pipelines = self.attributes.get('PIPELINES') or {}
 
         # 确保是字典格式
         if isinstance(pipelines, (list, tuple)):
@@ -279,7 +280,7 @@ class SettingManager(MutableMapping):
         Args:
             key: 配置键名
             default: 默认值
-                - 未提供：键不存在时尝试返回内置默认值
+                - 未提供：键不存在时返回 schema 中的默认值（未登记或无默认值时为 None）
                 - 提供：键不存在时返回该值
                 - 注意：如果键存在但值为 None，返回 None（不返回 default）
 
@@ -287,8 +288,8 @@ class SettingManager(MutableMapping):
             配置值。如果键存在则返回对应值（包括 None），不存在时根据 default 参数决定。
 
         Examples:
-            >>> settings.get('REDIS_USER')  # 返回 '' (内置默认值)
-            >>> settings.get('REDIS_USER', 'admin')  # 返回 'admin'
+            >>> settings.get('REDIS_USER')  # 返回 ''（默认值）
+            >>> settings.get('REDIS_USER', 'admin')  # 键不存在时返回 'admin'
             >>> settings.get('KEY', None)  # 返回 None
         """
         if key in self.attributes:
@@ -298,65 +299,9 @@ class SettingManager(MutableMapping):
         if default is not self._SENTINEL:
             return default
 
-        # 未提供 default 参数，返回内置默认值
-        return self._get_builtin_default(key)
-
-    def _get_builtin_default(self, key: str) -> Any:
-        """
-        获取配置项的内置默认值
-
-        对于常见的可选配置项，提供合理的默认值，避免 KeyError。
-
-        Args:
-            key: 配置键名
-
-        Returns:
-            内置默认值，未知键返回 None
-        """
-        # 字符串类型配置，默认空字符串
-        STRING_DEFAULTS = {
-            'REDIS_USER',  # Redis 用户名（可选）
-            'REDIS_PASSWORD',  # Redis 密码
-            'PROXY_API_URL',  # 代理 API URL
-            'MYSQL_PASSWORD',  # MySQL 密码
-            'FEISHU_WEBHOOK',  # 飞书 Webhook
-            'FEISHU_SECRET',  # 飞书密钥
-            'DINGTALK_WEBHOOK',  # 钉钉 Webhook
-            'DINGTALK_SECRET',  # 钉钉密钥
-            'WECOM_WEBHOOK',  # 企业微信 Webhook
-            'WECOM_SECRET',  # 企业微信密钥
-        }
-
-        if key in STRING_DEFAULTS:
-            return ''
-
-        # 列表类型配置，默认空列表
-        LIST_DEFAULTS = {
-            'PROXY_LIST',
-            'ALLOWED_DOMAINS',
-            'SPIDER_MODULES',
-            'NOTIFICATION_CHANNELS',
-            'DINGTALK_AT_MOBILES',
-            'DINGTALK_AT_USERIDS',
-            'FEISHU_AT_USERS',
-            'FEISHU_AT_MOBILE',
-            'WECOM_AT_USERS',
-            'WECOM_AT_MOBILE',
-        }
-
-        if key in LIST_DEFAULTS:
-            return []
-
-        # 字典类型配置，默认空字典
-        DICT_DEFAULTS = {
-            'DEFAULT_REQUEST_HEADERS',
-        }
-
-        if key in DICT_DEFAULTS:
-            return {}
-
-        # 未知键，返回 None
-        return None
+        # 未提供 default 参数：回退到 schema 默认值（SET-05：默认值只有 schema 一处，
+        # 不再维护第二张默认值表）
+        return default_of(key)
 
     def get_int(self, key: str, default: int = 0) -> int:
         """获取整数配置值（值为 None 时回退 default，SET-03）"""

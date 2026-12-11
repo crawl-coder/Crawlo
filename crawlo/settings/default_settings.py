@@ -2,26 +2,29 @@
 """
 默认配置文件
 包含 Crawlo 框架的所有默认设置项
+
+本文件由 scripts/gen_default_settings.py 根据 crawlo/settings/schema.py 生成，请勿手工编辑。
+修改默认值、说明或分组请改 schema.py，再运行 ``python scripts/gen_default_settings.py``
+（tests/arch/test_settings_schema.py 校验二者一致）。
 """
+
+from crawlo.settings.schema import (
+    brotli_available,
+    default_request_headers,
+    env_default,
+    framework_version,
+)
 
 # #############################################################################
 # 1. 框架基础配置
 # #############################################################################
 
-try:
-    from crawlo.settings._env_config import EnvConfigManager
-
-    _cfg = EnvConfigManager.get_runtime_config()
-    _version = EnvConfigManager.get_version()
-except ImportError:
-    _cfg: dict[str, str | int] = {}
-    _version = '0.0.0'
-
-PROJECT_NAME: str = str(_cfg.get('PROJECT_NAME', 'crawlo'))
-VERSION: str = str(_version)
-RUN_MODE: str = str(_cfg.get('CRAWLO_MODE', 'standalone'))
-CONCURRENCY: int = int(_cfg.get('CONCURRENCY', 8))
-MAX_RUNNING_SPIDERS: int = int(_cfg.get('MAX_RUNNING_SPIDERS', 3))
+PROJECT_NAME: str = env_default('CRAWLO_PROJECT_NAME', 'crawlo')  # 项目名称
+VERSION: str = framework_version()  # 框架版本号
+# 运行模式：standalone | distributed | auto
+RUN_MODE: str = env_default('CRAWLO_MODE', 'standalone')
+CONCURRENCY: int = env_default('CRAWLO_CONCURRENCY', 8)  # 并发请求数
+MAX_RUNNING_SPIDERS = 3  # 最多同时运行的爬虫数
 
 # ---------------------------------------------------------------------------#
 # 爬虫模块
@@ -34,7 +37,7 @@ SPIDER_LOADER_WARN_ONLY = False  # 爬虫加载器是否只警告不报错
 # 默认下载器
 # ---------------------------------------------------------------------------#
 
-DOWNLOADER = "crawlo.downloader.HybridDownloader"  # 默认使用混合下载器
+DOWNLOADER = 'crawlo.downloader.HybridDownloader'  # 默认使用混合下载器
 
 
 # #############################################################################
@@ -99,20 +102,20 @@ BACKPRESSURE_CRITICAL_THRESHOLD = 0.9
 
 # ---------------------------------------------------------------------------#
 # 2.2.1 入队阻塞策略（背压双层合并）
+# ---------------------------------------------------------------------------#
+
 #   QueueManager.put 队列满时阻塞等待，超时抛 QueueFullTimeout。
 #   Scheduler.enqueue_request 按 ENQUEUE_FULL_POLICY 决策：
 #     - block            : 无限等待直到有空位（受 ENQUEUE_BLOCK_TIMEOUT 上限约束）
 #     - drop_with_counter: 超时丢弃并递增 scheduler/enqueue_dropped_count（默认，与旧行为一致）
 #     - raise            : 超时抛 QueueFullTimeout 给上层
-# ---------------------------------------------------------------------------#
+
 ENQUEUE_FULL_POLICY = 'drop_with_counter'  # 入队满策略
 ENQUEUE_BLOCK_TIMEOUT = None  # 阻塞等待上限（秒），None=无限（仅 block 策略读取）
-ENQUEUE_DROP_TIMEOUT = (
-    50.0  # drop_with_counter/raise 策略的等待超时（秒，默认 50s 匹配旧行为 100×0.5s）
-)
-ENQUEUE_BLOCK_STALL_ALERT_SECONDS = (
-    120  # block 模式下既无入队也无出队的停滞告警阈值（秒）
-)
+# drop_with_counter/raise 策略的等待超时（秒，默认 50s 匹配旧行为 100×0.5s）
+ENQUEUE_DROP_TIMEOUT = 50.0
+# block 模式下既无入队也无出队的停滞告警阈值（秒）
+ENQUEUE_BLOCK_STALL_ALERT_SECONDS = 120
 
 # 请求生成控制
 REQUEST_GENERATION_BATCH_SIZE = 10  # 请求生成批处理大小
@@ -126,9 +129,11 @@ ENABLE_CONTROLLED_REQUEST_GENERATION = False  # 是否启用受控请求生成
 QUEUE_TYPE = 'auto'  # 队列类型：memory | redis | redis_stream | auto
 QUEUE_MAX_RETRIES = 3  # 队列操作最大重试次数
 QUEUE_TIMEOUT = 300  # 队列操作超时时间（秒）
+
 # 安全修复：Redis 队列不再支持 pickle 反序列化，避免共享 Redis 被写入恶意数据时 RCE
 # 可选格式为 msgpack（默认）与 json；显式设置 pickle 会被归一化为 msgpack
 QUEUE_SERIALIZATION_FORMAT = 'msgpack'  # 序列化格式：msgpack（默认）| json
+
 # 请求 dict 格式（HTTP-04）：'v2'（默认：二进制 body、errback 可恢复）| 'v1'（1.7 格式）。
 # 从 1.7 滚动升级分布式集群时先设为 'v1'，全部 worker 升级后再改回 'v2'；读取两种格式都支持
 QUEUE_SERIALIZATION_COMPAT = 'v2'
@@ -136,33 +141,32 @@ QUEUE_SERIALIZATION_COMPAT = 'v2'
 # Stream 配置（仅 QUEUE_TYPE='redis_stream' 时生效）
 STREAM_MAX_LENGTH = 100000  # Stream 最大长度（近似修剪）
 STREAM_CONSUMER_IDLE_TIMEOUT = 90000  # ms，任务超时未 ACK 可被回收（1.5 min）
-STREAM_DELIVERY_COUNT_LIMIT = (
-    5  # 最大投递次数（超过进死信，网络抖动时避免过早判定失败）
-)
+# 最大投递次数（超过进死信，网络抖动时避免过早判定失败）
+STREAM_DELIVERY_COUNT_LIMIT = 5
 STREAM_BLOCK_TIMEOUT = 5000  # ms，XREADGROUP 阻塞超时
 STREAM_COMPACT = True  # 精简序列化（仅存储非空字段，节省内存）
-STREAM_SERIALIZATION_FORMAT = (
-    'json'  # Stream 序列化格式（默认 json，使 redis-cli 可读）
-)
-STREAM_PRIORITY_ENABLED = (
-    True  # 双 Stream 优先级支持（True: 独立高优 Stream, False: 单 Stream FIFO）
-)
+# Stream 序列化格式（默认 json，使 redis-cli 可读）
+STREAM_SERIALIZATION_FORMAT = 'json'
+# 双 Stream 优先级支持（True: 独立高优 Stream, False: 单 Stream FIFO）
+STREAM_PRIORITY_ENABLED = True
 
 # Sentinel 高可用配置
 # 优先级：REDIS_SENTINEL_URLS 非空 → 走 Sentinel 模式，忽略 REDIS_HOST/REDIS_PORT
 #          REDIS_SENTINEL_URLS 为空 → 走直连模式，使用 REDIS_HOST/REDIS_PORT
-REDIS_SENTINEL_URLS = []  # Sentinel 地址列表，如 ["redis://10.0.0.1:26379", "redis://10.0.0.2:26379"]
-REDIS_SENTINEL_SERVICE = "mymaster"  # Sentinel 监控的 Master 名称
+# Sentinel 地址列表，如 ["redis://10.0.0.1:26379", "redis://10.0.0.2:26379"]
+REDIS_SENTINEL_URLS = []
+REDIS_SENTINEL_SERVICE = 'mymaster'  # Sentinel 监控的 Master 名称
 REDIS_CLUSTER_ENABLED = False  # 是否使用 Redis Cluster（Stream 读取走轮询回退）
 REDIS_CLUSTER_NODES = []  # Cluster 节点列表，如 ["10.0.0.1:7000", "10.0.0.2:7001"]
 
 # 分布式 Worker 配置
 DISTRIBUTED_WORKER_IDLE_TIMEOUT = 120  # 连续空闲 N 秒后退出（0 = 永不退出）
-DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED = (
-    True  # 是否启用 Leader 协调退出（在所有 Worker 空闲时自动广播 shutdown）
-)
-CLUSTER_CLEANUP_ON_SHUTDOWN = True  # 任务完成后是否清理 Redis 运行数据（control:state、leader、无 pending 的 stream；dedup、registry 保留）
-CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START = True  # 启动时若检测到 control:state = shutdown 且 registry 为空（集群已停止），自动重置为 running，避免上次异常退出导致 Worker 启动即退出
+# 是否启用 Leader 协调退出（在所有 Worker 空闲时自动广播 shutdown）
+DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED = True
+# 任务完成后是否清理 Redis 运行数据（control:state、leader、无 pending 的 stream；dedup、registry 保留）
+CLUSTER_CLEANUP_ON_SHUTDOWN = True
+# 启动时若检测到 control:state = shutdown 且 registry 为空（集群已停止），自动重置为 running，避免上次异常退出导致 Worker 启动即退出
+CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START = True
 
 # 分布式 idle 主动 XCLAIM 扫描配置（双层回收的主动层）
 # 被动层：FailoverManager 心跳检测崩溃 Worker → 批量回收（30s+ 延迟）
@@ -175,9 +179,8 @@ DISTRIBUTED_IDLE_XCLAIM_BATCH = 200  # 每次扫描每个 Stream 最多回收的
 CLUSTER_HEARTBEAT_INTERVAL = 15  # 心跳间隔（秒）
 CLUSTER_WORKER_TIMEOUT = 90  # Worker 超时（秒）
 CLUSTER_AUTO_DEREGISTER = True  # 崩溃后自动注销
-CLUSTER_FAILOVER_CHECK_INTERVAL = (
-    15  # 故障检测间隔（秒），更短间隔使死 Worker 更快被发现
-)
+# 故障检测间隔（秒），更短间隔使死 Worker 更快被发现
+CLUSTER_FAILOVER_CHECK_INTERVAL = 15
 CLUSTER_FAILOVER_LOCK_TIMEOUT = 30  # 故障检测锁超时（秒）
 CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT = 30  # 优雅关闭等待在途任务 drain 超时（秒）
 
@@ -207,6 +210,7 @@ DYNAMIC_CONFIG_ENABLED = False  # 是否启用动态配置
 # ---------------------------------------------------------------------------#
 
 DOWNLOAD_TIMEOUT = 15  # 下载超时时间（秒）
+
 # HTTP/2（DL-12）：True 时 HybridDownloader 把协议请求路由到支持 HTTP/2 的下载器
 # （HYBRID_HTTP2_DOWNLOADERS 中第一个可用的：httpx 需 pip install 'httpx[http2]'，其次 curl_cffi），
 # 没有可用实现时启动报错；单个请求可用 meta['http2']=True / False 覆盖。默认 aiohttp 只支持 HTTP/1.1
@@ -215,7 +219,7 @@ HYBRID_HTTP2_DOWNLOADERS = ['httpx', 'curl_cffi']
 VERIFY_SSL = True  # 是否验证 SSL 证书
 CONNECTION_POOL_LIMIT = 100  # 连接池大小限制
 CONNECTION_POOL_LIMIT_PER_HOST = 20  # 每个主机的连接池大小限制
-DOWNLOAD_MAXSIZE = 10 * 1024 * 1024  # 最大下载大小（字节）
+DOWNLOAD_MAXSIZE = 10485760  # 最大下载大小（字节）
 DOWNLOAD_STATS = True  # 是否启用下载统计
 DOWNLOAD_RETRY_TIMES = 3  # 下载重试次数
 
@@ -224,11 +228,13 @@ DOWNLOAD_RETRY_TIMES = 3  # 下载重试次数
 # ---------------------------------------------------------------------------#
 
 MAX_RETRY_TIMES = 3  # 最大重试次数
+
 # 重试方式（MW-04）：'inline'（1.8 默认）在原任务内退避后重新下载；'requeue' 写入 _not_before 后
 # 以 dont_filter=True 重新入队，RETRY_PRIORITY 生效、退避期间不占并发槽（需新运行时 LEGACY_ENGINE=False；
 # 现有引擎下告警并按 inline 执行）。2.0 默认 'requeue'
 RETRY_QUEUE_MODE = 'inline'
-RETRY_PRIORITY = -100  # 重试优先级调整（作用于用户优先级：负数=降低）；只在 RETRY_QUEUE_MODE='requeue' 时被队列消费
+# 重试优先级调整（作用于用户优先级：负数=降低）；只在 RETRY_QUEUE_MODE='requeue' 时被队列消费
+RETRY_PRIORITY = -100
 RETRY_HTTP_CODES = [500, 502, 503, 504, 408, 429]  # 需要重试的 HTTP 状态码
 IGNORE_HTTP_CODES = [400, 401, 403, 404, 410]  # 不需要重试的 HTTP 状态码
 RETRY_EXCEPTIONS = []  # 额外的自定义重试异常类型列表
@@ -241,12 +247,12 @@ RETRY_EXCEPTIONS = []  # 额外的自定义重试异常类型列表
 AIOHTTP_AUTO_DECOMPRESS = True  # 是否自动解压响应
 
 # Curl-Cffi 下载器（TLS 指纹模拟，可绕过部分 Cloudflare 检测）
-CURL_BROWSER_TYPE = "chrome"  # chrome | edge | safari | firefox
+CURL_BROWSER_TYPE = 'chrome'  # chrome | edge | safari | firefox
 CURL_BROWSER_VERSION_MAP = {
-    "chrome": "chrome136",  # chrome99, chrome100, ..., chrome136
-    "edge": "edge101",  # edge99, edge101
-    "safari": "safari184",  # safari154, safari155, ..., safari184
-    "firefox": "firefox135",  # firefox110, firefox117, ..., firefox135
+    'chrome': 'chrome136',  # chrome99, chrome100, ..., chrome136
+    'edge': 'edge101',  # edge99, edge101
+    'safari': 'safari184',  # safari154, safari155, ..., safari184
+    'firefox': 'firefox135',  # firefox110, firefox117, ..., firefox135
 }
 
 # ---------------------------------------------------------------------------#
@@ -254,9 +260,11 @@ CURL_BROWSER_VERSION_MAP = {
 # ---------------------------------------------------------------------------#
 
 # 检测优先级：请求标记 > URL 模式 > 域名配置 > 文件扩展名 > 默认
-HYBRID_DEFAULT_PROTOCOL_DOWNLOADER = "aiohttp"  # 默认协议下载器（1.7.5 起 aiohttp；可设 "httpx" 切回，httpx 支持 HTTP/2）
-HYBRID_DEFAULT_DYNAMIC_DOWNLOADER = "cloakbrowser"  # 默认动态下载器
+# 默认协议下载器（1.7.5 起 aiohttp；可设 "httpx" 切回，httpx 支持 HTTP/2）
+HYBRID_DEFAULT_PROTOCOL_DOWNLOADER = 'aiohttp'
+HYBRID_DEFAULT_DYNAMIC_DOWNLOADER = 'cloakbrowser'  # 默认动态下载器
 HYBRID_VERBOSE_LOGGING = False  # 是否启用详细日志
+
 # 以下 4 个路由键已弃用（MW-06）：作为 DYNAMIC_RENDER_URL_PATTERNS / DYNAMIC_RENDER_STATIC_PATTERNS /
 # DYNAMIC_RENDER_DOMAINS / DYNAMIC_RENDER_STATIC_DOMAINS 的别名合并，设置时警告；计划 2.0 删除
 HYBRID_DYNAMIC_URL_PATTERNS = []
@@ -279,12 +287,11 @@ BROWSER_VIEWPORT_WIDTH = 1280  # 视口宽度
 BROWSER_VIEWPORT_HEIGHT = 720  # 视口高度
 BROWSER_MAX_PAGES = 10  # 单浏览器最大页面数
 CLOAKBROWSER_PROXY = None  # 浏览器下载器代理（CloakBrowser/Camoufox/Playwright）
-BROWSER_BLOCK_RESOURCES = ["image", "font", "media"]  # 屏蔽的资源类型
+BROWSER_BLOCK_RESOURCES = ['image', 'font', 'media']  # 屏蔽的资源类型
 BROWSER_AUTO_SCROLL = False  # 是否自动滚动加载更多内容
 BROWSER_SCROLL_DELAY = 500  # 滚动延迟（毫秒）
-BROWSER_WAIT_STRATEGY = (
-    "auto"  # 等待策略：auto | networkidle | domcontentloaded | element
-)
+# 等待策略：auto | networkidle | domcontentloaded | element
+BROWSER_WAIT_STRATEGY = 'auto'
 BROWSER_WAIT_TIMEOUT = 10000  # 智能等待超时时间（毫秒）
 BROWSER_WAIT_FOR_ELEMENT = None  # 等待特定元素选择器
 BROWSER_STEALTH_LEVEL = 'basic'  # 反检测级别：none | basic | advanced
@@ -296,7 +303,7 @@ BROWSER_HUMANIZE = False  # 是否启用拟人化行为模拟
 
 # 通用参数由 BROWSER_* 统一提供，以下仅保留 Playwright 特有参数
 
-PLAYWRIGHT_BROWSER_TYPE = "chromium"  # 浏览器类型：chromium | firefox | webkit
+PLAYWRIGHT_BROWSER_TYPE = 'chromium'  # 浏览器类型：chromium | firefox | webkit
 PLAYWRIGHT_SINGLE_BROWSER_MODE = True  # 单浏览器多标签页模式
 PLAYWRIGHT_BLOCK_ADS = True  # 是否屏蔽广告
 PLAYWRIGHT_SCROLL_COUNT = 3  # 滚动次数
@@ -339,12 +346,12 @@ CAMOUFOX_HUMANIZE = True  # 默认开启拟人化（覆盖 BROWSER_HUMANIZE=Fals
 # 通用参数由 BROWSER_* 统一提供
 
 # 特有配置
-CLOAKBROWSER_HUMAN_PRESET = "default"  # humanize 预设：default | fast | slow
+CLOAKBROWSER_HUMAN_PRESET = 'default'  # humanize 预设：default | fast | slow
 CLOAKBROWSER_HUMAN_CONFIG = None  # humanize 自定义配置（dict，覆盖 preset）
 CLOAKBROWSER_GEOIP = False  # 是否启用 GeoIP 自动时区匹配
 CLOAKBROWSER_TIMEZONE = None  # 手动设置时区（如 "Asia/Shanghai"）
 CLOAKBROWSER_LOCALE = None  # 手动设置语言环境（如 "zh-CN"）
-CLOAKBROWSER_BACKEND = "playwright"  # 后端引擎
+CLOAKBROWSER_BACKEND = 'playwright'  # 后端引擎
 CLOAKBROWSER_STEALTH_ARGS = True  # 是否启用隐身启动参数
 CLOAKBROWSER_FINGERPRINT = None  # 指纹种子（整数，相同种子生成相同指纹）
 CLOAKBROWSER_FINGERPRINT_PLATFORM = None  # 指纹平台：windows | mac | linux
@@ -377,16 +384,15 @@ MIDDLEWARES = {
     'crawlo.middleware.RetryMiddleware': 600,
     'crawlo.middleware.ResponseCodeMiddleware': 650,
     'crawlo.middleware.ResponseFilterMiddleware': 700,
-}
+}  # 下载中间件 {路径: 优先级}（也可写成路径列表）
 
 
 # #############################################################################
 # 5. 管道配置
 # #############################################################################
 
-PIPELINES = {
-    'crawlo.pipelines.ConsolePipeline': 100,
-}
+# 数据管道 {路径: 优先级}（也可写成路径列表）
+PIPELINES = {'crawlo.pipelines.ConsolePipeline': 100}
 
 
 # #############################################################################
@@ -477,7 +483,6 @@ PG_USER = 'postgres'  # PostgreSQL 用户名
 PG_PASSWORD = ''  # PostgreSQL 密码  # nosec B105
 PG_DB = 'crawlo'  # 数据库名
 PG_TABLE = None  # 表名（默认 {spider_name}_items）
-
 PG_CONFLICT_COLUMNS = ()  # ON CONFLICT 冲突列（必需）
 PG_USE_BATCH = False  # 默认不启用批量
 PG_BATCH_SIZE = 100  # 批量大小
@@ -500,7 +505,6 @@ CLICKHOUSE_USER = 'default'  # 用户名
 CLICKHOUSE_PASSWORD = ''  # 密码  # nosec B105
 CLICKHOUSE_DB = 'crawlo'  # 数据库名
 CLICKHOUSE_TABLE = None  # 表名（默认 {spider_name}_items）
-
 CLICKHOUSE_USE_BATCH = True  # 默认启用批量
 CLICKHOUSE_BATCH_SIZE = 10000  # 批量大小
 CLICKHOUSE_EXECUTE_MAX_RETRIES = 3  # 重试次数
@@ -577,11 +581,14 @@ JSON_ARRAY_MAX_ITEMS = 100000  # 内存限流阈值
 
 DEFAULT_DEDUP_PIPELINE = 'crawlo.pipelines.MemoryDedupPipeline'
 FILTER_CLASS = 'crawlo.filters.MemoryFilter'
-DUPEFILTER_INCLUDE_HEADERS = []  # 纳入请求去重指纹的 header 列表（默认空=不参与，与 Scrapy 一致）
+# 纳入请求去重指纹的 header 列表（默认空=不参与，与 Scrapy 一致）
+DUPEFILTER_INCLUDE_HEADERS = []
 DUPEFILTER_INCLUDE_META = []  # 纳入请求去重指纹的 meta key 列表（默认空=不参与）
+
 # MemoryFileFilter 落盘策略（QUE-09）：'interval'（默认，最多每 1 秒 flush+fsync 一次）|
 # 'always'（每条指纹 fsync，1.7 行为）| 'close'（只在关闭时 fsync）
 FILTER_FSYNC = 'interval'
+
 # MemoryFilter 达到 MEMORY_FILTER_MAX_CAPACITY 时：默认只告警、不删除指纹（避免重复抓取）；
 # True 恢复 1.7 的随机淘汰（QUE-09，计划 2.0 删除）
 LEGACY_MEMORY_FILTER_EVICT = False
@@ -609,37 +616,25 @@ DB_NAME = 'crawlo'  # 去重数据库名
 # 只有安装了 Brotli 解码库时才声明 br：否则站点返回 br 压缩内容时，aiohttp（默认协议下载器）
 # 每个请求都报 "Can not decode content-encoding: br"，httpx 则把压缩字节当正文返回。
 # 需要 br 时安装 Brotli（pip install Brotli）即可自动启用。
-import importlib.util as _importlib_util  # noqa: E402
 
-_BROTLI_AVAILABLE = bool(
-    _importlib_util.find_spec('brotli') or _importlib_util.find_spec('brotlicffi')
-)
-
-DEFAULT_REQUEST_HEADERS = {
-    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
-    'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-    'Accept-Encoding': 'gzip, deflate, br' if _BROTLI_AVAILABLE else 'gzip, deflate',
-}
-USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/136.0.0.0 Safari/537.36"
-)
+# 是否安装了 Brotli 解码库（内部值，决定默认 Accept-Encoding）
+_BROTLI_AVAILABLE: bool = brotli_available()
+DEFAULT_REQUEST_HEADERS: dict = default_request_headers()  # 默认请求头
+# 默认 User-Agent
+USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36'
 
 # ---------------------------------------------------------------------------#
 # 7.2 代理
 # ---------------------------------------------------------------------------#
 
 PROXY_LIST = []  # 静态代理列表
-PROXY_API_URL = ""  # 动态代理 API
-PROXY_EXTRACTOR = (
-    "proxy"  # 代理提取方式：JSON 响应的顶层字段名（不支持 jsonpath/自定义函数）
-)
+PROXY_API_URL = ''  # 动态代理 API
+# 代理提取方式：JSON 响应的顶层字段名（不支持 jsonpath/自定义函数）
+PROXY_EXTRACTOR = 'proxy'
 PROXY_MAX_FAILED_ATTEMPTS = 3  # 代理最大失败尝试次数
 PROXY_FAILED_TTL = 300  # 拉黑代理的恢复时间（秒）
-PROXY_API_TTL = (
-    0  # 动态代理 API 结果缓存秒数（0=每次请求实时拉取；>0 启用缓存+并发单飞）
-)
+# 动态代理 API 结果缓存秒数（0=每次请求实时拉取；>0 启用缓存+并发单飞）
+PROXY_API_TTL = 0
 
 # ---------------------------------------------------------------------------#
 # 7.3 域名过滤
@@ -659,9 +654,8 @@ ALLOWED_DOMAINS = []  # 允许的域名列表
 # 与 HybridDownloader 分层协作：中间件设置请求标记，下载器读取标记选择下载方式
 DYNAMIC_RENDER_ENABLED = True  # 是否启用动态渲染中间件
 DYNAMIC_RENDER_DEFAULT_DYNAMIC = False  # 默认是否使用动态下载器
-DYNAMIC_RENDER_CACHE_ENABLED = (
-    True  # 已无作用（MW-06：不再按域名缓存 URL 模式命中结果）
-)
+# 已无作用（MW-06：不再按域名缓存 URL 模式命中结果）
+DYNAMIC_RENDER_CACHE_ENABLED = True
 DYNAMIC_RENDER_DOMAINS = []  # 需要动态渲染的域名列表
 DYNAMIC_RENDER_STATIC_DOMAINS = []  # 静态内容域名列表
 DYNAMIC_RENDER_URL_PATTERNS = []  # 动态内容 URL 模式
@@ -674,12 +668,10 @@ DYNAMIC_RENDER_STATIC_PATTERNS = []  # 静态内容 URL 模式
 # 当检测到 Cloudflare 挑战页面时，自动使用隐身浏览器重新请求
 CLOUDFLARE_BYPASS_MAX_RETRIES = 2  # 最大绕过重试次数
 CLOUDFLARE_BYPASS_DOWNLOADER = 'cloakbrowser'  # 绕过时使用的下载器（单一下载器模式）
-CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = [
-    'cloakbrowser'
-]  # 渐进式升级链：当前下载器失败后自动尝试下一个
-CLOUDFLARE_BYPASS_COOKIE_CACHE_ENABLED = (
-    True  # 成功绕过后将 cf_clearance cookie 缓存复用
-)
+# 渐进式升级链：当前下载器失败后自动尝试下一个
+CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['cloakbrowser']
+# 成功绕过后将 cf_clearance cookie 缓存复用
+CLOUDFLARE_BYPASS_COOKIE_CACHE_ENABLED = True
 
 
 # #############################################################################
@@ -697,20 +689,17 @@ HEALTH_CHECK_INTERVAL = 60  # 健康检查间隔（秒）
 # 9.2 日志
 # ---------------------------------------------------------------------------#
 
-
 # 配置校验（1.7.5 起）：按默认值推断类型校验、提示疑似拼写错误与无效配置项
 # warn（默认，只记录警告）| strict（发现问题即报错，建议 CI 中使用）| off
 SETTINGS_VALIDATION = 'warn'
-
 LOG_LEVEL = 'INFO'  # 日志级别：DEBUG | INFO | WARNING | ERROR
 LOG_FILE = None  # 日志文件路径
-LOG_FILE_WHEN = (
-    'midnight'  # 日志轮转周期：midnight/S/M/H/D/W0-W6（TimedRotatingFileHandler）
-)
+# 日志轮转周期：midnight/S/M/H/D/W0-W6（TimedRotatingFileHandler）
+LOG_FILE_WHEN = 'midnight'
 LOG_FILE_BACKUP_COUNT = 7  # 保留的轮转日志文件数（0=不限制）
-LOG_FILE_UTF8_BACKUP = (
-    True  # 日志文件与轮转备份统一 UTF-8（中文日志不乱码；False 时跟随 LOG_ENCODING）
-)
+# 日志文件与轮转备份统一 UTF-8（中文日志不乱码；False 时跟随 LOG_ENCODING）
+LOG_FILE_UTF8_BACKUP = True
+
 # 分布式：日志文件名自动追加 worker_id（仅分布式进集群时生效，单机无副作用）。
 # 切换 CrawloConfig.distributed() 即自动开启，无需手动设置；显式设 False 可关闭。
 LOG_FILE_WORKER_ID = True
@@ -718,53 +707,69 @@ LOG_FORMAT = '%(asctime)s - [%(name)s] - %(levelname)s: %(message)s'
 LOG_ENCODING = 'utf-8'
 STATS_DUMP = True  # 是否周期性输出统计信息
 STATS_BACKEND = 'memory'  # 统计后端：memory（默认）| redis | file | prometheus
-STATS_RECORD_DIR = None  # 爬取结束时把最终统计写入该目录（crawlo run 默认为项目 logs/stats，供 crawlo stats 查看）
+# 爬取结束时把最终统计写入该目录（crawlo run 默认为项目 logs/stats，供 crawlo stats 查看）
+STATS_RECORD_DIR = None
+
 # 1.7.5 起统计输出（结束时的统计、crawlo stats 记录、检查点）的键名不再带 STATS_PREFIX 前缀；
 # 依赖旧键名（如 'crawlo:item_successful_count'）的监控脚本可设为 True 恢复，计划 2.0 删除
 LEGACY_STATS_PREFIXED_KEYS = False
+
 # 1.8 起 item / 调度计数在 PipelineManager / Scheduler 中直接累加，LogStats、HealthCheck 不再订阅
 # 逐请求事件（每请求少建任务）。设为 True 恢复旧的"经事件计数"方式，计划 2.0 删除（PIPE-10、EXT-04）
 LEGACY_EVENT_COUNTERS = False
+
 # 1.8 起默认不再用 PriorityCalculator 改写请求优先级（它会把用户优先级再加一遍并按域名访问次数调整，
 # 使"降低优先级"实为提高、同优先级不按入队顺序）。设为 True 恢复，计划 2.0 删除（QUE-03）
 LEGACY_QUEUE_PRIORITY_CALCULATOR = False
+
 # 队列 put 路径（QUE-04）：默认只保留硬上限（SCHEDULER_MAX_QUEUE_SIZE）与种子水位；
 # True 时恢复内存队列 Semaphore 与"队列超过 BACKPRESSURE_RATIO 后每次入队 sleep"的背压延迟
 LEGACY_QUEUE_BACKPRESSURE = False
+
 # 编码检测（HTTP-02）：True 时恢复 1.7 的判定——GB18030 安全阀作用于 chardet 的任何结果、置信度低时
 # 逐个尝试东亚编码，无声明的繁中 / 日 / 韩 / 德 / 西语页面会被判成 gb18030（[09 B5]）
 LEGACY_ENCODING_GB18030_VALVE = False
+
 # 数据项去重指纹：True（1.8 默认）沿用旧算法，嵌套 dict 的键顺序会影响指纹；
 # False 时嵌套结构递归排序，指纹稳定（2.0 起为默认，3.0 删除开关）。
 # 改为 False 后含嵌套字段的数据项指纹会变化，已持久化的去重记录不再命中（UTIL-07）
 LEGACY_ITEM_FINGERPRINT = True
+
 # 被 ResponseFilterMiddleware 过滤的响应（非 2xx、且不在 ALLOWED_RESPONSE_CODES / handle_httpstatus_list 中）：
 # True（1.8 默认）仍交给 callback（1.7 行为，每个状态码 WARNING 一次）；False（2.0 默认）交给
 # errback(Failure(HttpError))，计 response_filtered/<状态码>。需要在 callback 中处理某状态码时，
 # 在 Spider 上设置 handle_httpstatus_list，或 meta['handle_httpstatus_list'] / meta['handle_httpstatus_all']（MW-03）
 LEGACY_RESPONSE_PASSTHROUGH = True
+
 # Redis Stream 主队列：1.8 起默认不再按 STREAM_MAX_LENGTH 裁剪（主 Stream 中只剩未投递 / 未确认的任务，
 # 裁剪即静默丢任务，[03 B20]）。设为 True 恢复旧的 XADD MAXLEN ~ 裁剪；队列长度由
 # REDIS_SCHEDULER_MAX_QUEUE_SIZE 与种子水位控制（QUE-06），计划 2.0 删除
 LEGACY_STREAM_TRIM_UNACKED = False
+
 # Redis Stream 双流：用户优先级 >= 本值的请求进高优流（默认 100 = RequestPriority.HIGH，QUE-05）。
 # 此前只要内部优先级 < 0 就进高优流，默认 DEPTH_PRIORITY=1 会使所有请求都进高优流
 STREAM_HIGH_PRIORITY_THRESHOLD = 100
+
 # Redis ZSET 队列 member：默认 = 请求指纹 + 唯一后缀（QUE-07）；True 时新写入仍用旧的
 # hash(url) & 0x7FFFFFFF（同 URL 不同 method/body 合并、31 位碰撞，[03 B3]）。读取两种都兼容
 LEGACY_REDIS_PRIORITY_MEMBER_HASH = False
+
 # 引擎选择（CORE-13，方案 3.15）：True 运行现有引擎；False 运行 1.8 新运行时（crawlo.core.runtime），
 # 对外接口相同、无需修改用户代码。1.8.0a2 期间默认 True（新运行时逐步补齐），
 # 1.8.0b1 起默认 False，2.0 删除旧引擎与本开关
 LEGACY_ENGINE = True
+
 # 新运行时（LEGACY_ENGINE=False）的限流（CORE-04）：每个域名同时在途的请求数上限，
 # 0 / None = 与 CONCURRENCY 相同（不额外限制）；现有引擎不读取本项
 CONCURRENCY_PER_DOMAIN = 0
+
 # 新运行时：已出队、尚未开始下载的请求数上限（防止把整个队列拉进内存）
 LIMITER_MAX_WAITING = 1000
+
 # 新运行时的种子水位（CORE-05）：队列长度 < 队列上限 × 本值时才从 start_requests 拉取下一个种子。
 # 回调产出的子请求不受队列上限阻塞（超过 2 倍上限时 WARNING 一次）
 SEED_QUEUE_WATERMARK = 0.5
+
 # 关闭下载器的超时（秒，DL-11）：浏览器类下载器关闭较慢，此前写死 5 秒，超时会留下孤儿浏览器进程。
 # 超时只记录、不影响其他组件关闭
 DOWNLOADER_CLOSE_TIMEOUT = 30.0
@@ -773,11 +778,9 @@ STATS_PREFIX = 'crawlo'  # 统计键前缀
 # ---- Prometheus 监控（STATS_BACKEND='prometheus' 时生效） ----
 PROMETHEUS_METRICS_PORT = 9100  # 指标暴露端口，设为 0 则自动分配可用端口
 PROMETHEUS_LABELS = {}  # 额外标签，如 {'env': 'production'}
-
 INTERVAL = 60  # 日志输出间隔（秒）
-LOG_RETENTION_DAYS = (
-    7  # 日志文件保留天数（爬虫关闭时自动清理兜底；轮转已按 LOG_FILE_BACKUP_COUNT 限制）
-)
+# 日志文件保留天数（爬虫关闭时自动清理兜底；轮转已按 LOG_FILE_BACKUP_COUNT 限制）
+LOG_RETENTION_DAYS = 7
 
 # ---------------------------------------------------------------------------#
 # 9.3 内存监控
@@ -826,7 +829,7 @@ EXTENSIONS = [
     'crawlo.extensions.MySQLMonitorExtension',  # MySQL 监控
     'crawlo.extensions.RedisMonitorExtension',  # Redis 监控
     'crawlo.extensions.EventloopLagProbe',  # 事件循环 Lag 探针
-]
+]  # 扩展列表（也可写成 {路径: 优先级} 字典）
 
 
 # #############################################################################
@@ -840,8 +843,8 @@ NOTIFICATION_CHANNELS = []  # 启用的通知渠道列表
 # 钉钉
 # ---------------------------------------------------------------------------#
 
-DINGTALK_WEBHOOK = ""  # 钉钉机器人 Webhook 地址
-DINGTALK_SECRET = ""  # 钉钉机器人密钥（加签验证）  # nosec B105
+DINGTALK_WEBHOOK = ''  # 钉钉机器人 Webhook 地址
+DINGTALK_SECRET = ''  # 钉钉机器人密钥（加签验证）  # nosec B105
 DINGTALK_KEYWORDS = []  # 钉钉机器人关键词列表
 DINGTALK_AT_MOBILES = []  # 需要 @ 的手机号列表
 DINGTALK_AT_USERIDS = []  # 需要 @ 的用户 ID 列表
@@ -851,8 +854,8 @@ DINGTALK_IS_AT_ALL = False  # 是否 @ 所有人
 # 飞书
 # ---------------------------------------------------------------------------#
 
-FEISHU_WEBHOOK = ""  # 飞书机器人 Webhook 地址
-FEISHU_SECRET = ""  # 飞书机器人密钥（验证）  # nosec B105
+FEISHU_WEBHOOK = ''  # 飞书机器人 Webhook 地址
+FEISHU_SECRET = ''  # 飞书机器人密钥（验证）  # nosec B105
 FEISHU_AT_USERS = []  # 需要 @ 的用户 ID 列表
 FEISHU_AT_MOBILE = []  # 需要 @ 的手机号列表
 FEISHU_IS_AT_ALL = False  # 是否 @ 所有人
@@ -861,9 +864,9 @@ FEISHU_IS_AT_ALL = False  # 是否 @ 所有人
 # 企业微信
 # ---------------------------------------------------------------------------#
 
-WECOM_WEBHOOK = ""  # 企业微信机器人 Webhook 地址
-WECOM_SECRET = ""  # 企业微信机器人密钥（验证）  # nosec B105
-WECOM_AGENT_ID = ""  # 企业微信应用 AgentId
+WECOM_WEBHOOK = ''  # 企业微信机器人 Webhook 地址
+WECOM_SECRET = ''  # 企业微信机器人密钥（验证）  # nosec B105
+WECOM_AGENT_ID = ''  # 企业微信应用 AgentId
 WECOM_AT_USERS = []  # 需要 @ 的用户 ID 列表
 WECOM_AT_MOBILE = []  # 需要 @ 的手机号列表
 WECOM_IS_AT_ALL = False  # 是否 @ 所有人
@@ -878,21 +881,29 @@ WECOM_IS_AT_ALL = False  # 是否 @ 所有人
 # ---------------------------------------------------------------------------#
 
 SCHEDULER_ENABLED = False  # 是否启用定时任务
-SCHEDULER_JOBS: list[dict[str, object]] = [
+
+# 每个任务的字段：
+#   spider      爬虫名称（对应 spider 的 name 属性）
+#   cron        Cron 表达式（示例 '*/2 * * * *' 为每 2 分钟执行一次）
+#   enabled     任务启用状态
+#   priority    任务优先级
+#   max_retries 最大重试次数
+#   retry_delay 重试延迟（秒）
+#   args        传递给爬虫的参数（dict[str, Any]）
+SCHEDULER_JOBS = [
     {
-        'spider': 'spider_name',  # 爬虫名称（对应spider的name属性）
-        'cron': '*/2 * * * *',  # 每2分钟执行一次
-        'enabled': True,  # 任务启用状态
-        'priority': 10,  # 任务优先级
-        'max_retries': 3,  # 最大重试次数
-        'retry_delay': 60,  # 重试延迟（秒）
-        'args': {},  # 传递给爬虫的参数（dict[str, Any]）
-    }
+        'spider': 'spider_name',
+        'cron': '*/2 * * * *',
+        'enabled': True,
+        'priority': 10,
+        'max_retries': 3,
+        'retry_delay': 60,
+        'args': {},
+    },
 ]  # 定时任务配置列表
 SCHEDULER_CHECK_INTERVAL = 1  # 调度器检查间隔（秒）
-SCHEDULER_MAX_CONCURRENT = (
-    3  # 爬虫实例最大并发数（同时运行的不同爬虫数量，非单个爬虫内部并发）
-)
+# 爬虫实例最大并发数（同时运行的不同爬虫数量，非单个爬虫内部并发）
+SCHEDULER_MAX_CONCURRENT = 3
 SCHEDULER_JOB_TIMEOUT = 7200  # 单个任务超时时间（秒），长任务请调大
 
 # ---------------------------------------------------------------------------#
@@ -947,8 +958,8 @@ ADAPTIVE_MAX_FINGERPRINT_ELEMENTS = 10  # 每个选择器最多保存的元素�
 CHECKPOINT_ENABLED = False  # 是否启用检查点功能（默认关闭）
 CHECKPOINT_STORAGE = 'json'  # 存储后端：json | sqlite
 CHECKPOINT_DIR = None  # 存储目录（默认 .checkpoints/{project}/{spider}）
-CHECKPOINT_SAVE_ON_SIGNAL = (
-    False  # Ctrl+C 时是否自动保存检查点（默认关闭，跟随 CHECKPOINT_ENABLED 显式开启）
-)
+# Ctrl+C 时是否自动保存检查点（默认关闭，跟随 CHECKPOINT_ENABLED 显式开启）
+CHECKPOINT_SAVE_ON_SIGNAL = False
+
 # 断点续爬时把检查点中的计数类统计累加回本次统计（CKPT-02；默认关闭，统计只反映本次运行）
 CHECKPOINT_RESTORE_STATS = False

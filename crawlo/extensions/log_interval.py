@@ -344,7 +344,7 @@ class LogIntervalExtension:
                 # 队列积压告警：queue/backlog > 80% SCHEDULER_MAX_QUEUE_SIZE
                 if _NOTIFY_AVAILABLE and queue_size is not None:
                     max_queue = self.crawler.settings.get_int(
-                        'SCHEDULER_MAX_QUEUE_SIZE', 0
+                        'SCHEDULER_MAX_QUEUE_SIZE', 50000
                     )
                     if max_queue > 0 and queue_size > max_queue * 0.8:
                         if not self._backlog_alert_sent:

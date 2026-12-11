@@ -44,7 +44,7 @@ class DefaultHeaderMiddleware(BaseMiddleware):
         self.rotation_type = settings.get('USER_AGENT_TYPE', 'desktop')
 
         # Additional default headers
-        self.default_headers = settings.get_dict('DEFAULT_REQUEST_HEADERS', {})
+        self.default_headers = settings.get_dict('DEFAULT_REQUEST_HEADERS')
 
         # Build final headers
         self.headers = {}

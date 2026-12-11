@@ -67,7 +67,7 @@ class SchedulerDaemon:
         if not self.settings.get_bool('SCHEDULER_ENABLED', False):
             return
 
-        scheduler_jobs = self.settings.get('SCHEDULER_JOBS', [])
+        scheduler_jobs = self.settings.get('SCHEDULER_JOBS') or []
         for job_config in scheduler_jobs:
             if job_config.get('enabled', True):
                 try:

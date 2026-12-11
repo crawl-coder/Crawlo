@@ -46,11 +46,11 @@ class ConfigValidator:
 
     def _validate_network(self, config: Dict[str, Any]):
         """验证网络设置"""
-        timeout = config.get('DOWNLOAD_TIMEOUT', 30)
+        timeout = config.get('DOWNLOAD_TIMEOUT', 15)
         if not isinstance(timeout, (int, float)) or timeout <= 0:
             self.errors.append("DOWNLOAD_TIMEOUT 必须是正数")
 
-        delay = config.get('DOWNLOAD_DELAY', 1.0)
+        delay = config.get('DOWNLOAD_DELAY', 0.5)
         if not isinstance(delay, (int, float)) or delay < 0:
             self.errors.append("DOWNLOAD_DELAY 必须是非负数")
 
@@ -58,7 +58,7 @@ class ConfigValidator:
         if not isinstance(max_retries, int) or max_retries < 0:
             self.errors.append("MAX_RETRY_TIMES 必须是非负整数")
 
-        pool_limit = config.get('CONNECTION_POOL_LIMIT', 50)
+        pool_limit = config.get('CONNECTION_POOL_LIMIT', 100)
         if not isinstance(pool_limit, int) or pool_limit <= 0:
             self.errors.append("CONNECTION_POOL_LIMIT 必须是正整数")
 
@@ -68,18 +68,18 @@ class ConfigValidator:
         if not isinstance(concurrency, int) or concurrency <= 0:
             self.errors.append("CONCURRENCY 必须是正整数")
 
-        max_running = config.get('MAX_RUNNING_SPIDERS', 1)
+        max_running = config.get('MAX_RUNNING_SPIDERS', 3)
         if not isinstance(max_running, int) or max_running <= 0:
             self.errors.append("MAX_RUNNING_SPIDERS 必须是正整数")
 
     def _validate_queue(self, config: Dict[str, Any]):
         """验证队列设置"""
-        queue_type = config.get('QUEUE_TYPE', 'memory')
+        queue_type = config.get('QUEUE_TYPE', 'auto')
         valid_types = ['memory', 'redis', 'redis_stream', 'auto']
         if queue_type not in valid_types:
             self.errors.append(f"QUEUE_TYPE 必须是以下值之一: {valid_types}")
 
-        max_size = config.get('SCHEDULER_MAX_QUEUE_SIZE', 2000)
+        max_size = config.get('SCHEDULER_MAX_QUEUE_SIZE', 50000)
         if not isinstance(max_size, int) or max_size <= 0:
             self.errors.append("SCHEDULER_MAX_QUEUE_SIZE 必须是正整数")
 

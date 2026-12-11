@@ -44,7 +44,7 @@ class MongoPipeline(GenericDocumentPipeline):
         super()._init_config()
 
         # 连接参数
-        self.mongo_uri = self.settings.get('MONGO_URI', 'mongodb://localhost:27017')
+        self.mongo_uri = self.settings.get('MONGO_URI', 'mongodb://127.0.0.1:27017')
         self.db_name = self.settings.get(
             'MONGO_DB',
             self.settings.get('MONGO_DATABASE', 'crawlo_db'),

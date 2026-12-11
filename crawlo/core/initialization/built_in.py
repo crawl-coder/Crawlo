@@ -217,11 +217,11 @@ class ExtensionsInitializer(BaseInitializer):
 
     def _initialize_extensions(self, context: InitializationContext):
         try:
-            extensions = []
+            extensions: list = []
             if context.settings:
-                extensions = context.settings.get('EXTENSIONS', [])
+                extensions = context.settings.get('EXTENSIONS') or []
             elif context.custom_settings:
-                extensions = context.custom_settings.get('EXTENSIONS', [])
+                extensions = context.custom_settings.get('EXTENSIONS') or []
 
             # BOOT-02：只校验扩展路径可解析，不在这里实例化——
             # 扩展由 ExtensionManager 在创建 crawler 时按 create_instance(crawler) 构造；
@@ -271,7 +271,7 @@ class FrameworkStartupLogger(BaseInitializer):
             queue_type = "unknown"
             if context.settings:
                 run_mode = context.settings.get('RUN_MODE', 'standalone')
-                queue_type = context.settings.get('QUEUE_TYPE', 'memory')
+                queue_type = context.settings.get('QUEUE_TYPE', 'auto')
                 if queue_type == 'auto':
                     queue_type = 'auto-detect'
             logger.info(f"Run mode: {run_mode}, Queue type: {queue_type}")

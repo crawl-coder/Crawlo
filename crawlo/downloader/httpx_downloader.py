@@ -113,7 +113,7 @@ class HttpXDownloader(HttpDownloaderBase):
 
         # Initialize downloader-level concurrency control (complements TaskManager)
         self._concurrency = safe_get_config(
-            self.crawler.settings, "CONCURRENCY", 12, int
+            self.crawler.settings, "CONCURRENCY", 8, int
         )
         # 由 Limiter 统一限流时不再创建（DL-03）
         self._semaphore = self.make_semaphore(self._concurrency)

@@ -105,10 +105,10 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
         # 代理配置：优先使用 CLOAKBROWSER_PROXY（直接代理地址），
         # 未配置时自动从 PROXY_API_URL 获取（浏览器启动时解析）
         self.proxy = get_browser_config(s, "CLOAKBROWSER", "PROXY", None)
-        self.proxy_api_url = s.get("PROXY_API_URL", None)
+        self.proxy_api_url = s.get("PROXY_API_URL", "")
         self.timeout = get_browser_config_int(s, "CLOAKBROWSER", "TIMEOUT", 30000)
         self.load_timeout = get_browser_config_int(
-            s, "CLOAKBROWSER", "LOAD_TIMEOUT", 60000
+            s, "CLOAKBROWSER", "LOAD_TIMEOUT", 10000
         )
         self.viewport_width = get_browser_config_int(
             s, "CLOAKBROWSER", "VIEWPORT_WIDTH", 1280

@@ -568,12 +568,13 @@ class TestCrossModuleImportVerification(unittest.TestCase):
         )
 
     def test_default_settings_imports_from_setting_manager(self):
-        """default_settings.py 从无依赖的 crawlo.settings._env_config 导入 EnvConfigManager
-        （从 setting_manager 导入会形成循环导入，CLU-B10），且与 setting_manager 导出的是同一个类"""
-        import crawlo.settings.default_settings as ds
+        """default_settings.py 的动态默认值（1.8 起由 schema.py 计算，SET-04）从无依赖的
+        crawlo.settings._env_config 导入 EnvConfigManager（从 setting_manager 导入会形成
+        循环导入，CLU-B10），且与 setting_manager 导出的是同一个类"""
+        import crawlo.settings.schema as schema
         from crawlo.settings import setting_manager, _env_config
 
-        source = open(ds.__file__, encoding='utf-8').read()
+        source = open(schema.__file__, encoding='utf-8').read()
         self.assertNotIn(
             'from crawlo.utils.config_manager import EnvConfigManager', source
         )

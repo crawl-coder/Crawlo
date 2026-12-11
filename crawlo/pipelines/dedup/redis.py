@@ -48,7 +48,7 @@ class RedisDedupPipeline(DedupPipeline):
 
         return cls(
             crawler=crawler,
-            redis_host=settings.get('REDIS_HOST', 'localhost'),
+            redis_host=settings.get('REDIS_HOST', '127.0.0.1'),
             redis_port=settings.get_int('REDIS_PORT', 6379),
             redis_db=settings.get_int('REDIS_DB', 0),
             redis_password=settings.get('REDIS_PASSWORD') or None,

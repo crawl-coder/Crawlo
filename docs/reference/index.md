@@ -12,6 +12,9 @@
 - `crawlo run` - 运行爬虫
 - 其他命令
 
+### [配置参考（全部配置项）](settings.md)
+- 由 `crawlo/settings/schema.py` 生成：默认值、类型、取值约束、说明、引入版本
+
 ### [配置项参考](../guides/configuration/index.md)
 - 完整配置项列表
 - 默认值说明

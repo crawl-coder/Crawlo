@@ -724,10 +724,10 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             )
             # 兜底也从 safe_get_config 里读（部分旧路径 settings 是 dict-like 对象需 dict 访问）
             if not filter_cls:
-                filter_cls = safe_get_config(self.config.settings, 'FILTER_CLASS', None)
+                filter_cls = safe_get_config(self.config.settings, 'FILTER_CLASS')
             if not dedup_pipe:
                 dedup_pipe = safe_get_config(
-                    self.config.settings, 'DEFAULT_DEDUP_PIPELINE', None
+                    self.config.settings, 'DEFAULT_DEDUP_PIPELINE'
                 )
 
             # 判断是否跨运行持久化
@@ -922,12 +922,12 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             stream_consumer_idle_timeout = safe_get_config(
                 self.config.settings if hasattr(self.config, 'settings') else None,
                 'STREAM_CONSUMER_IDLE_TIMEOUT',
-                60000,
+                90000,
             )
             stream_delivery_count_limit = safe_get_config(
                 self.config.settings if hasattr(self.config, 'settings') else None,
                 'STREAM_DELIVERY_COUNT_LIMIT',
-                3,
+                5,
             )
             stream_block_timeout = safe_get_config(
                 self.config.settings if hasattr(self.config, 'settings') else None,

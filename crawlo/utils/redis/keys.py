@@ -293,7 +293,7 @@ class RedisKeyManager:
     @staticmethod
     def from_settings(settings: Any) -> 'RedisKeyManager':
         """从配置创建 Redis Key 管理器实例"""
-        project_name = RedisKeyManager._get_setting(settings, 'PROJECT_NAME', 'default')
+        project_name = RedisKeyManager._get_setting(settings, 'PROJECT_NAME', 'crawlo')
         spider_name = RedisKeyManager._get_setting(settings, 'SPIDER_NAME', None)
         return RedisKeyManager(project_name, spider_name)
 

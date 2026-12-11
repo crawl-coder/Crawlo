@@ -50,7 +50,7 @@ def check_redis_connection(settings):
     try:
         # 检查是否为分布式模式
         run_mode = settings.get('RUN_MODE', 'standalone')
-        queue_type = settings.get('QUEUE_TYPE', 'memory')
+        queue_type = settings.get('QUEUE_TYPE', 'auto')
 
         if run_mode == 'distributed' or queue_type == 'redis':
             import redis.asyncio as redis
@@ -241,7 +241,10 @@ def _apply_run_mode(settings, mode, overrides):
 
     mode_settings = _get_mode_settings(settings, mode)
     _update_queue_related_settings(
-        mode_settings, mode_settings.get('QUEUE_TYPE', 'memory'), settings
+        mode_settings,
+        # schema-fallback: mode_settings 是运行模式预设字典，不是完整配置
+        mode_settings.get('QUEUE_TYPE', 'memory'),
+        settings,
     )
     for key, value in mode_settings.items():
         if key in _MODE_PRIORITY_KEYS or key not in settings.attributes:

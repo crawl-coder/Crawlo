@@ -71,11 +71,11 @@ class MySQLHelper:
                 password=self.settings.get('MYSQL_PASSWORD', '')
                 if self.settings
                 else '',
-                db=self.settings.get('MYSQL_DB', 'crawlo')
+                db=self.settings.get('MYSQL_DB', 'crawlo_db')
                 if self.settings
                 else 'crawlo',
                 minsize=self.settings.get('MYSQL_POOL_MIN', 2) if self.settings else 2,
-                maxsize=self.settings.get('MYSQL_POOL_MAX', 5) if self.settings else 5,
+                maxsize=self.settings.get('MYSQL_POOL_MAX', 30) if self.settings else 5,
                 shared=True,
             )
         return self._pool

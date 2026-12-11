@@ -284,7 +284,7 @@ class StatsBackendFactory:
 
         if backend_type == 'memory':
             return MemoryStatsBackend(
-                prefix=settings.get('STATS_PREFIX', ''),
+                prefix=settings.get('STATS_PREFIX', 'crawlo'),
                 prefixed_output=bool(settings.get('LEGACY_STATS_PREFIXED_KEYS', False)),
             )
 
@@ -299,7 +299,7 @@ class StatsBackendFactory:
                     redis.from_url(redis_url)
                     if redis_url
                     else redis.Redis(
-                        host=settings.get('REDIS_HOST', 'localhost'),
+                        host=settings.get('REDIS_HOST', '127.0.0.1'),
                         port=settings.get_int('REDIS_PORT', 6379),
                         db=settings.get_int('REDIS_DB', 0),
                         password=settings.get('REDIS_PASSWORD'),

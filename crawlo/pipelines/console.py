@@ -39,9 +39,7 @@ class ConsolePipeline(BasePipeline):
     @classmethod
     def from_crawler(cls, crawler):
         """从 crawler 实例创建管道"""
-        return cls(
-            crawler=crawler, log_level=crawler.settings.get('LOG_LEVEL', 'DEBUG')
-        )
+        return cls(crawler=crawler, log_level=crawler.settings.get('LOG_LEVEL', 'INFO'))
 
     async def process_item(self, item: Item, spider: Spider, **kwargs) -> Item:
         """处理 Item 并输出到日志"""

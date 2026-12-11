@@ -32,17 +32,17 @@ class QueueBackpressureMixin:
         self.config.backpressure_ratio = safe_get_config(  # type: ignore
             settings,
             'REDIS_BACKPRESSURE_RATIO',
-            safe_get_config(settings, 'BACKPRESSURE_RATIO', 0.6),
+            safe_get_config(settings, 'BACKPRESSURE_RATIO', 0.75),
         )
         self.config.backpressure_delay_base = safe_get_config(  # type: ignore
             settings,
             'REDIS_BACKPRESSURE_DELAY_BASE',
-            safe_get_config(settings, 'BACKPRESSURE_DELAY_BASE', 0.5),
+            safe_get_config(settings, 'BACKPRESSURE_DELAY_BASE', 0.2),
         )
         self.config.backpressure_delay_max = safe_get_config(  # type: ignore
             settings,
             'REDIS_BACKPRESSURE_DELAY_MAX',
-            safe_get_config(settings, 'BACKPRESSURE_DELAY_MAX', 5.0),
+            safe_get_config(settings, 'BACKPRESSURE_DELAY_MAX', 3.0),
         )
 
         # 更新extra_config中的阈值
@@ -51,14 +51,14 @@ class QueueBackpressureMixin:
                 safe_get_config(  # type: ignore
                     settings,
                     'REDIS_BACKPRESSURE_WARNING_THRESHOLD',
-                    safe_get_config(settings, 'BACKPRESSURE_WARNING_THRESHOLD', 0.6),
+                    safe_get_config(settings, 'BACKPRESSURE_WARNING_THRESHOLD', 0.7),
                 )
             )
             self.config.extra_config['backpressure_critical_threshold'] = (
                 safe_get_config(  # type: ignore
                     settings,
                     'REDIS_BACKPRESSURE_CRITICAL_THRESHOLD',
-                    safe_get_config(settings, 'BACKPRESSURE_CRITICAL_THRESHOLD', 0.85),
+                    safe_get_config(settings, 'BACKPRESSURE_CRITICAL_THRESHOLD', 0.9),
                 )
             )
 
@@ -87,23 +87,23 @@ class QueueBackpressureMixin:
         self.config.max_queue_size = safe_get_config(  # type: ignore
             settings,
             'MEMORY_SCHEDULER_MAX_QUEUE_SIZE',
-            safe_get_config(settings, 'SCHEDULER_MAX_QUEUE_SIZE', 10000),
+            safe_get_config(settings, 'SCHEDULER_MAX_QUEUE_SIZE', 50000),
             int,
         )
         self.config.backpressure_ratio = safe_get_config(
             settings,
             'MEMORY_BACKPRESSURE_RATIO',
-            safe_get_config(settings, 'BACKPRESSURE_RATIO', 0.8),
+            safe_get_config(settings, 'BACKPRESSURE_RATIO', 0.75),
         )
         self.config.backpressure_delay_base = safe_get_config(
             settings,
             'MEMORY_BACKPRESSURE_DELAY_BASE',
-            safe_get_config(settings, 'BACKPRESSURE_DELAY_BASE', 0.1),
+            safe_get_config(settings, 'BACKPRESSURE_DELAY_BASE', 0.2),
         )
         self.config.backpressure_delay_max = safe_get_config(
             settings,
             'MEMORY_BACKPRESSURE_DELAY_MAX',
-            safe_get_config(settings, 'BACKPRESSURE_DELAY_MAX', 1.0),
+            safe_get_config(settings, 'BACKPRESSURE_DELAY_MAX', 3.0),
         )
 
         # 更新extra_config中的阈值
@@ -112,14 +112,14 @@ class QueueBackpressureMixin:
                 safe_get_config(  # type: ignore
                     settings,
                     'MEMORY_BACKPRESSURE_WARNING_THRESHOLD',
-                    safe_get_config(settings, 'BACKPRESSURE_WARNING_THRESHOLD', 0.8),
+                    safe_get_config(settings, 'BACKPRESSURE_WARNING_THRESHOLD', 0.7),
                 )
             )
             self.config.extra_config['backpressure_critical_threshold'] = (
                 safe_get_config(  # type: ignore
                     settings,
                     'MEMORY_BACKPRESSURE_CRITICAL_THRESHOLD',
-                    safe_get_config(settings, 'BACKPRESSURE_CRITICAL_THRESHOLD', 0.95),
+                    safe_get_config(settings, 'BACKPRESSURE_CRITICAL_THRESHOLD', 0.9),
                 )
             )
 

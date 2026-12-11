@@ -77,7 +77,7 @@ def main(args):
     settings = _load_project_settings()
 
     if settings:
-        print(f"  Settings loaded: {settings.get('PROJECT_NAME', 'unknown')}")
+        print(f"  Settings loaded: {settings.get('PROJECT_NAME', 'crawlo')}")
     else:
         print("  No project settings found (running in standalone mode)")
 

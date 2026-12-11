@@ -416,6 +416,7 @@ def _load_project_settings(custom_settings: Optional[dict] = None) -> SettingMan
         mode_settings = _get_mode_settings(settings, run_mode)
 
         # auto 模式：在合并前先探测 Redis，同步 FILTER_CLASS / DEFAULT_DEDUP_PIPELINE
+        # schema-fallback: mode_settings 是运行模式预设字典，不是完整配置
         queue_type = mode_settings.get('QUEUE_TYPE', 'memory')
         _update_queue_related_settings(mode_settings, queue_type, settings)
 

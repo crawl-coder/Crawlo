@@ -38,8 +38,8 @@ class MySQLPipeline(GenericSQLPipeline):
             user=self.settings.get('MYSQL_USER', 'root'),
             password=self.settings.get('MYSQL_PASSWORD', ''),
             db=self.settings.get('MYSQL_DB', 'crawlo_db'),
-            minsize=self.settings.get_int('MYSQL_POOL_MIN', 3),
-            maxsize=self.settings.get_int('MYSQL_POOL_MAX', 10),
+            minsize=self.settings.get_int('MYSQL_POOL_MIN', 2),
+            maxsize=self.settings.get_int('MYSQL_POOL_MAX', 30),
         )
         self.pool = await MySQLConnectionPoolManager.get_pool(**self._pool_config)
         self.logger.debug("MySQL connection pool initialized (shared via ref_count)")

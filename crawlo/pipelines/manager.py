@@ -140,7 +140,7 @@ class PipelineManager:
 
         self.logger = get_logger(self.__class__.__name__)
         # 支持字典和列表两种格式
-        self.pipelines_settings = self.crawler.settings.get('PIPELINES', {})
+        self.pipelines_settings = self.crawler.settings.get('PIPELINES') or {}
         self.dedup_pipeline = self.crawler.settings.get('DEFAULT_DEDUP_PIPELINE')
 
         # 添加调试信息

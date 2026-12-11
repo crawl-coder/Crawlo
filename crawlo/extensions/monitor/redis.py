@@ -24,7 +24,7 @@ class RedisMonitorExtension(BaseMonitorExtension):
     def __init__(self, crawler: Any):
         super().__init__(crawler)
 
-        self.interval = self.settings.get_int('REDIS_MONITOR_INTERVAL', 60)
+        self.interval = self.settings.get_int('REDIS_MONITOR_INTERVAL', 300)
         # 连接池使用趋势追踪
         self.pool_usage_history: list = []
         self.max_history_points = 50

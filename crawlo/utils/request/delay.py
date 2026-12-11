@@ -49,9 +49,9 @@ class DelayPolicy:
         except (IndexError, TypeError, ValueError):
             low, high = 0.5, 1.5
         return cls(
-            delay=settings.get_float("DOWNLOAD_DELAY", 0.0),
+            delay=settings.get_float("DOWNLOAD_DELAY", 0.5),
             overrides=settings.get_dict("DOWNLOAD_DELAY_OVERRIDES", {}) or {},
-            randomness=settings.get_bool("RANDOMNESS", False),
+            randomness=settings.get_bool("RANDOMNESS", True),
             random_range=(low, high),
         )
 

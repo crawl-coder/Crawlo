@@ -59,7 +59,7 @@ class MiddlewareManager:
         self._initialized = False  # 生命周期状态标记
 
         # Safely get MIDDLEWARES configuration
-        middlewares = safe_get_config(self.crawler.settings, 'MIDDLEWARES', [], list)
+        middlewares = safe_get_config(self.crawler.settings, 'MIDDLEWARES') or []
 
         self._add_middleware(middlewares)
         self._add_method()

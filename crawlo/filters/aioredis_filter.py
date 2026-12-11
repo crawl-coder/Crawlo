@@ -102,7 +102,7 @@ class AioRedisFilter(BaseFilter):
         if not redis_url:
             # If REDIS_URL not configured, try to build it
             # Get Redis connection parameters
-            redis_host = safe_get_config(settings, 'REDIS_HOST', 'localhost')
+            redis_host = safe_get_config(settings, 'REDIS_HOST', '127.0.0.1')
             redis_port = safe_get_config(settings, 'REDIS_PORT', 6379, int)
             redis_db = safe_get_config(settings, 'REDIS_DB', 0, int)
             redis_password = safe_get_config(settings, 'REDIS_PASSWORD')
@@ -121,7 +121,7 @@ class AioRedisFilter(BaseFilter):
             redis_url = redis_config.to_url()
 
         # Get project name
-        project_name = safe_get_config(settings, 'PROJECT_NAME', 'default')
+        project_name = safe_get_config(settings, 'PROJECT_NAME', 'crawlo')
 
         # Get spider name (try settings first, then crawler.spider)
         spider_name = safe_get_config(settings, 'SPIDER_NAME')
@@ -138,7 +138,7 @@ class AioRedisFilter(BaseFilter):
         ttl = safe_get_config(settings, 'REDIS_TTL', 0, int)
 
         # Get debug configuration
-        debug = safe_get_config(settings, 'FILTER_DEBUG', False, bool)
+        debug = safe_get_config(settings, 'FILTER_DEBUG', True, bool)
         log_level = safe_get_config(settings, 'LOG_LEVEL_NUM', 20, int)  # 默认INFO级别
 
         # Create filter instance

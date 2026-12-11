@@ -266,7 +266,7 @@ class DownloaderBase(ABC):
         """解析 settings 中配置的主下载器类（避免字符串匹配，使用 isinstance）"""
         from . import DOWNLOADER_MAP
 
-        main_downloader_name = self.crawler.settings.get('DOWNLOADER', '')
+        main_downloader_name = self.crawler.settings.get('DOWNLOADER')
         if not main_downloader_name:
             return None
         # 支持完整类路径（如 'crawlo.downloader.hybrid_downloader.HybridDownloader'）

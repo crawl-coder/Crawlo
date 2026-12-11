@@ -47,6 +47,7 @@
 - 管道分层（PIPE-08）：`Spider` 注解改为管道层的 `SpiderLike` 协议（`crawlo.pipelines.interfaces`），清除 `pipelines → spider` 3 条越层导入例外（48 → 45）；用户管道收到的仍是完整的 Spider。
 - 下载器分层（DL-10）：中间件管理器改由引擎创建并注入（下载器 `open()` 只在未注入时按路径加载，单独使用下载器的代码不受影响），`Crawler` 注解改为下载器层的 `CrawlerLike` 协议，清除 4 条越层导入例外（52 → 48）；`crawlo.downloader.MiddlewareManager` 仍可访问。
 - 分层（QUE-14）：消除 queue / filters 的 3 处越层导入（`aioredis_filter -> crawler`、`queue_manager -> crawlo`、`redis_priority` 运行时 `from crawlo import Request`），import-linter 例外 54 → 52。
+- 配置 schema（SET-04 / SET-05 / TEST-10）：新增 `crawlo/settings/schema.py` 作为配置项的唯一来源（默认值、类型、说明、分组、`choices` / `min` / `max`、引入版本、无效配置）；`default_settings.py` 改由 `scripts/gen_default_settings.py` 生成（383 个模块属性与迁移前逐键相等），新增由 `scripts/gen_settings_doc.py` 生成的配置参考 `docs/reference/settings.md`，二者未漂移由架构测试校验。`validation.INEFFECTIVE_SETTINGS` / `EXTRA_KNOWN_SETTINGS` 改由 schema 派生，配置校验新增取值检查（如 `LOG_LEVEL`、`RUN_MODE`、`ENQUEUE_FULL_POLICY`、`FILTER_FSYNC`、`CONCURRENCY >= 1`、`REDIS_PORT` 范围），按 `SETTINGS_VALIDATION` 告警或报错。删除 `SettingManager` 的第二张内置默认值表：`get(key)` 在键不存在时回退到 schema 默认值；80 余处与默认值不一致的 `get('KEY', <字面量>)` 回退改为与 schema 一致或去掉字面量（经 `SettingManager` 读取时运行时值不变）。架构测试 `test_settings_schema.py` 取代 `test_settings_validation_registry.py`：源码读取的每个配置键都须登记在 schema 中，且回退字面量须与 schema 默认值一致。
 
 ## [1.8.0a1] - 2026-12-11
 

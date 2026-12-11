@@ -72,7 +72,7 @@ class ResponseAdaptiveMixin:
         sqlite_path = _get('ADAPTIVE_SQLITE_PATH', 'adaptive_fingerprints.db')
         threshold = float(_get('ADAPTIVE_SIMILARITY_THRESHOLD', 30.0))
         max_elements = int(_get('ADAPTIVE_MAX_FINGERPRINT_ELEMENTS', 10))
-        redis_host = _get('REDIS_HOST', 'localhost')
+        redis_host = _get('REDIS_HOST', '127.0.0.1')
         redis_port = int(_get('REDIS_PORT', 6379))
         redis_password = _get('REDIS_PASSWORD', '')
         redis_db = int(_get('REDIS_DB', 0))

@@ -47,10 +47,10 @@ class CrawloFramework:
         self._process = CrawlerProcess(self._settings)
 
         self._logger.info(f"Crawlo Framework Started {version}")
-        run_mode = self._settings.get('RUN_MODE', 'unknown')
-        queue_type = self._settings.get('QUEUE_TYPE', 'unknown')
+        run_mode = self._settings.get('RUN_MODE', 'standalone')
+        queue_type = self._settings.get('QUEUE_TYPE', 'auto')
         self._logger.info(f"RunMode: {run_mode}, QueueType: {queue_type}")
-        project_name = self._settings.get('PROJECT_NAME', 'unknown')
+        project_name = self._settings.get('PROJECT_NAME', 'crawlo')
         self._logger.info(f"Project: {project_name}")
 
     def _load_project_config(self):

@@ -199,7 +199,7 @@ class Scheduler:
             return
 
         # 检测过滤器和队列类型是否匹配
-        current_filter = self._get_setting('FILTER_CLASS', '')
+        current_filter = self._get_setting('FILTER_CLASS') or ''
         need_switch = self._detect_mode_mismatch(current_filter)
 
         if not need_switch and not needs_config_update:
@@ -273,7 +273,7 @@ class Scheduler:
             switched = True
 
         # 切换去重管道
-        default_dedup = self._get_setting('DEFAULT_DEDUP_PIPELINE', '')
+        default_dedup = self._get_setting('DEFAULT_DEDUP_PIPELINE') or ''
         if config['source_dedup_pattern'] in default_dedup:
             self._set_setting('DEFAULT_DEDUP_PIPELINE', config['dedup_pipeline'])
             self._swap_dedup_in_pipelines(default_dedup, str(config['dedup_pipeline']))
@@ -286,7 +286,7 @@ class Scheduler:
 
     def _swap_dedup_in_pipelines(self, old_pipeline: str, new_pipeline: str):
         """在 PIPELINES 列表中替换去重管道"""
-        pipelines = self._get_setting('PIPELINES', [])
+        pipelines = self._get_setting('PIPELINES')
         if isinstance(pipelines, list) and old_pipeline in pipelines:
             idx = pipelines.index(old_pipeline)
             pipelines[idx] = new_pipeline
@@ -315,7 +315,7 @@ class Scheduler:
     def _check_filter_config(self):
         """[deprecated] kept for backward compatibility only"""
         return (
-            self._detect_mode_mismatch(self._get_setting('FILTER_CLASS', ''))
+            self._detect_mode_mismatch((self._get_setting('FILTER_CLASS') or ''))
             if self.queue_manager
             else False
         )
@@ -329,18 +329,22 @@ class Scheduler:
 
     def _switch_to_redis_config(self):
         """[deprecated] use _apply_mode_config(QueueType.REDIS) instead"""
-        self._apply_mode_config(QueueType.REDIS, self._get_setting('FILTER_CLASS', ''))
+        self._apply_mode_config(
+            QueueType.REDIS, (self._get_setting('FILTER_CLASS') or '')
+        )
 
     def _switch_to_memory_config(self):
         """[deprecated] use _apply_mode_config(QueueType.MEMORY) instead"""
-        self._apply_mode_config(QueueType.MEMORY, self._get_setting('FILTER_CLASS', ''))
+        self._apply_mode_config(
+            QueueType.MEMORY, (self._get_setting('FILTER_CLASS') or '')
+        )
 
     def _switch_config(self, target_type: str):
         """[deprecated] use _apply_mode_config instead"""
         type_map = {'redis': QueueType.REDIS, 'memory': QueueType.MEMORY}
         if target_type in type_map:
             self._apply_mode_config(
-                type_map[target_type], self._get_setting('FILTER_CLASS', '')
+                type_map[target_type], (self._get_setting('FILTER_CLASS') or '')
             )
 
     # ============================

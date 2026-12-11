@@ -343,8 +343,8 @@ class Spider(metaclass=SpiderMeta):
         settings: 'SettingManager' = self.crawler.settings
 
         # 检查多个条件来判断是否为分布式模式
-        queue_type = settings.get('QUEUE_TYPE', 'memory') if settings else 'memory'
-        filter_class = settings.get('FILTER_CLASS', '') if settings else ''
+        queue_type = settings.get('QUEUE_TYPE', 'auto') if settings else 'auto'
+        filter_class = (settings.get('FILTER_CLASS') or '') if settings else ''
         run_mode = settings.get('RUN_MODE', 'standalone') if settings else 'standalone'
 
         # 分布式模式的标志

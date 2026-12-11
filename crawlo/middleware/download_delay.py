@@ -93,8 +93,8 @@ class DownloadDelayMiddleware(BaseMiddleware):
         """
         settings = crawler.settings
 
-        delay = settings.get_float('DOWNLOAD_DELAY', 0.0)
-        randomness = settings.get_bool('RANDOMNESS', False)
+        delay = settings.get_float('DOWNLOAD_DELAY', 0.5)
+        randomness = settings.get_bool('RANDOMNESS', True)
 
         # Parse random range
         random_range = settings.get_list('RANDOM_RANGE', [0.5, 1.5])

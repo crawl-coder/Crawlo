@@ -48,6 +48,8 @@ share/python-wheels/
 *.json
 # 例外：API 签名基线是架构守护测试的受控数据文件，必须入库
 !tests/arch/api_signatures_baseline.json
+# SET-04：迁移前 default_settings 快照（schema 生成结果逐键比对的夹具）
+!tests/arch/fixtures/*.json
 MANIFEST
 
 # PyInstaller

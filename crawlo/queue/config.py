@@ -79,7 +79,7 @@ class QueueConfig:
     @classmethod
     def from_settings(cls, settings) -> 'QueueConfig':
         """Create configuration from settings"""
-        project_name = safe_get_config(settings, 'PROJECT_NAME', 'default')
+        project_name = safe_get_config(settings, 'PROJECT_NAME', 'crawlo')
         default_queue_name = ClusterKeys(project_name).requests_queue
 
         queue_name = safe_get_config(
