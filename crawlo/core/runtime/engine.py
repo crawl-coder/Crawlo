@@ -19,6 +19,7 @@ RuntimeEngine — 新运行时的引擎（CORE-13 骨架，CORE-04 接入 Limite
 """
 
 import asyncio
+import time
 import warnings
 from collections import Counter
 from typing import Optional
@@ -28,6 +29,7 @@ from crawlo.core.runtime.dispatch import RuntimeDispatcher
 from crawlo.core.runtime.limiter import DelayPolicy, Limiter
 from crawlo.core.runtime.outputs import OutputHandler, iter_outputs
 from crawlo.core.runtime.builder import RuntimeBuilder
+from crawlo.core.runtime.dispatch import current_slot
 from crawlo.core.runtime.lifecycle import LifecycleStack
 from crawlo.core.runtime.runner import RequestRunner
 from crawlo.core.runtime.seeds import SeedFeeder
@@ -255,6 +257,18 @@ class RuntimeEngine(Engine):
     async def _crawl(self, request):
         """单个请求经 Limiter 派发（分布式空闲回收等路径直接调用；CORE-07）"""
         await self._dispatcher.dispatch_requests([request], 0)
+
+    async def retry_backoff(self, request, delay: float) -> None:
+        """inline 重试的退避（MW-04）：先释放并发槽再等待，到点后按 ``_not_before`` 重新占槽，
+        退避期间其他请求可以使用该槽（此前在槽内 sleep，[05 W10]）"""
+        slot = current_slot.get()
+        if slot is None:
+            await asyncio.sleep(delay)
+            return
+        self.limiter.release(slot)
+        current_slot.set(None)
+        request.meta["_not_before"] = time.time() + delay
+        current_slot.set(await self.limiter.acquire(request))
 
     async def _handle_request_failure(
         self, request, error: Exception, failure=None, *, phase: str = "download"

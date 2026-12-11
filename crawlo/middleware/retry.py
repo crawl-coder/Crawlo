@@ -218,9 +218,8 @@ class RetryMiddleware(BaseMiddleware):
             # 1st retry: wait 1s
             # 2nd retry: wait 2s
             # 3rd retry: wait 4s
-            backoff_time = min(
-                2 ** (retry_times - 1), 2 ** (self.max_retry_times - 1)
-            )  # Max wait based on max_retry_times
+            # 退避只在这里计算（MW-04）：MiddlewareManager 按它等待（inline）或写入 _not_before（requeue）
+            backoff_time = min(2 ** (retry_times - 1), 30)
             request_copy.meta['retry_backoff'] = backoff_time
 
             # 优先级调整：作用于"用户优先级"标度（正值更高；内部存储已取反，

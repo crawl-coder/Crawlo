@@ -160,6 +160,7 @@ class TestBotNotificationExtremeScenarios:
 
         errors = []
         success_count = 0
+        lock = threading.Lock()
 
         def send_notification(thread_id):
             nonlocal success_count
@@ -171,27 +172,29 @@ class TestBotNotificationExtremeScenarios:
                     content=f"Notification from thread {thread_id}",
                 )
 
-                with patch(
-                    "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
-                ) as mock_post:
-                    mock_post.return_value.status_code = 200
-                    mock_post.return_value.json.return_value = {'errcode': 0}
-
-                    response = channel.send(msg)
-                    if response.success:
+                response = channel.send(msg)
+                if response.success:
+                    with lock:
                         success_count += 1
             except Exception as e:
                 errors.append(str(e))
 
-        # 启动 50 个并发线程
-        threads = []
-        for i in range(50):
-            t = threading.Thread(target=send_notification, args=(i,))
-            threads.append(t)
-            t.start()
+        # patch 只在主线程做一次：各线程各自 patch 同一个全局对象会相互恢复原方法，
+        # 导致部分线程发出真实请求（竞态，偶发失败）
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_post:
+            mock_post.return_value.status_code = 200
+            mock_post.return_value.json.return_value = {'errcode': 0}
+            # 启动 50 个并发线程
+            threads = []
+            for i in range(50):
+                t = threading.Thread(target=send_notification, args=(i,))
+                threads.append(t)
+                t.start()
 
-        for t in threads:
-            t.join()
+            for t in threads:
+                t.join()
 
         # 验证没有错误
         assert len(errors) == 0, f"并发错误: {errors}"

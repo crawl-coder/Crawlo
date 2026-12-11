@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 from crawlo.cluster.coordinator import _ack_message
@@ -34,6 +35,9 @@ from crawlo.utils.misc import safe_get_config
 if TYPE_CHECKING:  # pragma: no cover
     from crawlo.core.runtime.engine import RuntimeEngine
 
+
+#: 当前请求任务持有的 Limiter 槽（每个请求任务一个上下文；重试退避时会被替换）
+current_slot: ContextVar = ContextVar("crawlo_current_slot", default=None)
 
 RUNNING = "running"
 DRAINING = "draining"  # 种子已耗尽，等待在途请求与队列清空
@@ -150,6 +154,7 @@ class RuntimeDispatcher(RequestDispatcher):
                 slot = await limiter.acquire(request)
             finally:
                 engine._unslotted -= 1
+            current_slot.set(slot)
             await engine.runner.run(request)
         except asyncio.CancelledError:
             if slot is None:
@@ -157,7 +162,8 @@ class RuntimeDispatcher(RequestDispatcher):
                 await _ack_message(request, engine, success=False)
             raise
         finally:
-            limiter.release(slot)
+            # 重试退避期间槽可能被换过（见 RuntimeEngine.retry_backoff），释放当前持有的那个
+            limiter.release(current_slot.get() or slot)
             # 请求结束：唤醒主循环（可能已满足退出条件，或有子请求待取）
             engine._request_available.set()
 

@@ -70,6 +70,8 @@ class RuntimeBuilder:
         middleware = MiddlewareManager.create_instance(crawler)
         crawler.middleware_manager = middleware
         engine.middleware_manager = middleware
+        # 重试退避先释放并发槽；同时表示支持 RETRY_QUEUE_MODE='requeue'（MW-04）
+        middleware.backoff_hook = engine.retry_backoff
         downloader_cls = engine._get_downloader_cls()
         downloader = downloader_cls(crawler)
         downloader.middleware = middleware

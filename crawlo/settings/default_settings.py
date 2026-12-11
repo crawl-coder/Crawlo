@@ -219,7 +219,11 @@ DOWNLOAD_RETRY_TIMES = 3  # 下载重试次数
 # ---------------------------------------------------------------------------#
 
 MAX_RETRY_TIMES = 3  # 最大重试次数
-RETRY_PRIORITY = -100  # 重试优先级调整（作用于用户优先级：负数=降低；重试默认内存递归不重新排队，详见 retry.py）
+# 重试方式（MW-04）：'inline'（1.8 默认）在原任务内退避后重新下载；'requeue' 写入 _not_before 后
+# 以 dont_filter=True 重新入队，RETRY_PRIORITY 生效、退避期间不占并发槽（需新运行时 LEGACY_ENGINE=False；
+# 现有引擎下告警并按 inline 执行）。2.0 默认 'requeue'
+RETRY_QUEUE_MODE = 'inline'
+RETRY_PRIORITY = -100  # 重试优先级调整（作用于用户优先级：负数=降低）；只在 RETRY_QUEUE_MODE='requeue' 时被队列消费
 RETRY_HTTP_CODES = [500, 502, 503, 504, 408, 429]  # 需要重试的 HTTP 状态码
 IGNORE_HTTP_CODES = [400, 401, 403, 404, 410]  # 不需要重试的 HTTP 状态码
 RETRY_EXCEPTIONS = []  # 额外的自定义重试异常类型列表

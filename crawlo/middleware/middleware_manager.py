@@ -80,6 +80,18 @@ class MiddlewareManager:
             self.crawler.settings, 'LEGACY_RESPONSE_PASSTHROUGH', True, bool
         )
         self._passthrough_warned: set = set()
+        # MW-04：重试方式。'inline'（1.8 默认）同任务重新下载；'requeue' 经 RequestSink 以 retry 重新入队，
+        # 退避写入 _not_before 由 Limiter 处理（只在新运行时生效）
+        self._retry_queue_mode = str(
+            safe_get_config(self.crawler.settings, 'RETRY_QUEUE_MODE', 'inline')
+        ).lower()
+        self._max_retry_times = safe_get_config(
+            self.crawler.settings, 'MAX_RETRY_TIMES', 3, int
+        )
+        self._requeue_warned = False
+        #: 退避等待钩子 ``async (request, delay)``：新运行时注入（先释放并发槽再等待）；
+        #: 为 None 时在原任务内 sleep（现有引擎）
+        self.backoff_hook = None
 
     def _create_background_task(self, coro):
         """创建带引用追踪的后台任务，防止 fire-and-forget 任务泄漏"""
@@ -354,25 +366,44 @@ class MiddlewareManager:
             self._stats.inc_value('response_status_code/5xx')
 
     async def _handle_request_result(self, request: 'Request'):
-        """处理中间件链返回的 Request：重试(退避) 或 入队调度"""
+        """处理中间件链返回的 Request：重试（退避）或入队调度"""
         retry_times = request.meta.get('retry_times', 0)
         retry_depth = request.meta.get('_retry_depth', 0)
 
-        if retry_depth >= self.MAX_RETRY_DEPTH:
-            self.logger.error(
-                f"达到最大重试深度 ({self.MAX_RETRY_DEPTH})，放弃重试: {request.url}"
-            )
-            raise RuntimeError(
-                f"Maximum retry depth ({self.MAX_RETRY_DEPTH}) exceeded for: {request.url}"
-            )
-
         if retry_times > 0:
-            # 指数退避重试
-            backoff_time = min(
-                self.RETRY_BACKOFF_BASE * (2 ** (retry_times - 1)),
-                self.RETRY_BACKOFF_MAX,
-            )
-            request.meta['retry_backoff'] = backoff_time
+            # 退避只由 RetryMiddleware 计算（meta['retry_backoff']）；第三方中间件未设置时按同一公式补算
+            backoff_time = request.meta.get('retry_backoff')
+            if backoff_time is None:
+                backoff_time = min(
+                    self.RETRY_BACKOFF_BASE * (2 ** (retry_times - 1)),
+                    self.RETRY_BACKOFF_MAX,
+                )
+                request.meta['retry_backoff'] = backoff_time
+
+            if self._retry_queue_mode == 'requeue':
+                if self.backoff_hook is not None:
+                    # 重新入队：原请求静默结束，副本带 _not_before 与 RETRY_PRIORITY 排队
+                    await request_sink_of(self.crawler).enqueue(
+                        request, origin="retry", delay=backoff_time
+                    )
+                    return _RESCHEDULED
+                if not self._requeue_warned:
+                    self._requeue_warned = True
+                    self.logger.warning(
+                        "RETRY_QUEUE_MODE='requeue' 需要新运行时（LEGACY_ENGINE=False）："
+                        "现有引擎没有处理 _not_before 的 Limiter，改按 'inline' 重试"
+                    )
+
+            # inline：深度上限至少覆盖 MAX_RETRY_TIMES（此前固定 5，MAX_RETRY_TIMES>5 时第 6 次
+            # 重试直接失败，[05 B3]）；仍保留上限以防中间件无限产出重试请求
+            depth_limit = max(self.MAX_RETRY_DEPTH, self._max_retry_times + 1)
+            if retry_depth >= depth_limit:
+                self.logger.error(
+                    f"达到最大重试深度 ({depth_limit})，放弃重试: {request.url}"
+                )
+                raise RuntimeError(
+                    f"Maximum retry depth ({depth_limit}) exceeded for: {request.url}"
+                )
             if backoff_time > 0:
                 self.logger.debug(
                     "重试请求（退避 %.1fs）: %s (retry_times=%s)",
@@ -380,7 +411,10 @@ class MiddlewareManager:
                     request.url,
                     retry_times,
                 )
-                await asyncio.sleep(backoff_time)
+                if self.backoff_hook is not None:
+                    await self.backoff_hook(request, backoff_time)
+                else:
+                    await asyncio.sleep(backoff_time)
             request.meta['_retry_depth'] = retry_depth + 1
             return await self._download(request)
         else:
