@@ -123,6 +123,10 @@ class QuickFetcher:
         self._stealth_page: Optional[Any] = None  # DrissionPage ChromiumPage
         self._stealth_lock = asyncio.Lock()
         self._stealth_fetch_lock = asyncio.Lock()  # stealth 互斥（单 Page 安全）
+        # DrissionPage 是同步 API，调用都放进 asyncio.to_thread（MCP-03）；
+        # 单个 Page 不是线程安全的，所有页面操作经此锁串行，避免并发工具调用
+        # 在不同工作线程里同时驱动同一个浏览器页。
+        self._stealth_page_lock = asyncio.Lock()
         self._camoufox_browser: Optional[Any] = None  # AsyncCamoufox
         self._camoufox_lock = asyncio.Lock()
 
@@ -293,35 +297,101 @@ class QuickFetcher:
             }
             return response
 
-    async def _get_stealth_page(self):
-        """获取或创建 DrissionPage 浏览器实例（单例池）"""
+    @staticmethod
+    def _new_stealth_page_sync():
+        """创建 DrissionPage 浏览器（同步，启动需 3-10s；在工作线程中执行）"""
         from DrissionPage import ChromiumPage, ChromiumOptions
 
+        co = ChromiumOptions()
+        co.set_argument('--headless', True)
+        co.set_argument('--disable-gpu')
+        co.set_argument('--no-sandbox')
+        return ChromiumPage(addr_or_opts=co)
+
+    async def _get_stealth_page(self):
+        """获取或创建 DrissionPage 浏览器实例（单例池）。
+
+        健康检查与浏览器启动都是同步阻塞调用，经 asyncio.to_thread 执行，
+        不阻塞事件循环（MCP-03）。
+        """
         async with self._stealth_lock:
             # 检查已存在的实例是否还可用
             if self._stealth_page is not None:
+                page = self._stealth_page
                 try:
-                    _ = self._stealth_page.url  # 快速健康检查
-                    return self._stealth_page
+                    await asyncio.to_thread(getattr, page, 'url')  # 快速健康检查
+                    return page
                 except Exception:
                     await self._stealth_try_quit()
                     self._stealth_page = None
 
-            co = ChromiumOptions()
-            co.set_argument('--headless', True)
-            co.set_argument('--disable-gpu')
-            co.set_argument('--no-sandbox')
-            self._stealth_page = ChromiumPage(addr_or_opts=co)
+            self._stealth_page = await asyncio.to_thread(self._new_stealth_page_sync)
             return self._stealth_page
 
     async def _stealth_try_quit(self):
-        """安全退出 stealth 浏览器"""
-        if self._stealth_page:
+        """安全退出 stealth 浏览器（quit 为同步调用，在工作线程中执行）"""
+        page = self._stealth_page
+        if page:
+            self._stealth_page = None
             try:
-                self._stealth_page.quit()
+                await asyncio.to_thread(page.quit)
             except Exception as _exc:  # nosec B110
                 logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
-            self._stealth_page = None
+
+    async def _run_on_stealth_page(self, fn, *args):
+        """在共享 stealth 页上串行执行同步操作 ``fn(page, *args)``（工作线程中）。
+
+        出错时在锁内销毁浏览器（下次重建）后重新抛出，避免销毁时
+        另一个调用正在使用同一个页面。
+        """
+        async with self._stealth_page_lock:
+            try:
+                page = await self._get_stealth_page()
+                return await asyncio.to_thread(fn, page, *args)
+            except Exception:
+                await self._stealth_try_quit()
+                raise
+
+    @staticmethod
+    def _stealth_set_cookies_sync(page, url: str, cookies: Optional[Dict[str, str]]):
+        """在浏览器页上设置 Cookie（同步）"""
+        for k, v in (cookies or {}).items():
+            try:
+                page.set.cookie(name=k, value=v, url=url)
+            except Exception as _exc:  # nosec B110
+                logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
+
+    @classmethod
+    def _stealth_fetch_sync(
+        cls, page, url: str, timeout: float, cookies: Dict[str, str]
+    ):
+        """stealth 抓取的同步部分：返回 (html, current_url, page_cookies)"""
+        cls._stealth_set_cookies_sync(page, url, cookies)
+        page.get(url, timeout=timeout)
+        page.wait.doc_loaded()
+
+        html = page.html
+        current_url = page.url
+        try:
+            page_cookies = {c['name']: c['value'] for c in page.cookies()}
+        except Exception:
+            page_cookies = {}
+        return html, current_url, page_cookies
+
+    @classmethod
+    def _stealth_evaluate_sync(
+        cls, page, url: str, script: str, cookies: Optional[Dict[str, str]]
+    ):
+        """stealth evaluate 的同步部分（DrissionPage: run_js 返回结果）"""
+        cls._stealth_set_cookies_sync(page, url, cookies)
+        page.get(url)
+        return page.run_js(script)
+
+    @staticmethod
+    def _stealth_screenshot_sync(page, url: str) -> Optional[bytes]:
+        """stealth 截图的同步部分"""
+        page.get(url)
+        return page.get_screenshot(as_bytes='png')
 
     async def _fetch_stealth(
         self,
@@ -330,35 +400,15 @@ class QuickFetcher:
         cookies: Dict[str, str],
         headers: Optional[Dict[str, str]],
     ):
-        """stealth 模式：使用 DrissionPage（浏览器池复用）"""
+        """stealth 模式：使用 DrissionPage（浏览器池复用）。
+
+        DrissionPage 为同步 API，页面操作经 asyncio.to_thread 执行（MCP-03）。
+        未安装 DrissionPage 时 _get_stealth_page 抛 ImportError，落入下方 except 返回 None。
+        """
         try:
-            pass
-        except ImportError:
-            return None
-
-        try:
-            page = await self._get_stealth_page()
-
-            # 设置 Cookie
-            if cookies:
-                for k, v in cookies.items():
-                    try:
-                        page.set.cookie(name=k, value=v, url=url)
-                    except Exception as _exc:  # nosec B110
-                        logging.getLogger(__name__).debug(
-                            "Suppressed exception: %s", _exc
-                        )
-
-            page.get(url, timeout=timeout)
-            page.wait.doc_loaded()
-
-            html = page.html
-            current_url = page.url
-
-            try:
-                page_cookies = {c['name']: c['value'] for c in page.cookies()}
-            except Exception:
-                page_cookies = {}
+            html, current_url, page_cookies = await self._run_on_stealth_page(
+                self._stealth_fetch_sync, url, timeout, cookies
+            )
 
             # 检测实际状态：页面内容为空 → 可能加载失败
             if not html or len(html.strip()) < 50:
@@ -633,18 +683,9 @@ class QuickFetcher:
                 return f"Error: {e}"
         else:
             try:
-                page = await self._get_stealth_page()
-                if cookies:
-                    for k, v in cookies.items():
-                        try:
-                            page.set.cookie(name=k, value=v, url=url)
-                        except Exception as _exc:  # nosec B110
-                            logging.getLogger(__name__).debug(
-                                "Suppressed exception: %s", _exc
-                            )
-                page.get(url)
-                # DrissionPage: run_js returns the result
-                result = page.run_js(script)
+                result = await self._run_on_stealth_page(
+                    self._stealth_evaluate_sync, url, script, cookies
+                )
                 return str(result) if result is not None else 'null'
             except Exception as e:
                 await self._stealth_try_quit()
@@ -671,9 +712,9 @@ class QuickFetcher:
                 return None
         else:
             try:
-                page = await self._get_stealth_page()
-                page.get(url)
-                return page.get_screenshot(as_bytes='png')
+                return await self._run_on_stealth_page(
+                    self._stealth_screenshot_sync, url
+                )
             except Exception:
                 await self._stealth_try_quit()
                 return None

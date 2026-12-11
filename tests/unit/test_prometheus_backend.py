@@ -171,25 +171,30 @@ class TestPrometheusStatsBackend(unittest.TestCase):
         self.assertEqual(self.backend.get_value('thread_count'), 15.0)
 
     def test_06_set_value_string_skipped(self):
-        """set_value 对字符串应静默跳过，不创建 Gauge"""
+        """set_value 对字符串不创建 Gauge；STAT-03 起字符串值保留在统计镜像中"""
         self.backend.set_value('reason', 'finished')
         self.backend.set_value('spider_name', 'myspider')
         self.backend.set_value('end_time', '2026-07-02 22:30:00')
-        # 这些 key 的值应为 None（查不到）
-        self.assertIsNone(self.backend.get_value('reason'))
-        self.assertIsNone(self.backend.get_value('spider_name'))
+        # 不导出为 Prometheus 指标
+        self.assertEqual(self.backend.get_metrics_info()['gauge_count'], 0)
+        # 但 get_value 能读回（收尾速率计算依赖 start_time 等字符串值）
+        self.assertEqual(self.backend.get_value('reason'), 'finished')
+        self.assertEqual(self.backend.get_value('spider_name'), 'myspider')
 
     def test_07_get_stats(self):
         """get_stats 应返回正确的统计信息"""
         self.backend.inc_value('req', 100)
         self.backend.inc_value('req', 50)
         self.backend.set_value('mem', 256.0)
+        # STAT-03：get_stats 返回统计镜像；元信息改由 get_metrics_info 提供
         stats = self.backend.get_stats()
-        self.assertIn('metrics_endpoint', stats)
-        self.assertIn('port', stats)
-        self.assertIn('labels', stats)
-        self.assertIn('counter_count', stats)
-        self.assertIn('gauge_count', stats)
+        self.assertEqual(stats, {'req': 150, 'mem': 256.0})
+        info = self.backend.get_metrics_info()
+        self.assertIn('metrics_endpoint', info)
+        self.assertIn('port', info)
+        self.assertIn('labels', info)
+        self.assertEqual(info['counter_count'], 1)
+        self.assertEqual(info['gauge_count'], 1)
 
     def test_08_get_value_default(self):
         """不存在的 key 应返回 default"""
@@ -270,6 +275,8 @@ class TestMetricsEndpoint(unittest.TestCase):
         from crawlo.stats.prometheus_backend import PrometheusStatsBackend
 
         self.backend = PrometheusStatsBackend(port=0)
+        # STAT-03：构造不再监听端口，/metrics 在 open() 时启动
+        self.backend.open()
 
     def tearDown(self):
         try:

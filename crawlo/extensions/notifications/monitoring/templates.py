@@ -8,9 +8,13 @@
 """
 
 import logging
+import re
 
 from typing import Dict, Optional
-from crawlo.extensions.notifications.templates.manager import get_template_manager
+from crawlo.extensions.notifications.templates.manager import MessageTemplateManager
+
+# 标题去掉开头的 emoji / 空白 / 标点即为模板描述（描述不再单独维护一份）
+_TITLE_PREFIX = re.compile(r'^[^\w]+')
 
 
 class ResourceMonitorTemplateManager:
@@ -85,16 +89,16 @@ class ResourceMonitorTemplateManager:
     }
 
     def __init__(self):
-        self.manager = (
-            get_template_manager()
-        )  # 使用全局模板管理器（与 send_template_notification 共享）
-        # 添加资源监控模板到全局模板管理器
-        for name, template in self.RESOURCE_TEMPLATES.items():
-            self.manager.add_template(name, template['title'], template['content'])
+        # 资源监控模板只放进本实例私有的模板管理器：构造时不再写入全局
+        # MessageTemplateManager，也不再逐条打 INFO 日志（EXT-10）。
+        # 全局 render_message / send_template_notification 遇到资源模板名时
+        # 会回落到这里渲染，见 templates.manager.render_message。
+        self.manager = MessageTemplateManager(custom_templates=self.RESOURCE_TEMPLATES)
 
     def get_template(self, template_name: str) -> Optional[Dict[str, str]]:
-        """获取资源监控模板"""
-        return self.manager.render_template(template_name)
+        """获取资源监控模板（原始 title/content，不渲染变量）"""
+        template = self.manager.get_template(template_name)
+        return dict(template) if template is not None else None
 
     def render_resource_template(
         self, template_name: str, **kwargs
@@ -103,31 +107,13 @@ class ResourceMonitorTemplateManager:
         return self.manager.render_template(template_name, **kwargs)
 
     def list_resource_templates(self) -> Dict[str, str]:
-        """列出所有资源监控模板"""
-        descriptions = {
-            # MySQL 模板描述
-            'mysql_connection_pool_monitor': 'MySQL 连接池监控',
-            'mysql_resource_leak_alert': 'MySQL 资源泄露告警',
-            'mysql_slow_query_alert': 'MySQL 慢查询告警',
-            'mysql_deadlock_alert': 'MySQL 死锁告警',
-            # Redis 模板描述
-            'redis_memory_monitor': 'Redis 内存监控',
-            'redis_connection_monitor': 'Redis 连接监控',
-            'redis_resource_leak_alert': 'Redis 资源泄露告警',
-            'redis_key_ttl_monitor': 'Redis Key 过期监控',
-            # MongoDB 模板描述
-            'mongodb_connection_monitor': 'MongoDB 连接监控',
-            'mongodb_resource_leak_alert': 'MongoDB 资源泄露告警',
-            'mongodb_slow_operation_alert': 'MongoDB 慢操作告警',
-            'mongodb_index_miss_alert': 'MongoDB 索引缺失告警',
-            # 通用模板描述
-            'general_resource_monitor': '通用资源监控',
-            'general_resource_leak_alert': '通用资源泄露告警',
-        }
+        """列出所有资源监控模板（模板名 → 描述）。
 
+        描述由模板标题去掉开头 emoji 得到，RESOURCE_TEMPLATES 是唯一数据源。
+        """
         return {
-            name: descriptions.get(name, '未命名模板')
-            for name in self.RESOURCE_TEMPLATES.keys()
+            name: _TITLE_PREFIX.sub('', template['title']).strip() or '未命名模板'
+            for name, template in self.RESOURCE_TEMPLATES.items()
         }
 
     def get_mysql_templates(self) -> Dict[str, str]:

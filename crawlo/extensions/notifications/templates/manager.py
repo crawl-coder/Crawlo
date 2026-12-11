@@ -10,6 +10,10 @@
 from typing import Dict, Any, Optional, List
 import re
 
+from crawlo.extensions.notifications.templates.enums import (
+    TemplateName,
+    TemplateVariable,
+)
 from crawlo.logging import get_logger
 
 logger = get_logger(__name__)
@@ -179,26 +183,8 @@ class MessageTemplateManager:
         Returns:
             模板名称和简要描述的字典
         """
-        descriptions = {
-            'task_startup': '任务启动通知',
-            'task_completion': '任务完成通知',
-            'task_progress': '任务进度通知',
-            'error_alert': '错误告警通知',
-            'performance_warning': '性能警告通知',
-            'daily_report': '日报统计',
-            'weekly_report': '周报统计',
-            'config_update': '配置更新通知',
-            'system_maintenance': '系统维护通知',
-            'http_error': 'HTTP请求异常',
-            'login_failed': '登录失败告警',
-            'proxy_issue': '代理网络异常',
-            'captcha_detected': '验证码拦截',
-            'parse_failure': '数据解析失败',
-            'resource_monitor': '资源监控告警',
-            'db_connection_error': '数据库连接异常',
-            'security_alert': '安全告警',
-        }
-
+        # 描述唯一数据源：TemplateName.get_template_descriptions()（EXT-10）
+        descriptions = TemplateName.get_template_descriptions()
         return {
             name: descriptions.get(name, '未命名模板') for name in self.templates.keys()
         }
@@ -307,6 +293,19 @@ def render_message(template_name: str, **kwargs) -> Optional[Dict[str, str]]:
         渲染后的消息字典
     """
     manager = get_template_manager()
+    if manager.get_template(template_name) is None:
+        # 资源监控模板不再在 ResourceMonitorTemplateManager 构造时写入全局管理器
+        # （EXT-10）；按名字回落到资源监控模板，保证 send_template_notification
+        # 使用资源模板名时的结果不再依赖调用顺序。
+        from crawlo.extensions.notifications.monitoring.templates import (
+            ResourceMonitorTemplateManager,
+            get_resource_monitor_manager,
+        )
+
+        if template_name in ResourceMonitorTemplateManager.RESOURCE_TEMPLATES:
+            return get_resource_monitor_manager().render_resource_template(
+                template_name, **kwargs
+            )
     return manager.render_template(template_name, **kwargs)
 
 
@@ -321,107 +320,9 @@ def list_available_templates() -> Dict[str, str]:
     return manager.list_templates()
 
 
-# 预定义的常用模板变量
-COMMON_VARIABLES = {
-    # 任务相关
-    'task_name': '任务名称',
-    'target': '目标地址',
-    'estimated_time': '预计时长',
-    'success_count': '成功数量',
-    'duration': '执行时长',
-    'percentage': '完成百分比',
-    'current_count': '当前数量',
-    # 爬虫特定变量
-    'status_code': 'HTTP状态码',
-    'response_time': '响应时间',
-    'url': '请求URL',
-    'user_agent': '用户代理',
-    'proxy_used': '使用代理',
-    'retry_count': '重试次数',
-    'proxy_status': '代理状态',
-    'login_status': '登录状态',
-    'cookie_status': 'Cookie状态',
-    'session_status': '会话状态',
-    'captcha_status': '验证码状态',
-    'parse_success': '解析成功',
-    'data_count': '数据条数',
-    'error_type': '错误类型',
-    'request_method': '请求方法',
-    # 错误相关
-    'error_message': '错误信息',
-    'error_time': '错误时间',
-    'error_detail': '错误详情',
-    'stack_trace': '堆栈跟踪',
-    'failed_url': '失败URL',
-    'exception_type': '异常类型',
-    'metric_name': '指标名称',
-    'current_value': '当前值',
-    'threshold': '阈值',
-    # 统计相关
-    'date': '日期',
-    'new_count': '新增数量',
-    'total_count': '总数量',
-    'success_rate': '成功率',
-    'period': '统计周期',
-    'daily_avg': '日均数量',
-    'avg_response_time': '平均响应时间',
-    'max_response_time': '最大响应时间',
-    'min_response_time': '最小响应时间',
-    'throughput': '吞吐量',
-    # 系统相关
-    'config_item': '配置项',
-    'old_value': '原值',
-    'new_value': '新值',
-    'update_time': '更新时间',
-    'maintenance_time': '维护时间',
-    'impact_scope': '影响范围',
-    'memory_usage': '内存使用',
-    'cpu_usage': 'CPU使用',
-    'disk_usage': '磁盘使用',
-    'network_status': '网络状态',
-    # 数据库相关
-    'db_connection': '数据库连接',
-    'db_query_time': '查询时间',
-    'db_error': '数据库错误',
-    'table_name': '表名',
-    'record_count': '记录数',
-    'insert_count': '插入数',
-    'update_count': '更新数',
-    'delete_count': '删除数',
-    # 资源相关
-    'connection_pool': '连接池',
-    'active_connections': '活跃连接',
-    'idle_connections': '空闲连接',
-    'queue_size': '队列大小',
-    'resource_leak': '资源泄露',
-    'file_handle': '文件句柄',
-    'thread_count': '线程数',
-    'process_count': '进程数',
-    # 安全相关
-    'security_alert': '安全告警',
-    'auth_status': '认证状态',
-    'permission_level': '权限级别',
-    'access_denied': '访问拒绝',
-    'rate_limit': '速率限制',
-    'blocked_ip': '被阻止IP',
-    # 业务相关
-    'business_type': '业务类型',
-    'data_source': '数据源',
-    'data_quality': '数据质量',
-    'completeness_rate': '完整率',
-    'accuracy_rate': '准确率',
-    'consistency_rate': '一致性',
-    'freshness': '数据新鲜度',
-    'last_update': '最后更新',
-    # 监控相关
-    'monitor_item': '监控项',
-    'monitor_status': '监控状态',
-    'alert_level': '告警级别',
-    'recovery_time': '恢复时间',
-    'downtime': '停机时间',
-    'availability': '可用性',
-    'sla_status': 'SLA状态',
-}
+# 预定义的常用模板变量（变量名 → 中文描述）。
+# 由 TemplateVariable.get_variable_info() 生成，与枚举共用同一数据源（EXT-10）。
+COMMON_VARIABLES: Dict[str, str] = TemplateVariable.get_variable_info()
 
 
 def get_template_parameters(template_name: str) -> Optional[List[str]]:

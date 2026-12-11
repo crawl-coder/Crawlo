@@ -9,7 +9,9 @@ MCP (Model Context Protocol) 服务器，让 Claude、Cursor 等 AI 工具
 2. 调用 Crawlo 框架的能力（QuickFetcher）
 
 安装: pip install crawlo[mcp]
-运行: crawlo-mcp
+运行: crawlo-mcp                                   # 默认 stdio
+      crawlo-mcp --transport streamable-http --host 127.0.0.1 --port 8000
+      crawlo-mcp --transport sse --port 8000
 
 Claude Desktop 配置:
 {
@@ -22,9 +24,10 @@ Claude Desktop 配置:
 }
 """
 
+import argparse
 import logging
 import base64
-from typing import Optional, Dict, List
+from typing import Optional, Dict, List, Sequence
 
 from mcp.server.fastmcp import FastMCP
 
@@ -465,9 +468,55 @@ def data_collection_prompt() -> str:
 6. After each fetch, cookies are persisted automatically via persist_session"""
 
 
-def main():
-    """MCP Server 入口点"""
-    mcp.run(transport='stdio')
+# FastMCP.run 支持的传输方式
+_TRANSPORTS = ('stdio', 'sse', 'streamable-http')
+
+
+def _build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog='crawlo-mcp',
+        description='Crawlo MCP Server（让 AI 工具调用 Crawlo 的抓取能力）',
+    )
+    parser.add_argument(
+        '--transport',
+        choices=_TRANSPORTS,
+        default='stdio',
+        help='传输方式（默认 stdio；sse / streamable-http 会监听 --host/--port）',
+    )
+    parser.add_argument(
+        '--host',
+        default=None,
+        help=f'HTTP 传输的监听地址（默认 {mcp.settings.host}；stdio 下忽略）',
+    )
+    parser.add_argument(
+        '--port',
+        type=int,
+        default=None,
+        help=f'HTTP 传输的监听端口（默认 {mcp.settings.port}；stdio 下忽略）',
+    )
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> None:
+    """MCP Server 入口点（console script ``crawlo-mcp``）。
+
+    支持 ``--transport {stdio,sse,streamable-http}``、``--host``、``--port``，
+    与 docs/reference/api-surface.md 的 CLI 描述一致（MCP-03）。
+    argv 为 None 时读取 sys.argv。
+    """
+    args = _build_arg_parser().parse_args(argv)
+    if args.transport == 'stdio':
+        if args.host is not None or args.port is not None:
+            # stdout 是 JSON-RPC 通道，提示只走 logging（stderr）
+            logging.getLogger(__name__).warning(
+                '--host/--port are ignored for the stdio transport'
+            )
+    else:
+        if args.host is not None:
+            mcp.settings.host = args.host
+        if args.port is not None:
+            mcp.settings.port = args.port
+    mcp.run(transport=args.transport)
 
 
 if __name__ == '__main__':

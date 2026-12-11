@@ -53,6 +53,9 @@
 - `crawlo cluster` / `dead-letter` / `migrate-queue` 等命令的 `--redis-url` 支持 `--redis-url=URL` 写法（UTIL-11）。
 - 反检测脚本（DL-08）：DrissionPage 与 Playwright 共用同一份 navigator 脚本；删除注入脚本中的 `console.log`（页面可借此识别注入）以及主动设置 ChromeDriver 特征变量 `window.cdc_*` 的代码。
 - 下载器死代码清理（DL-09）：删除未被调用的 `_handle_download_error`（aiohttp / curl_cffi）、`wait_strategies.ResourceType`、`constants.EXTRA_RESOURCES` 及 httpx 中无效的计时调用。
+- Prometheus 统计后端（STAT-03）：`get_stats()` 返回统计镜像（与内存后端同形，含字符串值），收尾报告、统计记录与检查点得到真实数据与速率（此前只有端点等元信息，[06 B17]）；元信息改由 `get_metrics_info()` 提供；构造时不再监听端口，`/metrics` 在 `open()` 或首次写入数值指标时启动；`close()` 真正释放端口；带标签子指标缓存，`inc_value` 约快 3 倍。
+- 通知模板（EXT-10）：模板与变量描述改为单一数据源；`ResourceMonitorTemplateManager` 构造时不再写入全局模板管理器，`render_message` / `send_template_notification` 对资源模板名自动回退渲染；`MessageDeduplicator` 改用 OrderedDict，容量很小时也能正确淘汰。
+- MCP（MCP-03）：`crawlo-mcp` 新增 `--transport {stdio,sse,streamable-http}`、`--host`、`--port`，新增 `python -m crawlo.mcp` 入口；stealth 模式下的同步浏览器调用改为 `asyncio.to_thread`，不再阻塞事件循环。
 - 工具模块（UTIL-05/07/09）：batch 模块不再导入已废弃的 `aioredis`，`BatchProcessor.process_batch` 失败项不再以 None 混入结果；新增数据指纹稳定模式（`LEGACY_ITEM_FINGERPRINT=False` 时嵌套结构递归排序，1.8 默认 True 保持旧算法）与 `FingerprintGenerator.request_fingerprint(include_headers=...)`；`time_utils` 改用标准库 zoneinfo（修 `from_timestamp_with_tz` 的 +08:06 LMT 偏移）、带 / 不带时区混用不再抛 TypeError、`is_recent` 对未来时间返回 False，dateparser 首次解析时才导入；LogStats 用 monotonic 计时。Windows 新增依赖 `tzdata`。
 - 配置值转换（SET-03）：`SettingManager.get_bool`、`safe_get_config`、`ConfigUtils`、环境变量读取与配置校验共用一套规则（`crawlo.settings.coerce`）；`get_bool` 现在接受 yes/no、on/off（此前校验认为合法、读取却报错）；`get_int` / `get_float` 遇到 None 回退默认值。旧输入的结果不变。
 - 命令行（CLI-03）：每个命令改用 argparse，`crawlo <命令> -h` / `crawlo help <命令>` 显示该命令自己的帮助；选项可写在任意位置（如 `crawlo stats --all`、`crawlo cluster --redis-url URL state p s`）；无法识别的参数打印警告后忽略（2.0 改为报错）；`crawlo startproject` 遇到未知模板时报错（此前静默改用 default）。`crawlo run` 的 `-s/--set`、`-a`、`-L`、`--mode` 真正生效。

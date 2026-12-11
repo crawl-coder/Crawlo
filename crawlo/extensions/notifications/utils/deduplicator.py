@@ -9,7 +9,7 @@
 
 import hashlib
 import time
-from typing import Dict
+from collections import OrderedDict
 from threading import Lock
 
 from crawlo.logging import get_logger
@@ -21,6 +21,10 @@ class MessageDeduplicator:
 
     使用消息内容的哈希值来判断是否为重复消息，
     并提供时间窗口来控制重复消息的过滤。
+
+    实现（EXT-10）：``_seen_messages`` 是按"最近记录时间"排序的 OrderedDict，
+    最旧的记录总在头部。过期清理与容量淘汰都只从头部弹出，
+    不再每次调用全表扫描，也不需要排序。
     """
 
     def __init__(
@@ -36,12 +40,18 @@ class MessageDeduplicator:
         """
         self.time_window = time_window
         self.max_size = max_size
-        self._seen_messages: Dict[str, float] = {}  # 存储消息哈希和时间戳
+        # 消息哈希 → 最近记录时间（time.monotonic）；插入顺序即时间顺序
+        self._seen_messages: "OrderedDict[str, float]" = OrderedDict()
         # 使用 threading.Lock 而非 asyncio.Lock：通知栈（channel.send / notifier /
         # handler）为同步 API，异步路径通过 run_in_executor 调用；asyncio.Lock
         # 在同步上下文无法使用。
         self._lock = Lock()
         self.logger = get_logger(__name__)
+
+    @staticmethod
+    def _now() -> float:
+        # 单调时钟：系统时间回拨不会让时间窗口失效或让记录"永不过期"
+        return time.monotonic()
 
     def _generate_message_hash(self, title: str, content: str, channel: str) -> str:
         """
@@ -59,6 +69,11 @@ class MessageDeduplicator:
         message_str = f"{title}||{content}||{channel}"
         return hashlib.sha256(message_str.encode('utf-8')).hexdigest()
 
+    def _record(self, message_hash: str, current_time: float) -> None:
+        """记录（或刷新）一条消息并移到尾部；调用方必须已持锁。"""
+        self._seen_messages[message_hash] = current_time
+        self._seen_messages.move_to_end(message_hash)
+
     def is_duplicate(self, title: str, content: str, channel: str) -> bool:
         """
         检查消息是否为重复消息
@@ -72,61 +87,48 @@ class MessageDeduplicator:
             是否为重复消息
         """
         message_hash = self._generate_message_hash(title, content, channel)
-        current_time = time.time()
+        current_time = self._now()
 
         with self._lock:
-            # 清理过期的消息记录
+            # 从头部清理过期的消息记录
             self._cleanup_expired_messages(current_time)
 
-            # 检查消息是否已存在且在时间窗口内
+            # 清理后仍存在的记录必然在时间窗口内
             if message_hash in self._seen_messages:
-                last_seen = self._seen_messages[message_hash]
-                if current_time - last_seen <= self.time_window:
-                    return True
-                else:
-                    # 消息已过期，更新时间戳
-                    self._seen_messages[message_hash] = current_time
-                    return False
-            else:
-                # 新消息，检查容量限制
-                if len(self._seen_messages) >= self.max_size:
-                    # 达到容量限制，执行紧急清理（只保留最近的 80%）
-                    self._emergency_cleanup()
+                return True
 
-                # 记录时间戳
-                self._seen_messages[message_hash] = current_time
-                return False
+            # 新消息，检查容量限制
+            if len(self._seen_messages) >= self.max_size:
+                # 达到容量限制，执行紧急清理（淘汰最旧的 20%）
+                self._emergency_cleanup()
+
+            self._record(message_hash, current_time)
+            return False
 
     def _cleanup_expired_messages(self, current_time: float) -> None:
         """
-        清理过期的消息记录
+        从头部清理过期的消息记录（遇到第一条未过期的即停止）
 
         Args:
             current_time: 当前时间戳
         """
-        expired_hashes = []
-        for message_hash, timestamp in self._seen_messages.items():
-            if current_time - timestamp > self.time_window:
-                expired_hashes.append(message_hash)
-
-        for message_hash in expired_hashes:
-            del self._seen_messages[message_hash]
+        seen = self._seen_messages
+        while seen:
+            _, timestamp = next(iter(seen.items()))
+            if current_time - timestamp <= self.time_window:
+                break
+            seen.popitem(last=False)
 
     def _emergency_cleanup(self) -> None:
         """
-        紧急清理：当达到容量限制时，保留最近的 80% 记录
-        按时间戳排序，删除最旧的 20%
+        紧急清理：当达到容量限制时，从头部淘汰最旧的 20%（至少 1 条）
         """
         if not self._seen_messages:
             return
 
-        # 按时间戳排序
-        sorted_items = sorted(self._seen_messages.items(), key=lambda x: x[1])
-
-        # 删除最旧的 20%
-        remove_count = int(len(sorted_items) * 0.2)
-        for i in range(remove_count):
-            del self._seen_messages[sorted_items[i][0]]
+        remove_count = max(1, int(len(self._seen_messages) * 0.2))
+        for _ in range(remove_count):
+            self._seen_messages.popitem(last=False)
 
         self.logger.debug(
             f"[Deduplicator] 紧急清理：删除 {remove_count} 条最旧记录，"
@@ -143,10 +145,15 @@ class MessageDeduplicator:
             channel: 消息渠道
         """
         message_hash = self._generate_message_hash(title, content, channel)
-        current_time = time.time()
+        current_time = self._now()
 
         with self._lock:
-            self._seen_messages[message_hash] = current_time
+            if (
+                message_hash not in self._seen_messages
+                and len(self._seen_messages) >= self.max_size
+            ):
+                self._emergency_cleanup()
+            self._record(message_hash, current_time)
 
     def clear_history(self) -> None:
         """清空所有历史记录"""

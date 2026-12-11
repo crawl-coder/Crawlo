@@ -66,13 +66,14 @@ class TestMetricsEndpointLocalhost(unittest.TestCase):
             pass
 
     def test_endpoint_uses_localhost(self):
-        stats = self.backend.get_stats()
+        # STAT-03：端点元信息由 get_metrics_info() 提供（get_stats 返回统计镜像）
+        stats = self.backend.get_metrics_info()
         url = stats['metrics_endpoint']
         self.assertIn('localhost', url)
         self.assertNotIn('0.0.0.0', url)
 
     def test_endpoint_format(self):
-        stats = self.backend.get_stats()
+        stats = self.backend.get_metrics_info()
         url = stats['metrics_endpoint']
         port = stats['port']
         self.assertEqual(url, f'http://localhost:{port}/metrics')
