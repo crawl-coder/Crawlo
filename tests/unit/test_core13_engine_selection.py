@@ -31,7 +31,9 @@ class _Crawler:
 @pytest.mark.parametrize("legacy,cls", [(True, Engine), (False, RuntimeEngine)])
 def test_build_engine_selects_class(legacy, cls, monkeypatch):
     built = []
-    monkeypatch.setattr(Engine, "__init__", lambda self, crawler: built.append(crawler))
+    monkeypatch.setattr(
+        Engine, "__init__", lambda self, crawler, **kw: built.append(crawler)
+    )
     engine = build_engine(_Crawler(legacy))
     assert type(engine) is cls
     assert isinstance(engine, Engine)  # 对外接口相同，isinstance 判断不受影响

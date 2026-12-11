@@ -1,34 +1,79 @@
 #!/usr/bin/python
 # -*- coding: UTF-8 -*-
 """
-RuntimeEngine — 新运行时的引擎外壳（CORE-13）
-============================================
+RuntimeEngine — 新运行时的引擎（CORE-13 骨架，CORE-04 接入 Limiter）
+====================================================================
 
 ``LEGACY_ENGINE = False`` 时由 :func:`crawlo.core.runtime.build_engine` 构造。
 对外保持 ``Engine`` 的全部公开方法与属性（继承而来），因此用户代码、扩展与
 ``isinstance(engine, Engine)`` 判断都不需要修改。
 
-a2 期间按方案 3.15 逐步替换内部实现：每个主线 PR 在这里接入一个新组件
-（Limiter → Dispatcher → RequestRunner …），尚未接入的部分沿用现有引擎的实现。
+已接入：
+
+- **Limiter**（CORE-04）：全局 ``CONCURRENCY`` + ``CONCURRENCY_PER_DOMAIN`` + 槽外域名延迟
+  （``DOWNLOAD_DELAY`` / ``DOWNLOAD_DELAY_OVERRIDES`` / ``RANDOMNESS``）是唯一限流点；
+  每请求一个任务；TaskManager 只做在途登记（不再有自适应并发）；
+  ``DownloadDelayMiddleware`` 检测到 Limiter 后直接放行。
+
+尚未接入的部分（种子供给、输出处理、退出状态机、ClusterNode）沿用现有引擎的实现。
 """
 
-from typing import Any, Optional
-
 from crawlo.core.engine import Engine
+from crawlo.core.runtime.dispatch import RuntimeDispatcher
+from crawlo.core.runtime.limiter import DelayPolicy, Limiter
 
 
 class RuntimeEngine(Engine):
-    """新运行时（a2 进行中；当前行为与现有引擎相同）"""
+    """新运行时（a2 进行中）"""
 
     #: 是否为新运行时（下层组件据此判断，见 :attr:`limiter`）
     is_runtime_engine = True
 
-    def __init__(self, crawler):
-        super().__init__(crawler)
-        # 唯一限流点（CORE-04 接入）。下层组件按"是否注入了 Limiter"切换行为：
-        # 注入后下载器信号量、DownloadDelayMiddleware 占槽睡眠、QueueManager 背压延迟
-        # 全部让位给 Limiter；未注入（旧引擎）时保持 1.7 行为
-        self.limiter: Optional[Any] = None
+    def __init__(
+        self,
+        crawler,
+        dispatcher=None,
+        distributed=None,
+        dispatcher_cls=None,
+        distributed_cls=None,
+    ):
+        settings = crawler.settings
+        # 用户经 ENGINE_DISPATCHER_CLASS 指定了派发器时尊重之，否则用新运行时的派发器
+        if (
+            dispatcher is None
+            and dispatcher_cls is None
+            and not settings.get("ENGINE_DISPATCHER_CLASS")
+        ):
+            dispatcher_cls = RuntimeDispatcher
+        concurrency = max(1, settings.get_int("CONCURRENCY", 8))
+        per_domain = settings.get_int("CONCURRENCY_PER_DOMAIN", 0) or concurrency
+        self._unslotted = 0  # 已派发、尚未拿到 Limiter 槽的请求数
+        self._ready_window = 2 * concurrency
+        self._max_waiting = max(
+            self._ready_window, settings.get_int("LIMITER_MAX_WAITING", 1000)
+        )
+        self.delay_policy = DelayPolicy.from_settings(settings)
+        # 唯一限流点。下层组件按"是否注入了 Limiter"切换行为：注入后 DownloadDelayMiddleware
+        # 占槽睡眠等让位给 Limiter；未注入（现有引擎）时保持 1.7 行为
+        self.limiter: Limiter = Limiter(
+            concurrency,
+            per_domain=per_domain,
+            delay_fn=self.delay_policy,
+            on_change=self._on_limiter_change,
+        )
+        super().__init__(
+            crawler,
+            dispatcher=dispatcher,
+            distributed=distributed,
+            dispatcher_cls=dispatcher_cls,
+            distributed_cls=distributed_cls,
+        )
+
+    def _on_limiter_change(self) -> None:
+        dispatcher = getattr(self, "_dispatcher", None)
+        notify = getattr(dispatcher, "_notify_slot_available", None)
+        if notify is not None:
+            notify()
 
 
 __all__ = ["RuntimeEngine"]

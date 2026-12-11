@@ -723,6 +723,11 @@ LEGACY_ITEM_FINGERPRINT = True
 # 对外接口相同、无需修改用户代码。1.8.0a2 期间默认 True（新运行时逐步补齐），
 # 1.8.0b1 起默认 False，2.0 删除旧引擎与本开关
 LEGACY_ENGINE = True
+# 新运行时（LEGACY_ENGINE=False）的限流（CORE-04）：每个域名同时在途的请求数上限，
+# 0 / None = 与 CONCURRENCY 相同（不额外限制）；现有引擎不读取本项
+CONCURRENCY_PER_DOMAIN = 0
+# 新运行时：已出队、尚未开始下载的请求数上限（防止把整个队列拉进内存）
+LIMITER_MAX_WAITING = 1000
 STATS_PREFIX = 'crawlo'  # 统计键前缀
 
 # ---- Prometheus 监控（STATS_BACKEND='prometheus' 时生效） ----

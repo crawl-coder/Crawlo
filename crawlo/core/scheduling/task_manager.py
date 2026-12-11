@@ -247,13 +247,17 @@ class TaskManager(Generic[T]):
         # 全部任务完成事件（替代忙轮询）
         self._all_done_event = asyncio.Event()
 
-    async def create_task(self, coroutine, timeout: Optional[float] = None) -> Task[T]:
+    async def create_task(
+        self, coroutine, timeout: Optional[float] = None, *, acquire: bool = True
+    ) -> Task[T]:
         """
         创建受控的异步任务（统一入口，create_task_nowait 委托至此）
 
         Args:
             coroutine: 协程对象
             timeout: 任务超时时间（秒），None 表示不超时
+            acquire: 是否占用本管理器的并发信号量。新运行时（CORE-04）由 Limiter 统一限流，
+                传 False：只做在途登记与统计，不限流、不触发自适应并发调整
 
         Returns:
             Task 对象
@@ -265,7 +269,8 @@ class TaskManager(Generic[T]):
             raise RuntimeError("TaskManager is closed")
 
         # 等待信号量，控制并发数
-        await self.semaphore.acquire()
+        if acquire:
+            await self.semaphore.acquire()
         try:
             # 如果设置了超时，包装协程
             if timeout is not None:
@@ -285,7 +290,8 @@ class TaskManager(Generic[T]):
             )
         except BaseException:
             # acquire 成功但任务尚未落地时被取消/异常，必须归还并发槽
-            self.semaphore.release()
+            if acquire:
+                self.semaphore.release()
             raise
 
         def done_callback(_future: Future[T]) -> None:
@@ -322,6 +328,8 @@ class TaskManager(Generic[T]):
                 # 防止回调函数本身出现异常
                 self.logger.error(f"Error in task done callback: {e}")
             finally:
+                if not acquire:
+                    return
                 # 确保信号量始终被释放
                 self.semaphore.release()
 

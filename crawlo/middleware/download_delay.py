@@ -61,6 +61,10 @@ class DownloadDelayMiddleware(BaseMiddleware):
         self._max_domains = 1024
 
         self.logger = get_logger(self.__class__.__name__)
+        # 新运行时（CORE-04）由 Limiter 在占槽之前处理域名延迟，本中间件直接放行；
+        # 现有引擎（无 Limiter）保持 1.7 的占槽睡眠行为。首次处理请求时判断一次
+        self._crawler = None
+        self._limiter_active: Optional[bool] = None
 
     @classmethod
     def create_instance(cls, crawler):
@@ -91,12 +95,20 @@ class DownloadDelayMiddleware(BaseMiddleware):
         # Domain-specific overrides
         domain_overrides = settings.get_dict('DOWNLOAD_DELAY_OVERRIDES', {})
 
-        return cls(
+        instance = cls(
             delay=delay,
             randomness=randomness,
             random_range=random_range,
             domain_overrides=domain_overrides,
         )
+        instance._crawler = crawler
+        return instance
+
+    def _uses_limiter(self) -> bool:
+        if self._limiter_active is None:
+            engine = getattr(self._crawler, 'engine', None)
+            self._limiter_active = getattr(engine, 'limiter', None) is not None
+        return self._limiter_active
 
     def _get_delay(self, domain: str) -> float:
         """
@@ -155,6 +167,9 @@ class DownloadDelayMiddleware(BaseMiddleware):
         Returns:
             None: Continue processing
         """
+        if self._uses_limiter():
+            return None
+
         domain = urlparse(request.url).netloc
 
         wait_time = self._calculate_wait_time(domain)

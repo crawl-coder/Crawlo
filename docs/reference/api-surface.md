@@ -52,6 +52,8 @@
 |---|---|---|
 | `RuntimeEngine` | experimental | `LEGACY_ENGINE=False` 时使用的引擎；继承 `Engine`，公开方法与之相同 |
 | `build_engine` / `use_legacy_engine` | experimental | 按 `LEGACY_ENGINE` 构造引擎；Crawler 内部使用 |
+| `crawlo.core.runtime.limiter`：`Limiter` / `DelayPolicy` / `Slot` / `TokenSource` / `request_domain` | experimental | 新运行时唯一限流点（CORE-04）：全局 + 按域名并发、槽外域名延迟、`meta['_not_before']`、可选令牌来源 |
+| `crawlo.core.runtime.dispatch.RuntimeDispatcher` | internal | 新运行时的派发器（每请求一个任务） |
 
 ### 3.2 ApplicationContext 应用上下文
 
@@ -71,7 +73,7 @@
 
 - `queue_type` / `create_instance` / `open` / `next_request` / `next_request_blocking` / `enqueue_request` / `async_idle` / `async_size` / `close` / `next_request_with_ack` / `ack_request` / `nack_request`
 
-`crawlo.core.scheduling.TaskManager` —— 引擎内部的异步任务管理器：在途爬取任务登记、全局并发控制（动态信号量）与任务统计；不是定时任务调度器（定时任务见 `crawlo schedule`）（experimental，v0.x 演进中）。
+`crawlo.core.scheduling.TaskManager` —— 引擎内部的异步任务管理器：在途爬取任务登记、全局并发控制（动态信号量）与任务统计；`create_task(coro, timeout=None, *, acquire=True)`，新运行时传 `acquire=False`（只登记、不限流）；不是定时任务调度器（定时任务见 `crawlo schedule`）（experimental，v0.x 演进中）。
 
 `crawlo.core.scheduling` 模块导出（frozen）：`Scheduler` / `TaskManager`。
 

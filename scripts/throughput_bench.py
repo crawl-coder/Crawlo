@@ -45,7 +45,12 @@ def serve(port: int) -> None:
 
 
 def run_once(
-    n: int, concurrency: int, downloader: str, port: int, count_tasks: bool = False
+    n: int,
+    concurrency: int,
+    downloader: str,
+    port: int,
+    count_tasks: bool = False,
+    engine: str = "legacy",
 ) -> dict:
     from crawlo import Request, Spider
     from crawlo.crawler import CrawlerProcess
@@ -71,6 +76,8 @@ def run_once(
         "RUN_MODE": "standalone",
         "QUEUE_TYPE": "memory",
     }
+    if engine == "runtime":
+        settings["LEGACY_ENGINE"] = False
     if downloader != "default":
         settings["DOWNLOADER_TYPE"] = downloader
 
@@ -164,6 +171,12 @@ def main() -> None:
         "--count-tasks", action="store_true", help="统计每请求创建的任务数（TEST-08）"
     )
     parser.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+    parser.add_argument(
+        "--engine",
+        choices=("legacy", "runtime"),
+        default="legacy",
+        help="legacy = 现有引擎（LEGACY_ENGINE=True）；runtime = 1.8 新运行时（CORE-13）",
+    )
     args = parser.parse_args()
 
     if args.matrix:
@@ -196,8 +209,14 @@ def main() -> None:
             else None
         )
         result = run_once(
-            args.n, args.concurrency, args.downloader, args.port, args.count_tasks
+            args.n,
+            args.concurrency,
+            args.downloader,
+            args.port,
+            args.count_tasks,
+            engine=args.engine,
         )
+        result["engine"] = args.engine
         if raw:
             result["raw_pages_per_s"] = raw
             result["ratio"] = round(result["pages_per_s"] / raw, 2)

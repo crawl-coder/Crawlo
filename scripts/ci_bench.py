@@ -87,6 +87,17 @@ def main():
         ["--ceiling", "--count-tasks"],
     )
     rows = [("当前", _version(sys.executable, None), current)]
+    # 1.8 新运行时（LEGACY_ENGINE=False，CORE-13）
+    runtime = measure(
+        sys.executable,
+        args.n,
+        args.concurrency,
+        args.repeat,
+        19500,
+        None,
+        ["--count-tasks", "--engine", "runtime"],
+    )
+    rows.append(("当前·新运行时", _version(sys.executable, None), runtime))
     baseline = None
     if args.baseline_python:
         with tempfile.TemporaryDirectory() as tmp:
