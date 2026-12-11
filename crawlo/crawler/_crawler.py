@@ -256,7 +256,7 @@ class Crawler:
 
         try:
             # 直接构造组件（BOOT-04：不再经组件注册表）
-            from crawlo.core.engine import Engine
+            from crawlo.core.runtime.builder import build_engine
             from crawlo.event import Subscriber
             from crawlo.stats.collector import StatsCollector
 
@@ -265,7 +265,8 @@ class Crawler:
             # adaptive 选择器读取本 crawler 的 ADAPTIVE_* 设置（MW-B6b）
             ResponseAdaptiveMixin._adaptive_settings = self._settings
 
-            self._engine = Engine(self)
+            # 按 LEGACY_ENGINE 选择现有引擎或新运行时（CORE-13）
+            self._engine = build_engine(self)
             if self._engine and hasattr(self._engine, 'close'):
                 self._resource_manager.register(
                     self._engine,

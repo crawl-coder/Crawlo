@@ -46,6 +46,13 @@
 
 - `__init__` / `engine_start` / `start_spider` / `crawl` / `enqueue_request` / `close_spider` / `get_generation_stats`
 
+### 3.1.1 新运行时（`crawlo.core.runtime`，1.8 a2 进行中）
+
+| 符号 | 状态 | 说明 |
+|---|---|---|
+| `RuntimeEngine` | experimental | `LEGACY_ENGINE=False` 时使用的引擎；继承 `Engine`，公开方法与之相同 |
+| `build_engine` / `use_legacy_engine` | experimental | 按 `LEGACY_ENGINE` 构造引擎；Crawler 内部使用 |
+
 ### 3.2 ApplicationContext 应用上下文
 
 `crawlo.core.application.ApplicationContext` —— 组合式容器（runtime / spider / resource）。

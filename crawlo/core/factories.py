@@ -145,9 +145,9 @@ class CrawlerComponentFactory(_ComponentFactoryBase):
 
 
 def create_engine(crawler, **kwargs):
-    from crawlo.core.engine import Engine
+    from crawlo.core.runtime.builder import build_engine
 
-    return Engine(crawler)
+    return build_engine(crawler)
 
 
 def create_scheduler(crawler, **kwargs):

@@ -41,6 +41,18 @@ def _redis_available():
 pytestmark = pytest.mark.skipif(not _redis_available(), reason="需要 127.0.0.1:6379")
 
 
+@pytest.fixture(
+    scope="module", params=[True, False], ids=["legacy", "runtime"], autouse=True
+)
+def legacy_engine(request):
+    """行为基线对现有引擎与新运行时各跑一遍（CORE-13）"""
+    from crawlo.settings import default_settings
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(default_settings, "LEGACY_ENGINE", request.param)
+        yield request.param
+
+
 @pytest.fixture(scope="module")
 def site():
     """本地站点：每页延迟 PAGE_DELAY 秒"""
@@ -358,3 +370,12 @@ class TestRuntimeRunMode:
         await asyncio.wait_for(task, 30)
 
         assert streams
+
+
+def test_engine_mode_applied(legacy_engine):
+    """参数化确实切换了引擎：新 SettingManager 读到对应的 LEGACY_ENGINE"""
+    from crawlo.core.runtime import build_engine, use_legacy_engine
+    from crawlo.settings.setting_manager import SettingManager
+
+    assert use_legacy_engine(SettingManager()) is legacy_engine
+    assert build_engine.__module__ == "crawlo.core.runtime.builder"

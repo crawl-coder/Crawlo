@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- 新增 `LEGACY_ENGINE`（默认 True）与新运行时入口 `crawlo.core.runtime`（CORE-13）：1.8 的引擎重写放在新运行时中，与现有引擎并存、由开关选择，对外接口相同、切换不需要修改用户代码。a2 期间新运行时逐个组件补齐（当前行为与现有引擎相同），1.8.0b1 起默认 False，2.0 删除旧引擎与开关。退出 / 关闭行为基线在两种取值下各跑一遍。
+
 ## [1.8.0a1] - 2026-12-11
 
 1.8 的第一个预发布版本（不发布到 PyPI，从 Git tag `v1.8.0a1` 安装）：测试护栏与行为基线、无争议的独立改进与缺陷修复，**引擎主流程未改动**。升级说明见 [docs/migration/1.7-to-1.8.md](docs/migration/1.7-to-1.8.md)，发布说明见 [docs/releases/v1.8.0a1.md](docs/releases/v1.8.0a1.md)。

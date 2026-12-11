@@ -73,6 +73,18 @@ def _start_site():
     return f"http://127.0.0.1:{holder['port']}", holder["loop"], thread
 
 
+@pytest.fixture(
+    scope="module", params=[True, False], ids=["legacy", "runtime"], autouse=True
+)
+def legacy_engine(request):
+    """行为基线对现有引擎与新运行时各跑一遍（CORE-13）"""
+    from crawlo.settings import default_settings
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(default_settings, "LEGACY_ENGINE", request.param)
+        yield request.param
+
+
 @pytest.fixture(scope="module")
 def site():
     base, loop, thread = _start_site()
@@ -204,6 +216,7 @@ _SIGINT_CHILD = textwrap.dedent(
     from crawlo.stats.collector import StatsCollector
 
     base = sys.argv[1]
+    legacy_engine = sys.argv[2] == "1"
     result = {"reasons": [], "failures": 0, "closed": 0}
 
     close_spider = StatsCollector.close_spider
@@ -236,7 +249,8 @@ _SIGINT_CHILD = textwrap.dedent(
         asyncio.run(CrawlerProcess(SettingManager()).crawl(
             SigintSpider, settings={"LOG_LEVEL": "CRITICAL", "LOG_FILE": None,
             "DOWNLOAD_DELAY": 0, "QUEUE_TYPE": "memory",
-            "FILTER_CLASS": "crawlo.filters.memory_filter.MemoryFilter"}))
+            "FILTER_CLASS": "crawlo.filters.memory_filter.MemoryFilter",
+            "LEGACY_ENGINE": legacy_engine}))
         result["outcome"] = "returned"
     except KeyboardInterrupt:
         result["outcome"] = "KeyboardInterrupt"
@@ -246,14 +260,14 @@ _SIGINT_CHILD = textwrap.dedent(
 
 
 @pytest.fixture(scope="module")
-def sigint_result(site, tmp_path_factory):
+def sigint_result(site, tmp_path_factory, legacy_engine):
     """子进程运行慢站点爬虫，开始后 1 秒发 SIGINT，记录退出耗时与观察结果"""
     if sys.platform == "win32":
         pytest.skip("SIGINT 场景仅在 POSIX 上验证")
     script = tmp_path_factory.mktemp("sigint") / "child.py"
     script.write_text(_SIGINT_CHILD, encoding="utf-8")
     proc = subprocess.Popen(
-        [sys.executable, str(script), site],
+        [sys.executable, str(script), site, "1" if legacy_engine else "0"],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
@@ -288,3 +302,12 @@ class TestSigint:
     )
     def test_cancelled_inflight_requests_not_counted_as_failures(self, sigint_result):
         assert sigint_result["failures"] == 0
+
+
+def test_engine_mode_applied(legacy_engine):
+    """参数化确实切换了引擎：新 SettingManager 读到对应的 LEGACY_ENGINE"""
+    from crawlo.core.runtime import build_engine, use_legacy_engine
+    from crawlo.settings.setting_manager import SettingManager
+
+    assert use_legacy_engine(SettingManager()) is legacy_engine
+    assert build_engine.__module__ == "crawlo.core.runtime.builder"
