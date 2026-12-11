@@ -191,6 +191,9 @@ async def test_semaphore_released_on_invalid_dequeue():
     config.settings = FakeSettings()
 
     qm = QueueManager(config)
+    qm.legacy_backpressure = (
+        True  # 信号量只在 LEGACY_QUEUE_BACKPRESSURE=True 时存在（QUE-04）
+    )
 
     await qm.initialize()
     # 手动注入一个无效元素（非 Request 的 tuple）

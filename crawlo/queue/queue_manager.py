@@ -107,6 +107,13 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                 self.config.settings, 'LEGACY_QUEUE_PRIORITY_CALCULATOR', False, bool
             )
         )
+        # QUE-04：put 路径只保留一层容量控制（硬上限 + 种子水位）。True 时恢复旧的内存队列
+        # Semaphore 与队列侧背压延迟（队列超过阈值时每次入队 sleep，[03 W5]）
+        self.legacy_backpressure = bool(
+            safe_get_config(
+                self.config.settings, 'LEGACY_QUEUE_BACKPRESSURE', False, bool
+            )
+        )
         # 队列不满的条件变量，put 阻塞等待 / get 唤醒
         # 替代原 Scheduler 层的 _queue_not_full，统一由 QueueManager 管理
         self._queue_not_full = asyncio.Condition()
@@ -265,6 +272,7 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
         *,
         timeout: Optional[float] = None,
         block: bool = True,
+        wait: Optional[bool] = None,
     ) -> bool:
         """Unified enqueue interface
 
@@ -278,6 +286,7 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             timeout: 阻塞等待超时（秒）。``None`` = 无限等待；超时抛 ``QueueFullTimeout``。
             block: False 时不做容量等待与队列侧背压延迟，直接入队（新运行时的子请求，CORE-05）：
                 队列允许超过上限，超过 2 倍时记录一次 WARNING
+            wait: ``block`` 的别名（QUE-04，``put(..., wait=False)`` 供子请求使用）；给出时优先
 
         Returns:
             True 表示入队成功
@@ -288,6 +297,8 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
         """
         if not self._queue:
             raise RuntimeError("队列未初始化")
+        if wait is not None:
+            block = wait
 
         semaphore_acquired = False  # 跟踪信号量状态
         unacquired_counted = False  # 非阻塞入队未占信号量并已记账
@@ -347,9 +358,12 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                 # 重新获取队列大小（腾出空间后）
                 current_queue_size = await self.size()
 
-            # ===== 软限制：队列超过阈值时延迟入队（流量整形，非阻塞）=====
+            # ===== 软限制：队列超过阈值时延迟入队（仅 LEGACY_QUEUE_BACKPRESSURE=True）=====
+            # QUE-04：默认不再延迟——容量只由上面的硬上限与种子水位控制，
+            # 两层叠加此前让入队在远未满时就被逐个 sleep 拖慢
             if (
                 block
+                and self.legacy_backpressure
                 and hasattr(self, '_backpressure_controller')
                 and self._backpressure_controller.enabled
             ):
@@ -1012,7 +1026,8 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
         elif queue_type == QueueType.MEMORY:
             queue = SpiderPriorityQueue()
             # 为内存队列设置背压控制
-            self._queue_semaphore = asyncio.Semaphore(self.config.max_queue_size)
+            if self.legacy_backpressure:
+                self._queue_semaphore = asyncio.Semaphore(self.config.max_queue_size)
             # 注入统一背压控制器，避免 Mixin 内部重复计算
             if (
                 hasattr(queue, '_bp_delegate')
@@ -1072,7 +1087,10 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                 self._queue_type = QueueType.MEMORY
                 # 重要：更新背压配置为Memory配置
                 self._apply_memory_backpressure_config()
-                self._queue_semaphore = asyncio.Semaphore(self.config.max_queue_size)
+                if self.legacy_backpressure:
+                    self._queue_semaphore = asyncio.Semaphore(
+                        self.config.max_queue_size
+                    )
                 self._health_status = "healthy"
                 self.logger.info(
                     "Switched to memory queue with memory backpressure config"

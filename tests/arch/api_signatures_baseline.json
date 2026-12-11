@@ -510,7 +510,7 @@
     "logger": "f923b55ab4e0d7eb76312282cfa803ec0175990ad65ce17fd4e51132f954f6e4",
     "max_size": "8858d2835ce143962699221851f72afe2cc167de51fbf97305b2538ad9caec01",
     "pending_enqueue_count": "5de6f2fcbc7f1274e7d7705becf470c1f20685bdba5bf795a82501e22618e7a5",
-    "put": "65e6b76a619510d03d0b605d97c5538d22e74e54a0cfb7fc27466149e80ad799",
+    "put": "e9c00dcd653ae6560551c5cdcb0035aae81dfcd192acf6aa4b15ea88f4558020",
     "size": "6880a6dc0ea1cfb23464576c2c04d0cf94f48a3910f90440bd2c823b0e7a6dc0"
   },
   "crawlo.spider.loader.SpiderLoader": {

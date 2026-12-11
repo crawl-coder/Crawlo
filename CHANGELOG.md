@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- 队列入队路径（QUE-04）：`QueueManager.put` 此前叠加三层容量控制——硬上限等待、内存队列 `Semaphore(max_queue_size)`、队列超过 `BACKPRESSURE_RATIO` 后每次入队 sleep 的背压延迟（[03 W5]）。后者让队列远未满时入队就被逐个拖慢（本地内存队列上限 2000、阈值 0.5 时入队 1500 个请求 10.1 秒，现在 0.003 秒）。现在只保留硬上限与种子水位；新增 `put(..., wait=False)`（`block=False` 的别名，供子请求使用）。`LEGACY_QUEUE_BACKPRESSURE=True` 恢复旧行为。
 - 分布式 / Redis ZSET 队列（QUE-07）：member 此前为 `hash(url) & 0x7FFFFFFF`——同 URL 不同 method/body 的请求被合并（后写入的覆盖前者载荷）、31 位哈希可能碰撞、各进程 `PYTHONHASHSEED` 不同使 `fail()` 的重试计数错乱（[03 B3]）。现在 member = 请求指纹 + 唯一后缀（去重仍由去重过滤器负责），读取兼容 1.7 写入的旧 member；`LEGACY_REDIS_PRIORITY_MEMBER_HASH=True` 时新写入仍用旧 member。出队的 ZPOPMIN + HGET + HDEL 合为一个 Lua（EVALSHA，一次往返，中途退出不再留下孤儿载荷），并去掉每次操作前的 PING。
 - 分布式 / Redis Stream 队列（QUE-05）：重试的 Lua 执行失败时此前退回 ACK、任务丢失，现在保持未确认、由 XCLAIM 回收（[03 B21]）；进死信时"摘除 + 写入死信流"此前分两步（中间崩溃即丢消息），非 Cluster 模式下现在在同一个 Lua 中完成；默认 `DEPTH_PRIORITY=1` 使所有请求都进高优流、双流形同虚设，现在按用户优先级 `>= STREAM_HIGH_PRIORITY_THRESHOLD`（新配置，默认 100 = `RequestPriority.HIGH`，与文档一致）分流（[03 B10]）；高优流为空时此前每次出队都阻塞 10ms，现在先不阻塞地查高优流、为空再两流合读阻塞等待（本地 20 次出队 ≥ 0.2 秒 → < 0.15 秒）。Lua 脚本改用 EVALSHA；经 QueueManager 取得的回执带流名，跨进程 / 重启后也能 ack 到正确的流（`RedisStreamQueue.get_with_receipt()` 默认仍返回纯消息 ID）。
 - 分布式 / Redis Stream 队列（QUE-06）：主 Stream 入队、重试重新入队、孤儿回收此前都带 `XADD MAXLEN ~ STREAM_MAX_LENGTH`，而主 Stream 中的消息在 ACK 时已逐条删除，被裁掉的只会是未投递或未确认的任务——生产快于消费时任务静默丢失（[03 B20]，本地 `STREAM_MAX_LENGTH=10` 入队 300 个未消费任务只剩 17 个）。现在主 Stream 默认不裁剪，队列长度由 `REDIS_SCHEDULER_MAX_QUEUE_SIZE` 与种子水位控制；死信流仍按上限裁剪。`LEGACY_STREAM_TRIM_UNACKED=True` 恢复旧行为。

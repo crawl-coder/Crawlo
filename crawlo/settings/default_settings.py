@@ -719,6 +719,9 @@ LEGACY_EVENT_COUNTERS = False
 # 1.8 起默认不再用 PriorityCalculator 改写请求优先级（它会把用户优先级再加一遍并按域名访问次数调整，
 # 使"降低优先级"实为提高、同优先级不按入队顺序）。设为 True 恢复，计划 2.0 删除（QUE-03）
 LEGACY_QUEUE_PRIORITY_CALCULATOR = False
+# 队列 put 路径（QUE-04）：默认只保留硬上限（SCHEDULER_MAX_QUEUE_SIZE）与种子水位；
+# True 时恢复内存队列 Semaphore 与"队列超过 BACKPRESSURE_RATIO 后每次入队 sleep"的背压延迟
+LEGACY_QUEUE_BACKPRESSURE = False
 # 数据项去重指纹：True（1.8 默认）沿用旧算法，嵌套 dict 的键顺序会影响指纹；
 # False 时嵌套结构递归排序，指纹稳定（2.0 起为默认，3.0 删除开关）。
 # 改为 False 后含嵌套字段的数据项指纹会变化，已持久化的去重记录不再命中（UTIL-07）
