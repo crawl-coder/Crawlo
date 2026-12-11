@@ -252,18 +252,11 @@ class AioHttpDownloader(DownloaderBase):
                 )
                 # 使用 asyncio.wait_for 强制超时保护，超时后取消下载防止连接泄漏
                 try:
-                    download_task = asyncio.ensure_future(
-                        self._download_with_timeout(request, retry_timeout)
-                    )
-                    response = await asyncio.wait_for(
-                        download_task, timeout=absolute_timeout
+                    response = await self._run_with_absolute_timeout(
+                        self._download_with_timeout(request, retry_timeout),
+                        absolute_timeout,
                     )
                 except asyncio.TimeoutError:
-                    download_task.cancel()
-                    try:
-                        await download_task
-                    except asyncio.CancelledError:
-                        pass
                     self.logger.error(
                         f"重试请求绝对超时（{absolute_timeout:.0f}s），代理连接可能死锁: {request.url} "
                         f"(retry_times={request.meta.get('retry_times', 0)})"
@@ -275,18 +268,10 @@ class AioHttpDownloader(DownloaderBase):
             else:
                 # 正常请求也添加绝对超时保护，超时后取消下载防止连接泄漏
                 try:
-                    download_task = asyncio.ensure_future(
-                        self._download_with_timeout(request)
-                    )
-                    response = await asyncio.wait_for(
-                        download_task, timeout=absolute_timeout
+                    response = await self._run_with_absolute_timeout(
+                        self._download_with_timeout(request), absolute_timeout
                     )
                 except asyncio.TimeoutError:
-                    download_task.cancel()
-                    try:
-                        await download_task
-                    except asyncio.CancelledError:
-                        pass
                     self.logger.error(
                         f"请求绝对超时（{absolute_timeout:.0f}s），代理连接可能死锁: {request.url}"
                     )
@@ -329,6 +314,19 @@ class AioHttpDownloader(DownloaderBase):
             return self._rt_ringbuf.percentile(99)
         except Exception:
             return None
+
+    @staticmethod
+    async def _run_with_absolute_timeout(coro, absolute_timeout: float):
+        """绝对超时保护：超时即取消下载（防止连接泄漏）并抛 asyncio.TimeoutError。
+
+        Python 3.11+ 用 asyncio.timeout 在当前任务内限时，不再为每个请求额外创建任务
+        （每请求任务数优化，a1 退出标准）；3.10 回退到 wait_for（超时时会取消并等待内部任务）。
+        """
+        timeout_cm = getattr(asyncio, 'timeout', None)
+        if timeout_cm is not None:
+            async with timeout_cm(absolute_timeout):
+                return await coro
+        return await asyncio.wait_for(coro, timeout=absolute_timeout)
 
     async def _download_with_timeout(
         self, request: 'Request', timeout: Optional[ClientTimeout] = None

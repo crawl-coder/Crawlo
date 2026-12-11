@@ -145,6 +145,12 @@ class DynamicSemaphore:
         """记录响应时间"""
         self._response_times.append(response_time)
 
+    def adjust_due(self) -> bool:
+        """是否到了调整时机：距上次调整至少 1 秒且至少 2 个响应时间样本（与 adjust_concurrency 一致）"""
+        return (
+            time.time() - self._last_adjust_time >= 1 and len(self._response_times) >= 2
+        )
+
     async def adjust_concurrency(self) -> None:
         """根据响应时间动态调整并发数"""
         async with self._lock:
@@ -296,8 +302,9 @@ class TaskManager(Generic[T]):
                 # 确保信号量始终被释放
                 self.semaphore.release()
 
-                # 定期调整并发数
-                if self._stats.total_tasks % 2 == 0:
+                # 定期调整并发数：先同步判断是否到了调整时机，避免每完成一个请求都建一个
+                # 进去就返回的任务（每请求任务数优化）
+                if self._stats.total_tasks % 2 == 0 and self.semaphore.adjust_due():
                     asyncio.create_task(self.semaphore.adjust_concurrency())
 
         task.add_done_callback(done_callback)

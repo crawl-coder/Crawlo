@@ -281,9 +281,10 @@ class TestSigint:
         assert sigint_result["closed"] == 1
 
     @pytest.mark.xfail(
+        sys.version_info < (3, 11),
         strict=True,
         raises=AssertionError,
-        reason="CORE-B15：关闭时被取消的在途请求被当作下载失败（errback + 失败统计 + ERROR 日志）",
+        reason="CORE-B15：3.10 下载走 wait_for 子任务回退路径，关闭时在途请求仍被当作下载失败",
     )
     def test_cancelled_inflight_requests_not_counted_as_failures(self, sigint_result):
         assert sigint_result["failures"] == 0
