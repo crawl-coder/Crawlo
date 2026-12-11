@@ -22,28 +22,92 @@ from crawlo.logging import get_logger
 logger = get_logger(__name__)
 
 
+_ACTIONS = {
+    "state": "查看 control:state + registry 摘要",
+    "reset": "清 control:state + leader（B-02 兜底命令）",
+    "pause": "持久化暂停所有 Worker",
+    "resume": "恢复所有 Worker",
+    "shutdown": "通知集群结束（默认清运行数据）",
+}
+
+
+def build_parser():
+    """``crawlo cluster`` 的 parser（CLI-03）：子命令 state/reset/pause/resume/shutdown"""
+    import argparse
+
+    from crawlo.commands._cli_parser import build_command_parser
+
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--redis-url",
+        metavar="URL",
+        help="目标 Redis（--redis-url > CRAWLO_REDIS_URL > REDIS_URL > 默认 redis://127.0.0.1:6379/0）",
+    )
+
+    parser = build_command_parser(
+        "cluster",
+        "分布式集群管理（P3-B-02）",
+        "公共选项 --redis-url 可写在任一位置。\n示例:\n"
+        "  crawlo cluster state my_project my_spider\n"
+        "  crawlo cluster reset my_project my_spider --redis-url redis://host:6379/2",
+    )
+    subparsers = parser.add_subparsers(dest="action", metavar="<action>")
+    for name, help_text in _ACTIONS.items():
+        sub = subparsers.add_parser(
+            name,
+            parents=[common],
+            help=help_text,
+            description=help_text,
+            allow_abbrev=False,
+        )
+        sub.add_argument("project", nargs="?", help="项目名（PROJECT_NAME）")
+        sub.add_argument("spider", nargs="?", help="爬虫名")
+        if name == "shutdown":
+            sub.add_argument(
+                "--no-cleanup",
+                action="store_true",
+                help="不清理 dedup/registry 等运行数据",
+            )
+    return parser
+
+
 def main(args):
-    # cli.py 传入的参数不含命令名本身（如 ['state', '<project>', '<spider>']），
-    # 下方按"args[0] 为命令名"的约定取下标，这里补齐，修复 action 错位一位、
-    # 子命令永远只打印用法的问题
-    args = ['_'] + list(args)
-    if len(args) < 2:
+    from crawlo.commands._cli_parser import (
+        parse_command_args,
+        split_subcommand,
+        subcommand_parsers,
+    )
+
+    parser = build_parser()
+    action, rest = split_subcommand(args, value_options=("--redis-url",))
+    if action is None:
+        if rest == ["--help"]:
+            parser.print_help()
+            return
         _print_usage()
         return
 
-    action = args[1]
-    if action in ("-h", "--help", "help"):
+    if action == "help":
         _print_usage()
         return
 
-    if len(args) < 4:
+    sub = subcommand_parsers(parser).get(action)
+    if sub is None:
+        print(f"未知 action: {action}")
+        _print_usage()
+        sys.exit(1)
+
+    ns = parse_command_args(sub, rest)
+    if not ns.project or not ns.spider:
         print("错误：缺少 <project> / <spider> 参数")
         _print_usage()
         sys.exit(1)
 
-    project = args[2]
-    spider = args[3]
-    redis_url = _extract_redis_url(args)
+    project = ns.project
+    spider = ns.spider
+    redis_url = _extract_redis_url(
+        ["--redis-url", ns.redis_url] if ns.redis_url else []
+    )
 
     if action == "state":
         asyncio.run(_show_state(project, spider, redis_url))
@@ -54,12 +118,7 @@ def main(args):
     elif action == "resume":
         asyncio.run(_resume(project, spider, redis_url))
     elif action == "shutdown":
-        no_cleanup = "--no-cleanup" in args
-        asyncio.run(_shutdown(project, spider, redis_url, cleanup=not no_cleanup))
-    else:
-        print(f"未知 action: {action}")
-        _print_usage()
-        sys.exit(1)
+        asyncio.run(_shutdown(project, spider, redis_url, cleanup=not ns.no_cleanup))
 
 
 def _print_usage():

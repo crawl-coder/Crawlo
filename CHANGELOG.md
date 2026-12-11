@@ -33,6 +33,7 @@
 - `crawlo.project.load_class`、`crawlo.project.merge_settings`（计划 2.0 删除）。
 - `crawlo.core.factories`、`component_registry`、`component_utils`、`component_base`、`interfaces`：组件注册表已移除，Crawler 直接构造组件（BOOT-04），计划 2.0 删除。
 - `Response.xpath()` / `css()` 的 `timeout` 参数（已被忽略，计划 2.0 删除）。
+- `crawlo release`：发布检查迁至仓库脚本 `python scripts/release_check.py [--dry-run]`，命令保留为弃用桩，wheel 安装下提示"仅源码仓库可用"，计划 2.0 删除（CLI-07）。
 - `crawlo.commands.registry.get_job_registry()`：改用 `default_job_registry()`；定时任务注册表不再存放在 ApplicationContext / DI 容器中（CLI-09）。
 - `crawlo.utils.errors.handle_exception`：请直接 try/except 并用 logger 记录，计划 2.0 删除；`pipeline_utils.ErrorClassifier` 更名为 `MySQLErrorClassifier`（旧名保留为别名）（UTIL-04）。
 - `crawlo.utils.decorators`、`crawlo.utils._compat`（框架内不再使用）与 `crawlo.utils.redis_cli`（迁至 `crawlo.commands._redis_url`），计划 2.0 删除（UTIL-11）。
@@ -51,6 +52,7 @@
 - `crawlo cluster` / `dead-letter` / `migrate-queue` 等命令的 `--redis-url` 支持 `--redis-url=URL` 写法（UTIL-11）。
 - 反检测脚本（DL-08）：DrissionPage 与 Playwright 共用同一份 navigator 脚本；删除注入脚本中的 `console.log`（页面可借此识别注入）以及主动设置 ChromeDriver 特征变量 `window.cdc_*` 的代码。
 - 下载器死代码清理（DL-09）：删除未被调用的 `_handle_download_error`（aiohttp / curl_cffi）、`wait_strategies.ResourceType`、`constants.EXTRA_RESOURCES` 及 httpx 中无效的计时调用。
+- 命令行（CLI-03）：每个命令改用 argparse，`crawlo <命令> -h` / `crawlo help <命令>` 显示该命令自己的帮助；选项可写在任意位置（如 `crawlo stats --all`、`crawlo cluster --redis-url URL state p s`）；无法识别的参数打印警告后忽略（2.0 改为报错）；`crawlo startproject` 遇到未知模板时报错（此前静默改用 default）。`crawlo run` 的 `-s/--set`、`-a`、`-L`、`--mode` 真正生效。
 - 请求序列化（HTTP-04）：`Request.to_dict()` 统一为 v2 格式：二进制请求体以 base64 保存（此前按 UTF-8 有损解码）、`errback` 可在队列 / 检查点中恢复（此前丢失，MW-B19）、回调方法名不再写入用户 `meta`；`from_dict` 同时读取 v1 / v2。新增 `QUEUE_SERIALIZATION_COMPAT`（默认 `'v2'`，滚动升级期间设为 `'v1'`）。Stream 精简格式保留 priority，读取 1.7 数据时用消息字段回填（QUE-B30）。
 - 去重过滤器（QUE-08、QUE-09）：`BaseFilter.requested_async` 提供原子"检查并添加"的默认实现（子类实现 `_add` 即可），去重统计只计一次（修 MemoryFileFilter / 自定义过滤器 `filtered_count` 重复计数）；AioRedisFilter 首次创建指纹集合即带 TTL；MemoryFileFilter 默认最多每秒 fsync 一次（`FILTER_FSYNC`，此前每条指纹同步 fsync 阻塞事件循环）且新请求不再触发 DeprecationWarning；MemoryFilter 去锁，达到容量上限后默认只告警、不再随机删除指纹（`LEGACY_MEMORY_FILTER_EVICT=True` 恢复）；新增统计 `AioRedisFilter/dedup_bypassed_count`（Redis 不可用时放行的请求数）。
 - 文件管道（PIPE-05）：CSV / CsvDict / JSON Lines 缓冲后经 `asyncio.to_thread` 批量落盘；JsonArray 改为流式写 `<文件>.part`、关闭时原子替换，不再把全部数据留在内存，单个不可序列化的 item 只丢弃自身（此前关闭时整体失败）；输出字节不变。

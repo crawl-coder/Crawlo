@@ -11,6 +11,7 @@ from rich.table import Table
 from rich.panel import Panel
 from rich.text import Text
 from rich import box
+from rich.markup import escape
 from crawlo.settings.setting_manager import EnvConfigManager
 from crawlo.commands import get_commands
 
@@ -20,16 +21,38 @@ VERSION = EnvConfigManager.get_version()
 console = Console()
 
 
+def build_parser():
+    """``crawlo help [command]`` 的 parser（CLI-03）"""
+    from crawlo.commands._cli_parser import build_command_parser
+
+    parser = build_command_parser(
+        "help",
+        "显示总帮助；指定命令名时显示该命令的帮助（等价于 crawlo <command> -h）",
+    )
+    parser.add_argument(
+        "command", nargs="?", help="命令名，如 run / cluster / dead-letter"
+    )
+    return parser
+
+
 def main(args):
     """
     主函数：显示帮助信息
     用法:
         crawlo -h|--help
+        crawlo help [command]
     """
+    args = list(args)
+    commands = get_commands()
+
+    # crawlo help <command>：交给该命令自己的 parser 显示帮助
+    if args and args[0] in commands and args[0] != 'help':
+        return _show_command_help(commands[args[0]])
+
     # 检查是否有无效参数
     if args and args[0] not in ['-h', '--help', 'help']:
         console.print(
-            "[bold red]无效参数:[/bold red] [yellow]{}[/yellow]".format(args[0])
+            "[bold red]无效参数:[/bold red] [yellow]{}[/yellow]".format(escape(args[0]))
         )
         console.print(
             "[bold blue]提示:[/bold blue] 使用 [green]crawlo -h[/green] 或 [green]crawlo --help[/green] 查看帮助信息"
@@ -39,6 +62,17 @@ def main(args):
     # 显示帮助信息
     show_help()
     return 0
+
+
+def _show_command_help(module_path):
+    from importlib import import_module
+
+    module = import_module(module_path)
+    try:
+        result = module.main(['--help'])
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 0
+    return result or 0
 
 
 def show_help():
@@ -105,6 +139,10 @@ def show_help():
     table.add_row("-v, --version", "显示版本信息")
 
     console.print(table)
+    console.print(
+        "各命令的完整参数: [blue]crawlo[/blue] [cyan]<command>[/cyan] -h"
+        "（或 [blue]crawlo help[/blue] [cyan]<command>[/cyan]）"
+    )
     console.print()
 
     # 显示各命令的详细用法
@@ -113,7 +151,8 @@ def show_help():
     # run 命令
     console.print("[bold cyan]run[/bold cyan] - 运行爬虫或启动定时任务调度器")
     console.print(
-        "  用法: crawlo run <spider_name>|all|schedule [--json] [--no-stats] [--log-level LEVEL] [--config CONFIG] [--concurrency NUM]"
+        "  用法: crawlo run <spider_name>|all|schedule [--json] [--no-stats] [-L/--log-level LEVEL] [--concurrency NUM]"
+        " [-s KEY=VALUE ...] [-a KEY=VALUE ...] [--mode standalone|distributed|auto] [--fresh] [--clean-checkpoint]"
     )
     console.print("  示例:")
     console.print("    crawlo run myspider")
@@ -122,6 +161,8 @@ def show_help():
     console.print("    crawlo run all --json --no-stats")
     console.print("    crawlo run myspider --log-level DEBUG")
     console.print("    crawlo run myspider --concurrency 32")
+    console.print("    crawlo run myspider -s DOWNLOAD_DELAY=1 -a category=books")
+    console.print("    crawlo run myspider --mode distributed")
     console.print()
 
     # schedule 命令

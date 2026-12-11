@@ -103,26 +103,39 @@ def display_stats_table(stats_data: dict, title: str = "统计信息"):
     console.print(table)
 
 
+def build_parser():
+    """``crawlo stats`` 的 parser（CLI-03）"""
+    from crawlo.commands._cli_parser import build_command_parser
+
+    parser = build_command_parser(
+        "stats",
+        "查看爬虫运行统计（默认显示每个爬虫最近一次运行）",
+        "示例:\n  crawlo stats\n  crawlo stats myspider\n  crawlo stats myspider --all",
+    )
+    parser.add_argument("spider", nargs="?", help="爬虫名称（省略则显示全部爬虫）")
+    parser.add_argument(
+        "-a",
+        "--all",
+        dest="show_all",
+        action="store_true",
+        help="显示该爬虫所有历史记录",
+    )
+    return parser
+
+
 def main(args):
     """
     主函数：查看统计信息
     用法:
         crawlo stats                 → 显示所有爬虫最近一次运行
-        crawlo stats myspider        → 显示指定爬虫所有历史记录
-        crawlo stats myspider --all  → 显示所有历史（同上）
+        crawlo stats myspider        → 显示指定爬虫最近一次运行
+        crawlo stats myspider --all  → 显示指定爬虫所有历史
     """
-    if len(args) > 2:
-        console.print(
-            "[bold red]错误:[/bold red] 用法: [blue]crawlo stats[/blue] [爬虫名称] [--all]"
-        )
-        return 1
+    from crawlo.commands._cli_parser import parse_command_args
 
-    spider_name = None
-    show_all = False
-
-    if args:
-        spider_name = args[0]
-        show_all = "--all" in args or "-a" in args
+    ns = parse_command_args(build_parser(), args)
+    spider_name = ns.spider
+    show_all = ns.show_all
 
     all_stats = load_all_stats()
 

@@ -59,7 +59,7 @@ python -m pytest tests/unit tests/arch -m "not browser" -q   # 单元 + 架构�
 ruff check crawlo --select F --ignore F821                    # 静态检查
 lint-imports                                                  # 分层架构约束
 bandit -q -r crawlo -s B608,B105                              # 安全扫描
-crawlo release --dry-run                                      # 版本 / CHANGELOG / 发布说明一致性
+python scripts/release_check.py --dry-run                                # 版本 / CHANGELOG / 发布说明一致性
 ```
 
 集成测试需要本地 Redis：`python -m pytest tests/integration -m "not browser and not realsite"`。
@@ -99,7 +99,7 @@ crawlo release --dry-run                                      # 版本 / CHANGEL
 
 ## 发布流程（维护者）
 
-1. 在 `develop` 上：更新 `crawlo/__version__.py`，把 `[Unreleased]` 改为 `## [x.y.z] - YYYY-MM-DD`，补 `docs/releases/vx.y.z.md`，`crawlo release --dry-run` 通过。
+1. 在 `develop` 上：更新 `crawlo/__version__.py`，把 `[Unreleased]` 改为 `## [x.y.z] - YYYY-MM-DD`，补 `docs/releases/vx.y.z.md`，`python scripts/release_check.py --dry-run` 通过。
 2. 提 PR：`develop` → `master`（补丁版本则 `release/x.y` → `master`），CI 通过后合并。
 3. 在 `master` 的合并提交上打 tag 并推送：`git tag -a vx.y.z -m "vx.y.z" && git push origin vx.y.z`。
 4. `.github/workflows/release.yml` 自动完成：校验 tag 与版本号一致 → 全量测试 → 构建 → 发布到 PyPI → 创建 GitHub Release。

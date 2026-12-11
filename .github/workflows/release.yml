@@ -48,7 +48,7 @@ jobs:
       - name: Release readiness (CHANGELOG + release notes)
         run: |
           pip install -e .
-          crawlo release --dry-run
+          python scripts/release_check.py --dry-run
 
   test:
     name: Test

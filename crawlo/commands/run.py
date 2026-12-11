@@ -6,6 +6,8 @@
 # @Desc    : 命令行入口：crawlo run <spider_name>|all，用于运行指定爬虫。
 """
 
+import argparse
+import ast
 import os
 import sys
 import asyncio
@@ -16,6 +18,7 @@ from crawlo.project import read_crawlo_cfg
 from rich.console import Console
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
+from rich.markup import escape
 from rich.text import Text
 
 from crawlo.crawler import CrawlerProcess
@@ -92,30 +95,200 @@ def check_redis_connection(settings):
         return False
 
 
+RUN_MODES = ('standalone', 'distributed', 'auto')
+
+_RUN_EPILOG = """\
+示例:
+  crawlo run baidu
+  crawlo run all --json --no-stats
+  crawlo run schedule                       # 启动定时任务调度器
+  crawlo run baidu -L DEBUG --concurrency 32
+  crawlo run baidu -s DOWNLOAD_DELAY=1.5 -s LOG_LEVEL=DEBUG
+  crawlo run baidu -a category=books -a page=2
+  crawlo run baidu --mode distributed
+
+-s 的值按 Python 字面量解析（1 / 1.5 / True / None / [1, 2] / {"a": 1}），
+其余按字符串处理；需要字符串形式的数字时加引号：-s 'REDIS_PASSWORD="123"'。
+-a 的值始终为字符串，运行前设置为爬虫类属性（仅对单个爬虫生效）。
+"""
+
+
+def _key_value(text):
+    """argparse type：解析 KEY=VALUE"""
+    key, sep, value = text.partition('=')
+    key = key.strip()
+    if not sep or not key:
+        raise argparse.ArgumentTypeError(f"需要 KEY=VALUE 形式，收到 {text!r}")
+    return key, value
+
+
+def _setting_value(raw):
+    """-s 的值：Python 字面量优先（数字/布尔/None/列表/字典），否则原样字符串"""
+    lowered = raw.strip().lower()
+    if lowered in ('true', 'false'):
+        return lowered == 'true'
+    try:
+        value = ast.literal_eval(raw)
+    except (ValueError, SyntaxError, MemoryError, RecursionError):
+        return raw
+    return value
+
+
+def build_parser():
+    """``crawlo run`` 的 parser（CLI-03）"""
+    from crawlo.commands._cli_parser import build_command_parser
+
+    parser = build_command_parser(
+        'run', '运行指定爬虫、全部爬虫（all）或定时任务调度器（schedule）', _RUN_EPILOG
+    )
+    parser.add_argument(
+        'spider',
+        nargs='?',
+        help='爬虫名称；all = 运行全部爬虫；schedule = 启动定时调度器',
+    )
+    parser.add_argument('--json', action='store_true', help='以 JSON 输出运行结果')
+    parser.add_argument(
+        '--no-stats', action='store_true', help='不输出统计信息（STATS_DUMP=False）'
+    )
+    parser.add_argument(
+        '-L',
+        '--log-level',
+        metavar='LEVEL',
+        help='日志级别（DEBUG/INFO/WARNING/ERROR）',
+    )
+    parser.add_argument(
+        '--concurrency', metavar='NUM', help='并发数（正整数，覆盖 CONCURRENCY）'
+    )
+    parser.add_argument(
+        '-s',
+        '--set',
+        dest='settings',
+        action='append',
+        type=_key_value,
+        default=[],
+        metavar='KEY=VALUE',
+        help='覆盖配置项，可重复（优先级最高）',
+    )
+    parser.add_argument(
+        '-a',
+        dest='spider_args',
+        action='append',
+        type=_key_value,
+        default=[],
+        metavar='KEY=VALUE',
+        help='爬虫参数，可重复（设置为爬虫属性，值为字符串）',
+    )
+    parser.add_argument(
+        '--mode',
+        choices=RUN_MODES,
+        help='运行模式，覆盖 RUN_MODE（含对应的队列/去重配置）',
+    )
+    parser.add_argument(
+        '--fresh', action='store_true', help='清除检查点后从头开始（单个爬虫）'
+    )
+    parser.add_argument(
+        '--no-resume', action='store_true', help='同 --fresh（兼容别名）'
+    )
+    parser.add_argument(
+        '--clean-checkpoint', action='store_true', help='清除检查点并提示（单个爬虫）'
+    )
+    # --config 从未实现（settings 模块由 crawlo.cfg 指定），接受但提示已忽略
+    parser.add_argument('--config', nargs='?', const='', help=argparse.SUPPRESS)
+    return parser
+
+
+def _parse_concurrency(raw):
+    """--concurrency：非法值或非正数给出提示并忽略（保持历史上"忽略"的退出码）"""
+    if raw is None:
+        return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        value = 0
+    if value <= 0:
+        console.print(
+            f"[yellow]--concurrency 需要正整数，收到 {escape(str(raw))!r}，已忽略。[/yellow]"
+        )
+        return None
+    return value
+
+
+_MODE_PRIORITY_KEYS = (
+    'RUN_MODE',
+    'QUEUE_TYPE',
+    'FILTER_CLASS',
+    'DEFAULT_DEDUP_PIPELINE',
+)
+
+
+def _mode_priority_overrides(mode):
+    """--mode 的队列/去重配置（不依赖项目名），在框架初始化前放入覆盖项，
+    使启动日志里的 Run mode / Queue type 与实际一致；auto 模式的 Redis 探测在
+    初始化后由 _apply_run_mode 完成"""
+    from crawlo.core.config import CrawloConfig
+
+    mode_settings = getattr(CrawloConfig, mode)().to_dict()
+    return {k: mode_settings[k] for k in _MODE_PRIORITY_KEYS if k in mode_settings}
+
+
+def _apply_run_mode(settings, mode, overrides):
+    """--mode：与在 settings.py 中设置 RUN_MODE 等价（队列/去重等模式配置一并切换），
+    随后重新应用 -s 覆盖项，保证命令行显式值优先"""
+    if not hasattr(settings, 'set') or not hasattr(settings, 'attributes'):
+        settings['RUN_MODE'] = mode
+        return
+    from crawlo.project import _get_mode_settings, _update_queue_related_settings
+
+    mode_settings = _get_mode_settings(settings, mode)
+    _update_queue_related_settings(
+        mode_settings, mode_settings.get('QUEUE_TYPE', 'memory'), settings
+    )
+    for key, value in mode_settings.items():
+        if key in _MODE_PRIORITY_KEYS or key not in settings.attributes:
+            settings.set(key, value)
+    settings.set('RUN_MODE', mode)
+    for key, value in overrides.items():
+        settings.set(key, value)
+
+
+def _apply_spider_args(process, spider_name, spider_args):
+    """-a：运行前把参数设置为爬虫类属性（Spider() 无参构造，实例读取类属性）"""
+    if not spider_args:
+        return
+    spider_cls = process.get_spider_class(spider_name)
+    for key, value in spider_args.items():
+        setattr(spider_cls, key, value)
+
+
 def main(args):
     """
     主函数：运行指定爬虫
     用法:
-        crawlo run <spider_name>|all|schedule [--json] [--no-stats] [--log-level LEVEL] [--concurrency NUM]
+        crawlo run <spider_name>|all|schedule [--json] [--no-stats] [-L LEVEL]
+                   [--concurrency NUM] [-s KEY=VALUE ...] [-a KEY=VALUE ...]
+                   [--mode standalone|distributed|auto]
+                   [--fresh] [--no-resume] [--clean-checkpoint]
     """
     # 注：v2.0 重构后 get_framework_initializer() 在 ApplicationContext 未就绪时会抛
     # RuntimeError，不能在此处（初始化前）调用。框架初始化由下方 initialize_framework() 完成。
-    # 添加调试信息
-    logger().debug("DEBUG: 进入main函数")
+    from crawlo.commands._cli_parser import parse_command_args
 
-    if len(args) < 1:
+    ns = parse_command_args(build_parser(), args)
+
+    if not ns.spider:
         console.print(
-            "[bold red]用法:[/bold red] [blue]crawlo run[/blue] <爬虫名称>|all|schedule [bold yellow][--json] [--no-stats] [--log-level LEVEL] [--concurrency NUM][/bold yellow]"
+            "[bold red]用法:[/bold red] [blue]crawlo run[/blue] <爬虫名称>|all|schedule [bold yellow][--json] [--no-stats] [-L LEVEL] [--concurrency NUM] [-s KEY=VALUE] [-a KEY=VALUE] [--mode MODE][/bold yellow]"
         )
         console.print("示例:")
         console.print("   [blue]crawlo run baidu[/blue]")
         console.print("   [blue]crawlo run all[/blue]")
         console.print("   [blue]crawlo run schedule[/blue]")
         console.print("   [blue]crawlo run all --json --no-stats[/blue]")
+        console.print("   完整参数: [blue]crawlo run -h[/blue]")
         return 1
 
     # 解析参数
-    spider_arg = args[0]
+    spider_arg = ns.spider
 
     # 如果指定的是 schedule，启动定时任务调度器
     if spider_arg == 'schedule':
@@ -132,41 +305,34 @@ def main(args):
         except KeyboardInterrupt:
             console.print("[bold yellow]调度器被用户中断。[/bold yellow]")
         except Exception as e:
-            console.print(f"[bold red]调度器运行出错: {e}[/bold red]")
+            console.print(f"[bold red]调度器运行出错: {escape(str(e))}[/bold red]")
         return 0
-    show_json = "--json" in args
-    no_stats = "--no-stats" in args
-
-    # 解析日志级别参数
-    log_level = None
-    if "--log-level" in args:
-        try:
-            log_level_index = args.index("--log-level")
-            if log_level_index + 1 < len(args):
-                log_level = args[log_level_index + 1]
-        except (ValueError, IndexError):
-            pass
+    show_json = ns.json
+    no_stats = ns.no_stats
+    log_level = ns.log_level
 
     # --config 从未实现（settings 模块由 crawlo.cfg 指定），明确告知而不是静默忽略
-    if "--config" in args:
+    if ns.config is not None:
         console.print(
             "[yellow]--config 参数暂不支持，已忽略；settings 模块请在 crawlo.cfg 中配置。[/yellow]"
         )
 
-    # 解析并发数参数
-    concurrency = None
-    if "--concurrency" in args:
-        try:
-            concurrency_index = args.index("--concurrency")
-            if concurrency_index + 1 < len(args):
-                concurrency = int(args[concurrency_index + 1])
-        except (ValueError, IndexError, TypeError):
-            pass
+    concurrency = _parse_concurrency(ns.concurrency)
+    setting_overrides = {key: _setting_value(value) for key, value in ns.settings}
+    spider_args = dict(ns.spider_args)
+    if 'name' in spider_args:
+        console.print("[bold red]-a 不能覆盖爬虫的 name 属性[/bold red]")
+        return 1
+    if spider_args and spider_arg.lower() == 'all':
+        console.print(
+            "[yellow]-a 爬虫参数只对单个爬虫生效，crawlo run all 时已忽略。[/yellow]"
+        )
+        spider_args = {}
 
     # 解析检查点参数
-    fresh = "--fresh" in args
-    no_resume = "--no-resume" in args
-    clean_checkpoint = "--clean-checkpoint" in args
+    fresh = ns.fresh
+    no_resume = ns.no_resume
+    clean_checkpoint = ns.clean_checkpoint
 
     try:
         # 1. 查找项目根目录
@@ -227,8 +393,16 @@ def main(args):
             custom_settings['CONCURRENCY'] = concurrency
         if no_stats:
             custom_settings['STATS_DUMP'] = False
+        # -s 覆盖项优先级最高（显式 -s 与上面的快捷选项冲突时以 -s 为准）
+        run_mode = setting_overrides.get('RUN_MODE', ns.mode)
+        if run_mode in RUN_MODES:
+            custom_settings.update(_mode_priority_overrides(run_mode))
+        custom_settings.update(setting_overrides)
 
         settings = initialize_framework(custom_settings if custom_settings else None)
+        # --mode 或 -s RUN_MODE=...：切换模式时同步其余模式配置（auto 模式探测 Redis）
+        if run_mode in RUN_MODES:
+            _apply_run_mode(settings, run_mode, setting_overrides)
 
         # crawlo stats 读取 <项目>/logs/stats；项目未自行配置时由 crawlo run 开启记录
         if not settings.get('STATS_RECORD_DIR'):
@@ -358,7 +532,7 @@ def main(args):
                 )
                 return 1
 
-        process.get_spider_class(spider_name)
+        _apply_spider_args(process, spider_name, spider_args)
 
         # 运行爬虫 (使用增强版的 run_with_cleanup)
         with Progress(

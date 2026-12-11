@@ -1,159 +1,140 @@
 #!/usr/bin/python
 # -*- coding: UTF-8 -*-
 """
-命令行入口：crawlo release [--dry-run]
+命令行入口：crawlo release [--dry-run]（CLI-07 起为弃用桩，计划 2.0 删除）
 
-发布纪律检查（P0-A4）：
-    1. 版本号：crawlo/__version__.py 必须是合法 semver（MAJOR.MINOR.PATCH）；
-    2. CHANGELOG.md：必须存在，且包含当前版本的条目（格式 ## [x.y.z] - YYYY-MM-DD）；
-    3. 发布说明：docs/releases/v{x.y.z}.md 必须存在；
-    4. Git tag：若已打 tag，tag 必须与版本号一致；
-    5. 测试（非 --dry-run）：全量测试套件必须通过。
+发布就绪检查已迁到仓库脚本 ``scripts/release_check.py``（只在源码仓库中存在）：
 
-用法：
-    crawlo release --dry-run      # 只检查发布就绪度，不跑测试（CI 用）
-    crawlo release                # 检查 + 跑全量测试
-    python -m crawlo.commands.release --dry-run
+    python scripts/release_check.py --dry-run   # 只检查发布就绪度，不跑测试（CI 用）
+    python scripts/release_check.py             # 检查 + 跑全量测试
+
+本命令的行为：
+- 在源码仓库（含 editable 安装）中运行：打印弃用提示后转调该脚本，结果与退出码不变；
+- 在 wheel 安装中运行：提示"仅源码仓库可用"并以 1 退出（此前会在 site-packages 下
+  查找 CHANGELOG / docs 并恒失败，非 dry-run 还会在 site-packages 跑 pytest，[11 B14]）。
+
+兼容：``VERSION_FILE`` / ``CHANGELOG_FILE`` / ``RELEASES_DIR`` / ``_head_tag`` 仍为本模块
+属性，``check_release_readiness`` 在调用时读取它们，monkeypatch 本模块的写法继续有效；
+``SEMVER_RE`` / ``DEV_VERSION_RE`` 等常量按需从脚本转出。
 """
 
-import re
-import subprocess  # nosec B404  # 固定命令数组 + shell=False，无注入面
+import importlib.util
 import sys
 from pathlib import Path
 
-from crawlo.logging import get_logger
-
-logger = get_logger(__name__)
-
 ROOT = Path(__file__).resolve().parents[2]
+SCRIPT_FILE = ROOT / "scripts" / "release_check.py"
 VERSION_FILE = ROOT / "crawlo" / "__version__.py"
 CHANGELOG_FILE = ROOT / "CHANGELOG.md"
 RELEASES_DIR = ROOT / "docs" / "releases"
 
-# 发布版本：MAJOR.MINOR.PATCH，可带 PEP 440 预发布后缀（1.8.0a1 / 1.8.0b1 / 1.8.0rc1）
-SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?$")
-# 开发版本：develop 分支上的 1.8.0.dev0 等，不对应任何发布
-DEV_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+\.dev\d+$")
-UNRELEASED_RE = re.compile(r"^## \[Unreleased\]", re.MULTILINE)
-CHANGELOG_ENTRY_RE = re.compile(
-    r"^## \[(\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?)\] - \d{4}-\d{2}-\d{2}",
-    re.MULTILINE,
+SOURCE_ONLY_MESSAGE = (
+    "crawlo release 仅源码仓库可用：发布就绪检查已迁到仓库脚本 "
+    "scripts/release_check.py，请在 Crawlo 源码仓库根目录运行 "
+    "python scripts/release_check.py [--dry-run]"
 )
+DEPRECATION_MESSAGE = (
+    "DeprecationWarning: crawlo release 已弃用（计划 2.0 删除），"
+    "请改用 python scripts/release_check.py [--dry-run]"
+)
+
+# 按需从脚本转出的常量（PEP 562 模块 __getattr__）
+_REEXPORTED = (
+    "SEMVER_RE",
+    "DEV_VERSION_RE",
+    "UNRELEASED_RE",
+    "CHANGELOG_ENTRY_RE",
+)
+
+_impl_module = None
+
+
+def is_source_checkout() -> bool:
+    """当前 crawlo 包是否位于源码仓库中（存在 scripts/release_check.py 与 pyproject.toml）"""
+    return (
+        SCRIPT_FILE.is_file()
+        and VERSION_FILE.is_file()
+        and (ROOT / "pyproject.toml").is_file()
+    )
+
+
+def _impl():
+    """加载 scripts/release_check.py（仅源码仓库可用）"""
+    global _impl_module
+    if _impl_module is None:
+        if not SCRIPT_FILE.is_file():
+            raise RuntimeError(SOURCE_ONLY_MESSAGE)
+        spec = importlib.util.spec_from_file_location(
+            "crawlo_scripts_release_check", SCRIPT_FILE
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _impl_module = module
+    return _impl_module
+
+
+def __getattr__(name):
+    if name in _REEXPORTED:
+        try:
+            return getattr(_impl(), name)
+        except RuntimeError as exc:
+            raise AttributeError(f"{name}: {exc}") from exc
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def get_current_version() -> str:
     """读取 crawlo/__version__.py 中的版本号。"""
-    text = VERSION_FILE.read_text(encoding="utf-8")
-    match = re.search(r"__version__\s*=\s*['\"]([^'\"]+)['\"]", text)
-    if not match:
-        raise RuntimeError(f"无法从 {VERSION_FILE} 解析版本号")
-    return match.group(1)
+    return _impl().get_current_version(VERSION_FILE)
 
 
 def _head_tag():
-    """当前 HEAD 上的 tag；没有 tag 或非 git 环境（如 sdist 内）返回 None"""
-    try:
-        result = subprocess.run(  # nosec B607, B603
-            ["git", "describe", "--tags", "--exact-match", "--abbrev=0"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-    except (subprocess.SubprocessError, FileNotFoundError):
-        logger.debug("git tag 检查跳过（非 git 环境）")
-        return None
-    return result.stdout.strip() if result.returncode == 0 else None
+    """当前 HEAD 上的 tag；没有 tag 或非 git 环境返回 None"""
+    return _impl()._head_tag(ROOT)
 
 
 def check_release_readiness(run_tests: bool = False) -> list:
-    """执行发布就绪检查，返回失败信息列表（空列表 = 全部通过）。"""
-    failures = []
+    """执行发布就绪检查，返回失败信息列表（空列表 = 全部通过）。
 
-    version = get_current_version()
+    在调用时读取本模块的路径属性与 ``_head_tag``，兼容 monkeypatch 本模块的旧用法。
+    """
+    module = sys.modules[__name__]
+    return _impl().check_release_readiness(
+        run_tests,
+        root=ROOT,
+        version_file=module.VERSION_FILE,
+        changelog_file=module.CHANGELOG_FILE,
+        releases_dir=module.RELEASES_DIR,
+        head_tag=module._head_tag,
+    )
 
-    # 开发版本（develop 分支）：只要求 CHANGELOG 有 [Unreleased] 段、HEAD 未被打 tag；
-    # 版本条目与发布说明在切发布版本时才需要
-    if DEV_VERSION_RE.match(version):
-        if not CHANGELOG_FILE.exists():
-            failures.append(f"缺少 CHANGELOG.md（{CHANGELOG_FILE}）")
-        elif not UNRELEASED_RE.search(CHANGELOG_FILE.read_text(encoding="utf-8")):
-            failures.append("开发版本要求 CHANGELOG.md 包含 '## [Unreleased]' 段")
-        tag = _head_tag()
-        if tag:
-            failures.append(
-                f"开发版本 {version} 不应被打 tag（当前 HEAD tag: {tag!r}）"
-            )
-        return failures
 
-    # 1. semver
-    if not SEMVER_RE.match(version):
-        failures.append(f"版本号 {version!r} 不是合法 semver（期望 MAJOR.MINOR.PATCH）")
+def build_parser():
+    """``crawlo release`` 的 parser（CLI-03/07，弃用桩）"""
+    from crawlo.commands._cli_parser import build_command_parser
 
-    # 2. CHANGELOG 存在 + 包含当前版本条目
-    if not CHANGELOG_FILE.exists():
-        failures.append(f"缺少 CHANGELOG.md（{CHANGELOG_FILE}）")
-    else:
-        text = CHANGELOG_FILE.read_text(encoding="utf-8")
-        entries = CHANGELOG_ENTRY_RE.findall(text)
-        if version not in entries:
-            failures.append(
-                f"CHANGELOG.md 缺少当前版本条目 [ {version} ] "
-                f"（期望格式: ## [{version}] - YYYY-MM-DD）"
-            )
-        # 不允许同一版本出现两次
-        duplicates = {v for v in entries if entries.count(v) > 1}
-        if duplicates:
-            failures.append(f"CHANGELOG.md 版本条目重复: {sorted(duplicates)}")
-
-    # 3. 发布说明
-    release_doc = RELEASES_DIR / f"v{version}.md"
-    if not release_doc.exists():
-        failures.append(f"缺少发布说明 docs/releases/v{version}.md")
-
-    # 4. Git tag 一致性（仅当存在 tag 时校验）
-    tag = _head_tag()
-    if tag:
-        expected = f"v{version}"
-        if tag != expected:
-            failures.append(
-                f"当前 HEAD 的 git tag {tag!r} 与版本号 {expected!r} 不一致"
-            )
-
-    # 5. 全量测试（仅非 --dry-run）
-    if run_tests and not failures:
-        logger.info("运行全量测试套件（发布前验证）...")
-        result = subprocess.run(  # nosec B607, B603
-            [sys.executable, "-m", "pytest", "tests/", "-q"],
-            cwd=ROOT,
-            timeout=1800,
-        )
-        if result.returncode != 0:
-            failures.append("全量测试未通过")
-
-    return failures
+    parser = build_command_parser(
+        "release",
+        "【已弃用，2.0 删除】发布就绪检查，仅源码仓库可用；"
+        "请改用 python scripts/release_check.py [--dry-run]",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="只检查发布就绪度，不跑全量测试"
+    )
+    return parser
 
 
 def main(args):
-    dry_run = "--dry-run" in args
+    from crawlo.commands._cli_parser import parse_command_args
 
-    failures = check_release_readiness(run_tests=not dry_run)
+    ns = parse_command_args(build_parser(), args)
 
-    if not failures:
-        version = get_current_version()
-        if DEV_VERSION_RE.match(version):
-            print(f"OK: Crawlo {version} 为开发版本，开发分支检查通过（不可发布）")
-            return 0
-        print(
-            f"OK: Crawlo {version} 发布就绪"
-            + ("（dry-run，未跑测试）" if dry_run else "（全量测试已通过）")
-        )
-        return 0
+    if not is_source_checkout():
+        print(SOURCE_ONLY_MESSAGE, file=sys.stderr)
+        return 1
 
-    print(f"发布就绪检查失败（{len(failures)} 项）：", file=sys.stderr)
-    for failure in failures:
-        print(f"  - {failure}", file=sys.stderr)
-    return 1
+    print(DEPRECATION_MESSAGE, file=sys.stderr)
+    failures = check_release_readiness(run_tests=not ns.dry_run)
+    return _impl().report(failures, get_current_version(), ns.dry_run)
 
 
 if __name__ == "__main__":

@@ -412,7 +412,7 @@ MCP 工具（`crawlo-mcp` 暴露，frozen）：
 |---|---|---|---|
 | `crawlo startproject` | `crawlo.commands.startproject` | frozen | 创建项目（模板：default / simple / minimal） |
 | `crawlo genspider` | `crawlo.commands.genspider` | frozen | 生成爬虫模板 |
-| `crawlo run` | `crawlo.commands.run` | frozen | 运行爬虫（-L / -s / -a / --mode / --fresh / --clean-checkpoint） |
+| `crawlo run` | `crawlo.commands.run` | frozen | 运行爬虫（`-s/--set KEY=VALUE` 覆盖配置、`-a KEY=VALUE` 爬虫参数、`-L` 日志级别、`--mode standalone|distributed|auto`、--fresh / --clean-checkpoint；1.8 起这些选项真正生效） |
 | `crawlo check` | `crawlo.commands.check` | frozen | 校验项目与依赖 |
 | `crawlo list` | `crawlo.commands.list` | frozen | 列出爬虫 |
 | `crawlo stats` | `crawlo.commands.stats` | frozen | 统计信息 |
@@ -420,7 +420,7 @@ MCP 工具（`crawlo-mcp` 暴露，frozen）：
 | `crawlo schedule` | `crawlo.commands.schedule` | frozen | 定时任务入口 |
 | `crawlo dead-letter` | `crawlo.commands.dead_letter` | frozen | 死信管理（list / retry / stats） |
 | `crawlo cluster` | `crawlo.commands.cluster` | frozen | 集群管理（state / reset / pause / resume / shutdown） |
-| `crawlo release` | `crawlo.commands.release` | frozen | 发布就绪检查（--dry-run；semver + CHANGELOG + 发布说明 + tag） |
+| `crawlo release` | `crawlo.commands.release` | deprecated（1.8，2.0 删除） | 发布就绪检查已迁至仓库脚本 `python scripts/release_check.py [--dry-run]`；本命令仅在源码仓库内转调，wheel 安装下提示"仅源码仓库可用" |
 | `crawlo help` / `-h` / `--help` / `-v` / `--version` | `crawlo.cli` | frozen | 帮助与版本 |
 | `crawlo-mcp` | `crawlo.mcp.server` | frozen | MCP Server（--host / --port / --transport） |
 

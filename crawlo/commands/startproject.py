@@ -333,8 +333,42 @@ def show_module_options():
             print(f"  {module}: {description}")
 
 
+def _modules_list(text):
+    """--modules mysql,proxy → ['mysql', 'proxy']"""
+    return [m.strip() for m in text.split(',') if m.strip()]
+
+
+def build_parser():
+    """``crawlo startproject`` 的 parser（CLI-03）"""
+    from crawlo.commands._cli_parser import build_command_parser
+
+    parser = build_command_parser(
+        'startproject',
+        '创建新的 Crawlo 项目',
+        '模板类型: '
+        + ', '.join(TEMPLATE_TYPES)
+        + '\n示例:\n  crawlo startproject my_project\n'
+        '  crawlo startproject news_crawler simple\n'
+        '  crawlo startproject shop distributed --modules mysql,proxy',
+    )
+    parser.add_argument('name', nargs='?', help='项目名称')
+    parser.add_argument(
+        'template', nargs='?', default='default', help='模板类型（默认 default）'
+    )
+    parser.add_argument(
+        '--modules',
+        type=_modules_list,
+        metavar='M1,M2',
+        help='可选模块组件，逗号分隔（亦可写作 --modules=M1,M2）',
+    )
+    return parser
+
+
 def main(args):
-    if len(args) < 1:
+    from crawlo.commands._cli_parser import parse_command_args
+
+    ns = parse_command_args(build_parser(), args)
+    if not ns.name:
         console.print(
             "[bold red]错误:[/bold red] 用法: [blue]crawlo startproject[/blue] <项目名称> [模板类型] [--modules 模块1,模块2]"
         )
@@ -349,29 +383,15 @@ def main(args):
         return 1
 
     # 解析参数
-    project_name = args[0]
-    template_type = 'default'
-    modules = None
-
-    # 解析可选参数
-    if len(args) > 1:
-        for i, arg in enumerate(args[1:], 1):
-            if arg.startswith('--modules='):
-                modules_str = arg.split('=', 1)[1]
-                modules = [m.strip() for m in modules_str.split(',') if m.strip()]
-            elif arg.startswith('--modules'):
-                # 处理 --modules module1,module2 格式
-                if i + 1 < len(args):
-                    modules_str = args[i + 1]
-                    modules = [m.strip() for m in modules_str.split(',') if m.strip()]
-            elif not arg.startswith('--') and arg in TEMPLATE_TYPES:
-                template_type = arg
+    project_name = ns.name
+    # high_performance 与 high-performance 两种拼写都接受
+    template_type = ns.template.replace('_', '-')
+    modules = ns.modules or None
 
     # 验证模板类型
     if template_type not in TEMPLATE_TYPES:
-        show_error_panel(
-            "无效的模板类型", f"不支持模板类型 '[cyan]{template_type}[/cyan]'。\n"
-        )
+        shown = template_type.replace('[', r'\[')  # 避免被当成 rich 标记
+        show_error_panel("无效的模板类型", f"不支持模板类型 '[cyan]{shown}[/cyan]'。\n")
         show_template_options()
         return 1
 

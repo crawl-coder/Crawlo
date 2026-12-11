@@ -375,6 +375,26 @@ def watch_spiders(project_root: Path, project_package: str, show_fix: bool):
     observer.join()
 
 
+_CHECK_USAGE = "[bold red]错误:[/bold red] 用法: [blue]crawlo check[/blue] [<爬虫名称>] [--fix] [--ci] [--json] [--watch]"
+
+
+def build_parser():
+    """``crawlo check`` 的 parser（CLI-03）"""
+    from crawlo.commands._cli_parser import build_command_parser
+
+    parser = build_command_parser(
+        "check",
+        "检查爬虫定义的合规性",
+        "示例:\n  crawlo check\n  crawlo check myspider\n  crawlo check --ci --json",
+    )
+    parser.add_argument("spider", nargs="?", help="只检查指定爬虫（省略则检查全部）")
+    parser.add_argument("-f", "--fix", action="store_true", help="尝试自动修复")
+    parser.add_argument("--ci", action="store_true", help="CI 模式（纯文本输出）")
+    parser.add_argument("--json", action="store_true", help="以 JSON 输出")
+    parser.add_argument("--watch", action="store_true", help="监听文件变化持续检查")
+    return parser
+
+
 def main(args):
     """
     主函数：检查所有爬虫定义的合规性
@@ -386,29 +406,19 @@ def main(args):
         crawlo check --json
         crawlo check --watch
     """
-    show_fix = "--fix" in args or "-f" in args
-    show_ci = "--ci" in args
-    show_json = "--json" in args
-    show_watch = "--watch" in args
+    from crawlo.commands._cli_parser import parse_known
 
-    valid_args = {"--fix", "-f", "--ci", "--json", "--watch"}
-    # 可选爬虫名位置参数（其余非选项参数视为非法）
-    spider_arg = None
-    for arg in args:
-        if arg in valid_args:
-            continue
-        if arg.startswith('-'):
-            console.print(
-                "[bold red]错误:[/bold red] 用法: [blue]crawlo check[/blue] [<爬虫名称>] [--fix] [--ci] [--json] [--watch]"
-            )
-            return 1
-        if spider_arg is None:
-            spider_arg = arg
-        else:
-            console.print(
-                "[bold red]错误:[/bold red] 用法: [blue]crawlo check[/blue] [<爬虫名称>] [--fix] [--ci] [--json] [--watch]"
-            )
-            return 1
+    ns, unknown = parse_known(build_parser(), args)
+    # check 历来对未知选项 / 多余位置参数报错退出 1（比"警告"更严格，保持不变）
+    if unknown:
+        console.print(_CHECK_USAGE)
+        return 1
+
+    show_fix = ns.fix
+    show_ci = ns.ci
+    show_json = ns.json
+    show_watch = ns.watch
+    spider_arg = ns.spider
 
     try:
         # 1. 查找项目根目录

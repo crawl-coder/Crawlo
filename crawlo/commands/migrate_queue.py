@@ -253,23 +253,53 @@ async def _run(
     return 1 if report.failed else 0
 
 
+def build_parser():
+    """``crawlo migrate-queue`` 的 parser（CLI-03）"""
+    from crawlo.commands._cli_parser import build_command_parser
+
+    parser = build_command_parser(
+        'migrate-queue',
+        '把旧版 pickle 队列数据迁移为新格式（--format 需与 QUEUE_SERIALIZATION_FORMAT 一致）',
+        '示例:\n  crawlo migrate-queue my_project my_spider --dry-run\n'
+        '  crawlo migrate-queue my_project my_spider --format json --redis-url redis://host:6379/0',
+    )
+    parser.add_argument('project', nargs='?', help='项目名（PROJECT_NAME）')
+    parser.add_argument('spider', nargs='?', help='爬虫名')
+    parser.add_argument('--dry-run', action='store_true', help='只预览，不写入')
+    # 不用 choices：非法格式沿用"不支持的格式"提示与退出码 2
+    parser.add_argument(
+        '--format',
+        default='msgpack',
+        metavar='{msgpack,json}',
+        help='新格式（默认 msgpack）',
+    )
+    parser.add_argument(
+        '--redis-url',
+        metavar='URL',
+        help='目标 Redis（--redis-url > CRAWLO_REDIS_URL > REDIS_URL > 默认值）',
+    )
+    return parser
+
+
 def main(args):
     # cli.py 传入的参数不含命令名本身：['<project>', '<spider>', ...]
-    positional = [a for a in args if not a.startswith('-')]
-    # 去掉带值参数的值
-    for flag in ('--format', '--redis-url'):
-        value = _arg_value(args, flag, None)
-        if value in positional:
-            positional.remove(value)
-    if len(positional) < 2 or '--help' in args:
+    from crawlo.commands._cli_parser import parse_command_args
+
+    ns = parse_command_args(build_parser(), args)
+    if not ns.project or not ns.spider:
         _print_usage()
         return 0
 
-    project, spider = positional[0], positional[1]
-    fmt = _arg_value(args, '--format', 'msgpack')
+    fmt = ns.format
     if fmt not in ('msgpack', 'json'):
         print(f"不支持的格式: {fmt}（可选 msgpack / json）")
         return 2
     return asyncio.run(
-        _run(project, spider, fmt, '--dry-run' in args, resolve_redis_url(args))
+        _run(
+            ns.project,
+            ns.spider,
+            fmt,
+            ns.dry_run,
+            resolve_redis_url(['--redis-url', ns.redis_url] if ns.redis_url else []),
+        )
     )

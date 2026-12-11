@@ -20,16 +20,29 @@ logger = get_logger(__name__)
 console = Console()
 
 
+def build_parser():
+    """``crawlo list`` 的 parser（CLI-03）"""
+    from crawlo.commands._cli_parser import build_command_parser
+
+    parser = build_command_parser("list", "列出当前项目中的所有爬虫")
+    parser.add_argument("--json", action="store_true", help="以 JSON 输出")
+    return parser
+
+
 def main(args):
     """
     主函数：列出所有可用爬虫
     用法: crawlo list [--json]
     """
-    show_json = "--json" in args
+    from crawlo.commands._cli_parser import parse_known, warn_unknown_args
 
-    # 过滤掉参数后检查是否有额外参数
-    filtered_args = [arg for arg in args if not arg.startswith('--')]
-    if filtered_args:
+    parser = build_parser()
+    ns, unknown = parse_known(parser, args)
+    show_json = ns.json
+
+    # list 不接受位置参数（历史行为：报错退出 1）；未知选项仅警告
+    extra_positionals = [arg for arg in unknown if not arg.startswith('-')]
+    if extra_positionals:
         if show_json:
             console.print_json(
                 data={"success": False, "error": "用法: crawlo list [--json]"}
@@ -39,6 +52,7 @@ def main(args):
                 "[bold red]错误:[/bold red] 用法: [blue]crawlo list[/blue] [--json]"
             )
         return 1
+    warn_unknown_args(parser.prog, unknown)
 
     try:
         # 验证项目环境

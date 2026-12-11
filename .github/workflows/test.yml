@@ -154,4 +154,4 @@ jobs:
       - name: Release readiness check (dry-run)
         # 校验：semver 版本号 + CHANGELOG 条目 + docs/releases 发布说明 + git tag 一致性
         run: |
-          crawlo release --dry-run
+          python scripts/release_check.py --dry-run

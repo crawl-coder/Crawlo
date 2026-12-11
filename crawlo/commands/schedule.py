@@ -5,8 +5,22 @@
 import sys
 
 
+def build_parser():
+    """``crawlo schedule`` 的 parser（CLI-03，无参数）"""
+    from crawlo.commands._cli_parser import build_command_parser
+
+    return build_command_parser(
+        "schedule",
+        "启动定时任务守护进程（需在项目配置中设置 SCHEDULER_ENABLED = True；"
+        "等价于 crawlo run schedule）",
+    )
+
+
 def main(args):
     """运行定时任务命令"""
+    from crawlo.commands._cli_parser import parse_command_args
+
+    parse_command_args(build_parser(), args)
     # 加载项目配置（裸 SettingManager() 只含默认值，项目里的 SCHEDULER_ENABLED 读不到）
     from crawlo.project import get_settings
 

@@ -50,6 +50,21 @@ def _load_project_settings():
         return None
 
 
+def build_parser():
+    """``crawlo shell`` 的 parser（CLI-03）"""
+    from crawlo.commands._cli_parser import build_command_parser
+
+    parser = build_command_parser(
+        'shell',
+        '启动交互式抓取终端（可选预抓取一个 URL 或 curl 命令）',
+        "示例:\n  crawlo shell\n  crawlo shell https://example.com\n"
+        "  crawlo shell --curl 'curl https://example.com -H \"Key: val\"'",
+    )
+    parser.add_argument('url', nargs='?', help='预抓取的 URL')
+    parser.add_argument('--curl', metavar='CMD', help='用 curl 命令预抓取')
+    return parser
+
+
 def main(args):
     """
     主函数：启动交互式终端
@@ -58,21 +73,11 @@ def main(args):
         crawlo shell [url]
         crawlo shell --curl 'curl https://example.com -H "Key: val"'
     """
-    # 解析参数
-    url = None
-    curl_cmd = None
+    from crawlo.commands._cli_parser import parse_command_args
 
-    i = 0
-    while i < len(args):
-        arg = args[i]
-        if arg == '--curl' and i + 1 < len(args):
-            curl_cmd = args[i + 1]
-            i += 2
-        elif not arg.startswith('-') and url is None:
-            url = arg
-            i += 1
-        else:
-            i += 1
+    ns = parse_command_args(build_parser(), args)
+    url = ns.url
+    curl_cmd = ns.curl
 
     print("\n" + "=" * 50)
     print("  Crawlo Shell - Interactive Console")

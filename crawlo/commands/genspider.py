@@ -67,8 +67,25 @@ def generate_class_name(spider_name):
     return class_name
 
 
+def build_parser():
+    """``crawlo genspider`` 的 parser（CLI-03）"""
+    from crawlo.commands._cli_parser import build_command_parser
+
+    parser = build_command_parser(
+        "genspider",
+        "在当前项目中生成爬虫模板",
+        "示例:\n  crawlo genspider news_spider news.example.com",
+    )
+    parser.add_argument("name", nargs="?", help="爬虫名称")
+    parser.add_argument("domain", nargs="?", help="目标域名，如 example.com")
+    return parser
+
+
 def main(args):
-    if len(args) < 2:
+    from crawlo.commands._cli_parser import parse_command_args
+
+    ns = parse_command_args(build_parser(), args)
+    if not ns.name or not ns.domain:
         console.print(
             "[bold red]错误:[/bold red] 用法: [blue]crawlo genspider[/blue] <爬虫名称> <域名>"
         )
@@ -79,8 +96,8 @@ def main(args):
         )
         return 1
 
-    spider_name = args[0]
-    domain = args[1]
+    spider_name = ns.name
+    domain = ns.domain
 
     # 验证爬虫名称
     if not validate_spider_name(spider_name):

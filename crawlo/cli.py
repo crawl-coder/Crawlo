@@ -1,78 +1,70 @@
-import logging
-
 # crawlo/cli.py
 # !/usr/bin/python
 # -*- coding: UTF-8 -*-
+"""
+crawlo 命令行入口（CLI-03）
+
+只看 argv[0] 决定命令，其余参数原样交给命令模块的 ``main(args)``，由各命令自己的
+argparse parser 解析：``crawlo run --help`` 显示 run 自己的帮助（此前顶层
+``parse_known_args`` 会从任意位置吃掉 ``-h``，只能看到总帮助）。
+
+命令模块按需惰性导入，``crawlo -h`` / ``crawlo -v`` 不会导入 CrawlerProcess 等重模块。
+"""
+
 import sys
-import argparse
+from importlib import import_module
+
 from crawlo.commands import get_commands
 from crawlo.settings.setting_manager import EnvConfigManager
 
+_HELP_FLAGS = ('-h', '--help')
+_VERSION_FLAGS = ('-v', '--version')
 
-def main():
-    # 获取框架版本号
-    VERSION = EnvConfigManager.get_version()
 
-    # 获取所有可用命令
+def _show_global_help(commands) -> int:
+    try:
+        module = import_module(commands['help'])
+        return module.main([]) or 0
+    except ImportError as e:
+        print(f"Failed to load help command: {e}")
+        return 1
+    except Exception as e:
+        print(f"Help command failed: {e}")
+        return 1
+
+
+def main(argv=None):
+    """命令行入口；``argv`` 缺省取 ``sys.argv[1:]``。以 SystemExit 结束（保持历史行为）。"""
+    argv = sys.argv[1:] if argv is None else list(argv)
     commands = get_commands()
 
-    # 创建主解析器
-    parser = argparse.ArgumentParser(
-        description="Crawlo: A lightweight web crawler framework.",
-        usage="crawlo <command> [options]",
-        add_help=False,  # 禁用默认帮助，我们自己处理
-    )
+    # 无参数 / 顶层 -h：总帮助
+    if not argv or argv[0] in _HELP_FLAGS:
+        sys.exit(_show_global_help(commands))
 
-    # 添加帮助参数
-    parser.add_argument('-h', '--help', action='store_true', help='显示帮助信息')
-    parser.add_argument('-v', '--version', action='store_true', help='显示版本信息')
-    parser.add_argument(
-        'command', nargs='?', help='可用命令: ' + ', '.join(commands.keys())
-    )
-
-    # 解析已知参数
-    args, unknown = parser.parse_known_args()
-
-    # 处理版本参数
-    if args.version:
-        print(f"Crawlo {VERSION}")
+    # 顶层 -v：版本
+    if argv[0] in _VERSION_FLAGS:
+        print(f"Crawlo {EnvConfigManager.get_version()}")
         sys.exit(0)
 
-    # 处理帮助参数
-    if args.help or (args.command is None and not unknown):
-        # 导入并运行帮助命令
-        try:
-            module = __import__(commands['help'], fromlist=['main'])
-            sys.exit(module.main([]))
-        except ImportError as e:
-            print(f"Failed to load help command: {e}")
-            sys.exit(1)
-        except Exception as e:
-            print(f"Help command failed: {e}")
-            sys.exit(1)
+    name, rest = argv[0], argv[1:]
 
     # 检查命令是否存在
-    if args.command not in commands:
-        print(f"Unknown command: {args.command}")
+    if name not in commands:
+        print(f"Unknown command: {name}")
         print(f"Available commands: {', '.join(commands.keys())}")
-        # 显示帮助信息
-        try:
-            module = __import__(commands['help'], fromlist=['main'])
-            module.main([])
-        except Exception as _exc:  # nosec B110
-            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
+        _show_global_help(commands)
         sys.exit(1)
 
-    # 动态导入并执行命令
+    # 动态导入并执行命令（命令自己的 -h/--help 由其 parser 处理，以 SystemExit(0) 结束）
     try:
-        module = __import__(commands[args.command], fromlist=['main'])
-        # 将未知参数传递给子命令
-        sys.exit(module.main(unknown))
+        module = import_module(commands[name])
+        sys.exit(module.main(rest))
     except ImportError as e:
-        print(f"Failed to load command '{args.command}': {e}")
+        print(f"Failed to load command '{name}': {e}")
         sys.exit(1)
     except Exception as e:
-        print(f"Command '{args.command}' failed: {e}")
+        print(f"Command '{name}' failed: {e}")
         sys.exit(1)
 
 
