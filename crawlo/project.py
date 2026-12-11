@@ -342,6 +342,10 @@ def _is_redis_available(settings: SettingManager) -> bool:
         return False
 
 
+class _ProjectNotFound(RuntimeError):
+    """未找到 Crawlo 项目（脚本方式运行时属正常情况，初始化走默认配置）"""
+
+
 def _load_project_settings(custom_settings: Optional[dict] = None) -> SettingManager:
     """
     内部函数：加载项目配置（不处理日志初始化）
@@ -367,7 +371,9 @@ def _load_project_settings(custom_settings: Optional[dict] = None) -> SettingMan
     env_module = loader.settings_module_from_env()
     project_root = os.getcwd() if env_module else _find_project_root()
     if not project_root:
-        raise RuntimeError("Crawlo project not found, please check project structure")
+        raise _ProjectNotFound(
+            "Crawlo project not found, please check project structure"
+        )
 
     # 2. Determine settings module
     settings_module_path = env_module

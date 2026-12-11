@@ -21,6 +21,7 @@ from crawlo.core.initialization.context import InitializationContext
 from crawlo.core.initialization.phases import InitializationPhase
 from crawlo.core.initialization.registry import BaseInitializer, register_initializer
 from crawlo.logging import configure_logging, get_logger, LogConfig, LoggerFactory
+from crawlo.logging.manager import get_config as get_log_config
 from crawlo.utils.misc import ConfigUtils, load_object
 
 
@@ -75,41 +76,34 @@ class LoggingInitializer(BaseInitializer):
         return LogConfig()
 
     def _create_log_config_from_source(self, config_source) -> Optional['LogConfig']:
+        """以框架默认配置为底、叠加来源中的 LOG_* 键，再按 LogConfig.from_settings 推导。
+
+        BOOT-02：与 FRAMEWORK_STARTUP_LOG 阶段用最终 settings 推导的结果一致，
+        这样常见情况下日志只配置一次（不再先配一份缺默认值的、再整体重配）。
+        """
         if not config_source:
             return None
 
         if not ConfigUtils.has_config_prefix(config_source, 'LOG_'):
             return None
 
-        log_level = ConfigUtils.get_config_value([config_source], 'LOG_LEVEL', 'INFO')
-        log_file = ConfigUtils.get_config_value([config_source], 'LOG_FILE')
-        # LOG_FILE 仅接受字符串；dict/list 等非字符串值丢弃，
-        # 避免 str(dict) 被当作日志文件路径导致创建垃圾文件
-        if not isinstance(log_file, str):
-            log_file = None
-        log_format = ConfigUtils.get_config_value(
-            [config_source],
-            'LOG_FORMAT',
-            '%(asctime)s - [%(name)s] - %(levelname)s: %(message)s',
-        )
-        log_encoding = ConfigUtils.get_config_value(
-            [config_source], 'LOG_ENCODING', 'utf-8'
-        )
-        log_console_enabled = ConfigUtils.get_config_value(
-            [config_source], 'LOG_CONSOLE_ENABLED', True, bool
-        )
-        log_file_enabled = ConfigUtils.get_config_value(
-            [config_source], 'LOG_FILE_ENABLED', True, bool
-        )
+        from crawlo.settings.setting_manager import SettingManager  # noqa: WPS433
 
-        return LogConfig(
-            level=log_level,
-            format=log_format,
-            encoding=log_encoding,
-            file_path=log_file,
-            console_enabled=log_console_enabled,
-            file_enabled=log_file_enabled,
+        if isinstance(config_source, dict):
+            items = config_source
+        elif hasattr(config_source, 'attributes'):
+            items = config_source.attributes
+        else:
+            items = {k: getattr(config_source, k) for k in dir(config_source)}
+        merged = SettingManager()
+        merged.update_attributes(
+            {
+                k: v
+                for k, v in items.items()
+                if isinstance(k, str) and k.startswith('LOG_')
+            }
         )
+        return LogConfig.from_settings(merged)
 
     def _load_project_config(self):
         try:
@@ -229,23 +223,23 @@ class ExtensionsInitializer(BaseInitializer):
             elif context.custom_settings:
                 extensions = context.custom_settings.get('EXTENSIONS', [])
 
-            initialized_extensions = []
+            # BOOT-02：只校验扩展路径可解析，不在这里实例化——
+            # 扩展由 ExtensionManager 在创建 crawler 时按 create_instance(crawler) 构造；
+            # 此前无参实例化会让需要 crawler 的扩展失败、或产生一份没人用的实例
+            resolved_extensions = []
             for extension_path in extensions:
                 try:
-                    extension_class = load_object(extension_path)
-                    extension_instance = extension_class()
-                    initialized_extensions.append(extension_instance)
+                    resolved_extensions.append(load_object(extension_path))
                 except Exception as e:
                     if context.settings and context.settings.get(
                         'EXTENSIONS_STRICT', False
                     ):
                         raise
-                    else:
-                        context.add_warning(
-                            f"Failed to initialize extension {extension_path}: {e}"
-                        )
+                    context.add_warning(
+                        f"Failed to resolve extension {extension_path}: {e}"
+                    )
 
-            context.add_shared_data('extensions', initialized_extensions)
+            context.add_shared_data('extensions', resolved_extensions)
         except Exception as e:
             context.add_error(f"Failed to initialize extensions: {e}")
             raise
@@ -261,9 +255,13 @@ class FrameworkStartupLogger(BaseInitializer):
         start_time = _time.time()
 
         try:
+            # BOOT-02：日志只配置一次——仅当最终 settings 推导出的日志配置与
+            # LOGGING 阶段已生效的配置不同（例如 settings 里才出现 LOG_*）时才重新配置
             if context.settings:
-                configure_logging(context.settings)
-                LoggerFactory.clear_cache()
+                final_config = LogConfig.from_settings(context.settings)
+                if final_config != get_log_config():
+                    configure_logging(final_config)
+                    LoggerFactory.clear_cache()
 
             logger = get_logger('crawlo.framework')
             version = self._get_framework_version()

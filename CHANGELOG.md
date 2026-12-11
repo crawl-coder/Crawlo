@@ -71,6 +71,7 @@
 - `filter/duplicate_rps` 改由 LogIntervalExtension 每个日志周期写入（取两次 tick 间的增量），HealthCheckExtension 不再运行每秒一次的采样循环（EXT-04）。
 - `Response.encoding` 惰性计算，非文本类型不按内容猜测编码（HTTP-01）。
 - 计数下沉（PIPE-10、EXT-04）：`item_successful_count` / `item_discard_count` 由 PipelineManager、`request_scheduler_count` 由 Scheduler 直接累加，LogStats 与 HealthCheck 不再订阅逐请求事件；新增 `item_error_count` 统计与 `ITEM_ERROR` 事件（管道抛出 ItemDiscard 以外的异常时）。计数值不变，本地 50 页基准每请求任务数 11.4 → 4.4。`LEGACY_EVENT_COUNTERS=True` 恢复旧方式（2.0 删除）。
+- 框架初始化（BOOT-02）：各阶段在调用线程内同步执行，不再每阶段起一个守护线程、不再有阶段超时；日志只按项目配置配置一次（此前先按不完整配置配一次、再整体重配）；`ExtensionsInitializer` 只校验扩展路径可解析，不再无参实例化扩展（扩展仍由 ExtensionManager 在创建 crawler 时构造）；失败阶段只记录一次；初始化失败改用兜底配置时打 ERROR 日志（此前静默），未找到项目（脚本方式运行）仍静默使用默认配置。
 - 新增 `Request.fingerprint()`：默认去重指纹按 method / url / body 缓存，同一请求多次判重只计算一次；过滤器默认使用它（配置了 `DUPEFILTER_INCLUDE_HEADERS/META` 时仍现算）。
 
 ## [1.7.5] - 2026-11-28
