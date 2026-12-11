@@ -43,6 +43,7 @@
 
 ### Changed
 
+- 管道分层（PIPE-08）：`Spider` 注解改为管道层的 `SpiderLike` 协议（`crawlo.pipelines.interfaces`），清除 `pipelines → spider` 3 条越层导入例外（48 → 45）；用户管道收到的仍是完整的 Spider。
 - 下载器分层（DL-10）：中间件管理器改由引擎创建并注入（下载器 `open()` 只在未注入时按路径加载，单独使用下载器的代码不受影响），`Crawler` 注解改为下载器层的 `CrawlerLike` 协议，清除 4 条越层导入例外（52 → 48）；`crawlo.downloader.MiddlewareManager` 仍可访问。
 - 分层（QUE-14）：消除 queue / filters 的 3 处越层导入（`aioredis_filter -> crawler`、`queue_manager -> crawlo`、`redis_priority` 运行时 `from crawlo import Request`），import-linter 例外 54 → 52。
 

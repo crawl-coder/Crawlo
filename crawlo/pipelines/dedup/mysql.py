@@ -8,14 +8,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 import asyncmy
 
 from crawlo.pipelines.base_pipeline import DedupPipeline
 
-if TYPE_CHECKING:
-    from crawlo.spider import Spider
+from crawlo.pipelines.interfaces import (
+    Spider,
+)  # 下层协议（PIPE-08：不再导入 crawlo.spider）
 
 
 class MySQLDedupPipeline(DedupPipeline):

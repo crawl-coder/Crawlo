@@ -46,9 +46,12 @@ import inspect
 import time
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Optional, Any, Callable, TYPE_CHECKING
+from typing import Optional, Any, Callable
 
 from crawlo.items import Item
+from crawlo.pipelines.interfaces import (
+    Spider,
+)  # 下层协议（PIPE-08：不再导入 crawlo.spider）
 from crawlo.items.exceptions import ItemDiscard
 from crawlo.logging import get_logger
 from crawlo.utils.optional_deps import is_available as _dep_available, lazy_module
@@ -58,9 +61,6 @@ from crawlo.utils.request.fingerprint import FingerprintGenerator
 # aiofiles 按需导入（DEP-02）：只检查是否安装，首次使用时才真正 import
 aiofiles = lazy_module('aiofiles', 'aiofiles 异步文件写入')
 AIOFILES_AVAILABLE = _dep_available('aiofiles')
-
-if TYPE_CHECKING:
-    from crawlo.spider import Spider
 
 
 class BasePipeline(ABC):

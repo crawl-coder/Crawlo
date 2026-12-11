@@ -8,14 +8,15 @@
 
 from __future__ import annotations
 
-from typing import Dict, Any, TYPE_CHECKING
+from typing import Dict, Any
 
 from crawlo.items import Item
 from crawlo.logging import get_logger
 from crawlo.pipelines.base_pipeline import BasePipeline
 
-if TYPE_CHECKING:
-    from crawlo.spider import Spider
+from crawlo.pipelines.interfaces import (
+    Spider,
+)  # 下层协议（PIPE-08：不再导入 crawlo.spider）
 
 
 class ConsolePipeline(BasePipeline):

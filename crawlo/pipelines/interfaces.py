@@ -7,10 +7,24 @@ IPipeline（数据管道接口）。
 """
 
 from abc import abstractmethod
-from typing import Protocol, runtime_checkable, TYPE_CHECKING
+from typing import Any, Protocol, runtime_checkable, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from crawlo.items import Item
+
+
+class SpiderLike(Protocol):
+    """管道使用的爬虫能力（实际传入 ``crawlo.spider.Spider``）。
+
+    管道层与 spider 是互不依赖的兄弟层，不导入其类型（PIPE-08）；用户管道仍收到完整的 Spider。
+    """
+
+    name: str
+    crawler: Any
+
+
+# 旧注解名（签名中以字符串 'Spider' 出现，保持不变）
+Spider = SpiderLike
 
 
 # ==================== 管道接口 ====================
