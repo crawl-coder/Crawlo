@@ -17,15 +17,7 @@ from typing import Dict, Any, List, Optional, Union, Pattern, Match
 from urllib.parse import urljoin as _urljoin
 from parsel import Selector, SelectorList
 
-# 尝试使用 ujson 提升性能，失败时降级到标准库 json
-try:
-    import ujson as json_module
-
-    USE_UJSON = True
-except ImportError:
-    import json as json_module
-
-    USE_UJSON = False
+import json as _std_json
 
 from crawlo.http.request import Request
 from crawlo.http.exceptions import DecodeError
@@ -45,6 +37,30 @@ _DEFAULT_SELECTOR_TIMEOUT = 5.0
 
 
 from crawlo.http.response_adaptive import ResponseAdaptiveMixin  # noqa: E402
+
+# ujson 按需导入（DEP-02）：首次调用 Response.json() 时才尝试，缺失时降级到标准库 json
+_json_module = None
+
+
+def _get_json_module():
+    global _json_module
+    if _json_module is None:
+        try:
+            import ujson
+
+            _json_module = ujson
+        except ImportError:
+            _json_module = _std_json
+    return _json_module
+
+
+def __getattr__(name: str):
+    # 兼容旧的模块级导出 json_module / USE_UJSON（访问时才导入 ujson）
+    if name == 'json_module':
+        return _get_json_module()
+    if name == 'USE_UJSON':
+        return _get_json_module() is not _std_json
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _warn_selector_timeout(timeout: float) -> None:
@@ -327,9 +343,9 @@ class Response(ResponseAdaptiveMixin):
             return self._json_cache
 
         try:
-            self._json_cache = json_module.loads(self.text)
+            self._json_cache = _get_json_module().loads(self.text)
             return self._json_cache
-        except (json_module.JSONDecodeError, ValueError) as e:
+        except ValueError as e:  # json/ujson 的 JSONDecodeError 均为 ValueError 子类
             if default is not None:
                 return default
             raise DecodeError(f"Failed to parse JSON from {self.url}: {e}")

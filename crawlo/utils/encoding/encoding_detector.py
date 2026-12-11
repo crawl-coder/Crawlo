@@ -20,6 +20,30 @@ import codecs
 import re
 from typing import Optional, Dict, Any
 
+# chardet 按需导入（DEP-02）：首次需要统计检测时才 import；缺失时降级为东亚/西欧编码兜底
+_CHARDET_UNSET = object()
+_chardet_mod: Any = _CHARDET_UNSET
+
+
+def _get_chardet():
+    """返回 chardet 模块；未安装时返回 None（结果缓存，避免每次重复查找）"""
+    global _chardet_mod
+    if _chardet_mod is _CHARDET_UNSET:
+        try:
+            import chardet
+
+            _chardet_mod = chardet
+        except ImportError:
+            _chardet_mod = None
+            from crawlo.logging import get_logger
+
+            get_logger(__name__).debug(
+                "chardet 未安装，内容编码检测降级为东亚/西欧编码兜底；"
+                "安装：pip install chardet"
+            )
+    return _chardet_mod
+
+
 # 尝试导入 w3lib 编码检测函数
 #
 # w3lib 2.6 起改为 WHATWG Encoding Standard 语义，与此前版本有三处差异：
@@ -469,9 +493,8 @@ class EncodingDetector:
             pass
 
         # 2. chardet 统计检测（能正确区分中/日/韩/俄/阿拉伯等语言）
-        try:
-            import chardet
-
+        chardet = _get_chardet()
+        if chardet is not None:
             result = chardet.detect(body)
             enc = result.get('encoding')
             confidence = result.get('confidence', 0)
@@ -491,8 +514,6 @@ class EncodingDetector:
                 except UnicodeError:
                     pass
                 return resolved
-        except ImportError:
-            pass
 
         # 3. 东亚编码覆盖（chardet 不可用或置信度不足时的兜底）
         for enc in cls.EAST_ASIAN_ENCODINGS:
@@ -530,9 +551,8 @@ class EncodingDetector:
                 continue
 
         # 2. chardet 统计检测
-        try:
-            import chardet
-
+        chardet = _get_chardet()
+        if chardet is not None:
             result = chardet.detect(text)
             enc = result.get('encoding')
             confidence = result.get('confidence', 0)
@@ -551,8 +571,6 @@ class EncodingDetector:
                 except (UnicodeError, LookupError):
                     pass
                 return resolved
-        except ImportError:
-            pass
 
         # 3. 东亚编码兜底
         for enc in cls.EAST_ASIAN_ENCODINGS:

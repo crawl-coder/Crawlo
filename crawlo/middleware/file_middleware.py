@@ -9,7 +9,8 @@
 
 import os
 import re
-import aiofiles
+from crawlo.utils.optional_deps import lazy_module
+
 from urllib.parse import urlparse
 from typing import Optional, Dict, Any, List
 import mimetypes
@@ -18,6 +19,8 @@ from crawlo.middleware import BaseMiddleware
 from crawlo.logging import get_logger
 from crawlo.utils.misc import safe_get_path
 from crawlo.utils.request.response_helper import get_header_value
+
+aiofiles = lazy_module('aiofiles', '文件下载')  # DEP-02：首次使用时才导入
 
 
 def _header_str(response, name: str) -> str:

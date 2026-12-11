@@ -27,13 +27,26 @@ except ImportError:
     pass
 
 try:
-    from httpx import (
+    # DEP-02：httpx 异常按需匹配（isinstance 时 httpx 未导入则必然不匹配），不在此处导入 httpx
+    from crawlo.utils.optional_deps import lazy_exception
+
+    (
         RemoteProtocolError,
         ConnectError,
         ReadTimeout,
         ProxyError,
         TimeoutException,
         NetworkError,
+    ) = (
+        lazy_exception('httpx', n)
+        for n in (
+            'RemoteProtocolError',
+            'ConnectError',
+            'ReadTimeout',
+            'ProxyError',
+            'TimeoutException',
+            'NetworkError',
+        )
     )
 
     _retry_exceptions.extend(

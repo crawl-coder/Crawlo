@@ -78,9 +78,13 @@ class ResponseAdaptiveMixin:
         redis_db = int(_get('REDIS_DB', 0))
 
         config_key = (backend, sqlite_path, threshold)
-        if cls._adaptive_config_key == config_key and cls._adaptive_storage is not None:
-            cls._adaptive_max_fingerprint_elements = max_elements
-            return True
+        if cls._adaptive_config_key == config_key:
+            if cls._adaptive_storage is not None:
+                cls._adaptive_max_fingerprint_elements = max_elements
+                return True
+            if cls._adaptive_enabled_global is False:
+                # 同一配置已初始化失败过：不在每次查询时重试/刷屏
+                return False
 
         try:
             from crawlo.utils.adaptive_selector import (
@@ -88,6 +92,8 @@ class ResponseAdaptiveMixin:
                 SimilarityMatcher,
             )
 
+            # 配置变化时先关闭旧存储，避免 sqlite/redis 连接泄漏（HTTP-06）
+            cls._close_adaptive_storage()
             cls._adaptive_storage = FingerprintStorage(
                 backend=backend,
                 storage_file=sqlite_path,
@@ -108,10 +114,24 @@ class ResponseAdaptiveMixin:
                 cls._cleanup_registered = True
 
             return True
-        except Exception:
+        except Exception as e:
+            get_logger('Response').warning(
+                f"Adaptive selector storage init failed (backend={backend}): {e}"
+            )
+            cls._adaptive_config_key = config_key
             cls._adaptive_enabled_global = False
             cls._adaptive_initialized = True
             return False
+
+    @classmethod
+    def _close_adaptive_storage(cls) -> None:
+        storage = cls._adaptive_storage
+        cls._adaptive_storage = None
+        if storage is not None and hasattr(storage, 'close'):
+            try:
+                storage.close()
+            except Exception as e:
+                get_logger('Response').debug(f"Failed to close adaptive storage: {e}")
 
     @classmethod
     def _cleanup_adaptive(cls):
@@ -155,10 +175,12 @@ class ResponseAdaptiveMixin:
         """
         from crawlo.utils.adaptive_selector import FingerprintStorage, SimilarityMatcher
 
-        cls._adaptive_enabled_global = True
-        cls._adaptive_storage = FingerprintStorage(
+        storage = FingerprintStorage(
             backend=backend, storage_file=storage_file, **kwargs
         )
+        cls._close_adaptive_storage()
+        cls._adaptive_enabled_global = True
+        cls._adaptive_storage = storage
         cls._adaptive_matcher = SimilarityMatcher(threshold=threshold)
         cls._adaptive_config_key = None
         cls._adaptive_manual = True
@@ -305,8 +327,8 @@ class ResponseAdaptiveMixin:
                 )
         elif adaptive:
             get_logger('Response').warning(
-                "Adaptive selector argument ignored because "
-                "ADAPTIVE_SELECTOR_ENABLED is not set to True in settings"
+                "Adaptive selector unavailable (fingerprint storage could not be "
+                f"initialized); returning plain result for selector '{query}'"
             )
 
         return result
@@ -358,6 +380,8 @@ class ResponseAdaptiveMixin:
         )
 
         page_root = self._selector.root
+        if not isinstance(page_root, HtmlElement):
+            return SelectorList([])
         results = matcher.find_similar_elements(target_fp, page_root, threshold)
 
         if results:

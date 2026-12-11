@@ -48,19 +48,16 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Optional, Any, Callable, TYPE_CHECKING
 
-# 检查是否安装了aiofiles
-try:
-    import aiofiles
-
-    AIOFILES_AVAILABLE = True
-except ImportError:
-    AIOFILES_AVAILABLE = False
-
 from crawlo.items import Item
 from crawlo.items.exceptions import ItemDiscard
 from crawlo.logging import get_logger
+from crawlo.utils.optional_deps import is_available as _dep_available, lazy_module
 from crawlo.utils.resource_manager import ResourceManager, ResourceType
 from crawlo.utils.request.fingerprint import FingerprintGenerator
+
+# aiofiles 按需导入（DEP-02）：只检查是否安装，首次使用时才真正 import
+aiofiles = lazy_module('aiofiles', 'aiofiles 异步文件写入')
+AIOFILES_AVAILABLE = _dep_available('aiofiles')
 
 if TYPE_CHECKING:
     from crawlo.spider import Spider
@@ -463,18 +460,16 @@ class DedupPipeline(ResourceManagedPipeline):
             # 生成数据项指纹
             fingerprint = self._generate_item_fingerprint(item)
 
-            # 检查指纹是否已存在
-            exists = await self._check_fingerprint_exists(fingerprint)
+            # 检查并记录指纹（PIPE-04：后端可一次往返完成）
+            added = await self._add_if_absent(fingerprint)
 
-            if exists:
+            if not added:
                 # 如果已存在，丢弃这个数据项
                 self.dropped_count += 1
                 self.logger.debug(f"Dropping duplicate item: {fingerprint}")
                 self.crawler.stats.inc_value('dedup/dropped_count')
                 raise ItemDiscard(f"Duplicate item: {fingerprint}")
             else:
-                # 记录新数据项的指纹
-                await self._record_fingerprint(fingerprint)
                 self.logger.debug(f"Processing new item: {fingerprint}")
                 self.crawler.stats.inc_value('dedup/new_count')
                 return item
@@ -517,10 +512,33 @@ class DedupPipeline(ResourceManagedPipeline):
         )
         return f"v{self.FINGERPRINT_VERSION}:{raw_fingerprint}"
 
-    @abstractmethod
+    async def _add_if_absent(self, fingerprint: str) -> bool:
+        """
+        指纹不存在时记录之（PIPE-04）
+
+        Returns:
+            True 表示新指纹（已记录，数据项放行）；False 表示重复（数据项丢弃）。
+
+        默认实现依次调用 ``_check_fingerprint_exists`` 与 ``_record_fingerprint``
+        （两次往返，旧子类只实现这两个钩子仍可用）；内置后端改写为一次往返：
+        Redis ``SADD`` 返回值、MySQL ``INSERT IGNORE`` 的 rowcount。
+        """
+        if await self._check_fingerprint_exists(fingerprint):
+            return False
+        await self._record_fingerprint(fingerprint)
+        return True
+
+    def _uses_legacy_hooks(self, owner: type) -> bool:
+        """子类改写了 ``owner`` 的 check/record 钩子时，应走默认两步实现以保留其行为"""
+        cls = type(self)
+        return (
+            cls._check_fingerprint_exists is not owner._check_fingerprint_exists
+            or cls._record_fingerprint is not owner._record_fingerprint
+        )
+
     async def _check_fingerprint_exists(self, fingerprint: str) -> bool:
         """
-        检查指纹是否已存在
+        检查指纹是否已存在（旧钩子；新子类可只实现 ``_add_if_absent``）
 
         Args:
             fingerprint: 数据项指纹
@@ -530,10 +548,9 @@ class DedupPipeline(ResourceManagedPipeline):
         """
         raise NotImplementedError("子类必须实现 _check_fingerprint_exists 方法")
 
-    @abstractmethod
     async def _record_fingerprint(self, fingerprint: str) -> None:
         """
-        记录指纹
+        记录指纹（旧钩子；新子类可只实现 ``_add_if_absent``）
 
         Args:
             fingerprint: 数据项指纹

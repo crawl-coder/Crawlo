@@ -3,7 +3,15 @@
 import asyncio
 import time
 from typing import Optional, Dict, Any
-from curl_cffi.requests import AsyncSession
+
+try:
+    from curl_cffi.requests import AsyncSession
+except ImportError as _e:  # DEP-02：缺失时给出安装命令
+    raise ImportError(
+        f"CurlCffiDownloader 需要可选依赖 curl_cffi，当前未安装：{_e}。"
+        "安装：pip install curl-cffi",
+        name='curl_cffi',
+    ) from _e
 
 from crawlo.http.response import Response
 from crawlo.downloader import DownloaderBase

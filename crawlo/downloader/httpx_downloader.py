@@ -1,11 +1,19 @@
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
-import httpx
 import asyncio
-from typing import Optional
+from collections import OrderedDict
+from typing import Optional, Tuple
 
-from httpx import HTTPStatusError
-from httpx import AsyncClient, Timeout, Limits
+try:
+    import httpx
+    from httpx import HTTPStatusError
+    from httpx import AsyncClient, Timeout, Limits
+except ImportError as _e:  # DEP-02：缺失时给出安装命令
+    raise ImportError(
+        f"HttpXDownloader 需要可选依赖 httpx，当前未安装：{_e}。"
+        "安装：pip install 'httpx[http2]'",
+        name='httpx',
+    ) from _e
 
 from crawlo.http.response import Response
 from crawlo.downloader import DownloaderBase
@@ -16,6 +24,25 @@ from crawlo.constants import (
     ABSOLUTE_TIMEOUT_MULTIPLIER_NORMAL,
     ABSOLUTE_TIMEOUT_MULTIPLIER_EXTENDED,
 )
+
+# 代理 / verify / 超时 不同的请求所用 client 的 LRU 缓存上限（DL-04）；<=0 表示不缓存（每次新建）。
+# 暂不开放 settings 键；如需调整可在子类 __init__ 中修改 self._client_cache_size
+_DEFAULT_CLIENT_CACHE_SIZE = 16
+
+
+class _CachedClient:
+    """LRU 缓存中的 client 条目：in_use 计数保证被淘汰时不会关闭仍在使用的 client"""
+
+    __slots__ = ('client', 'in_use', 'evicted')
+
+    def __init__(self, client):
+        self.client = client
+        self.in_use = 0
+        self.evicted = False
+
+
+def _timeout_key(timeout) -> Tuple:
+    return (timeout.connect, timeout.read, timeout.write, timeout.pool)
 
 
 class HttpXDownloader(DownloaderBase):
@@ -44,6 +71,12 @@ class HttpXDownloader(DownloaderBase):
         self._concurrency = 12
         self._semaphore: Optional[asyncio.Semaphore] = None
         self._active_requests = 0
+
+        # 非默认配置 client 的 LRU 缓存：key=(proxy, verify, timeout)（DL-04）
+        self._client_cache: "OrderedDict[Tuple, _CachedClient]" = OrderedDict()
+        self._client_cache_size = _DEFAULT_CLIENT_CACHE_SIZE
+        self._client_cache_hits = 0
+        self._client_cache_misses = 0
 
     def open(self) -> None:
         """初始化下载器，创建持久化 AsyncClient"""
@@ -110,7 +143,7 @@ class HttpXDownloader(DownloaderBase):
         self._client_verify = verify_ssl
         self._client_http2 = True  # 启用 HTTP/2 支持
 
-        # 创建持久化客户端（不设置代理，代理由临时客户端处理）
+        # 创建持久化客户端（不设置代理；代理/verify=False/重试严格超时的请求走 LRU 缓存的 client）
         self._client = AsyncClient(
             timeout=self._client_timeout,
             limits=self._client_limits,
@@ -126,7 +159,7 @@ class HttpXDownloader(DownloaderBase):
         执行下载请求，支持代理失败自动降级为直连
 
         流程：
-        1. 如果有代理，创建临时客户端（严格超时）
+        1. 代理 / verify=False / 重试请求从 LRU 缓存借用对应配置的 client（DL-04）
         2. 发送请求，网络异常时降级为直连
         3. 安全检查、读取响应、返回结果
         """
@@ -144,7 +177,9 @@ class HttpXDownloader(DownloaderBase):
 
         # 初始化客户端变量
         effective_client = self._client  # 默认使用主客户端（直连）
-        temp_client = None  # 临时客户端（代理模式）
+        cached_entry: Optional[_CachedClient] = (
+            None  # 非默认配置时从 LRU 缓存借出的 client
+        )
 
         try:
             # 构造请求参数
@@ -175,7 +210,7 @@ class HttpXDownloader(DownloaderBase):
 
             # Per-request SSL verification override.
             # httpx 的 verify 是 client 级参数，AsyncClient.request() 不接受它，
-            # 因此 verify=False 的请求改用一个 verify=False 的临时 client。
+            # 因此 verify=False 的请求改用一个 verify=False 的 client。
             request_verify = bool(self._client_verify and request.verify)
 
             # 处理请求体
@@ -209,98 +244,55 @@ class HttpXDownloader(DownloaderBase):
                                 f"No specific proxy for scheme '{request_scheme}', using '{httpx_proxy_config}'"
                             )
 
-                # 创建临时客户端（代理模式）
-                if httpx_proxy_config:
-                    try:
-                        # 代理客户端使用更严格的超时（快速失败）
-                        # 基于 httpx 源码分析：Timeout(connect, read, write, pool)
-                        # connect: 代理连接建立（TCP 握手 + SSL）
-                        # read: 等待响应数据
-                        # write: 发送请求数据
-                        # pool: 从连接池获取连接
-                        #
-                        # 重试请求的代理超时更严格（已经失败过一次）
-                        is_retry = request.meta.get("retry_times", 0) > 0
-                        if is_retry:
-                            # 重试请求：更严格的超时
-                            proxy_timeout = Timeout(
-                                connect=3.0,  # 连接超时：3秒（快速失败）
-                                read=5.0,  # 读取超时：5秒（已经重试过）
-                                write=3.0,  # 写入超时：3秒
-                                pool=0.5,  # 连接池超时：0.5秒
-                            )
-                        else:
-                            # 正常请求：正常超时
-                            proxy_timeout = Timeout(
-                                connect=5.0,  # 连接超时：5秒（代理服务器响应慢）
-                                read=8.0,  # 读取超时：8秒（等待目标服务器响应）
-                                write=5.0,  # 写入超时：5秒（发送请求体）
-                                pool=1.0,  # 连接池超时：1秒（获取可用连接）
-                            )
-
-                        temp_client = AsyncClient(
-                            timeout=proxy_timeout,
-                            limits=self._client_limits,  # 复用主客户端的连接池配置
-                            verify=request_verify,
-                            http2=self._client_http2,
-                            follow_redirects=True,
-                            proxy=httpx_proxy_config,
-                        )
-                        effective_client = temp_client
-                        self.logger.info(
-                            f"Using proxy: {httpx_proxy_config} for {request.url}"
-                        )
-                    except Exception as e:
-                        # 临时客户端创建失败，快速失败
-                        # 重试和降级由 RetryMiddleware 处理
-                        self.logger.error(
-                            f"Failed to create proxy client {httpx_proxy_config} for {request.url}: {e}"
-                        )
-                        return None
-
-            # 重试请求直连超时保护：检测重试次数，使用更严格的超时
-            retry_times = request.meta.get('retry_times', 0)
-            if retry_times > 0 and not request.proxy:
+            # 选择本次请求的 client 配置：(proxy, verify, timeout) 与主 client 不同时
+            # 从 LRU 缓存借用（同配置的请求复用连接池，DL-04），否则使用主 client
+            client_timeout = None
+            if httpx_proxy_config:
+                # 代理客户端使用更严格的超时（快速失败）；重试请求更严格（已经失败过一次）
+                is_retry = request.meta.get("retry_times", 0) > 0
+                if is_retry:
+                    client_timeout = Timeout(connect=3.0, read=5.0, write=3.0, pool=0.5)
+                else:
+                    # connect 5s（代理服务器响应慢）/ read 8s / write 5s / pool 1s
+                    client_timeout = Timeout(connect=5.0, read=8.0, write=5.0, pool=1.0)
+            elif request.meta.get('retry_times', 0) > 0 and not request.proxy:
                 # 直连重试请求，使用严格超时防止长时间阻塞
-                # 基于 httpx 源码分析：已经重试过，应该更快失败
                 # 分配比例: connect=17%, read=33%, write=10%, pool=固定1s
                 # 默认 timeout_total=15: connect=2.6s, read=5.0s, write=1.5s, pool=1s → 10.1s
-                strict_timeout = Timeout(
-                    connect=min(
-                        5.0, self._timeout_total * 0.17
-                    ),  # 连接超时：17%（上限5秒）
-                    read=self._timeout_total
-                    * 0.33,  # 读取超时：33%（已经重试过，更快失败）
-                    write=min(
-                        3.0, self._timeout_total * 0.10
-                    ),  # 写入超时：10%（上限3秒）
-                    pool=1.0,  # 连接池超时：固定1秒
+                client_timeout = Timeout(
+                    connect=min(5.0, self._timeout_total * 0.17),
+                    read=self._timeout_total * 0.33,
+                    write=min(3.0, self._timeout_total * 0.10),
+                    pool=1.0,
                 )
-
-                # 创建临时客户端（严格超时模式）
-                temp_client = AsyncClient(
-                    timeout=strict_timeout,
-                    limits=self._client_limits,  # 复用主客户端的连接池配置
-                    verify=request_verify,
-                    http2=self._client_http2,
-                    follow_redirects=True,
-                )
-                effective_client = temp_client
                 self.logger.info(
-                    f"Retry direct request (retry_times={retry_times}) with strict timeout "
-                    f"(connect={min(5.0, self._timeout_total * 0.17):.1f}s, read={self._timeout_total * 0.33:.1f}s, write={min(3.0, self._timeout_total * 0.10):.1f}s): {request.url}"
+                    f"Retry direct request (retry_times={request.meta.get('retry_times')}) "
+                    f"with strict timeout (connect={client_timeout.connect:.1f}s, "
+                    f"read={client_timeout.read:.1f}s, write={client_timeout.write:.1f}s): "
+                    f"{request.url}"
                 )
+            elif request_verify != self._client_verify:
+                # verify=False：使用主 client 的超时配置
+                client_timeout = self._client_timeout
 
-            # verify=False 且尚未创建临时 client：为本次请求创建 verify=False 的 client
-            if temp_client is None and request_verify != self._client_verify:
-                temp_client = AsyncClient(
-                    timeout=self._client_timeout,
-                    limits=self._client_limits,
-                    verify=request_verify,
-                    http2=self._client_http2,
-                    follow_redirects=True,
-                )
-                effective_client = temp_client
+            if client_timeout is not None:
+                try:
+                    cached_entry = await self._acquire_client(
+                        httpx_proxy_config, request_verify, client_timeout
+                    )
+                except Exception as e:
+                    if not httpx_proxy_config:
+                        raise
+                    # 代理客户端创建失败，快速失败；重试和降级由 RetryMiddleware 处理
+                    self.logger.error(
+                        f"Failed to create proxy client {httpx_proxy_config} for {request.url}: {e}"
+                    )
+                    return None
+                effective_client = cached_entry.client
+                if httpx_proxy_config:
+                    self.logger.info(
+                        f"Using proxy: {httpx_proxy_config} for {request.url}"
+                    )
 
             # 发送请求（使用绝对超时保护，防止代理连接永久阻塞）
             # 判断是否为代理请求（有代理配置即为代理请求）
@@ -418,12 +410,9 @@ class HttpXDownloader(DownloaderBase):
             raise  # 重新抛出异常
 
         finally:
-            # 清理：关闭临时客户端（如果存在）
-            if temp_client:
-                try:
-                    await temp_client.aclose()
-                except Exception as e:
-                    self.logger.warning(f"Error closing temporary client: {e}")
+            # 归还从缓存借出的 client（已被淘汰且无人使用时才真正关闭）
+            if cached_entry is not None:
+                await self._release_client(cached_entry)
 
             # 释放并发槽位
             if self._semaphore:
@@ -441,8 +430,73 @@ class HttpXDownloader(DownloaderBase):
             request=request,
         )
 
+    # ------------------------------------------------------------------
+    # client LRU 缓存（DL-04）
+    # ------------------------------------------------------------------
+
+    async def _acquire_client(self, proxy, verify: bool, timeout) -> _CachedClient:
+        """按 (proxy, verify, timeout) 借出 client；不存在时新建并放入 LRU 缓存"""
+        key = (proxy, bool(verify), _timeout_key(timeout))
+        entry = self._client_cache.get(key)
+        to_close = []
+        if entry is not None:
+            self._client_cache.move_to_end(key)
+            self._client_cache_hits += 1
+        else:
+            self._client_cache_misses += 1
+            client_kwargs = {
+                "timeout": timeout,
+                "limits": self._client_limits,  # 复用主客户端的连接池配置
+                "verify": verify,
+                "http2": self._client_http2,
+                "follow_redirects": True,
+            }
+            if proxy:
+                client_kwargs["proxy"] = proxy
+            entry = _CachedClient(AsyncClient(**client_kwargs))
+            if self._client_cache_size > 0:
+                self._client_cache[key] = entry
+                while len(self._client_cache) > self._client_cache_size:
+                    _, old = self._client_cache.popitem(last=False)
+                    old.evicted = True
+                    if old.in_use == 0:
+                        to_close.append(old.client)
+            else:
+                # 缓存关闭：用完即关（等价于旧的临时 client 行为）
+                entry.evicted = True
+        # 先占用再 await，避免并发淘汰把刚借出的 client 关掉
+        entry.in_use += 1
+        for client in to_close:
+            await self._close_client(client)
+        return entry
+
+    async def _release_client(self, entry: _CachedClient) -> None:
+        entry.in_use -= 1
+        if entry.evicted and entry.in_use <= 0:
+            await self._close_client(entry.client)
+
+    async def _close_client(self, client) -> None:
+        try:
+            await client.aclose()
+        except Exception as e:
+            self.logger.warning(f"Error closing cached client: {e}")
+
+    def _client_cache_stats(self) -> dict:
+        return {
+            "size": len(self._client_cache),
+            "max_size": self._client_cache_size,
+            "hits": self._client_cache_hits,
+            "misses": self._client_cache_misses,
+        }
+
     async def close(self) -> None:
-        """关闭下载器，释放主客户端资源"""
+        """关闭下载器，释放主客户端与缓存的所有 client"""
+        cached = list(self._client_cache.values())
+        self._client_cache.clear()
+        for entry in cached:
+            entry.evicted = True
+            await self._close_client(entry.client)
+
         if self._client:
             self.logger.debug("Closing HttpXDownloader client...")
             try:

@@ -72,6 +72,10 @@
 - `Response.encoding` 惰性计算，非文本类型不按内容猜测编码（HTTP-01）。
 - 计数下沉（PIPE-10、EXT-04）：`item_successful_count` / `item_discard_count` 由 PipelineManager、`request_scheduler_count` 由 Scheduler 直接累加，LogStats 与 HealthCheck 不再订阅逐请求事件；新增 `item_error_count` 统计与 `ITEM_ERROR` 事件（管道抛出 ItemDiscard 以外的异常时）。计数值不变，本地 50 页基准每请求任务数 11.4 → 4.4。`LEGACY_EVENT_COUNTERS=True` 恢复旧方式（2.0 删除）。
 - 框架初始化（BOOT-02）：各阶段在调用线程内同步执行，不再每阶段起一个守护线程、不再有阶段超时；日志只按项目配置配置一次（此前先按不完整配置配一次、再整体重配）；`ExtensionsInitializer` 只校验扩展路径可解析，不再无参实例化扩展（扩展仍由 ExtensionManager 在创建 crawler 时构造）；失败阶段只记录一次；初始化失败改用兜底配置时打 ERROR 日志（此前静默），未找到项目（脚本方式运行）仍静默使用默认配置。
+- httpx 下载器（DL-04）：使用代理、`verify=False` 或重试严格超时的请求，按 (proxy, verify, timeout) 复用有上限的 LRU 缓存 AsyncClient（16 个），不再每次新建再关闭；淘汰时等在用的请求结束再关闭，下载器关闭时全部释放。本地 10 个代理请求的连接数 10 → 1。
+- 可选依赖按需导入（DEP-02）：curl-cffi、aiofiles、ujson、chardet、httpx 改为用到时才导入，`import crawlo` 与默认 aiohttp 抓取不再加载它们（此前加载 ujson、aiofiles、httpx）；缺 httpx / curl_cffi / aiofiles 时在使用处抛出带安装命令的 `ImportError`，缺 ujson / chardet 时降级为标准库 json 与内置编码兜底。1.8 默认安装内容不变。内置下载器缺依赖时的安装提示改为实际可用的命令（此前提示不存在的 `crawlo[httpx]` / `crawlo[curl]`）。
+- 自适应选择器（HTTP-06）：配置变化或调用 `configure_adaptive` 时关闭旧的指纹存储（此前泄漏连接）；存储初始化失败只告警一次，告警不再提到不存在的 `ADAPTIVE_SELECTOR_ENABLED`；非 HTML 页面上 `find_similar` 返回空。id 后缀错位、settings 未传入、`find_similar` AttributeError 三项已于 1.7.5 修复，本次补回归测试。
+- 数据项去重管道（PIPE-04）：新增 `DedupPipeline._add_if_absent()`，内置后端一次往返完成"检查并记录"：Redis 每个 item 一条 `SADD`（此前 `SISMEMBER` + `SADD`）、MySQL 一条 `INSERT IGNORE` 按 rowcount 判断；`_check_fingerprint_exists` / `_record_fingerprint` 不再是抽象方法，作为默认实现保留，改写了这两个钩子的子类行为不变。
 - 新增 `Request.fingerprint()`：默认去重指纹按 method / url / body 缓存，同一请求多次判重只计算一次；过滤器默认使用它（配置了 `DUPEFILTER_INCLUDE_HEADERS/META` 时仍现算）。
 
 ## [1.7.5] - 2026-11-28

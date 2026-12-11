@@ -8,7 +8,8 @@ Provides flexible file download capabilities for use in crawlers.
 """
 
 import aiohttp
-import aiofiles
+from crawlo.utils.optional_deps import lazy_module
+
 import asyncio
 import os
 import re
@@ -19,6 +20,8 @@ from urllib.parse import urlparse
 from typing import Optional, Dict, Any, List, Callable
 
 from crawlo.logging import get_logger
+
+aiofiles = lazy_module('aiofiles', '文件下载')  # DEP-02：首次使用时才导入
 
 
 # Constants

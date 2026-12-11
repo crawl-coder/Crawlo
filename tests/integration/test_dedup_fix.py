@@ -63,6 +63,9 @@ class TestDedupFix(unittest.IsolatedAsyncioTestCase):
         )
         pipeline.redis_client = AsyncMock()
         pipeline.redis_client.sismember = AsyncMock(return_value=1)  # 模拟指纹已存在
+        pipeline.redis_client.sadd = AsyncMock(
+            return_value=0
+        )  # PIPE-04：SADD 返回 0 即重复
 
         # 验证抛出的是ItemDiscard异常
         with self.assertRaises(ItemDiscard) as context:

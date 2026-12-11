@@ -135,6 +135,28 @@ class MySQLDedupPipeline(DedupPipeline):
                     self.crawler.stats.inc_value('dedup/db_insert_error')
                     raise
 
+    async def _add_if_absent(self, fingerprint: str) -> bool:
+        """一次 INSERT IGNORE：rowcount == 1 表示新指纹（PIPE-04）"""
+        if self._uses_legacy_hooks(MySQLDedupPipeline):
+            return await super()._add_if_absent(fingerprint)
+        insert_sql = (
+            f"INSERT IGNORE INTO `{self.table_name}` (`fingerprint`) VALUES (%s)"
+        )
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cursor:
+                try:
+                    await cursor.execute(insert_sql, (fingerprint,))
+                    await conn.commit()
+                    added = cursor.rowcount == 1
+                    if added:
+                        self.crawler.stats.inc_value('dedup/db_insert_success')
+                    return added
+                except Exception as e:
+                    await conn.rollback()
+                    self.logger.error(f"Error recording fingerprint: {e}")
+                    self.crawler.stats.inc_value('dedup/db_insert_error')
+                    raise
+
 
 # 向后兼容别名
 DatabaseDedupPipeline = MySQLDedupPipeline

@@ -148,3 +148,16 @@ class RedisDedupPipeline(DedupPipeline):
         except Exception as e:
             self.logger.error(f"Redis error recording fingerprint: {e}")
             self.crawler.stats.inc_value('dedup/redis_error_count')
+
+    async def _add_if_absent(self, fingerprint: str) -> bool:
+        """一次 SADD：返回 1 表示新指纹（PIPE-04）"""
+        if self._uses_legacy_hooks(RedisDedupPipeline):
+            return await super()._add_if_absent(fingerprint)
+        try:
+            await self._ensure_redis_connection()
+            return bool(await self.redis_client.sadd(self.redis_key, fingerprint))
+        except Exception as e:
+            # 与旧行为一致：Redis 故障时放行数据项，避免丢数据
+            self.logger.error(f"Redis error adding fingerprint: {e}")
+            self.crawler.stats.inc_value('dedup/redis_error_count')
+            return True

@@ -50,3 +50,11 @@ class MemoryDedupPipeline(DedupPipeline):
 
     async def _record_fingerprint(self, fingerprint: str) -> None:
         self.seen_items.add(fingerprint)
+
+    async def _add_if_absent(self, fingerprint: str) -> bool:
+        if self._uses_legacy_hooks(MemoryDedupPipeline):
+            return await super()._add_if_absent(fingerprint)
+        if fingerprint in self.seen_items:
+            return False
+        self.seen_items.add(fingerprint)
+        return True
