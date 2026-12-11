@@ -983,7 +983,7 @@ class RedisStreamQueue:
         精简序列化：只存储非默认值字段，节省 Redis 内存。
 
         核心策略：
-        - 跳过 priority（已在 Stream 消息字段中）
+        - 保留 priority：出队只解析载荷，不读消息字段（此前跳过导致优先级归 0，QUE-B30）
         - 跳过 None/空容器/空字符串
         - 跳过与 Request.from_dict() 默认值相同的字段
         - 注意：encoding 不在默认值表中，因为其默认值是 None（自动检测），
@@ -1009,9 +1009,6 @@ class RedisStreamQueue:
 
         compact = {}
         for key, value in full.items():
-            # 跳过 priority（已在 Stream 消息的 priority 字段中）
-            if key == 'priority':
-                continue
             # headers / cookies 必须保留：中间件只补默认请求头，用户显式设置的
             # Authorization、Referer、Cookie 等此前在精简格式中被丢弃（空容器仍由下方规则跳过）
             # 跳过值为 None 的字段（encoding=None、body=None 等）
@@ -1072,8 +1069,12 @@ class RedisStreamQueue:
             self.logger.error(legacy_queue_hint(self.project_name, self.spider_name))
         return True
 
-    def _deserialize_request(self, raw: bytes):
-        """反序列化 Request"""
+    def _deserialize_request(self, raw: bytes, message_priority=None):
+        """反序列化 Request。
+
+        message_priority：消息字段中的内部优先级。1.7.x 精简格式的载荷不含 priority，
+        此时用它回填（QUE-B30，1.7 → 1.8 数据兼容）。
+        """
         try:
             if self._serialization_format == "json":
                 data = json.loads(raw.decode("utf-8"))
@@ -1081,6 +1082,12 @@ class RedisStreamQueue:
                 data = msgpack.unpackb(raw, raw=False, strict_map_key=False)
 
             if isinstance(data, dict):
+                if 'priority' not in data and message_priority is not None:
+                    try:
+                        # from_dict 接收用户优先级（内部值取反）
+                        data['priority'] = -int(float(message_priority))
+                    except (TypeError, ValueError):
+                        pass
                 if self._stream_compact:
                     data = self._expand_compact_dict(data)
                 from crawlo import Request
@@ -1160,7 +1167,7 @@ class RedisStreamQueue:
         )
         raw_data = fields.get(b"data")
         if raw_data:
-            request = self._deserialize_request(raw_data)
+            request = self._deserialize_request(raw_data, fields.get(b"priority"))
             stream_key = stream.decode("utf-8") if isinstance(stream, bytes) else stream
             # 注入 message_id 到 meta，使 ACK/NACK 可用
             if request and hasattr(request, "meta"):
@@ -1188,7 +1195,11 @@ class RedisStreamQueue:
             else str(msg_id_raw)
         )
         raw_data = fields.get(b"data")
-        request = self._deserialize_request(raw_data) if raw_data else None
+        request = (
+            self._deserialize_request(raw_data, fields.get(b"priority"))
+            if raw_data
+            else None
+        )
 
         # 获取重试次数
         retry_count = int(fields.get(b"retry_count", b"0"))
@@ -1328,7 +1339,11 @@ class RedisStreamQueue:
                 for msg in messages:
                     msg_id, fields = msg
                     raw_data = fields.get(b"data")
-                    request = self._deserialize_request(raw_data) if raw_data else None
+                    request = (
+                        self._deserialize_request(raw_data, fields.get(b"priority"))
+                        if raw_data
+                        else None
+                    )
                     retry_count = int(fields.get(b"retry_count", b"0"))
                     claimed.append((msg_id, request, retry_count))
         except Exception as e:
@@ -1351,7 +1366,11 @@ class RedisStreamQueue:
             )
             for msg_id, fields in msgs:
                 raw_data = fields.get(b"data", fields.get("data"))
-                request = self._deserialize_request(raw_data) if raw_data else None
+                request = (
+                    self._deserialize_request(raw_data, fields.get(b"priority"))
+                    if raw_data
+                    else None
+                )
                 retry_count = int(
                     fields.get(b"retry_count", fields.get("retry_count", b"0"))
                 )

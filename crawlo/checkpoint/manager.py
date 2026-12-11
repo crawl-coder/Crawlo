@@ -423,10 +423,13 @@ class CheckpointManager:
         request_data = dict(request_data)
 
         # 保存端（scheduler.request_serializer）写的是 Request.to_dict() 格式：
-        # params 单独存放、priority 为用户值、callback 记录在 meta['_callback_info']。
+        # params 单独存放、priority 为用户值；回调名在 v2 的 callback / errback 字段
+        # （v1 为 meta['_callback_info']）。
         # 必须用对称的 Request.from_dict + RequestSerializer 恢复，
         # 否则会丢 query 参数、callback 回落到 parse、优先级符号反转。
-        if not any(k in request_data for k in ('_class', '_callback', 'callback')):
+        if request_data.get('_v') or not any(
+            k in request_data for k in ('_class', '_callback', 'callback')
+        ):
             try:
                 from crawlo.utils.request.request_serializer import RequestSerializer
 

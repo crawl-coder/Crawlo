@@ -306,20 +306,15 @@ async def _read_stream(ns, fixture, spider):
     return [serializer.restore_after_deserialization(x, spider) for x in got]
 
 
-_QUE_B30 = (
-    "QUE-B30：Stream 精简格式载荷不含 priority（只在消息字段里），1.8 出队不读消息字段，"
-    "Request.priority 变为 0（HTTP-04 / QUE-05）"
-)
-
-
 @_SKIP_NO_REDIS
 @pytest.mark.parametrize(
     "name",
     [
         "stream_msgpack",
         "stream_json",
-        pytest.param("stream_compact_msgpack", marks=_xfail(_QUE_B30)),
-        pytest.param("stream_compact_json", marks=_xfail(_QUE_B30)),
+        # QUE-B30 已修复：载荷缺 priority 时用消息字段回填
+        "stream_compact_msgpack",
+        "stream_compact_json",
     ],
 )
 async def test_stream_queue(name, redis_ns, spider):

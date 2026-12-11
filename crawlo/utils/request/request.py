@@ -190,7 +190,13 @@ def request_to_dict(request: Request, spider=None) -> Dict[str, Any]:
     Returns:
         包含 Request 所有关键信息的字典
     """
-    # 基础属性
+    # 1.8 起统一为 Request.to_dict() 格式（HTTP-04），只额外记录类名
+    if hasattr(request, 'to_dict'):
+        d = request.to_dict()
+        d['_class'] = request.__class__.__module__ + '.' + request.__class__.__name__
+        return d
+
+    # 基础属性（非 crawlo Request 对象的旧路径）
     d = {
         'url': request.url,
         'method': request.method,
@@ -233,7 +239,15 @@ def request_from_dict(d: Dict[str, Any], spider=None) -> Request:
     Returns:
         重建的 Request 对象
     """
-    # 1. 获取类名并动态导入
+    # 1.8 格式（含 _v）：委托 Request.from_dict + 回调绑定（HTTP-04）
+    if d.get('_v'):
+        from crawlo.utils.request.request_serializer import RequestSerializer
+
+        d = dict(d)
+        d.pop('_class', None)
+        return RequestSerializer().restore_after_deserialization(d, spider)
+
+    # 1. 获取类名并动态导入（1.7 及以前 request_to_dict 产生的旧格式）
     cls_path = d.pop('_class', None)
     if cls_path:
         module_path, cls_name = cls_path.rsplit('.', 1)

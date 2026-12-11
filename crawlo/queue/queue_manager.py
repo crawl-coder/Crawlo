@@ -182,6 +182,13 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
     async def initialize(self) -> bool:
         """初始化队列"""
         try:
+            from crawlo.http.request import set_serialization_compat
+
+            set_serialization_compat(
+                safe_get_config(
+                    self.config.settings, 'QUEUE_SERIALIZATION_COMPAT', 'v2'
+                )
+            )
             queue_type = await self._determine_queue_type()
             self._queue = await self._create_queue(queue_type)
             self._queue_type = queue_type

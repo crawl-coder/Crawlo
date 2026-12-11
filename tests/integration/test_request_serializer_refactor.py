@@ -97,9 +97,9 @@ class TestRequestSerializerCallback:
         serializer = RequestSerializer()
         data = serializer.prepare_for_serialization(request)
 
-        # Verify callback info saved
-        assert '_callback_info' in data['meta']
-        assert data['meta']['_callback_info']['method_name'] == 'parse_detail'
+        # HTTP-04：回调以方法名单独保存，不再写入 meta
+        assert data['callback'] == 'parse_detail'
+        assert '_callback_info' not in data['meta']
 
         # Deserialize with spider
         restored = serializer.restore_after_deserialization(data, spider=spider)

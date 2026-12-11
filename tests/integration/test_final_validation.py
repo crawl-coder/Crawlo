@@ -58,9 +58,9 @@ def test_scheduler_cleaning():
         meta={"logger": get_logger("meta_logger")},
     )
 
-    # Request 构造时自动剥离 meta 中的 logger（不可序列化对象），只保留 _callback_info
+    # Request 构造时自动剥离 meta 中的 logger（不可序列化对象）；回调信息不再写入 meta（HTTP-04）
     assert 'logger' not in request.meta
-    assert '_callback_info' in request.meta
+    assert '_callback_info' not in request.meta
 
     from crawlo.utils.request.request_serializer import RequestSerializer
 
@@ -75,7 +75,7 @@ def test_scheduler_cleaning():
         print(f"   调度器清理后序列化失败: {e}")
         raise
 
-    # 反序列化后回调按 _callback_info 恢复
+    # 反序列化后回调按 callback 字段恢复
     restored = serializer.restore_after_deserialization(
         pickle.loads(serialized), spider
     )

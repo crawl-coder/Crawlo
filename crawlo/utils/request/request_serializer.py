@@ -83,12 +83,20 @@ class RequestSerializer:
             # Deserialize from dict
             request = Request.from_dict(data)
 
-        # Restore callback if spider provided
-        if spider and hasattr(request, '_meta') and '_callback_info' in request._meta:
-            callback_info = request._meta.pop('_callback_info')
-            method_name = callback_info.get('method_name')
-
-            if method_name and hasattr(spider, method_name):
-                request.callback = getattr(spider, method_name)
+        # 绑定回调：from_dict 已把 v1（meta['_callback_info']）与 v2（callback / errback 字段）
+        # 统一成方法名暂存在请求上（HTTP-04；errback 此前丢失，MW-B19）
+        meta = getattr(request, '_meta', None)
+        if isinstance(meta, dict) and '_callback_info' in meta:
+            info = meta.pop('_callback_info') or {}
+            names = getattr(request, '_restore_names', None) or {}
+            names.setdefault('callback', info.get('method_name'))
+            request._restore_names = names
+        names = getattr(request, '_restore_names', None)
+        if spider and names:
+            for attr in ('callback', 'errback'):
+                method_name = names.get(attr)
+                if method_name and hasattr(spider, method_name):
+                    setattr(request, attr, getattr(spider, method_name))
+            request._restore_names = None
 
         return request

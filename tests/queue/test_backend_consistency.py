@@ -193,11 +193,7 @@ async def settle(manager, request):
 
 @pytest.mark.parametrize(
     "qm",
-    backends(
-        xfail={
-            "stream": "QUE-B30：Stream 精简序列化跳过 priority、出队不从消息字段回填 → Request.priority 归 0",
-        }
-    ),
+    backends(),
     indirect=True,
 )
 async def test_round_trip_preserves_request_fields(qm):

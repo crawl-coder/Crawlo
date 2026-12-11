@@ -11,6 +11,7 @@ HTTP Request 封装模块
 - 灵活的请求配置
 """
 
+import base64
 import json
 from copy import deepcopy
 from enum import IntEnum
@@ -20,6 +21,24 @@ from urllib.parse import urldefrag, urlencode, urlparse, urlunparse, parse_qsl
 from w3lib.url import safe_url_string, add_or_replace_parameter
 
 _Request = TypeVar("_Request", bound="Request")
+
+# Request.to_dict() 的格式版本（HTTP-04）。滚动升级期间设置
+# QUEUE_SERIALIZATION_COMPAT='v1'，新版本也写旧格式，保证旧 worker 能读。
+DICT_FORMAT_VERSION = 2
+_dict_version = DICT_FORMAT_VERSION
+
+
+def set_serialization_compat(value: Optional[str]) -> None:
+    """设置 to_dict() 默认输出的格式：'v1'（兼容 1.7）或 'v2' / None（默认）"""
+    global _dict_version
+    _dict_version = 1 if str(value or '').lower() == 'v1' else DICT_FORMAT_VERSION
+
+
+def _bound_method_name(func: Optional[Callable]) -> Optional[str]:
+    """爬虫实例上的绑定方法 → 方法名；其他可调用对象无法跨进程恢复，返回 None"""
+    if func is None or getattr(func, '__self__', None) is None:
+        return None
+    return getattr(func, '__name__', None)
 
 
 class RequestPriority(IntEnum):
@@ -91,6 +110,7 @@ class Request:
         '_original_url',  # 保存原始 URL（不含参数），用于 copy
         'use_dynamic_loader',
         '_fp_cache',  # 默认指纹缓存：((method, url, body), fingerprint)
+        '_restore_names',  # from_dict 读出的回调方法名，待 restore 时绑定到爬虫（HTTP-04）
     )
 
     def __init__(
@@ -161,18 +181,8 @@ class Request:
         # 安全处理 meta，移除 logger 后再 deepcopy
         self._meta = self._safe_deepcopy_meta(meta) if meta is not None else {}
 
-        # Save callback info to meta for serialization
-        if (
-            callback is not None
-            and hasattr(callback, '__self__')
-            and hasattr(callback, '__name__')
-        ):
-            spider_instance = getattr(callback, '__self__', None)
-            if spider_instance is not None:
-                self._meta['_callback_info'] = {
-                    'spider_class': spider_instance.__class__.__name__,
-                    'method_name': callback.__name__,
-                }
+        # 回调方法名不再写入 meta['_callback_info']，由 to_dict() 单独序列化（HTTP-04）
+        self._restore_names: Optional[Dict[str, Optional[str]]] = None
 
         self.timeout = self._meta.get('download_timeout', timeout)
         self.proxy = proxy
@@ -396,31 +406,28 @@ class Request:
         return new_request
 
     def to_dict(self) -> Dict[str, Any]:
-        """
-        Serialize Request to dict (for queue storage, distributed transfer).
+        """序列化为 dict（队列存储、分布式传输、检查点）。
 
-        Returns:
-            Dict[str, Any]: Serialized request dictionary
-
-        Example:
-            >>> request = Request('http://example.com', params={'page': 1})
-            >>> data = request.to_dict()
-            >>> # {'url': 'http://example.com', 'method': 'GET', ...}
+        v2（默认，HTTP-04）：``_v=2``；bytes 请求体以 base64 保存（``body_b64=True``）；
+        ``callback`` / ``errback`` 以爬虫方法名保存；meta 不含框架私有键。
+        v1（``QUEUE_SERIALIZATION_COMPAT='v1'``）：1.7 格式，供滚动升级期间旧 worker 读取。
         """
-        return {
+        return self._to_dict(_dict_version)
+
+    def _to_dict(self, version: int) -> Dict[str, Any]:
+        meta = deepcopy(self._meta)
+        meta.pop('_callback_info', None)
+        data = {
             'url': self._original_url,
             'method': self.method,
             'headers': self.headers.copy(),
-            'body': self.body.decode('utf-8', errors='replace')
-            if isinstance(self.body, bytes)
-            else self.body,
             'form_data': self._form_data,
             'json_body': self._json_body,
             'params': self._params,
             'cb_kwargs': deepcopy(self.cb_kwargs),
             'cookies': self.cookies.copy(),
-            'meta': deepcopy(self._meta),
-            'priority': -self.priority,  # Negate to positive value
+            'meta': meta,
+            'priority': -self.priority,  # 存用户值（内部值取反）
             'dont_filter': self.dont_filter,
             'timeout': self.timeout,
             'proxy': self.proxy,
@@ -431,21 +438,36 @@ class Request:
             'encoding': self.encoding,
             'use_dynamic_loader': self.use_dynamic_loader,
         }
+        callback_name = _bound_method_name(self.callback)
+        errback_name = _bound_method_name(self.errback)
+        if version == 1:
+            data['body'] = (
+                self.body.decode('utf-8', errors='replace')
+                if isinstance(self.body, bytes)
+                else self.body
+            )
+            if callback_name:
+                meta['_callback_info'] = {
+                    'spider_class': type(self.callback.__self__).__name__,
+                    'method_name': callback_name,
+                }
+            return data
+        data['_v'] = DICT_FORMAT_VERSION
+        if isinstance(self.body, bytes):
+            data['body'] = base64.b64encode(self.body).decode('ascii')
+            data['body_b64'] = True
+        else:
+            data['body'] = self.body
+        data['callback'] = callback_name
+        data['errback'] = errback_name
+        return data
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'Request':
-        """
-        Deserialize Request from dict.
+        """从 dict 反序列化（同时支持 v1 与 v2 格式）。
 
-        Args:
-            data: Serialized request dictionary
-
-        Returns:
-            Request: Deserialized request object
-
-        Example:
-            >>> data = {'url': 'http://example.com', 'method': 'GET', ...}
-            >>> request = Request.from_dict(data)
+        回调方法名暂存在请求上，由 RequestSerializer.restore_after_deserialization(spider)
+        绑定到爬虫实例。
         """
         url = data.get('url')
         if not url or not isinstance(url, str):
@@ -454,17 +476,32 @@ class Request:
                 f"Full data keys: {list(data.keys()) if isinstance(data, dict) else 'N/A'}"
             )
 
-        return cls(
+        body = data.get('body')
+        if data.get('body_b64') and isinstance(body, str):
+            body = base64.b64decode(body)
+
+        meta = data.get('meta')
+        names: Dict[str, Optional[str]] = {
+            'callback': data.get('callback'),
+            'errback': data.get('errback'),
+        }
+        if isinstance(meta, dict) and '_callback_info' in meta:
+            # v1：回调信息在 meta 里，取出后不再留在用户可见的 meta 中
+            meta = dict(meta)
+            info = meta.pop('_callback_info') or {}
+            names['callback'] = names['callback'] or info.get('method_name')
+
+        request = cls(
             url=url,
             method=data.get('method', 'GET'),
             headers=data.get('headers'),
-            body=data.get('body'),
+            body=body,
             form_data=data.get('form_data'),
             json_body=data.get('json_body'),
             params=data.get('params'),
             cb_kwargs=data.get('cb_kwargs'),
             cookies=data.get('cookies'),
-            meta=data.get('meta'),
+            meta=meta,
             priority=data.get('priority', 0),
             dont_filter=data.get('dont_filter', False),
             timeout=data.get('timeout'),
@@ -476,6 +513,9 @@ class Request:
             encoding=data.get('encoding'),
             use_dynamic_loader=data.get('use_dynamic_loader', False),
         )
+        if names['callback'] or names['errback']:
+            request._restore_names = names
+        return request
 
     @classmethod
     def get(cls, url: str, **kwargs) -> 'Request':
