@@ -72,7 +72,7 @@ async def test_delay_does_not_hold_slot():
 async def test_not_before_respected():
     limiter = Limiter(4)
     t0 = time.monotonic()
-    slot = await limiter.acquire(_req("a.com", _not_before=t0 + 0.1))
+    slot = await limiter.acquire(_req("a.com", _not_before=time.time() + 0.1))  # 墙钟
     assert time.monotonic() - t0 >= 0.09
     limiter.release(slot)
 

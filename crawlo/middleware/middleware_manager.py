@@ -14,6 +14,7 @@ else:
     from crawlo.http.request import Request
     from crawlo.http.response import Response
 from crawlo.logging import get_logger
+from crawlo.utils.request.sink import request_sink_of
 from crawlo.utils.misc import load_object
 from crawlo.middleware import BaseMiddleware
 from crawlo.utils.aio import common_call
@@ -350,7 +351,7 @@ class MiddlewareManager:
             # 普通新请求，入队调度。中间件重新调度的请求（如 CF 绕过副本）通常与
             # 原请求指纹相同，必须跳过去重，否则会被调度器静默丢弃（MW-B2）
             request.dont_filter = True
-            await self.crawler.engine.enqueue_request(request)
+            await request_sink_of(self.crawler).enqueue(request, origin="reschedule")
             return _RESCHEDULED
 
     @classmethod

@@ -61,7 +61,7 @@ class SeedFeeder:
                         request = await engine._start_requests_source.__anext__()
                     else:
                         request = next(engine._start_requests_source)
-                    await engine._schedule_request(request, block=True)
+                    await engine.request_sink.enqueue(request, origin="seed")
                     self.fed += 1
                 except (StopIteration, StopAsyncIteration):
                     logger.debug("所有起始请求处理完成，共 %s 个", self.fed)

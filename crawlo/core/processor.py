@@ -22,6 +22,7 @@ from enum import Enum, auto
 from crawlo import Request, Item
 from crawlo.items.exceptions import ItemDiscard
 from crawlo.logging import get_logger
+from crawlo.utils.request.sink import request_sink_of
 from crawlo.utils.concurrency import AsyncRLock
 
 
@@ -196,7 +197,8 @@ class Processor:
 
         try:
             if isinstance(result, Request):
-                await self.crawler.engine.enqueue_request(result)
+                # 回调产出的子请求：经 RequestSink 以 origin='child' 入队（CORE-12）
+                await request_sink_of(self.crawler).enqueue(result, origin="child")
                 async with self._lock:
                     self._request_count += 1
             elif isinstance(result, Item):

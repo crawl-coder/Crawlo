@@ -27,6 +27,7 @@ from crawlo.core.engine import Engine
 from crawlo.core.runtime.dispatch import RuntimeDispatcher
 from crawlo.core.runtime.limiter import DelayPolicy, Limiter
 from crawlo.core.runtime.seeds import SeedFeeder
+from crawlo.core.runtime.sink import RuntimeRequestSink
 from crawlo.event import CrawlerEvent
 from crawlo.utils.request.slot import request_slot
 
@@ -88,6 +89,8 @@ class RuntimeEngine(Engine):
             distributed_cls=distributed_cls,
         )
         self.seed_feeder: Optional[SeedFeeder] = None
+        #: 框架内部入队的唯一入口（CORE-12）：按 origin 决定去重、容量与是否阻塞
+        self.request_sink = RuntimeRequestSink(self)
         self._warn_ignored_generation_settings(settings)
 
     # ------------------------------------------------------------------
@@ -102,25 +105,28 @@ class RuntimeEngine(Engine):
         return asyncio.create_task(self.seed_feeder.run())
 
     async def enqueue_request(self, request):
-        """回调产出的子请求、中间件的重新调度：非阻塞入队（不受队列上限阻塞，消除 [01 B6] 活锁）"""
-        if self.scheduler is not None:
-            await self._schedule_request(request, block=False)
-        else:
-            self.logger.warning("Scheduler 未初始化，无法入队请求")
+        """公开入队接口 = ``origin='seed'``（遵守队列上限与 ENQUEUE_FULL_POLICY，CORE-12）。
 
-    async def _schedule_request(self, request, block: bool = True):
+        框架内部的子请求、重新调度、重试经 :attr:`request_sink` 按各自的 origin 入队。
+        """
+        return await self.request_sink.enqueue(request, origin="seed")
+
+    async def _schedule_request(self, request, block: bool = True) -> bool:
         scheduler = self.scheduler
-        if scheduler is not None and await scheduler.enqueue_request(
-            request, block=block
-        ):
-            self._request_available.set()
-            if self.crawler is not None and self.crawler.spider is not None:
-                self.crawler.subscriber.emit_nowait(
-                    CrawlerEvent.REQUEST_SCHEDULED,
-                    request,
-                    self.crawler.spider,
-                    _spawn=self._create_background_task,
-                )
+        if scheduler is None:
+            self.logger.warning("Scheduler 未初始化，无法入队请求")
+            return False
+        if not await scheduler.enqueue_request(request, block=block):
+            return False
+        self._request_available.set()
+        if self.crawler is not None and self.crawler.spider is not None:
+            self.crawler.subscriber.emit_nowait(
+                CrawlerEvent.REQUEST_SCHEDULED,
+                request,
+                self.crawler.spider,
+                _spawn=self._create_background_task,
+            )
+        return True
 
     @staticmethod
     def _warn_ignored_generation_settings(settings) -> None:

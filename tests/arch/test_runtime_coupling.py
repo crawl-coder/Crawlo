@@ -36,7 +36,7 @@ ALLOWED = {
     ("crawlo/extensions/log_interval.py", "crawler._engine"): 1,
     ("crawlo/extensions/log_interval.py", "crawler.engine"): 7,
     ("crawlo/extensions/log_interval.py", "engine._processor"): 1,
-    ("crawlo/middleware/middleware_manager.py", "crawler.engine"): 4,
+    ("crawlo/middleware/middleware_manager.py", "crawler.engine"): 3,
     ("crawlo/stats/collector.py", "crawler._engine"): 1,
     ("crawlo/utils/concurrency/process_utils.py", "crawler._cleanup"): 2,
     ("crawlo/utils/concurrency/process_utils.py", "crawler._engine"): 1,

@@ -7,7 +7,8 @@ Limiter — 新运行时的唯一限流点（CORE-04，方案 3.2）
 取代现有引擎的多层限流（TaskManager 动态信号量、派发在途上限、下载器信号量、
 DownloadDelayMiddleware 占槽睡眠）：
 
-1. 取域名 d；``wait_until = max(next_allowed[d], request.meta['_not_before'])``，
+1. 取域名 d；``wait_until = max(next_allowed[d], request.meta['_not_before'])``
+   （``_not_before`` 为墙钟时间 ``time.time()``，可随请求跨进程传递），
    未到时间则**不占槽**睡眠，醒来重查（等待域名延迟的请求不占全局并发槽）；
 2. 全局槽（``CONCURRENCY``）或域名槽（``CONCURRENCY_PER_DOMAIN``）已满 → 等待释放；
 3. 占槽：计数 +1，``next_allowed[d] = now + delay_fn(d)``——语义与 1.7 的
@@ -186,7 +187,10 @@ class Limiter:
         not_before = 0.0
         meta = getattr(request, "meta", None)
         if meta:
-            not_before = float(meta.get("_not_before", 0) or 0)
+            wall = float(meta.get("_not_before", 0) or 0)
+            if wall:
+                # _not_before 是墙钟时间（可随请求跨进程传递），换算到本 Limiter 的时钟
+                not_before = self._clock() + (wall - time.time())
         if self._token_source is not None:
             await self._token_source.acquire(domain)
         self.waiting += 1
