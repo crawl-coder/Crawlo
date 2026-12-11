@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+## [1.8.0a1] - 2026-12-11
+
+1.8 的第一个预发布版本（`pip install --pre crawlo`）：测试护栏与行为基线、无争议的独立改进与缺陷修复，**引擎主流程未改动**。升级说明见 [docs/migration/1.7-to-1.8.md](docs/migration/1.7-to-1.8.md)，发布说明见 [docs/releases/v1.8.0a1.md](docs/releases/v1.8.0a1.md)。
+
 ### Fixed
 
 - 定义爬虫类时若日志系统出错（如尚未初始化），`SpiderMeta` 在异常处理里再次调用同一个 `get_logger`，把异常重新抛出，导致类定义失败；现在忽略日志错误，照常注册。
