@@ -16,7 +16,7 @@ import os
 
 import pytest
 
-from crawlo.utils.redis_cli import DEFAULT_REDIS_URL, resolve_redis_url
+from crawlo.commands._redis_url import DEFAULT_REDIS_URL, resolve_redis_url
 
 
 class TestResolveRedisUrl:
@@ -77,3 +77,26 @@ class TestResolveRedisUrl:
         monkeypatch.delenv("CRAWLO_REDIS_URL", raising=False)
         monkeypatch.setenv("REDIS_URL", "redis://env/5")
         assert resolve_redis_url(["dead-letter", "list", "p", "s"]) == "redis://env/5"
+
+
+def test_equals_form_is_accepted():
+    """UTIL-11：支持 --redis-url=URL 写法"""
+    assert resolve_redis_url(["--redis-url=redis://h:1/2"]) == "redis://h:1/2"
+
+
+def test_old_paths_warn_and_forward():
+    import importlib
+    import sys
+
+    import pytest
+
+    for name in (
+        "crawlo.utils.redis_cli",
+        "crawlo.utils._compat",
+        "crawlo.utils.decorators",
+    ):
+        sys.modules.pop(name, None)
+        with pytest.warns(DeprecationWarning):
+            module = importlib.import_module(name)
+        if name == "crawlo.utils.redis_cli":
+            assert module.resolve_redis_url is resolve_redis_url

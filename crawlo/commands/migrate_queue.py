@@ -34,7 +34,7 @@ from crawlo.queue.legacy_pickle import (
     is_legacy_pickle,
 )
 from crawlo.utils.redis.keys import RedisKeyManager
-from crawlo.utils.redis_cli import resolve_redis_url
+from crawlo.commands._redis_url import resolve_redis_url
 
 logger = get_logger(__name__)
 

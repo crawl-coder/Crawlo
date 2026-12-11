@@ -26,7 +26,7 @@ import asyncio
 import sys
 
 from crawlo.logging import get_logger
-from crawlo.utils.redis_cli import resolve_redis_url
+from crawlo.commands._redis_url import resolve_redis_url
 
 logger = get_logger(__name__)
 

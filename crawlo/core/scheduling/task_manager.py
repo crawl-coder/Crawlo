@@ -34,7 +34,6 @@ from collections import deque
 from asyncio import Task, Future
 from dataclasses import dataclass, field
 
-from crawlo.utils._compat import get_task_info
 from crawlo.logging import get_logger
 
 
@@ -76,6 +75,30 @@ class TaskStats:
             'avg_response_time': round(self.avg_response_time, 3),
             'tasks_per_second': round(self.tasks_per_second, 2),
         }
+
+
+def get_task_info(task: asyncio.Task) -> dict:
+    """获取 asyncio.Task 的内省信息（name / done / cancelled / stack / coroutine）。
+
+    原位于 crawlo.utils._compat（UTIL-11 内联到此处，仅本模块使用）。
+    """
+    info = {
+        'name': task.get_name() if hasattr(task, 'get_name') else str(task),
+        'done': task.done(),
+        'cancelled': task.cancelled(),
+    }
+    try:
+        info['stack'] = task.get_stack(limit=5)
+    except Exception:
+        info['stack'] = []
+    try:
+        coro = task.get_coro()
+        if coro:
+            info['coroutine'] = str(coro)
+            info['cr_frame'] = str(getattr(coro, 'cr_frame', None))
+    except Exception as exc:  # nosec B110
+        get_logger(__name__).debug("Suppressed exception: %s", exc)
+    return info
 
 
 class DynamicSemaphore:

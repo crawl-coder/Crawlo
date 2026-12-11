@@ -89,7 +89,7 @@ def _print_usage():
 
 
 def _extract_redis_url(args):
-    from crawlo.utils.redis_cli import resolve_redis_url
+    from crawlo.commands._redis_url import resolve_redis_url
 
     return resolve_redis_url(args)
 
