@@ -234,6 +234,8 @@
 ### 8.1 管理入口
 
 - `QueueManager`（frozen）：`initialize` / `put` / `get` / `get_blocking` / `size` / `max_size` / `async_empty` / `close` / `get_status` / `get_queue_stats`
+- `QueueManager` 1.8 新增（experimental，QUE-02）：`get_with_receipt` / `ack` / `nack` / `recover_stale` / `pending_count` / `snapshot` / `size_nowait` / `backend`（只读，底层后端对象）。后端不具备相应能力时为安全的空操作（`recover_stale` / `pending_count` 返回 0，`size_nowait` 返回 None）
+- `crawlo.queue.protocol`（experimental，QUE-02）：`QueueBackend`（put / get / size / close）与可选能力 `SupportsReceipt` / `SupportsRecovery` / `SupportsPendingInfo` / `SupportsBacklog` / `SupportsBlockingGet`（均为 `runtime_checkable` Protocol，后端无需继承）、`QueueSnapshot`、`Receipt`
 - `register_queue_backend(name, backend_cls)` / `unregister_queue_backend(name)`（frozen，P3 落地）
 - `QueueConfig` / `QueueType`（frozen）
 

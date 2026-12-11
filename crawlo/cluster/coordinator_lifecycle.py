@@ -85,13 +85,13 @@ class ClusterLifecycleMixin:
 
             # 优先尝试复用 scheduler.queue_manager 中的队列
             if self.scheduler and self.scheduler.queue_manager:
-                q = getattr(self.scheduler.queue_manager, '_queue', None)
+                q = self.scheduler.queue_manager.backend
                 if isinstance(q, RedisStreamQueue):
                     queue = q
                     redis_client = queue._redis
                 else:
                     self.logger.debug(
-                        f"scheduler.queue_manager._queue is {type(q).__name__} (not RedisStreamQueue), "
+                        f"scheduler.queue_manager.backend is {type(q).__name__} (not RedisStreamQueue), "
                         f"creating a fresh stream queue for cluster components"
                     )
 

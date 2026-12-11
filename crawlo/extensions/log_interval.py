@@ -133,13 +133,10 @@ class LogIntervalExtension:
             qm = self._resolve_queue_manager()
             if qm is None:
                 return 0
-            inner = getattr(qm, '_queue', None)
-            if inner is None or not hasattr(inner, 'pending_info'):
+            pending_count = getattr(qm, 'pending_count', None)
+            if pending_count is None:
                 return 0
-            if not inspect.iscoroutinefunction(inner.pending_info):
-                return 0
-            info = await inner.pending_info()
-            return info.get('pending', 0) if info else 0
+            return int(await pending_count())
         except Exception as e:
             self.logger.debug(f"Failed to get pending count: {e}")
             return 0

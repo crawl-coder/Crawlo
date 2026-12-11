@@ -12,7 +12,6 @@
 """
 
 import asyncio
-import inspect
 import time
 import traceback
 from typing import Optional, TYPE_CHECKING, Dict, Callable, Any
@@ -29,6 +28,7 @@ from crawlo.utils.errors import ErrorHandler
 from crawlo.logging import get_logger
 from crawlo.utils.misc import safe_get_config
 from crawlo.queue.exceptions import QueueFullTimeout
+from crawlo.queue.protocol import QueueSnapshot, Receipt, _BackendAdapter
 
 try:
     # 使用完整版Redis队列
@@ -94,6 +94,8 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
         self._logger = None
         self._error_handler = None
         self._queue: Any = None
+        # 后端适配器（QUE-02）：按 _queue 惰性构造，_queue 被替换（回退内存队列、测试注入）时自动重建
+        self._adapter: Optional[_BackendAdapter] = None
         self._queue_semaphore: Optional[asyncio.Semaphore] = None
         self._queue_type: Optional[QueueType] = None
         self._health_status = "unknown"
@@ -169,6 +171,23 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
         )
 
         self._backpressure_strategy_type = strategy_type
+
+    @property
+    def _backend(self) -> _BackendAdapter:
+        """当前后端的适配器（能力在适配器构造时判断一次）；调用方须先确认队列已初始化"""
+        queue = self._queue
+        if queue is None:
+            raise RuntimeError("队列未初始化")
+        # getattr：兼容绕过 __init__ 构造的实例（子类 / 测试）
+        adapter = getattr(self, '_adapter', None)
+        if adapter is None or adapter.backend is not queue:
+            adapter = self._adapter = _BackendAdapter(queue)
+        return adapter
+
+    @property
+    def backend(self) -> Any:
+        """底层队列后端对象（只读；需要后端专有能力时使用，如集群组件复用 Stream 连接）"""
+        return self._queue
 
     @property
     def logger(self):
@@ -351,19 +370,8 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                 await self._queue_semaphore.acquire()
                 semaphore_acquired = True
 
-            # 统一的入队操作
-            success = False
-            # 使用明确的类型检查来确定调用哪个方法
-            if isinstance(self._queue, RedisStreamQueue):
-                # Stream 队列：put(request, priority)
-                success = await self._queue.put(request, final_priority)
-            elif isinstance(self._queue, RedisPriorityQueue):
-                # Redis队列需要两个参数（Request 对象，队列内部会序列化）
-                success = await self._queue.put(request, final_priority)
-            else:
-                # 内存队列：SpiderPriorityQueue 自己按 (priority, seq) 排序
-                await self._queue.put(request, final_priority)
-                success = True
+            # 统一的入队操作（QUE-02：经适配器调用，后端返回 None 视为成功）
+            success = await self._backend.put(request, final_priority)
 
             # 修复信号量泄漏：如果 put 返回 False（请求未真正入队），
             # 必须释放已 acquire 的信号量，否则会造成永久泄漏
@@ -437,7 +445,7 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
         try:
             # 修复：原 timeout = 0.01 if MEMORY else 0.01 两分支同值，简化为常量
             timeout = 0.01
-            result = await self._queue.get(timeout=timeout)
+            result = await self._backend.get(timeout)
 
             # 修复信号量泄漏：只要从队列取出元素（无论后续校验是否通过），
             # 都必须释放信号量。原实现只在 result 真值时 release，
@@ -454,45 +462,33 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             if result is not None:
                 await self._notify_space_available()
 
-            # 反序列化处理（仅对 Redis 队列）
-            if result and self._queue_type in (QueueType.REDIS, QueueType.REDIS_STREAM):
-                # 这里需要 spider 实例，暂时返回原始请求
-                # 实际的 callback 恢复在 scheduler 中处理
-                # 确保返回类型是Request或None
-                if hasattr(result, 'url'):  # 简单检查是否为Request对象
-                    return result
-                else:
-                    # 无效结果，记录但不影响信号量（已释放）
-                    self.logger.warning(
-                        "Dequeued non-Request object from Redis queue, discarding"
-                    )
-                    return None
-
-            # 内存队列：SpiderPriorityQueue 直接返回请求（QUE-03 起不再包 (priority, request) 元组）
-            if result and self._queue_type == QueueType.MEMORY:
-                if isinstance(result, tuple) and len(result) == 2:
-                    result = result[1]  # 兼容直接以元组入队的旧调用方
-                if hasattr(result, 'url'):
-                    return result
-                self.logger.warning(
-                    "Dequeued non-Request object from memory queue, discarding"
-                )
-                return None
-
-            return None
+            # 后端返回 Request；callback 恢复在 Scheduler 中处理
+            return self._as_request(result)
         except Exception as e:
             self.logger.error(f"Failed to dequeue request: {e}")
             return None
 
+    def _as_request(self, result: Any) -> Optional["Request"]:
+        """校验出队结果：返回 Request；无效对象记录告警并丢弃"""
+        if not result:
+            return None
+        if isinstance(result, tuple) and len(result) == 2:
+            result = result[1]  # 兼容直接以 (priority, request) 元组入队的旧调用方
+        if hasattr(result, 'url'):
+            return result
+        self.logger.warning(
+            f"Dequeued non-Request object from {self._queue_type} queue, discarding"
+        )
+        return None
+
     async def get_blocking(self, timeout: float = 30.0) -> Optional["Request"]:
-        """阻塞式获取（仅 Redis 队列支持，内存队列 fallback 到普通 get）"""
+        """阻塞式获取（后端支持阻塞出队时使用，否则 fallback 到普通 get）"""
         if not self._queue:
             raise RuntimeError("队列未初始化")
 
-        if self._queue_type in (QueueType.REDIS, QueueType.REDIS_STREAM) and hasattr(
-            self._queue, 'get_blocking'
-        ):
-            result = await self._queue.get_blocking(timeout=timeout)
+        backend = self._backend
+        if backend.has_blocking_get:
+            result = await backend.get_blocking(timeout)
             if result and hasattr(result, 'url'):
                 # 成功取出后通知等待入队的 put
                 await self._notify_space_available()
@@ -508,35 +504,9 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             return 0
 
         try:
-            if hasattr(self._queue, 'qsize'):
-                qsize_func = self._queue.qsize
-                if inspect.iscoroutinefunction(qsize_func):
-                    result = await qsize_func()  # type: ignore
-                    # 确保结果是整数
-                    if isinstance(result, int):
-                        return result
-                    else:
-                        return int(str(result))
-                else:
-                    result = qsize_func()
-                    # 确保结果是整数
-                    if isinstance(result, int):
-                        return result
-                    else:
-                        return int(str(result))
-            # Redis ZSET 后端只提供 async size()（ZCARD = 待消费数），此前被忽略恒为 0，
-            # 导致硬上限/背压/生成背压失效、async_empty 恒 True（QUE-B1）。
-            # Stream 用 backlog()（未被取走的消息数）；此前恒返回 0，
-            # 硬上限与背压对分布式模式完全失效（QUE-B32）。
-            if self._queue_type == QueueType.REDIS_STREAM:
-                backlog = getattr(self._queue, 'backlog', None)
-                return int(await backlog()) if backlog is not None else 0
-            if hasattr(self._queue, 'size'):
-                result = self._queue.size()
-                if inspect.isawaitable(result):
-                    result = await result
-                return int(result or 0)
-            return 0
+            # 长度来源由适配器按能力决定：Stream 用 backlog（未被取走的消息数，QUE-B32）、
+            # 内存队列用 qsize、ZSET 用 size()（ZCARD，QUE-B1）
+            return await self._backend.size()
         except Exception as e:
             self.logger.warning(f"Failed to get queue size: {e}")
             return 0
@@ -562,34 +532,16 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
         因此必须使用后端的 empty() 方法，而不是 size()==0（xinfo_stream.length 返回历史总数）。
         """
         try:
-            # 优先使用后端自带 empty() 实现（尤其是 Stream 需要特殊语义判断）
-            if (
-                self._queue
-                and hasattr(self._queue, 'empty')
-                and callable(self._queue.empty)
-            ):
-                try:
-                    res = self._queue.empty()
-                    if hasattr(res, '__await__'):
-                        return await res
-                    return bool(res)
-                except Exception as e:
-                    self.logger.debug("Suppressed exception: %s", e)
-
-            # 对于内存队列
-            if self._queue and self._queue_type == QueueType.MEMORY:
-                if hasattr(self._queue, 'size'):
-                    size = await self._queue.size()
-                    return size == 0
+            if not self._queue:
                 return True
-            # 对于 Redis 队列（ZSET），大小即未消费数；Stream 已在上方 empty() 分支处理
-            elif self._queue and self._queue_type in (
-                QueueType.REDIS,
-                QueueType.REDIS_STREAM,
-            ):
-                size = await self.size()
-                return size == 0
-            return True
+            # 优先使用后端自带 empty()（Stream 需按未取走 / 未确认判断，不能看历史总长）
+            try:
+                result = await self._backend.empty()
+                if result is not None:
+                    return result
+            except Exception as e:
+                self.logger.debug("Suppressed exception: %s", e)
+            return await self.size() == 0
         except Exception as e:
             self.logger.error(f"检查队列是否为空时出错: {e}")
             return True
@@ -598,11 +550,76 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
         """Close queue"""
         if self._queue and hasattr(self._queue, 'close'):
             try:
-                await self._queue.close()
+                await self._backend.close()
                 # Change INFO level log to DEBUG level to avoid redundant output
                 self.logger.debug("Queue closed")
             except Exception as e:
                 self.logger.warning(f"Error closing queue: {e}")
+
+    # ------------------------------------------------------------------
+    # 回执 / 回收 / 观测（QUE-02）：后端不支持的能力为安全的空操作
+    # ------------------------------------------------------------------
+
+    async def get_with_receipt(self, timeout: float = 30.0) -> Optional[tuple]:
+        """带回执出队：返回 ``(request, receipt)`` 或 None。
+
+        支持确认语义的后端（Redis Stream）返回消息回执，处理完后调用 :meth:`ack` / :meth:`nack`；
+        其余后端 receipt 为 None（出队即视为完成）。
+        """
+        if not self._queue:
+            raise RuntimeError("队列未初始化")
+        result = await self._backend.get_with_receipt(timeout)
+        if not result:
+            return None
+        request, receipt = result
+        if request is not None:
+            await self._notify_space_available()
+        return request, receipt
+
+    async def ack(self, receipt: Receipt) -> None:
+        """确认处理完成（receipt 为 None 或后端无确认语义时为空操作）"""
+        if self._queue:
+            await self._backend.ack(receipt)
+
+    async def nack(
+        self, receipt: Receipt, error: Optional[str] = None, result: Any = None
+    ) -> None:
+        """报告处理失败；``result`` 为 ``TaskResult``，由后端决定重试 / 死信 / 丢弃"""
+        if self._queue:
+            await self._backend.nack(receipt, error, result)
+
+    async def recover_stale(self, min_idle_sec: int, count: int = 100) -> int:
+        """回收空闲超过 ``min_idle_sec`` 秒的未确认消息并重新入队，返回回收数（不支持时 0）"""
+        if not self._queue:
+            return 0
+        return await self._backend.recover_stale(min_idle_sec, count)
+
+    async def pending_count(self) -> int:
+        """已取走但未确认的消息数（不支持时 0）"""
+        if not self._queue:
+            return 0
+        return await self._backend.pending_count()
+
+    def size_nowait(self) -> Optional[int]:
+        """同步读取队列长度；只有内存队列支持，其余后端返回 None"""
+        if not self._queue:
+            return 0
+        try:
+            return self._backend.size_nowait()
+        except Exception:
+            return None
+
+    async def snapshot(self) -> QueueSnapshot:
+        """一次读取队列状态（长度、容量、未确认数、等待入队数、背压是否激活）"""
+        controller = getattr(self, '_backpressure_controller', None)
+        return QueueSnapshot(
+            queue_type=getattr(self._queue_type, 'value', str(self._queue_type)),
+            size=await self.size(),
+            max_size=self.max_size,
+            pending=await self.pending_count(),
+            pending_enqueue=self._pending_enqueue_count,
+            backpressure_active=bool(controller and controller.active),
+        )
 
     # ------------------------------------------------------------------
     # 配置排障辅助：Dedup / Filter 信息打印（P3-B-08）
@@ -953,10 +970,10 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
         """Health check"""
         try:
             if self._queue_type == QueueType.REDIS and self._queue:
-                # 测试 Redis 连接
-                # 使用明确的类型检查确保只对Redis队列调用connect方法
-                if isinstance(self._queue, RedisPriorityQueue):
-                    await self._queue.connect()
+                # 测试 Redis 连接（后端提供 connect() 时）
+                connect = getattr(self._queue, 'connect', None)
+                if connect is not None:
+                    await connect()
                 self._health_status = "healthy"
             else:
                 # 内存队列总是健康的

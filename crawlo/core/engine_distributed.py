@@ -224,8 +224,8 @@ class DistributedCoordinator:
     async def try_claim_stale_pending(self) -> int:
         """主动扫描并回收 stale pending 消息（分布式 idle 期间调用）。
 
-        通过 scheduler.queue_manager._queue 访问底层 RedisStreamQueue，
-        调用其 claim_stale_pending 方法将 stale 消息重新入队。
+        经 ``QueueManager.recover_stale``（QUE-02）回收 stale 消息并重新入队；
+        后端不支持回收（非 Stream 队列）时返回 0。
 
         Returns:
             成功重新入队的消息数（0 表示无可回收或非 Stream 队列）
@@ -235,10 +235,7 @@ class DistributedCoordinator:
             queue_manager = getattr(scheduler, 'queue_manager', None)
             if queue_manager is None:
                 return 0
-            inner = getattr(queue_manager, '_queue', None)
-            if inner is None or not hasattr(inner, 'claim_stale_pending'):
-                return 0
-            claimed = await inner.claim_stale_pending(
+            claimed = await queue_manager.recover_stale(
                 min_idle_sec=self._xclaim_min_idle(),
                 count=self._xclaim_batch(),
             )

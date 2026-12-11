@@ -44,10 +44,8 @@ def safe_queue_size(scheduler) -> int:
     try:
         if not scheduler._is_memory_queue():
             return -1
-        inner = getattr(scheduler.queue_manager, '_queue', None)
-        if inner and hasattr(inner, 'qsize'):
-            return inner.qsize()
-        return 0
+        size = scheduler.queue_manager.size_nowait()
+        return -1 if size is None else size
     except Exception:
         return -1
 

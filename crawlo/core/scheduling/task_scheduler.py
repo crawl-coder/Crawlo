@@ -556,25 +556,22 @@ class Scheduler:
         if not self.queue_manager:
             return (None, None)
 
-        # Stream 队列：使用带 receipt 的出队
+        # Stream 队列：使用带 receipt 的出队（QUE-02：经 QueueManager 公开方法，不再访问 _queue）
         if self._is_stream_queue():
-            if hasattr(self.queue_manager._queue, 'get_with_receipt'):
-                result = await self.queue_manager._queue.get_with_receipt(timeout=30.0)
-                if result:
-                    request, message_id = result
-                    if request:
-                        try:
-                            spider = getattr(self.crawler, 'spider', None)
-                            request = (
-                                self.request_serializer.restore_after_deserialization(
-                                    request, spider
-                                )
-                            )
-                        except Exception as deser_error:
-                            self.logger.error(f"[队列] 请求反序列化失败: {deser_error}")
-                            return (None, None)
-                        return (request, message_id)
-                return (None, None)
+            result = await self.queue_manager.get_with_receipt(timeout=30.0)
+            if result:
+                request, message_id = result
+                if request:
+                    try:
+                        spider = getattr(self.crawler, 'spider', None)
+                        request = self.request_serializer.restore_after_deserialization(
+                            request, spider
+                        )
+                    except Exception as deser_error:
+                        self.logger.error(f"[队列] 请求反序列化失败: {deser_error}")
+                        return (None, None)
+                    return (request, message_id)
+            return (None, None)
 
         # 非 Stream 队列：退化为普通出队，receipt = None
         request = await self.next_request()
@@ -592,15 +589,14 @@ class Scheduler:
         if self._is_stream_queue():
             if isinstance(request_or_receipt, str) and request_or_receipt:
                 # receipt = message_id
-                if hasattr(self.queue_manager._queue, 'ack'):
-                    await self.queue_manager._queue.ack(request_or_receipt)
+                await self.queue_manager.ack(request_or_receipt)
             elif hasattr(request_or_receipt, 'url'):
                 # 老式 Request 对象，尝试从 meta 获取 message_id
                 message_id = getattr(request_or_receipt, 'meta', {}).get(
                     '__stream_message_id'
                 )
-                if message_id and hasattr(self.queue_manager._queue, 'ack'):
-                    await self.queue_manager._queue.ack(message_id)
+                if message_id:
+                    await self.queue_manager.ack(message_id)
 
     async def nack_request(
         self, receipt, reason: str = 'failed', result: TaskResult = TaskResult.RETRY
@@ -620,6 +616,5 @@ class Scheduler:
         if not self.queue_manager:
             return
 
-        if hasattr(self.queue_manager._queue, 'nack'):
-            await self.queue_manager._queue.nack(receipt, error=reason, result=result)
+        await self.queue_manager.nack(receipt, error=reason, result=result)
         """确认请求处理完成（当前为空操作，任务出队时即认为完成）"""

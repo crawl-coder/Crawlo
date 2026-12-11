@@ -183,7 +183,7 @@ async def settle(manager, request):
     """消费者处理完成：Stream 需 ACK（调度器 ack_request 的做法），其余后端出队即完成。"""
     message_id = request.meta.get("__stream_message_id")
     if message_id:
-        assert await manager._queue.ack(message_id)
+        await manager.ack(message_id)
 
 
 # ---------------------------------------------------------------------------
@@ -426,10 +426,10 @@ async def test_ack_removes_in_flight_message(qm):
     # 已投递未 ACK：在途，不应再次投递，也不算空
     assert await qm.get() is None
     assert await qm.async_empty() is False
-    assert (await qm._queue.pending_info())["pending"] == 1
+    assert await qm.pending_count() == 1
 
-    assert await qm._queue.ack(got.meta["__stream_message_id"]) is True
-    assert (await qm._queue.pending_info())["pending"] == 0
+    await qm.ack(got.meta["__stream_message_id"])
+    assert await qm.pending_count() == 0
     assert await qm.async_empty() is True
     assert await qm.get() is None
 
@@ -443,7 +443,7 @@ async def test_nack_redelivers(qm):
     (got,) = await drain(qm, 1)
 
     if qm._queue_type.value == "redis_stream":
-        assert await qm._queue.nack(got.meta["__stream_message_id"], error="boom")
+        await qm.nack(got.meta["__stream_message_id"], error="boom")
     else:
         await qm._queue.fail(got, reason="boom")
 
@@ -475,7 +475,7 @@ async def test_unacked_message_redelivered_after_consumer_restart(backend, open_
     await asyncio.sleep(0.05)
 
     second = await open_qm(backend)
-    assert await second._queue.claim_stale_pending(min_idle_sec=0) == 1
+    assert await second.recover_stale(min_idle_sec=0) == 1
     (again,) = await drain(second, 1)
     assert again.url == "http://example.com/orphan"
     await settle(second, again)

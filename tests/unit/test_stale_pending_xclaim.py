@@ -27,6 +27,16 @@ from crawlo.cluster.coordinator import ClusterState
 # ========================================================================
 
 
+def _qm_with(inner):
+    """真实 QueueManager 包装给定后端（QUE-02：调用方经公开方法访问后端能力）"""
+    from crawlo.queue.queue_manager import QueueManager
+
+    qm = QueueManager.__new__(QueueManager)
+    qm._queue = inner
+    qm._adapter = None
+    return qm
+
+
 def _make_minimal_stream_queue(priority_enabled=True):
     """构造最小化 RedisStreamQueue，__new__ + 手动挂属性"""
     q = RedisStreamQueue.__new__(RedisStreamQueue)
@@ -247,7 +257,7 @@ class TestTryClaimStalePending:
         engine = _make_minimal_engine()
         engine.scheduler = Mock()
         engine.scheduler.queue_manager = Mock()
-        engine.scheduler.queue_manager._queue = None
+        engine.scheduler.queue_manager = _qm_with(None)
 
         result = await engine._try_claim_stale_pending()
         assert result == 0
@@ -258,7 +268,7 @@ class TestTryClaimStalePending:
         engine = _make_minimal_engine()
         engine.scheduler = Mock()
         engine.scheduler.queue_manager = Mock()
-        engine.scheduler.queue_manager._queue = Mock(spec=[])  # 无任何方法
+        engine.scheduler.queue_manager = _qm_with(Mock(spec=[]))  # 无任何方法
 
         result = await engine._try_claim_stale_pending()
         assert result == 0
@@ -271,7 +281,7 @@ class TestTryClaimStalePending:
         inner_queue.claim_stale_pending = AsyncMock(return_value=5)
         engine.scheduler = Mock()
         engine.scheduler.queue_manager = Mock()
-        engine.scheduler.queue_manager._queue = inner_queue
+        engine.scheduler.queue_manager = _qm_with(inner_queue)
 
         result = await engine._try_claim_stale_pending()
         assert result == 5
@@ -291,7 +301,7 @@ class TestTryClaimStalePending:
         inner_queue.claim_stale_pending = AsyncMock(return_value=0)
         engine.scheduler = Mock()
         engine.scheduler.queue_manager = Mock()
-        engine.scheduler.queue_manager._queue = inner_queue
+        engine.scheduler.queue_manager = _qm_with(inner_queue)
 
         result = await engine._try_claim_stale_pending()
         assert result == 0
@@ -305,7 +315,7 @@ class TestTryClaimStalePending:
         inner_queue.claim_stale_pending = AsyncMock(side_effect=Exception("Redis down"))
         engine.scheduler = Mock()
         engine.scheduler.queue_manager = Mock()
-        engine.scheduler.queue_manager._queue = inner_queue
+        engine.scheduler.queue_manager = _qm_with(inner_queue)
 
         result = await engine._try_claim_stale_pending()
         assert result == 0
@@ -473,7 +483,7 @@ class TestLogIntervalPendingField:
         ext = self._make_extension()
         inner_queue = AsyncMock()
         inner_queue.pending_info = AsyncMock(return_value={"pending": 5, "total": 5})
-        ext.stats.crawler.engine.scheduler.queue_manager._queue = inner_queue
+        ext.stats.crawler.engine.scheduler.queue_manager = _qm_with(inner_queue)
 
         result = await ext._get_pending_count()
         assert result == 5
@@ -483,7 +493,7 @@ class TestLogIntervalPendingField:
         """内存队列（无 pending_info）→ 返回 0"""
         ext = self._make_extension()
         inner_queue = Mock(spec=[])  # 无 pending_info 方法
-        ext.stats.crawler.engine.scheduler.queue_manager._queue = inner_queue
+        ext.stats.crawler.engine.scheduler.queue_manager = _qm_with(inner_queue)
 
         result = await ext._get_pending_count()
         assert result == 0
@@ -492,7 +502,7 @@ class TestLogIntervalPendingField:
     async def test_get_pending_count_no_queue(self):
         """_queue 为 None → 返回 0"""
         ext = self._make_extension()
-        ext.stats.crawler.engine.scheduler.queue_manager._queue = None
+        ext.stats.crawler.engine.scheduler.queue_manager = _qm_with(None)
 
         result = await ext._get_pending_count()
         assert result == 0
