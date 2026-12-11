@@ -17,7 +17,7 @@ import msgpack
 
 from crawlo.queue.legacy_pickle import is_legacy_pickle, legacy_queue_hint
 
-from crawlo import Request
+from crawlo.http.request import Request
 from crawlo.logging import get_logger
 from crawlo.utils.errors import ErrorHandler, ErrorContext
 from crawlo.utils.request.request_serializer import RequestSerializer

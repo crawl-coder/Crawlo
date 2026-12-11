@@ -17,7 +17,7 @@ import traceback
 from typing import Optional, TYPE_CHECKING, Dict, Callable, Any
 
 if TYPE_CHECKING:
-    from crawlo import Request
+    from crawlo.http.request import Request
 
 from crawlo.utils.redact import redact_url
 from crawlo.queue.backends.memory import SpiderPriorityQueue

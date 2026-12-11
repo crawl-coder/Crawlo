@@ -4,8 +4,10 @@ import time
 from typing import Optional, Dict, Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from crawlo.crawler import Crawler
     from crawlo.http.request import Request
+
+    # filters 位于 crawler 之下，不能导入它（QUE-14）；这里只需要一个注解名
+    Crawler = Any
 
 # Try to import Redis cluster support
 try:
