@@ -294,13 +294,16 @@ class TestSigint:
         assert sigint_result["reasons"] == ["shutdown"]
         assert sigint_result["closed"] == 1
 
-    @pytest.mark.xfail(
-        sys.version_info < (3, 11),
-        strict=True,
-        raises=AssertionError,
-        reason="CORE-B15：3.10 下载走 wait_for 子任务回退路径，关闭时在途请求仍被当作下载失败",
-    )
-    def test_cancelled_inflight_requests_not_counted_as_failures(self, sigint_result):
+    def test_cancelled_inflight_requests_not_counted_as_failures(
+        self, sigint_result, legacy_engine
+    ):
+        # CORE-B15：3.10 上现有引擎的下载走 wait_for 子任务回退路径，关闭时在途请求仍被当作
+        # 下载失败（严格 xfail：修复后会提示移除）；新运行时在请求停止后才取消，不受影响
+        known_bug = legacy_engine and sys.version_info < (3, 11)
+        if known_bug:
+            if sigint_result["failures"] == 0:
+                pytest.fail("CORE-B15 已不再复现：请移除 3.10 + 现有引擎的 xfail 分支")
+            pytest.xfail("CORE-B15：3.10 现有引擎关闭时在途请求被当作下载失败")
         assert sigint_result["failures"] == 0
 
 

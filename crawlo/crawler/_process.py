@@ -55,6 +55,7 @@ class CrawlerProcess:
 
         self._signal_handler = ProcessSignalHandler(self._logger, self._crawlers)
         self._shutdown_event: asyncio.Event = self._signal_handler.shutdown_event
+        self._signal_handler.on_shutdown = self._request_runtime_stop
 
         self._apply_windows_asyncio_fix()
 
@@ -70,6 +71,14 @@ class CrawlerProcess:
         self._end_time: Optional[float] = None
 
         self._signal_handler.set_crawlers(self._crawlers)
+
+    def _request_runtime_stop(self) -> None:
+        """关闭信号：新运行时（LEGACY_ENGINE=False）的引擎直接收到 request_stop('shutdown')，
+        不再由引擎反查本进程的私有信号标志（CORE-08）；现有引擎行为不变"""
+        for crawler in list(self._crawlers):
+            engine = getattr(crawler, 'engine', None)
+            if getattr(engine, 'is_runtime_engine', False) is True:
+                engine.request_stop('shutdown')
 
     @property
     def _shutdown_requested(self) -> bool:

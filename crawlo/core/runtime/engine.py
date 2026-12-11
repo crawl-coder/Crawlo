@@ -20,7 +20,6 @@ RuntimeEngine — 新运行时的引擎（CORE-13 骨架，CORE-04 接入 Limite
 
 import asyncio
 import warnings
-from inspect import isasyncgen, isawaitable
 from collections import Counter
 from typing import Optional
 
@@ -28,11 +27,16 @@ from crawlo.core.engine import Engine
 from crawlo.core.runtime.dispatch import RuntimeDispatcher
 from crawlo.core.runtime.limiter import DelayPolicy, Limiter
 from crawlo.core.runtime.outputs import OutputHandler, iter_outputs
+from crawlo.core.runtime.builder import RuntimeBuilder
+from crawlo.core.runtime.lifecycle import LifecycleStack
+from crawlo.core.runtime.runner import RequestRunner
 from crawlo.core.runtime.seeds import SeedFeeder
 from crawlo.core.runtime.sink import RuntimeRequestSink
-from crawlo.errors import Failure
+from crawlo.core.engine_helpers import resolve_start_requests
 from crawlo.event import CrawlerEvent
-from crawlo.middleware.middleware_manager import pop_rescheduled_flag
+from crawlo.utils.aio import common_call
+from crawlo.utils.misc import safe_get_config
+from crawlo.utils.redis.keys import ClusterKeys
 from crawlo.utils.request.slot import request_slot
 
 
@@ -96,49 +100,154 @@ class RuntimeEngine(Engine):
         #: 框架内部入队的唯一入口（CORE-12）：按 origin 决定去重、容量与是否阻塞
         self.request_sink = RuntimeRequestSink(self)
         self.output_handler = OutputHandler(self)
+        self.runner = RequestRunner(self)
         self._warn_ignored_generation_settings(settings)
+
+    # ------------------------------------------------------------------
+    # 组件构造与生命周期（BOOT-13 / CORE-08）：唯一组合根 + LifecycleStack
+    # ------------------------------------------------------------------
+
+    async def start_spider(self, spider, resume=None):
+        self.spider = spider
+        if resume is None:
+            resume = bool(
+                safe_get_config(self.settings, "CHECKPOINT_ENABLED", False, bool)
+            )
+        self.lifecycle = LifecycleStack(self.logger)
+        try:
+            await RuntimeBuilder(self).open_components(self.lifecycle)
+        except BaseException:
+            await self.lifecycle.aclose()
+            raise
+
+        self.engine_start()
+        await self._init_cluster()
+        # 集群组件在下载器之后、调度器之前关闭（与现有引擎相同）
+        self.lifecycle.push("cluster", self._shutdown_cluster, after="scheduler")
+        await self._prepare_seeds(spider, resume)
+        await self._open_spider()
+
+    async def _prepare_seeds(self, spider, resume) -> None:
+        """断点恢复 / 分布式种子锁 / 解析 start_requests（与现有引擎相同的规则）"""
+        if resume and await self._checkpoint.resume_from_checkpoint(
+            spider, self.scheduler
+        ):
+            self._start_requests_source = None
+            return
+        run_mode = safe_get_config(self.settings, "RUN_MODE", "standalone")
+        if run_mode == "distributed" and self._cluster_state.redis:
+            project = safe_get_config(self.settings, "PROJECT_NAME", "crawlo")
+            spider_name = safe_get_config(self.settings, "SPIDER_NAME", "default")
+            seed_lock_key = ClusterKeys(project, spider_name).seed_generator_lock
+            if not await self._try_acquire_seed_lock_atomic(
+                seed_lock_key, project, spider_name
+            ):
+                self._start_requests_source = None
+                self.logger.info(
+                    f"Worker {self._cluster_state.worker_id}: another Worker is generating "
+                    f"seed URLs, skipping start_requests"
+                )
+                return
+            self._seed_lock_key = seed_lock_key
+            self._seed_renewal_task = asyncio.create_task(self._renew_seed_lock())
+        try:
+            source, is_async = await resolve_start_requests(spider, self.logger)
+        except Exception as e:
+            self.logger.error(f"解析 start_requests 失败: {e}", exc_info=True)
+            if self._seed_renewal_task and not self._seed_renewal_task.done():
+                self._seed_renewal_task.cancel()
+                try:
+                    await self._seed_renewal_task
+                except asyncio.CancelledError:
+                    pass
+            self._seed_renewal_task = None
+            self._close_reason = "shutdown"
+            raise
+        self._start_requests_source = source
+        self._start_requests_is_async = is_async
+
+    async def _cleanup_crawl(self, generation_task):
+        """crawl() 退出后的清理；关闭原因只来自 request_stop / 运行结果，
+        不再读取 CrawlerProcess 的私有信号标志（信号处理器直接调用 request_stop('shutdown')）"""
+        self.running = False
+        for task in (self._seed_renewal_task, generation_task):
+            if task and not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+                except Exception as e:
+                    self.logger.debug("Background task completed with error: %s", e)
+        self._seed_renewal_task = None
+        try:
+            await self.close_spider(reason=self._close_reason)
+        except asyncio.CancelledError:
+            self.logger.debug("close_spider cancelled")
+
+    async def close_spider(self, reason="finished"):
+        """固定关闭顺序：停派发 → 等在途 → 检查点 / spider_closed 钩子 →
+        LIFO 关闭组件（中间件 → 管道 → 下载器 → 集群 → 调度器），每步独立超时与异常隔离"""
+        if self._spider_closed:
+            self.logger.debug("close_spider already called, skipping")
+            return
+        self._spider_closed = True
+        if reason == "finished" and self._close_reason != "finished":
+            reason = self._close_reason
+        self._close_reason = reason
+        self.running = False  # 停派发
+
+        try:
+            if self.task_manager is not None and self.task_manager.current_task:
+                try:
+                    await asyncio.gather(
+                        *self.task_manager.current_task, return_exceptions=True
+                    )
+                except asyncio.CancelledError:
+                    # 关闭信号会取消爬取任务：取消落在等待在途这一步时继续完成关闭
+                    # （检查点、spider_closed 钩子、组件关闭），与现有引擎一致
+                    self.logger.debug("Waiting for in-flight tasks cancelled")
+            if reason == "shutdown":
+                await self._checkpoint.save_checkpoint(
+                    self.scheduler,
+                    self.spider,
+                    getattr(self.crawler, "stats", None),
+                    self.checkpoint_save_on_signal,
+                )
+            if reason == "finished":
+                await self._checkpoint.clear_checkpoint(self.spider)
+            if self.spider is not None and callable(
+                getattr(self.spider, "spider_closed", None)
+            ):
+                try:
+                    await common_call(self.spider.spider_closed)
+                except Exception as e:
+                    self.logger.warning(f"spider_closed hook failed: {e}")
+        except (Exception, asyncio.CancelledError):
+            self._spider_closed = False
+            if self.crawler is not None and self.crawler.subscriber is not None:
+                self.crawler.subscriber.emit_nowait(
+                    CrawlerEvent.SPIDER_CLOSED, reason="error"
+                )
+            raise
+        finally:
+            lifecycle = getattr(self, "lifecycle", None)
+            if lifecycle is not None and self._spider_closed:
+                await lifecycle.aclose()
+        try:
+            from crawlo.logging import LogManager
+
+            LogManager().cleanup_old_logs(days=self.days)
+        except Exception as e:
+            self.logger.error(f"Failed to clean up expired log files: {e}")
 
     # ------------------------------------------------------------------
     # 输出处理（CORE-06）：回调 / errback 输出当场处理，不经 Processor 队列
     # ------------------------------------------------------------------
 
     async def _fetch(self, request):
-        if self.spider is None:
-            self.logger.warning(
-                f"_fetch called but engine.spider is None ({request.url if request else 'n/a'}), "
-                "skip callback processing, return None"
-            )
-            return None
-        if self.downloader is None:
-            self.logger.error("Downloader is not initialized, cannot fetch request")
-            return Failure(RuntimeError("Downloader not available"), request=request)
-        response = await self.downloader.fetch(request)
-        if response is None:
-            if pop_rescheduled_flag(request):
-                # 中间件已产出新请求并重新入队（如 Cloudflare 绕过、重定向）：原请求视为正常完成
-                self.logger.debug(
-                    "Request rescheduled by middleware, no response for %s", request.url
-                )
-                return None
-            self.logger.warning(
-                f"Downloader returned None for {request.url}, routing to errback"
-            )
-            return Failure(
-                RuntimeError(f"Downloader returned empty response for {request.url}"),
-                request=request,
-            )
-        callback = request.callback or self.spider.parse
-        result = callback(response, **(request.cb_kwargs or {}))
-        if isawaitable(result) and not isasyncgen(result):
-            # 协程回调在这里求值：其异常与现有引擎一样直接走请求失败处理（不发 SPIDER_ERROR）
-            result = await result
-        if result is None:
-            return None
-        return iter_outputs(
-            result,
-            source=f"Callback {getattr(callback, '__name__', callback)}",
-            logger=self.logger,
-        )
+        """下载并调用回调，返回输出流 / Failure / None（由 RequestRunner 实现，CORE-08）"""
+        return await self.runner.fetch(request)
 
     async def _crawl(self, request):
         """单个请求经 Limiter 派发（分布式空闲回收等路径直接调用；CORE-07）"""

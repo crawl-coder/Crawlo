@@ -52,6 +52,9 @@
 |---|---|---|
 | `RuntimeEngine` | experimental | `LEGACY_ENGINE=False` 时使用的引擎；继承 `Engine`，公开方法与之相同 |
 | `build_engine` / `use_legacy_engine` | experimental | 按 `LEGACY_ENGINE` 构造引擎；Crawler 内部使用 |
+| `RuntimeBuilder`（`crawlo.core.runtime.builder`） | internal | 新运行时的单一组合根（BOOT-13）：按依赖顺序构造并打开调度器、下载器（注入唯一 MiddlewareManager）、管道、中间件 |
+| `crawlo.core.runtime.lifecycle.LifecycleStack` | internal | 组件打开 / LIFO 关闭栈，每步独立超时与异常隔离（BOOT-13） |
+| `crawlo.core.runtime.runner.RequestRunner` | internal | 新运行时的单请求执行，取代 `Engine._crawl` / `_fetch`（CORE-08） |
 | `crawlo.core.runtime.limiter`：`Limiter` / `DelayPolicy` / `Slot` / `TokenSource` / `request_domain` | experimental | 新运行时唯一限流点（CORE-04）：全局 + 按域名并发、槽外域名延迟、`meta['_not_before']`、可选令牌来源 |
 | `crawlo.core.runtime.dispatch.RuntimeDispatcher` | internal | 新运行时的派发器（每请求一个任务；事件驱动主循环与退出状态机 `RUNNING / DRAINING / STOPPED`，CORE-07） |
 | `crawlo.core.runtime.seeds.SeedFeeder` | internal | 新运行时的种子供给（单一水位，CORE-05） |

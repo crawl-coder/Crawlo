@@ -164,7 +164,11 @@ class DownloaderBase(ABC):
         )
 
         try:
-            self.middleware = MiddlewareManager.create_instance(self.crawler)
+            # MW-02：中间件管理器只在未注入时创建。新运行时由组合根创建唯一实例并注入；
+            # HybridDownloader 把自己的实例注入子下载器（子下载器的 download 由 Hybrid 直接调用，
+            # 此前各自创建的管理器从未被使用，却重复实例化全部中间件、重复订阅事件）
+            if self.middleware is None:
+                self.middleware = MiddlewareManager.create_instance(self.crawler)
             # 暴露给 Processor 以执行中间件 open/close 生命周期钩子。
             # 只由最先 open 的下载器赋值（HybridDownloader 先于其子下载器 open，
             # 赋值的是实际处理请求的那个 manager）。

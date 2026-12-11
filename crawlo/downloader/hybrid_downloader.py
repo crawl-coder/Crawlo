@@ -107,8 +107,12 @@ class HybridDownloader(DownloaderBase):
             self.default_protocol_downloader
         )
         if protocol_downloader_cls:
-            self._downloaders["protocol"] = protocol_downloader_cls(self.crawler)
-            self._downloaders["protocol"].open()
+            protocol_downloader = protocol_downloader_cls(self.crawler)
+            protocol_downloader.middleware = (
+                self.middleware
+            )  # 共用唯一的中间件管理器（MW-02）
+            protocol_downloader.open()
+            self._downloaders["protocol"] = protocol_downloader
 
         # Dynamic downloader is not pre-initialized, lazy-loaded on demand
         # Only initialized in _get_or_create_downloader when dynamic rendering is detected
@@ -305,6 +309,7 @@ class HybridDownloader(DownloaderBase):
             return None
 
         downloader = downloader_cls(self.crawler)
+        downloader.middleware = self.middleware  # 共用唯一的中间件管理器（MW-02）
         downloader.open()
 
         self._downloaders[downloader_type] = downloader

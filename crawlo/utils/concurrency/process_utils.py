@@ -30,6 +30,17 @@ class ProcessSignalHandler:
         self.shutdown_requested = False
         self.crawlers = crawlers or []
         self._signal_count = 0  # 防重复信号
+        # 首个关闭信号时调用的回调（可选）
+        self.on_shutdown = None
+
+    def _notify_runtime_engines(self) -> None:
+        """首个关闭信号时调用 ``on_shutdown`` 回调（由 CrawlerProcess 注入：通知新运行时的引擎，CORE-08）"""
+        callback = getattr(self, 'on_shutdown', None)
+        if callback is not None:
+            try:
+                callback()
+            except Exception as e:
+                self.logger.debug(f"on_shutdown callback failed: {e}")
 
     def setup_signal_handlers(self):
         """设置信号处理器以优雅地处理关闭信号"""
@@ -43,6 +54,7 @@ class ProcessSignalHandler:
                 )
                 self.shutdown_requested = True
                 self.shutdown_event.set()
+                self._notify_runtime_engines()
             elif self._signal_count == 2:
                 self.logger.warning("Second shutdown signal received, forcing exit...")
                 sys.exit(1)
