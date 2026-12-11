@@ -16,7 +16,7 @@ except ImportError as _e:  # DEP-02：缺失时给出安装命令
     ) from _e
 
 from crawlo.http.response import Response
-from crawlo.downloader import DownloaderBase
+from crawlo.downloader._http_base import HttpDownloaderBase
 from crawlo.logging import get_logger
 from crawlo.utils.misc import safe_get_config
 from crawlo.http.exceptions import DownloadError
@@ -45,7 +45,7 @@ def _timeout_key(timeout) -> Tuple:
     return (timeout.connect, timeout.read, timeout.write, timeout.pool)
 
 
-class HttpXDownloader(DownloaderBase):
+class HttpXDownloader(HttpDownloaderBase):
     """
     基于 httpx 的高性能异步下载器
     - 使用持久化 AsyncClient（推荐做法）
@@ -104,7 +104,8 @@ class HttpXDownloader(DownloaderBase):
         self._concurrency = safe_get_config(
             self.crawler.settings, "CONCURRENCY", 12, int
         )
-        self._semaphore = asyncio.Semaphore(self._concurrency)
+        # 由 Limiter 统一限流时不再创建（DL-03）
+        self._semaphore = self.make_semaphore(self._concurrency)
         self.logger.debug("Downloader concurrency: CONCURRENCY=%s", self._concurrency)
 
         # 基于 DOWNLOAD_TIMEOUT 配置动态计算分层超时
@@ -300,22 +301,37 @@ class HttpXDownloader(DownloaderBase):
 
             # 所有请求都使用绝对超时保护，从 DOWNLOAD_TIMEOUT 配置派生
             # 代理请求使用 EXTENDED 系数，正常/重试请求使用 NORMAL 系数
+            # 本次请求的总超时：Request(timeout=) / meta['download_timeout'] 优先（DL-B7）
+            timeout_total = self.request_timeout(request, self._timeout_total)
             absolute_timeout = (
-                self._timeout_total * ABSOLUTE_TIMEOUT_MULTIPLIER_EXTENDED
+                timeout_total * ABSOLUTE_TIMEOUT_MULTIPLIER_EXTENDED
                 if is_proxy_request
-                else self._timeout_total * ABSOLUTE_TIMEOUT_MULTIPLIER_NORMAL
+                else timeout_total * ABSOLUTE_TIMEOUT_MULTIPLIER_NORMAL
             )
 
             # 基于 httpx 源码分析优化：
             # httpx 的 Timeout 在 httpcore 层应用，但代理连接可能在更底层阻塞
             # asyncio.wait_for 可能无法中断 httpcore 的底层 socket 操作
             # 因此使用 asyncio.create_task + task.cancel() 强制取消
-            kwargs["timeout"] = effective_client.timeout  # 显式传递超时配置
+            kwargs["timeout"] = (
+                Timeout(timeout_total)
+                if self.has_request_timeout(request)
+                else effective_client.timeout
+            )  # 显式传递超时配置
+            # 流式发送：响应体按块读取并累计大小（chunked 响应同样受 DOWNLOAD_MAXSIZE 限制，DL-B22）
+            send_kwargs = {
+                key: kwargs.pop(key)
+                for key in ("follow_redirects", "auth")
+                if key in kwargs
+            }
+            httpx_request = effective_client.build_request(**kwargs)
 
             request_task = None
             try:
                 # 创建请求任务
-                request_task = asyncio.create_task(effective_client.request(**kwargs))
+                request_task = asyncio.create_task(
+                    effective_client.send(httpx_request, stream=True, **send_kwargs)
+                )
 
                 # 等待任务完成或超时
                 done, pending = await asyncio.wait(
@@ -371,15 +387,15 @@ class HttpXDownloader(DownloaderBase):
                 raise
 
             # 安全检查：防止大响应体导致 OOM
-            content_length = httpx_response.headers.get("Content-Length")
-            if content_length and int(content_length) > self.max_download_size:
-                await httpx_response.aclose()
-                raise OverflowError(
-                    f"Response too large: {content_length} > {self.max_download_size}"
+            try:
+                self.check_content_length(
+                    httpx_response.headers.get("Content-Length"), self.max_download_size
                 )
-
-            # 读取响应体
-            body = await httpx_response.aread()
+                body = await self.read_limited(
+                    httpx_response.aiter_bytes(), self.max_download_size
+                )
+            finally:
+                await httpx_response.aclose()
 
             # HTTP 级别下载结果（状态码 + 大小）
             self.logger.debug(
@@ -421,18 +437,15 @@ class HttpXDownloader(DownloaderBase):
 
     @staticmethod
     def structure_response(request, response: httpx.Response, body: bytes) -> Response:
-        """构造框架标准的 Response 对象"""
-        return Response(
+        """构造框架 Response；保留全部响应头（多个 Set-Cookie 不再以 ', ' 拼接，DL-B14）"""
+        return HttpDownloaderBase.build_response(
+            request,
             url=str(response.url),
-            headers=dict(response.headers),
             status=response.status_code,
+            headers=dict(response.headers),
+            header_items=response.headers.multi_items(),
             body=body,
-            request=request,
         )
-
-    # ------------------------------------------------------------------
-    # client LRU 缓存（DL-04）
-    # ------------------------------------------------------------------
 
     async def _acquire_client(self, proxy, verify: bool, timeout) -> _CachedClient:
         """按 (proxy, verify, timeout) 借出 client；不存在时新建并放入 LRU 缓存"""

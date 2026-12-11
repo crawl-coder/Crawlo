@@ -108,9 +108,11 @@ class HybridDownloader(DownloaderBase):
         )
         if protocol_downloader_cls:
             protocol_downloader = protocol_downloader_cls(self.crawler)
-            protocol_downloader.middleware = (
-                self.middleware
-            )  # 共用唯一的中间件管理器（MW-02）
+            # 共用唯一的中间件管理器（MW-02）；并发由 Limiter 控制时子下载器同样不建信号量（DL-03）
+            protocol_downloader.middleware = self.middleware
+            protocol_downloader.concurrency_managed = getattr(
+                self, 'concurrency_managed', False
+            )
             protocol_downloader.open()
             self._downloaders["protocol"] = protocol_downloader
 
@@ -310,6 +312,7 @@ class HybridDownloader(DownloaderBase):
 
         downloader = downloader_cls(self.crawler)
         downloader.middleware = self.middleware  # 共用唯一的中间件管理器（MW-02）
+        downloader.concurrency_managed = getattr(self, 'concurrency_managed', False)
         downloader.open()
 
         self._downloaders[downloader_type] = downloader

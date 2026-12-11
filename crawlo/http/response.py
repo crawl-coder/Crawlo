@@ -13,7 +13,7 @@ HTTP Response 封装模块
 
 import warnings
 import re
-from typing import Dict, Any, List, Optional, Union, Pattern, Match
+from typing import Dict, Any, List, Optional, Tuple, Union, Pattern, Match
 from urllib.parse import urljoin as _urljoin
 from parsel import Selector, SelectorList
 
@@ -730,15 +730,36 @@ class Response(ResponseAdaptiveMixin):
 
     # ==================== Cookie处理方法 ====================
 
+    #: 全部响应头 ``[(name, value), ...]``（含多个同名头，DL-03）；由协议下载器设置，否则为 None
+    _header_items: Optional[List[Tuple[str, str]]] = None
+
+    def set_header_items(self, items) -> None:
+        """记录全部响应头（含多个同名头，如多个 ``Set-Cookie``）"""
+        self._header_items = [(str(k), str(v)) for k, v in items]
+
+    def get_header_list(self, name: str) -> List[str]:
+        """某个响应头的全部取值（大小写不敏感）。下载器未提供完整响应头时回退到 ``headers`` 中的单值"""
+        lowered = name.lower()
+        if self._header_items is not None:
+            return [v for k, v in self._header_items if k.lower() == lowered]
+        for key, value in (self.headers or {}).items():
+            if isinstance(key, str) and key.lower() == lowered:
+                return list(value) if isinstance(value, (list, tuple)) else [value]
+        return []
+
     def get_cookies(self) -> Dict[str, str]:
         """
-        从响应头中解析并返回Cookies。
+        从响应头中解析并返回Cookies（每个 ``Set-Cookie`` 单独解析，多个也能全部读到，DL-03）。
 
         Returns:
             Dict[str, str]: Cookies字典
         """
-        cookie_header = self.headers.get("Set-Cookie", "")
-        return parse_cookies(cookie_header)
+        if self._header_items is None:
+            return parse_cookies(self.headers.get("Set-Cookie", ""))
+        cookies: Dict[str, str] = {}
+        for header in self.get_header_list("Set-Cookie"):
+            cookies.update(parse_cookies(header))
+        return cookies
 
     # ==================== 请求相关方法 ====================
 

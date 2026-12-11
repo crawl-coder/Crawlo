@@ -153,6 +153,7 @@
 
 | 符号 | 状态 | 说明 |
 |---|---|---|
+| `HttpDownloaderBase`（`crawlo.downloader._http_base`） | experimental | 协议下载器基类（DL-03）：`request_timeout` / `has_request_timeout` / `make_semaphore` / `check_content_length` / `read_limited` / `build_response`；子类的 `download()` 自动把网络库异常包装为 `DownloadError`（`.original` 为原异常） |
 | `DownloaderBase` | frozen | 下载器 ABC：`create_instance` / `open` / `fetch` / `download` / `close` / `idle` / `get_stats` / `health_check`；1.8 新增 `aopen()`（experimental，DL-11）。子类的 `close()` 自动包装为只执行一次；`idle()` 不应被子类覆盖 |
 | `ActivateRequestManager` | frozen | 活跃请求管理器 |
 | `register_downloader(name, cls)` | frozen | 插件注册 API（P3 已落地） |

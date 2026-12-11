@@ -75,6 +75,8 @@ class RuntimeBuilder:
         downloader_cls = engine._get_downloader_cls()
         downloader = downloader_cls(crawler)
         downloader.middleware = middleware
+        # 并发由 Limiter 统一控制：协议下载器不再创建自己的信号量（DL-03）
+        downloader.concurrency_managed = True
         engine.downloader = downloader
         await stack.enter(
             f"downloader.{downloader_cls.__name__}",

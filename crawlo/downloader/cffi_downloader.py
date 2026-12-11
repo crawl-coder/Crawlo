@@ -14,7 +14,7 @@ except ImportError as _e:  # DEP-02：缺失时给出安装命令
     ) from _e
 
 from crawlo.http.response import Response
-from crawlo.downloader import DownloaderBase
+from crawlo.downloader._http_base import HttpDownloaderBase
 from crawlo.logging import get_logger
 from crawlo.utils.misc import safe_get_config
 from crawlo.http.exceptions import DownloadError
@@ -24,7 +24,7 @@ from crawlo.constants import (
 )
 
 
-class CurlCffiDownloader(DownloaderBase):
+class CurlCffiDownloader(HttpDownloaderBase):
     """
     基于 curl-cffi 的高性能异步下载器
     - 支持真实浏览器指纹模拟，绕过 Cloudflare 等反爬虫检测
@@ -146,58 +146,39 @@ class CurlCffiDownloader(DownloaderBase):
 
             # 所有请求都使用绝对超时保护，从 DOWNLOAD_TIMEOUT 配置派生
             # 代理请求使用 EXTENDED 系数，正常/重试请求使用 NORMAL 系数
+            # 本次请求的总超时：Request(timeout=) / meta['download_timeout'] 优先（DL-B7）
+            timeout_secs = self.request_timeout(request, self._timeout_secs)
             absolute_timeout = (
-                self._timeout_secs * ABSOLUTE_TIMEOUT_MULTIPLIER_EXTENDED
+                timeout_secs * ABSOLUTE_TIMEOUT_MULTIPLIER_EXTENDED
                 if is_proxy_request
-                else self._timeout_secs * ABSOLUTE_TIMEOUT_MULTIPLIER_NORMAL
+                else timeout_secs * ABSOLUTE_TIMEOUT_MULTIPLIER_NORMAL
             )
-
-            # 重试请求使用更严格的超时
-            if is_retry:
-                strict_timeout = min(10.1, self._timeout_secs * 0.67)
+            # 重试请求使用更严格的超时；按请求超时直接传给主 session（不再为重试新建临时 session）
+            request_timeout = None
+            if self.has_request_timeout(request):
+                request_timeout = timeout_secs
+            elif is_retry:
+                request_timeout = min(10.1, timeout_secs * 0.67)
+            download_task = asyncio.ensure_future(
+                self._download_with_timeout(request, request_timeout)
+            )
+            try:
+                response = await asyncio.wait_for(
+                    download_task, timeout=absolute_timeout
+                )
+            except asyncio.TimeoutError:
+                download_task.cancel()
                 try:
-                    download_task = asyncio.ensure_future(
-                        self._download_with_timeout(request, strict_timeout)
-                    )
-                    response = await asyncio.wait_for(
-                        download_task, timeout=absolute_timeout
-                    )
-                except asyncio.TimeoutError:
-                    download_task.cancel()
-                    try:
-                        await download_task
-                    except asyncio.CancelledError:
-                        pass
-                    self.logger.error(
-                        f"重试请求绝对超时（{absolute_timeout:.0f}s），代理连接可能死锁: {request.url} "
-                        f"(retry_times={request.meta.get('retry_times', 0)})"
-                    )
-                    raise DownloadError(
-                        f"Connection timeout to host {request.url} (absolute timeout {absolute_timeout:.0f}s)",
-                        url=request.url,
-                    )
-            else:
-                # 正常请求也添加绝对超时保护
-                try:
-                    download_task = asyncio.ensure_future(
-                        self._download_with_timeout(request)
-                    )
-                    response = await asyncio.wait_for(
-                        download_task, timeout=absolute_timeout
-                    )
-                except asyncio.TimeoutError:
-                    download_task.cancel()
-                    try:
-                        await download_task
-                    except asyncio.CancelledError:
-                        pass
-                    self.logger.error(
-                        f"请求绝对超时（{absolute_timeout:.0f}s），代理连接可能死锁: {request.url}"
-                    )
-                    raise DownloadError(
-                        f"Connection timeout to host {request.url} (absolute timeout {absolute_timeout:.0f}s)",
-                        url=request.url,
-                    )
+                    await download_task
+                except asyncio.CancelledError:
+                    pass
+                self.logger.error(
+                    f"请求绝对超时（{absolute_timeout:.0f}s），代理连接可能死锁: {request.url}"
+                )
+                raise DownloadError(
+                    f"Connection timeout to host {request.url} (absolute timeout {absolute_timeout:.0f}s)",
+                    url=request.url,
+                )
 
             # 记录下载统计
             if start_time:
@@ -233,28 +214,10 @@ class CurlCffiDownloader(DownloaderBase):
         Returns:
             Response: 响应对象
         """
-        # 如果有自定义超时，需要创建临时 session
-        if timeout is not None:
-            verify_ssl = safe_get_config(
-                self.crawler.settings, "VERIFY_SSL", True, bool
-            )
-            pool_size = safe_get_config(
-                self.crawler.settings, "CONNECTION_POOL_LIMIT", 100, int
-            )
+        # 按请求的超时作为请求参数传给主 session（curl_cffi 支持请求级 timeout），共用连接池
+        return await self._execute_download(self.session, request, timeout=timeout)
 
-            # 基于 curl_cffi 源码：AsyncSession(max_clients, timeout, verify, impersonate)
-            async with AsyncSession(
-                timeout=timeout,
-                verify=verify_ssl,
-                max_clients=pool_size,
-                impersonate=self.browser_type_str,
-            ) as temp_session:
-                return await self._execute_download(temp_session, request)
-        else:
-            # 使用默认 session
-            return await self._execute_download(self.session, request)
-
-    async def _execute_download(self, session, request) -> Response:
+    async def _execute_download(self, session, request, timeout=None) -> Response:
         """
         执行实际的下载操作
 
@@ -266,6 +229,8 @@ class CurlCffiDownloader(DownloaderBase):
             Response: 响应对象
         """
         kwargs = self._build_request_kwargs(request)
+        if timeout is not None:
+            kwargs["timeout"] = timeout
         method = request.method.lower()
 
         if not hasattr(session, method):
@@ -359,23 +324,20 @@ class CurlCffiDownloader(DownloaderBase):
 
     @staticmethod
     def _structure_response(request, response, body: bytes) -> Response:
-        """
-        构造框架所需的 Response 对象
-
-        Args:
-            request: 请求对象
-            response: curl-cffi 响应对象
-            body: 响应体
-
-        Returns:
-            Response: 框架响应对象
-        """
-        return Response(
+        """构造框架 Response；保留全部响应头（多个 Set-Cookie 不再以 ', ' 拼接，DL-B14）"""
+        headers = response.headers
+        items = (
+            headers.multi_items()
+            if hasattr(headers, "multi_items")
+            else headers.items()
+        )
+        return HttpDownloaderBase.build_response(
+            request,
             url=str(response.url),
-            headers=dict(response.headers),
             status=response.status_code,
+            headers=dict(headers),
+            header_items=items,
             body=body,
-            request=request,
         )
 
     async def close(self) -> None:

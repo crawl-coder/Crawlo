@@ -9,10 +9,12 @@
 
 ### Fixed
 
+- 协议下载器（DL-03，aiohttp / httpx / curl_cffi 一致）：`Request(timeout=)` / `meta['download_timeout']` 此前被忽略、只用 `DOWNLOAD_TIMEOUT`（DL-B7）；一个响应里的多个 `Set-Cookie` 此前被合并成一个，`get_cookies()` 只读到第一个或读不到（DL-B14）；无 `Content-Length` 的分块响应此前不受 `DOWNLOAD_MAXSIZE` 限制、被完整读入内存（aiohttp / httpx，DL-B22）；curl_cffi 超时此前原样抛出库自己的异常，不在可重试异常中、超时不重试（DL-B23）。四项均已修复，TEST-05 三个下载器全部用例通过。重试请求不再每次新建临时 session（aiohttp / curl_cffi），连接与 Cookie 复用主 session。
 - `DownloadDelayMiddleware`（MW-05）：同一域名的并发请求此前同时计算等待时间、同时醒来一起发出，`DOWNLOAD_DELAY` 只对第一个请求生效（[05 B14]，本地 6 个并发请求中后 5 个在几毫秒内发出）；现在先预约开始时间再等待，依次按间隔排开。`DOWNLOAD_DELAY_OVERRIDES` 的 `*.example.com` 不再误匹配 `badexample.com`（[05 B13]）。延迟规则与新运行时的 Limiter 共用 `crawlo.utils.request.delay.DelayPolicy`；"域名"改为与 Limiter 一致：`meta['download_slot']`（若设置）否则主机名（不含端口）。
 
 ### Added
 
+- `HttpDownloaderBase`（DL-03，`crawlo.downloader._http_base`）：三个协议下载器共用按请求超时、分块读取体积上限、多值响应头、异常包装；新运行时下并发由 Limiter 统一控制，协议下载器不再创建自己的 `Semaphore(CONCURRENCY)`。新增 `Response.get_header_list(name)`（读取同名响应头的全部取值）。**行为变化**：协议下载器的网络异常（aiohttp / httpx / curl_cffi 的连接、超时等异常及 `OSError`）统一包装为 `DownloadError`，原异常在 `__cause__` 与 `.original`；errback 中按库异常类型判断的代码需改为检查 `failure.value.original`。
 - 重试方式（MW-04）：新增 `RETRY_QUEUE_MODE`——`'inline'`（1.8 默认）在原任务内退避后重新下载；`'requeue'` 把重试副本写入 `_not_before`（退避结束时间）后以 `dont_filter=True` 重新入队，`RETRY_PRIORITY` 真正生效、退避期间不占并发槽（需新运行时；现有引擎下告警并按 inline 执行），2.0 默认 `'requeue'`。新运行时的 inline 重试也先释放并发槽再退避（此前在槽内 sleep，并发 1 时退避期间整个爬虫停顿）。退避只由 RetryMiddleware 计算（上限 30 秒），MiddlewareManager 不再另算一遍。重试深度上限由固定 5 改为 `max(5, MAX_RETRY_TIMES + 1)`：此前 `MAX_RETRY_TIMES > 5` 时第 6 次重试直接失败（[05 B3]）。
 - 下载器生命周期（DL-11）：新增 `DownloaderBase.aopen()`（默认调用 `open()`，需要异步初始化的下载器覆盖它；新运行时优先调用）；子类的 `close()` 自动包装为模板方法——只执行一次并置 `_closed`，子类不必调用 `super().close()`，重复关闭不再报错；`idle()` 统一由基类按整个 `fetch()`（含中间件阶段）判断，删除 aiohttp / httpx 只看下载阶段的覆盖（[04 X6]），第三方子类覆盖 `idle()` 时 DeprecationWarning；新增 `DOWNLOADER_CLOSE_TIMEOUT`（默认 30 秒）取代现有引擎写死的 5 秒（浏览器下载器来不及关闭会留下孤儿进程）。
 - 新运行时的限流（CORE-04，`LEGACY_ENGINE=False` 时生效）：新增唯一限流点 `crawlo.core.runtime.limiter.Limiter`——全局 `CONCURRENCY` + 新配置 `CONCURRENCY_PER_DOMAIN` + 域名延迟（`DOWNLOAD_DELAY` / `DOWNLOAD_DELAY_OVERRIDES` / `RANDOMNESS`，语义不变）。等待域名延迟的请求不再占用并发槽：本地 20 个域名、`DOWNLOAD_DELAY=0.5`、并发 8 的测试中约 44 req/s（现有引擎约 16）；每请求一个任务（现有引擎 2 个），不再有自适应并发与派发在途上限，`DownloadDelayMiddleware` 在新运行时下直接放行。`DOWNLOAD_DELAY_OVERRIDES` 的 `*.example.com` 通配不再误匹配 `badexample.com`（新运行时）。新增 `LIMITER_MAX_WAITING`（默认 1000）；`TaskManager.create_task` 新增仅限关键字参数 `acquire`（默认 True）。`scripts/throughput_bench.py` 新增 `--engine {legacy,runtime}`，CI 基准增加新运行时一行。

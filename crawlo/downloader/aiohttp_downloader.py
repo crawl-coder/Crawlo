@@ -38,7 +38,7 @@ except ImportError:
 
 from crawlo.http.response import Response
 from crawlo.logging import get_logger
-from crawlo.downloader import DownloaderBase
+from crawlo.downloader._http_base import HttpDownloaderBase
 from crawlo.utils.misc import safe_get_config
 from crawlo.utils.ring_buffer import RingBuffer
 from crawlo.constants import (
@@ -92,7 +92,7 @@ def _connector_kwargs(verify_ssl: bool, limit: int, limit_per_host: int) -> dict
 from crawlo.http.exceptions import DownloadError  # noqa: E402
 
 
-class AioHttpDownloader(DownloaderBase):
+class AioHttpDownloader(HttpDownloaderBase):
     """
     高性能异步下载器
     - 基于持久化 ClientSession
@@ -160,7 +160,8 @@ class AioHttpDownloader(DownloaderBase):
         self._concurrency = safe_get_config(
             self.crawler.settings, "CONCURRENCY", 12, int
         )
-        self._semaphore = asyncio.Semaphore(self._concurrency)
+        # 由 Limiter 统一限流时不再创建（DL-03）
+        self._semaphore = self.make_semaphore(self._concurrency)
         self.logger.debug(
             "Concurrency control initialized: CONCURRENCY=%s", self._concurrency
         )
@@ -232,52 +233,43 @@ class AioHttpDownloader(DownloaderBase):
         try:
             # 检查是否为重试请求
             is_retry = request.meta.get("retry_times", 0) > 0
+            # 本次请求的总超时：Request(timeout=) / meta['download_timeout'] 优先（DL-B7）
+            timeout_secs = self.request_timeout(request, self._timeout_secs)
 
             # 所有请求都使用绝对超时保护（防止代理连接永久阻塞）
-            # 从 DOWNLOAD_TIMEOUT 配置派生，乘以超时系数作为安全防线
             absolute_timeout = (
-                self._timeout_secs * ABSOLUTE_TIMEOUT_MULTIPLIER_EXTENDED
+                timeout_secs * ABSOLUTE_TIMEOUT_MULTIPLIER_EXTENDED
                 if is_retry
-                else self._timeout_secs * ABSOLUTE_TIMEOUT_MULTIPLIER_NORMAL
+                else timeout_secs * ABSOLUTE_TIMEOUT_MULTIPLIER_NORMAL
             )
-
-            if is_retry:
-                # 重试时使用正常超时，因为已经切换了代理或等待了一段时间
-                retry_timeout = ClientTimeout(
-                    total=self._timeout_secs,  # 100%（30秒）
-                    connect=min(10.0, self._timeout_secs * 0.33),  # 33%（10秒）
-                    sock_read=self._timeout_secs * 0.50,  # 50%（15秒）
-                    sock_connect=min(10.0, self._timeout_secs * 0.33),  # 33%（10秒）
+            # 重试请求或指定了按请求超时时，在主 session 上传入本次的 ClientTimeout
+            # （此前重试请求每次新建临时 session，连接无法复用）
+            request_timeout = None
+            if is_retry or self.has_request_timeout(request):
+                request_timeout = ClientTimeout(
+                    total=timeout_secs,
+                    connect=min(10.0, timeout_secs * 0.33),
+                    sock_read=timeout_secs * 0.50,
+                    sock_connect=min(10.0, timeout_secs * 0.33),
                 )
-                # 使用 asyncio.wait_for 强制超时保护，超时后取消下载防止连接泄漏
-                try:
-                    response = await self._run_with_absolute_timeout(
-                        self._download_with_timeout(request, retry_timeout),
-                        absolute_timeout,
+            try:
+                response = await self._run_with_absolute_timeout(
+                    self._download_with_timeout(request, request_timeout),
+                    absolute_timeout,
+                )
+            except asyncio.TimeoutError:
+                self.logger.error(
+                    f"请求绝对超时（{absolute_timeout:.0f}s），代理连接可能死锁: {request.url}"
+                    + (
+                        f" (retry_times={request.meta.get('retry_times', 0)})"
+                        if is_retry
+                        else ""
                     )
-                except asyncio.TimeoutError:
-                    self.logger.error(
-                        f"重试请求绝对超时（{absolute_timeout:.0f}s），代理连接可能死锁: {request.url} "
-                        f"(retry_times={request.meta.get('retry_times', 0)})"
-                    )
-                    raise DownloadError(
-                        f"Connection timeout to host {request.url} (absolute timeout {absolute_timeout:.0f}s)",
-                        url=request.url,
-                    )
-            else:
-                # 正常请求也添加绝对超时保护，超时后取消下载防止连接泄漏
-                try:
-                    response = await self._run_with_absolute_timeout(
-                        self._download_with_timeout(request), absolute_timeout
-                    )
-                except asyncio.TimeoutError:
-                    self.logger.error(
-                        f"请求绝对超时（{absolute_timeout:.0f}s），代理连接可能死锁: {request.url}"
-                    )
-                    raise DownloadError(
-                        f"Connection timeout to host {request.url} (absolute timeout {absolute_timeout:.0f}s)",
-                        url=request.url,
-                    )
+                )
+                raise DownloadError(
+                    f"Connection timeout to host {request.url} (absolute timeout {absolute_timeout:.0f}s)",
+                    url=request.url,
+                )
 
             return response
 
@@ -340,34 +332,11 @@ class AioHttpDownloader(DownloaderBase):
         Returns:
             Response: 响应对象
         """
-        # 如果有自定义超时，需要创建临时 session
-        if timeout is not None:
-            # 优化连接池配置，防止连接泄漏和死锁
-            # 与主连接器保持一致的配置，确保行为一致
-            connector = TCPConnector(
-                **_connector_kwargs(
-                    safe_get_config(self.crawler.settings, "VERIFY_SSL", True, bool),
-                    safe_get_config(
-                        self.crawler.settings, "CONNECTION_POOL_LIMIT", 100, int
-                    ),
-                    0,
-                )
-            )
-            # 重试用的临时 session 共享主 session 的 CookieJar，避免重试请求丢失登录态
-            cookie_jar = (
-                self.session.cookie_jar
-                if self.session is not None
-                else CookieJar(unsafe=True)
-            )
-            async with ClientSession(
-                connector=connector, timeout=timeout, cookie_jar=cookie_jar
-            ) as temp_session:
-                async with await self._send_request(temp_session, request) as resp:
-                    return await self._process_response(request, resp)
-        else:
-            # 使用默认 session
-            async with await self._send_request(self.session, request) as resp:
-                return await self._process_response(request, resp)
+        # 按请求的超时直接传给主 session（aiohttp 支持请求级 timeout），共用连接池与 CookieJar
+        async with await self._send_request(
+            self.session, request, timeout=timeout
+        ) as resp:
+            return await self._process_response(request, resp)
 
     async def _process_response(
         self, request: 'Request', resp: ClientResponse
@@ -383,13 +352,13 @@ class AioHttpDownloader(DownloaderBase):
             Response: 框架响应对象
         """
         # 安全检查：防止大响应体导致 OOM
-        content_length = resp.headers.get("Content-Length")
-        if content_length and int(content_length) > self.max_download_size:
-            raise OverflowError(
-                f"Response too large: {content_length} > {self.max_download_size}"
-            )
-
-        body = await resp.read()
+        self.check_content_length(
+            resp.headers.get("Content-Length"), self.max_download_size
+        )
+        # 分块读取并累计大小：chunked（无 Content-Length）响应同样受 DOWNLOAD_MAXSIZE 限制（DL-B22）
+        body = await self.read_limited(
+            resp.content.iter_chunked(64 * 1024), self.max_download_size
+        )
         response = self._structure_response(request, resp, body)
 
         # HTTP 级别下载结果（状态码 + 大小）
@@ -399,7 +368,9 @@ class AioHttpDownloader(DownloaderBase):
 
     @staticmethod
     async def _send_request(
-        session: ClientSession, request: 'Request'
+        session: ClientSession,
+        request: 'Request',
+        timeout: Optional[ClientTimeout] = None,
     ) -> ClientResponse:
         """
         根据请求方法和高层语义智能发送请求
@@ -423,6 +394,8 @@ class AioHttpDownloader(DownloaderBase):
             "cookies": request.cookies,
             "allow_redirects": request.allow_redirects,
         }
+        if timeout is not None:
+            kwargs["timeout"] = timeout
 
         # Per-request auth: HTTP Basic Auth
         if request.auth:
@@ -497,23 +470,14 @@ class AioHttpDownloader(DownloaderBase):
     def _structure_response(
         request: 'Request', resp: ClientResponse, body: bytes
     ) -> Response:
-        """
-        构造框架所需的 Response 对象
-
-        Args:
-            request: 请求对象
-            resp: aiohttp 响应对象
-            body: 响应体
-
-        Returns:
-            Response: 框架响应对象
-        """
-        return Response(
+        """构造框架 Response；保留全部响应头（多个 Set-Cookie 不再被折叠，DL-B14）"""
+        return HttpDownloaderBase.build_response(
+            request,
             url=str(resp.url),
-            headers=dict(resp.headers),
             status=resp.status,
+            headers=dict(resp.headers),
+            header_items=resp.headers.items(),
             body=body,
-            request=request,
         )
 
     async def close(self) -> None:

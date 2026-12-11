@@ -397,14 +397,7 @@ async def test_request_cookies_sent(name, servers, make_downloader):
 _DL_B14 = "DL-B14：多个 Set-Cookie 经 dict(headers) 折叠"
 
 
-@pytest.mark.parametrize(
-    "name",
-    _params(
-        aiohttp=f"{_DL_B14}，aiohttp 只保留第一个 → get_cookies() 只有 a",
-        httpx=f"{_DL_B14}，httpx 用 ', ' 拼接，Expires 中的逗号使解析失败 → get_cookies() 为空",
-        curl_cffi=f"{_DL_B14}，curl_cffi 用 ', ' 拼接，Expires 中的逗号使解析失败 → get_cookies() 为空",
-    ),
-)
+@pytest.mark.parametrize("name", _params())  # DL-B14 已修（DL-03）
 async def test_multiple_set_cookie_all_visible(name, servers, make_downloader):
     """一个响应里的多个 Set-Cookie 全部可经 Response.get_cookies() 读到"""
     dl = make_downloader(name)
@@ -472,20 +465,14 @@ _CHUNKED_SIZE = (
 )
 
 
-@pytest.mark.parametrize("name", _params(aiohttp=_CHUNKED_SIZE, httpx=_CHUNKED_SIZE))
+@pytest.mark.parametrize("name", _params())  # DL-B22 已修（DL-03）
 async def test_max_download_size_chunked(name, servers, make_downloader):
     """无 Content-Length（chunked）且实际超过 DOWNLOAD_MAXSIZE 的响应同样被拒绝"""
     dl = make_downloader(name, DOWNLOAD_MAXSIZE=_SIZE_LIMIT)
     await _assert_size_rejected(dl, f"{servers.http}/big-chunked")
 
 
-@pytest.mark.parametrize(
-    "name",
-    _params(
-        curl_cffi="DL-B23：curl_cffi 超时原样抛 curl_cffi.requests.exceptions.Timeout，"
-        "不在 RetryMiddleware 可重试异常中 → 超时不重试",
-    ),
-)
+@pytest.mark.parametrize("name", _params())  # DL-B23 已修（DL-03）
 async def test_download_timeout_setting(name, servers, make_downloader):
     """DOWNLOAD_TIMEOUT=1、服务端 3 秒才响应：约 1 秒内抛出可被 RetryMiddleware 重试的异常"""
     from crawlo.middleware.retry import _retry_exceptions
@@ -507,9 +494,7 @@ _DL_B7 = (
 )
 
 
-@pytest.mark.parametrize(
-    "name", _params(aiohttp=_DL_B7, httpx=_DL_B7, curl_cffi=_DL_B7)
-)
+@pytest.mark.parametrize("name", _params())  # DL-B7 已修（DL-03）
 async def test_request_timeout_honoured(name, servers, make_downloader):
     """Request(timeout=0.5) 优先于 DOWNLOAD_TIMEOUT=10：服务端 2 秒才响应时应提前超时"""
     dl = make_downloader(name, DOWNLOAD_TIMEOUT=10)
