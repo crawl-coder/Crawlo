@@ -74,7 +74,8 @@ class SeedFeeder:
                     )
                     engine._mark_seed_error()
                     break
-                await asyncio.sleep(0)
+                if self.fed % 64 == 0:
+                    await asyncio.sleep(0)
         finally:
             source = engine._start_requests_source
             if engine._start_requests_is_async and source is not None:

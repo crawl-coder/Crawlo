@@ -467,6 +467,11 @@ class Engine(RequestGenerationMixin, ClusterMixin):
 
     async def _crawl(self, request):
         async def crawl_task():
+            if not self.running and self._spider_closed:
+                # 引擎已在关闭：派发时排队等槽的请求不再下载（下载器可能已关闭），
+                # 与被取消的在途请求同样处理，不计为下载失败
+                await _ack_message(request, self, success=False)
+                return None
             start_time = time.time()
             handled_error = None
             try:
@@ -644,6 +649,9 @@ class Engine(RequestGenerationMixin, ClusterMixin):
         if reason == 'finished' and self._close_reason != 'finished':
             reason = self._close_reason
         self._close_reason = reason
+        # 先停止派发：关闭信号直接调用 close_spider 时主循环可能仍在运行，
+        # 会把排队的请求派给随后关闭的下载器（"Downloader is closed" 被计为下载失败）
+        self.running = False
 
         try:
             # 无论关闭原因都先等在途任务：分布式 leader 协调关闭 / control shutdown

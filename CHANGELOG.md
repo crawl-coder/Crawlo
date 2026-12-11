@@ -9,6 +9,8 @@
 
 ### Fixed
 
+- 性能（a2 剖析）：`Response.css()` 此前每次调用新建 CSS 翻译器、重新翻译选择器（parsel 的翻译缓存在共享翻译器实例上），改用 `parsel.csstranslator.css2xpath`（2000 次翻译 22ms → 0.2ms，两种引擎均受益）；`AioHttpDownloader.close()` 此前无条件等待 0.25 秒，现在只在发起过 HTTPS 请求时等待（aiohttp 建议的 SSL 优雅关闭）；新运行时的 SeedFeeder 此前每个种子都让出一次事件循环，队列几乎一直为空，并发 32 时平均只有约 4 个请求在下载，改为每 64 个种子让出一次。本地基准（3000 页、并发 32）：新运行时 3127 → 4290 页/秒（占裸 aiohttp + parsel 上限 43% → 60%），现有引擎 2944 → 3912 页/秒，1.7.5 为 2444。
+- 现有引擎关闭时的竞态：关闭信号直接调用 `close_spider()` 时主循环仍在派发，排队等槽的请求会被派给已关闭的下载器，报 "Downloader is closed" 并计为下载失败（此前被 aiohttp 关闭时的 0.25 秒等待掩盖）。现在关闭开始即停止派发，尚未开始下载的请求按"未完成"交还（Stream 队列 NACK 重投）。这也是 CORE-B15（Python 3.10 上关闭时在途请求被记为下载失败）的根因，3.10 上同样不再复现。
 - 协议下载器（DL-03，aiohttp / httpx / curl_cffi 一致）：`Request(timeout=)` / `meta['download_timeout']` 此前被忽略、只用 `DOWNLOAD_TIMEOUT`（DL-B7）；一个响应里的多个 `Set-Cookie` 此前被合并成一个，`get_cookies()` 只读到第一个或读不到（DL-B14）；无 `Content-Length` 的分块响应此前不受 `DOWNLOAD_MAXSIZE` 限制、被完整读入内存（aiohttp / httpx，DL-B22）；curl_cffi 超时此前原样抛出库自己的异常，不在可重试异常中、超时不重试（DL-B23）。四项均已修复，TEST-05 三个下载器全部用例通过。重试请求不再每次新建临时 session（aiohttp / curl_cffi），连接与 Cookie 复用主 session。
 - `DownloadDelayMiddleware`（MW-05）：同一域名的并发请求此前同时计算等待时间、同时醒来一起发出，`DOWNLOAD_DELAY` 只对第一个请求生效（[05 B14]，本地 6 个并发请求中后 5 个在几毫秒内发出）；现在先预约开始时间再等待，依次按间隔排开。`DOWNLOAD_DELAY_OVERRIDES` 的 `*.example.com` 不再误匹配 `badexample.com`（[05 B13]）。延迟规则与新运行时的 Limiter 共用 `crawlo.utils.request.delay.DelayPolicy`；"域名"改为与 Limiter 一致：`meta['download_slot']`（若设置）否则主机名（不含端口）。
 

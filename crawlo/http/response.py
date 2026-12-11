@@ -435,11 +435,12 @@ class Response(ResponseAdaptiveMixin):
         """
         _warn_selector_timeout(timeout)
         timeout = _DEFAULT_SELECTOR_TIMEOUT  # 已在此处告警，避免 xpath 重复告警
-        # CSS 选择器转 XPath，复用 xpath 方法的自适应逻辑
-        from parsel.csstranslator import HTMLTranslator
+        # CSS 选择器转 XPath，复用 xpath 方法的自适应逻辑。
+        # css2xpath 带缓存：同一选择器只翻译一次（此前每次调用都新建翻译器重新翻译）
+        from parsel.csstranslator import css2xpath
 
         try:
-            xpath_query = HTMLTranslator().css_to_xpath(query)
+            xpath_query = css2xpath(query)
         except Exception:
             xpath_query = query
 

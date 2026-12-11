@@ -112,6 +112,8 @@ class AioHttpDownloader(HttpDownloaderBase):
         """
         super().__init__(crawler)
         self.session: Optional[ClientSession] = None
+        # 是否发起过 HTTPS 请求：关闭时只有 SSL 连接需要等待底层传输优雅关闭
+        self._used_ssl = False
         self._timeout_secs: int = 30  # 总超时配置，用于重试时动态计算（增加到30秒）
         self.max_download_size: int = 0
         self.logger = get_logger(self.__class__.__name__)
@@ -333,6 +335,11 @@ class AioHttpDownloader(HttpDownloaderBase):
             Response: 响应对象
         """
         # 按请求的超时直接传给主 session（aiohttp 支持请求级 timeout），共用连接池与 CookieJar
+        if not self._used_ssl and (
+            str(request.url).startswith("https")
+            or str(getattr(request, "proxy", "") or "").startswith("https")
+        ):
+            self._used_ssl = True
         async with await self._send_request(
             self.session, request, timeout=timeout
         ) as resp:
@@ -486,7 +493,10 @@ class AioHttpDownloader(HttpDownloaderBase):
             self.logger.debug("Closing AioHttpDownloader session...")
             try:
                 await self.session.close()
-                await asyncio.sleep(0.25)
+                # aiohttp 建议关闭后等待 250ms 让 SSL 传输优雅关闭；纯 HTTP 不需要
+                # （此前无条件等待，短任务的总耗时里有 0.25 秒固定空等）
+                if self._used_ssl:
+                    await asyncio.sleep(0.25)
             except Exception as e:
                 self.logger.warning(f"Error during session close: {e}")
             finally:
