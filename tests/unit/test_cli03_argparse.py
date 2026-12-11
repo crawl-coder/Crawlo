@@ -17,6 +17,7 @@ import pytest
 
 from crawlo import cli
 from crawlo.commands import get_commands
+from crawlo.commands._cli_parser import parse_known
 
 # 带子命令的命令：-h 打印总帮助并返回（历史上打印用法后返回 None）
 _SUBCOMMAND_COMMANDS = {"cluster", "dead-letter"}
@@ -24,6 +25,14 @@ _SUBCOMMAND_COMMANDS = {"cluster", "dead-letter"}
 
 def _load(name):
     return import_module(get_commands()[name])
+
+
+def _parse(module, argv):
+    # 与命令实际入口一致：交错解析（Python 3.10/3.11 的 parse_args 不支持
+    # 可选位置参数写在选项之后）
+    ns, unknown = parse_known(module.build_parser(), argv)
+    assert unknown == []
+    return ns
 
 
 # ---------------------------------------------------------------------------
@@ -152,7 +161,7 @@ def test_list_extra_positional_still_errors(capsys):
     ],
 )
 def test_stats_forms(argv, expected):
-    ns = _load("stats").build_parser().parse_args(argv)
+    ns = _parse(_load("stats"), argv)
     assert (ns.spider, ns.show_all) == expected
 
 
@@ -172,7 +181,7 @@ def test_stats_forms(argv, expected):
     ],
 )
 def test_startproject_forms(argv, expected):
-    ns = _load("startproject").build_parser().parse_args(argv)
+    ns = _parse(_load("startproject"), argv)
     assert (ns.name, ns.template, ns.modules) == expected
 
 
@@ -192,7 +201,7 @@ def test_startproject_unknown_template_errors(capsys):
     ],
 )
 def test_check_forms(argv, expected):
-    ns = _load("check").build_parser().parse_args(argv)
+    ns = _parse(_load("check"), argv)
     assert (ns.spider, ns.fix, ns.ci, ns.json, ns.watch) == expected
 
 
@@ -313,7 +322,8 @@ def test_genspider_missing_domain_exit_code(capsys):
 
 def test_run_parser_options():
     run = _load("run")
-    ns = run.build_parser().parse_args(
+    ns = _parse(
+        run,
         [
             "--json",
             "sp",
@@ -328,7 +338,7 @@ def test_run_parser_options():
             "--mode",
             "distributed",
             "--no-resume",
-        ]
+        ],
     )
     assert ns.spider == "sp" and ns.json and ns.no_resume
     assert ns.log_level == "DEBUG"
