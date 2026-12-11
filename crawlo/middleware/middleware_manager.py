@@ -21,7 +21,7 @@ from crawlo.utils.aio import common_call
 from crawlo.event import CrawlerEvent
 from crawlo.utils.misc import safe_get_config
 from crawlo.errors import MiddlewareInitError, InvalidOutputError, NotConfiguredError
-from crawlo.http.exceptions import RequestMethodError, IgnoreRequestError
+from crawlo.http.exceptions import HttpError, IgnoreRequestError, RequestMethodError
 
 # 中间件链产出新请求并已重新入队时，在原请求 meta 上打的标记。
 # 此时 download() 返回 None 属于正常结果（新请求会单独调度），
@@ -30,6 +30,8 @@ RESCHEDULED_META_KEY = '_crawlo_rescheduled'
 
 # 内部哨兵：沿重试递归链向上传递"已重新入队"，只在 download() 出口转换
 _RESCHEDULED = object()
+# process_exception 返回非 Request 的真值：中间件已处理异常，请求静默结束（MW-03）
+_SWALLOWED = object()
 
 
 def pop_rescheduled_flag(request) -> bool:
@@ -72,6 +74,12 @@ class MiddlewareManager:
 
         self._stats = crawler.stats
         self._background_tasks: set = set()  # Track fire-and-forget tasks
+        # MW-03：True（1.8 默认）= 被状态码过滤的响应仍交给 callback（旧行为，每个状态码告警一次）；
+        # False（2.0 默认）= 交给 errback(Failure(HttpError))
+        self._response_passthrough = safe_get_config(
+            self.crawler.settings, 'LEGACY_RESPONSE_PASSTHROUGH', True, bool
+        )
+        self._passthrough_warned: set = set()
 
     def _create_background_task(self, coro):
         """创建带引用追踪的后台任务，防止 fire-and-forget 任务泄漏"""
@@ -225,6 +233,11 @@ class MiddlewareManager:
                     self.crawler.spider,
                     _spawn=self._create_background_task,
                 )
+                if not (isinstance(exp, HttpError) and self._response_passthrough):
+                    # 其他中间件在 process_response 中忽略请求：交给 errback（此前被吞掉，
+                    # 响应照样进了 callback，[05 W9]）；关闭旧行为后状态码过滤同样走 errback
+                    raise
+                self._warn_passthrough(exp)
             if isinstance(response, Request):
                 return response
             if isinstance(response, Response):
@@ -234,6 +247,19 @@ class MiddlewareManager:
             )
         return response
 
+    def _warn_passthrough(self, exp: 'HttpError') -> None:
+        """旧行为（被过滤的响应仍进 callback）：每个状态码只告警一次"""
+        status = exp.status
+        if status in self._passthrough_warned:
+            return
+        self._passthrough_warned.add(status)
+        self.logger.warning(
+            f"HTTP {status} 响应被 ResponseFilterMiddleware 过滤，但仍交给 callback（1.7 行为）。"
+            f"2.0 起将改为交给 errback；需要在 callback 中处理该状态码时，在 Spider 上设置 "
+            f"handle_httpstatus_list = [{status}]（或 meta['handle_httpstatus_list']），"
+            "设置 LEGACY_RESPONSE_PASSTHROUGH = False 可提前启用新行为"
+        )
+
     async def _process_exception(self, request: 'Request', exp: Exception):
         for method in self.methods['process_exception']:
             response = await common_call(method, request, exp, self.crawler.spider)
@@ -242,7 +268,15 @@ class MiddlewareManager:
             if isinstance(response, (Request, Response)):
                 return response
             if response:
-                break
+                # 返回非 Request/Response 的真值：视为中间件已处理该异常，请求静默结束，
+                # 不再当作"下载返回空响应"走 errback（[05 B20]）
+                self.logger.debug(
+                    "%s handled %s for %s",
+                    self._get_method_class_name(method),
+                    type(exp).__name__,
+                    request.url,
+                )
+                return _SWALLOWED
             raise InvalidOutputError(
                 f"{self._get_method_class_name(method)}. must return None or Request or Response, got {type(response).__name__}"
             )
@@ -270,6 +304,8 @@ class MiddlewareManager:
         response = await self._try_fetch(request)
         if response is None:
             return None
+        if response is _SWALLOWED:
+            return _RESCHEDULED  # 静默结束（引擎按"无需 callback / errback"处理）
 
         if isinstance(response, Response):
             self._record_response(response)

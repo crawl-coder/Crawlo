@@ -6,7 +6,7 @@ ResponseFilterMiddleware 中间件
 """
 
 from crawlo.logging import get_logger
-from crawlo.http.exceptions import IgnoreRequestError
+from crawlo.http.exceptions import HttpError
 
 
 class ResponseFilterMiddleware:
@@ -66,6 +66,26 @@ class ResponseFilterMiddleware:
         )
         return o
 
+    @staticmethod
+    def _handled_by_spider(request, response, spider) -> bool:
+        """``meta['handle_httpstatus_all']`` / ``meta['handle_httpstatus_list']`` /
+        ``Spider.handle_httpstatus_list`` 声明要自行处理该状态码（MW-03）"""
+        meta = getattr(request, 'meta', None)
+        if not isinstance(meta, dict):
+            meta = {}
+        if meta.get('handle_httpstatus_all') is True:
+            return True
+        status = response.status
+        codes = meta.get('handle_httpstatus_list')
+        if codes is None:
+            codes = getattr(spider, 'handle_httpstatus_list', None)
+        if not isinstance(codes, (list, tuple, set, frozenset)):
+            return False
+        try:
+            return codes is not None and status in {int(c) for c in codes}
+        except (TypeError, ValueError):
+            return False
+
     def _is_response_allowed(self, response):
         """
         判断响应是否被允许
@@ -112,28 +132,23 @@ class ResponseFilterMiddleware:
 
     def process_response(self, request, response, spider):
         """
-        处理响应，过滤不符合要求的响应
-
-        Args:
-            request: 请求对象
-            response: 响应对象
-            spider: 爬虫实例
+        过滤不在处理范围内的响应
 
         Returns:
-            response: 响应对象（如果被允许）
+            response: 响应对象（被允许时）
 
         Raises:
-            IgnoreRequestError: 如果响应被过滤
+            HttpError: 响应被过滤（``IgnoreRequestError`` 的子类）
         """
         if self._is_response_allowed(response):
             return response
+        denied = getattr(self, 'denied_codes', ())
+        if response.status not in denied and self._handled_by_spider(
+            request, response, spider
+        ):
+            return response
 
-        # 响应被过滤
         reason = self._get_filter_reason(response.status)
         self.logger.debug("过滤响应: %s %s - %s", response.status, response.url, reason)
-
-        # 抛出异常以忽略该响应
-        # 优化：只包含状态码和原因，避免每个URL产生独立统计项
-        raise IgnoreRequestError(
-            f"response filtered: {reason} - {response.status}", status=response.status
-        )
+        # 只包含状态码和原因，避免每个 URL 产生独立统计项
+        raise HttpError(response, f"response filtered: {reason} - {response.status}")

@@ -147,3 +147,33 @@ async def test_exception_hook_order_matches_request_phase():
         await manager._process_exception(_make_request(), RuntimeError("x"))
 
     assert [tag for tag, _ in CALLS["exception"]] == ["high", "low"]
+
+
+# ---------------------------------------------------------------------------
+# MW-03：默认栈中 RetryMiddleware 必须先于 ResponseFilterMiddleware 处理响应，
+# 否则关闭 LEGACY_RESPONSE_PASSTHROUGH 后 503 等可重试状态码会被直接过滤、不再重试
+# ---------------------------------------------------------------------------
+
+
+def test_default_stack_retry_handles_responses_before_filter():
+    from crawlo.settings import default_settings
+
+    priorities = default_settings.MIDDLEWARES
+    retry = priorities["crawlo.middleware.RetryMiddleware"]
+    response_code = priorities["crawlo.middleware.ResponseCodeMiddleware"]
+    response_filter = priorities["crawlo.middleware.ResponseFilterMiddleware"]
+    # process_response 从小到大：Retry → ResponseCode → ResponseFilter
+    assert retry < response_code < response_filter
+
+    from unittest.mock import MagicMock
+
+    crawler = MagicMock()
+    crawler.settings = SettingManager()
+    manager = MiddlewareManager(crawler)
+    response_order = [
+        m.__self__.__class__.__name__
+        for m in reversed(manager.methods["process_response"])
+    ]
+    assert response_order.index("RetryMiddleware") < response_order.index(
+        "ResponseFilterMiddleware"
+    )

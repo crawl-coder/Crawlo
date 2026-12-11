@@ -40,6 +40,23 @@ class IgnoreRequestError(RequestException):
         return f"IgnoreRequest: {self.msg}"
 
 
+class HttpError(IgnoreRequestError):
+    """响应状态码不在处理范围内（MW-03）
+
+    由 ``ResponseFilterMiddleware`` 抛出：状态码不是 2xx，且不在 ``ALLOWED_RESPONSE_CODES``、
+    ``Spider.handle_httpstatus_list``、``meta['handle_httpstatus_list']`` 中，也没有设置
+    ``meta['handle_httpstatus_all']``。是 ``IgnoreRequestError`` 的子类（旧的捕获写法照常生效）。
+
+    ``LEGACY_RESPONSE_PASSTHROUGH=True``（1.8 默认）时响应仍交给 callback（每个状态码告警一次）；
+    False（2.0 默认）时交给 errback（``failure.value`` 即本异常，``.response`` 为原响应）。
+    """
+
+    def __init__(self, response, msg: str = "") -> None:
+        self.response = response
+        status = getattr(response, "status", None)
+        super().__init__(msg or f"response filtered: HTTP {status}", status=status)
+
+
 class DecodeError(RequestException):
     """响应解码错误。当无法解码响应内容时抛出"""
 
@@ -74,6 +91,7 @@ __all__ = [
     'RequestException',
     'RequestMethodError',
     'IgnoreRequestError',
+    'HttpError',
     'DecodeError',
     'DownloadError',
     'RetryError',

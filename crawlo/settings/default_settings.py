@@ -719,6 +719,11 @@ LEGACY_QUEUE_PRIORITY_CALCULATOR = False
 # False 时嵌套结构递归排序，指纹稳定（2.0 起为默认，3.0 删除开关）。
 # 改为 False 后含嵌套字段的数据项指纹会变化，已持久化的去重记录不再命中（UTIL-07）
 LEGACY_ITEM_FINGERPRINT = True
+# 被 ResponseFilterMiddleware 过滤的响应（非 2xx、且不在 ALLOWED_RESPONSE_CODES / handle_httpstatus_list 中）：
+# True（1.8 默认）仍交给 callback（1.7 行为，每个状态码 WARNING 一次）；False（2.0 默认）交给
+# errback(Failure(HttpError))，计 response_filtered/<状态码>。需要在 callback 中处理某状态码时，
+# 在 Spider 上设置 handle_httpstatus_list，或 meta['handle_httpstatus_list'] / meta['handle_httpstatus_all']（MW-03）
+LEGACY_RESPONSE_PASSTHROUGH = True
 # 引擎选择（CORE-13，方案 3.15）：True 运行现有引擎；False 运行 1.8 新运行时（crawlo.core.runtime），
 # 对外接口相同、无需修改用户代码。1.8.0a2 期间默认 True（新运行时逐步补齐），
 # 1.8.0b1 起默认 False，2.0 删除旧引擎与本开关

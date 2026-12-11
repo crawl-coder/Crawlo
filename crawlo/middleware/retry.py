@@ -151,7 +151,7 @@ class RetryMiddleware(BaseMiddleware):
 
         # Check if this is a successful retry
         if request.meta.get('retry_times', 0) > 0:
-            self.logger.info(
+            self.logger.debug(
                 f"[Retry Success] {request.url} succeeded with status {response.status} (attempt {request.meta.get('retry_times')})"
             )
 
@@ -190,7 +190,7 @@ class RetryMiddleware(BaseMiddleware):
 
                 if is_http_error and retry_times <= self.proxy_switch_threshold:
                     # HTTP error, continue using current proxy
-                    self.logger.info(
+                    self.logger.debug(
                         f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), using proxy: {request_copy.proxy}, URL: {request.url}"
                     )
                 else:
@@ -198,19 +198,19 @@ class RetryMiddleware(BaseMiddleware):
                     old_proxy = request_copy.proxy
                     if is_http_error:
                         # HTTP error but exceeded threshold, switch to direct connection
-                        self.logger.info(
+                        self.logger.debug(
                             f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), removing proxy: {old_proxy}, switching to direct connection, URL: {request.url}"
                         )
                     else:
                         # Network error, clear proxy to get new one
-                        self.logger.info(
+                        self.logger.debug(
                             f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), clearing proxy: {old_proxy}, will get new proxy, URL: {request.url}"
                         )
                     request_copy.proxy = (
                         None  # Clear proxy, let proxy middleware reassign
                     )
             else:
-                self.logger.info(
+                self.logger.debug(
                     f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), direct connection, URL: {request.url}"
                 )
 

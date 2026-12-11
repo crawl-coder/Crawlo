@@ -98,7 +98,8 @@ class TestCredentialMasking:
         request = make_request()
         asyncio.run(mw.process_request(request, None))
         assert request.proxy == "http://user:secret@p1:8080"
-        logged = " ".join(str(c.args) for c in mw.logger.info.call_args_list)
+        # MW-03：代理分配日志降为 DEBUG
+        logged = " ".join(str(c.args) for c in mw.logger.debug.call_args_list)
         assert "secret" not in logged
         assert "***:***@p1:8080" in logged
 

@@ -69,10 +69,16 @@ def _run(spider_cls, timeout=60, **settings):
 
     stats = {}
 
+    # 爬取结束后 crawler.stats 已被清理：在 spider_closed 钩子里取统计
+    def spider_closed(self):
+        stats.update(self.crawler.stats.get_stats())
+        stats["_captured"] = True
+
+    spider_cls.spider_closed = spider_closed
+
     async def go():
         process = CrawlerProcess(SettingManager())
-        crawler = await process.crawl(spider_cls, settings={**BASE, **settings})
-        stats.update(crawler.stats.get_stats() if crawler and crawler.stats else {})
+        await process.crawl(spider_cls, settings={**BASE, **settings})
 
     asyncio.run(asyncio.wait_for(go(), timeout))
     return stats
@@ -104,6 +110,7 @@ def test_small_queue_many_children_no_loss_no_stall(site):
     )
     assert len(leaves) == 500
     assert len(set(leaves)) == 500
+    assert stats.get("_captured")
     assert not stats.get("scheduler/enqueue_dropped_count")
     assert time.monotonic() - started < 30
 

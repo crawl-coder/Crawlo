@@ -33,7 +33,10 @@ from crawlo.core.runtime.runner import RequestRunner
 from crawlo.core.runtime.seeds import SeedFeeder
 from crawlo.core.runtime.sink import RuntimeRequestSink
 from crawlo.core.engine_helpers import resolve_start_requests
+from crawlo.cluster.coordinator import _ack_message
+from crawlo.errors import Failure
 from crawlo.event import CrawlerEvent
+from crawlo.http.exceptions import HttpError, IgnoreRequestError
 from crawlo.utils.aio import common_call
 from crawlo.utils.misc import safe_get_config
 from crawlo.utils.redis.keys import ClusterKeys
@@ -252,6 +255,58 @@ class RuntimeEngine(Engine):
     async def _crawl(self, request):
         """单个请求经 Limiter 派发（分布式空闲回收等路径直接调用；CORE-07）"""
         await self._dispatcher.dispatch_requests([request], 0)
+
+    async def _handle_request_failure(
+        self, request, error: Exception, failure=None, *, phase: str = "download"
+    ) -> None:
+        """失败路由（MW-03，方案 3.3 表）：
+
+        - ``IgnoreRequestError``（含 Offsite、``HttpError``）：errback，只记 DEBUG 日志，
+          不计下载异常；``HttpError`` 计 ``response_filtered/<状态码>``；
+        - 回调 / 输出处理抛出的异常（``phase='callback'``）：errback，计 ``spider_exceptions/<类型>``；
+        - 下载异常：与现有引擎相同（ERROR 日志 + ``downloader/exception_*``）。
+        """
+        url = getattr(request, "url", "Unknown URL")
+        stats = getattr(self.crawler, "stats", None)
+        if isinstance(error, IgnoreRequestError):
+            self.logger.debug("请求被忽略: %s - %s", url, error)
+            if (
+                isinstance(error, HttpError)
+                and stats is not None
+                and error.status is not None
+            ):
+                stats.inc_value(f"response_filtered/{error.status}")
+        elif phase == "callback":
+            self.logger.error(
+                f"回调处理失败: {url} - {type(error).__name__}: {error}", exc_info=error
+            )
+            if stats is not None:
+                stats.inc_value("spider_exceptions/count")
+                stats.inc_value(f"spider_exceptions/{type(error).__name__}")
+        else:
+            self.logger.error(
+                f"处理请求失败: {url} - {type(error).__name__}: {error}", exc_info=error
+            )
+            if stats is not None:
+                stats.inc_value("downloader/exception_count")
+                stats.inc_value(
+                    f"downloader/exception_type_count/{type(error).__name__}"
+                )
+                stats.inc_value("downloader/failed_urls_count")
+
+        errback = getattr(request, "errback", None)
+        if errback and callable(errback):
+            try:
+                result = await common_call(
+                    errback, failure or Failure(error, request=request)
+                )
+                if result is not None:
+                    await self._handle_errback_output(result, request)
+            except Exception as errback_error:
+                self.logger.error(
+                    f"errback 执行失败 [{url}]: {type(errback_error).__name__}: {errback_error}"
+                )
+        await _ack_message(request, self, success=False, error=error)
 
     async def _handle_spider_output(self, outputs, parent_request=None):
         await self.output_handler.handle(outputs, parent_request)

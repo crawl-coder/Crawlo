@@ -309,7 +309,7 @@ class ProxyMiddleware:
 
         if proxy:
             request.proxy = proxy
-            self.logger.info(f"Assigned proxy {mask_proxy(proxy)} to {request.url}")
+            self.logger.debug("Assigned proxy %s to %s", mask_proxy(proxy), request.url)
 
         return None
 

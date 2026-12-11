@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from contextvars import ContextVar
 from inspect import isasyncgen, isawaitable
 from typing import TYPE_CHECKING
 
@@ -26,10 +27,14 @@ if TYPE_CHECKING:  # pragma: no cover
 
 
 class RequestRunner:
-    __slots__ = ("engine",)
+    __slots__ = ("engine", "_phase")
 
     def __init__(self, engine: "RuntimeEngine"):
         self.engine = engine
+        # 当前请求所处阶段（每个请求在自己的任务里执行，用 contextvars 区分并发请求）
+        self._phase: ContextVar[str] = ContextVar(
+            "crawlo_request_phase", default="download"
+        )
 
     async def fetch(self, request):
         """下载 + 调用回调：返回输出流（交给 OutputHandler）、Failure 或 None"""
@@ -58,6 +63,8 @@ class RequestRunner:
                 RuntimeError(f"Downloader returned empty response for {request.url}"),
                 request=request,
             )
+        # 拿到响应之后的异常（回调、输出处理）计为爬虫异常而非下载异常（MW-03）
+        self._phase.set("callback")
         callback = request.callback or engine.spider.parse
         result = callback(response, **(request.cb_kwargs or {}))
         if isawaitable(result) and not isasyncgen(result):
@@ -76,6 +83,7 @@ class RequestRunner:
         engine = self.engine
         start_time = time.time()
         handled_error = None
+        self._phase.set("download")
         try:
             outputs = await engine._fetch(request)
             if isinstance(outputs, Failure):
@@ -100,7 +108,9 @@ class RequestRunner:
             raise
         except Exception as e:
             if e is not handled_error:
-                await engine._handle_request_failure(request, e)
+                await engine._handle_request_failure(
+                    request, e, phase=self._phase.get()
+                )
             if ErrorClassifier.is_critical(e):
                 engine.logger.critical(
                     f"遇到关键错误，停止爬虫: {type(e).__name__}: {e}"

@@ -112,7 +112,7 @@ class OffsiteMiddleware:
             except Exception:
                 self.stats.inc_value('offsite_request_count/invalid_url')
 
-            self.logger.info(f"Filtered offsite request: {request.url}")
+            self.logger.debug("Filtered offsite request: %s", request.url)
 
             # Raise exception to ignore this request
             # Optimization: only include reason to avoid generating separate stats per URL
