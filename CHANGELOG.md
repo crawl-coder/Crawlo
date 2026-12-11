@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- 分布式 / Redis Stream 队列（QUE-06）：主 Stream 入队、重试重新入队、孤儿回收此前都带 `XADD MAXLEN ~ STREAM_MAX_LENGTH`，而主 Stream 中的消息在 ACK 时已逐条删除，被裁掉的只会是未投递或未确认的任务——生产快于消费时任务静默丢失（[03 B20]，本地 `STREAM_MAX_LENGTH=10` 入队 300 个未消费任务只剩 17 个）。现在主 Stream 默认不裁剪，队列长度由 `REDIS_SCHEDULER_MAX_QUEUE_SIZE` 与种子水位控制；死信流仍按上限裁剪。`LEGACY_STREAM_TRIM_UNACKED=True` 恢复旧行为。
 - 性能（a2 剖析）：`Response.css()` 此前每次调用新建 CSS 翻译器、重新翻译选择器（parsel 的翻译缓存在共享翻译器实例上），改用 `parsel.csstranslator.css2xpath`（2000 次翻译 22ms → 0.2ms，两种引擎均受益）；`AioHttpDownloader.close()` 此前无条件等待 0.25 秒，现在只在发起过 HTTPS 请求时等待（aiohttp 建议的 SSL 优雅关闭）；新运行时的 SeedFeeder 此前每个种子都让出一次事件循环，队列几乎一直为空，并发 32 时平均只有约 4 个请求在下载，改为每 64 个种子让出一次。本地基准（3000 页、并发 32）：新运行时 3127 → 4290 页/秒（占裸 aiohttp + parsel 上限 43% → 60%），现有引擎 2944 → 3912 页/秒，1.7.5 为 2444。
 - 现有引擎关闭时的竞态：关闭信号直接调用 `close_spider()` 时主循环仍在派发，排队等槽的请求会被派给已关闭的下载器，报 "Downloader is closed" 并计为下载失败（此前被 aiohttp 关闭时的 0.25 秒等待掩盖）。现在关闭开始即停止派发，尚未开始下载的请求按"未完成"交还（Stream 队列 NACK 重投）。这也是 CORE-B15（Python 3.10 上关闭时在途请求被记为下载失败）的根因，3.10 上同样不再复现。
 - 协议下载器（DL-03，aiohttp / httpx / curl_cffi 一致）：`Request(timeout=)` / `meta['download_timeout']` 此前被忽略、只用 `DOWNLOAD_TIMEOUT`（DL-B7）；一个响应里的多个 `Set-Cookie` 此前被合并成一个，`get_cookies()` 只读到第一个或读不到（DL-B14）；无 `Content-Length` 的分块响应此前不受 `DOWNLOAD_MAXSIZE` 限制、被完整读入内存（aiohttp / httpx，DL-B22）；curl_cffi 超时此前原样抛出库自己的异常，不在可重试异常中、超时不重试（DL-B23）。四项均已修复，TEST-05 三个下载器全部用例通过。重试请求不再每次新建临时 session（aiohttp / curl_cffi），连接与 Cookie 复用主 session。

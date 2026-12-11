@@ -728,6 +728,10 @@ LEGACY_ITEM_FINGERPRINT = True
 # errback(Failure(HttpError))，计 response_filtered/<状态码>。需要在 callback 中处理某状态码时，
 # 在 Spider 上设置 handle_httpstatus_list，或 meta['handle_httpstatus_list'] / meta['handle_httpstatus_all']（MW-03）
 LEGACY_RESPONSE_PASSTHROUGH = True
+# Redis Stream 主队列：1.8 起默认不再按 STREAM_MAX_LENGTH 裁剪（主 Stream 中只剩未投递 / 未确认的任务，
+# 裁剪即静默丢任务，[03 B20]）。设为 True 恢复旧的 XADD MAXLEN ~ 裁剪；队列长度由
+# REDIS_SCHEDULER_MAX_QUEUE_SIZE 与种子水位控制（QUE-06），计划 2.0 删除
+LEGACY_STREAM_TRIM_UNACKED = False
 # 引擎选择（CORE-13，方案 3.15）：True 运行现有引擎；False 运行 1.8 新运行时（crawlo.core.runtime），
 # 对外接口相同、无需修改用户代码。1.8.0a2 期间默认 True（新运行时逐步补齐），
 # 1.8.0b1 起默认 False，2.0 删除旧引擎与本开关

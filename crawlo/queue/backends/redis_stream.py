@@ -175,6 +175,16 @@ class RedisStreamQueue:
         """Consumer Group 名称"""
         return self._group_name
 
+    #: 是否按 ``max_length`` 裁剪主 Stream（QUE-06）。主 Stream 中的消息在 ACK 时已逐条删除，
+    #: 剩下的都是未投递 / 未确认的任务，裁剪即丢任务（[03 B20]），因此默认不裁剪；
+    #: ``LEGACY_STREAM_TRIM_UNACKED=True`` 时由 QueueManager 设为 True 恢复旧行为。死信流始终按上限裁剪
+    trim_unacked: bool = False
+
+    @property
+    def _main_stream_maxlen(self) -> int:
+        """XADD 主 Stream 时的 MAXLEN（0 = 不裁剪）"""
+        return self._max_length if self.trim_unacked else 0
+
     @property
     def max_length(self) -> int:
         """Stream 最大长度"""
@@ -449,7 +459,8 @@ class RedisStreamQueue:
                     "fields['reenqueued_at'] = ARGV[3] "
                     "fields['recovered_orphan'] = ARGV[4] "
                     "local nf = {}; for k, v in pairs(fields) do nf[#nf+1]=k; nf[#nf+1]=v end "
-                    "redis.call('XADD', KEYS[1], 'MAXLEN', '~', tonumber(ARGV[6]), '*', unpack(nf)) "
+                    "if tonumber(ARGV[6]) > 0 then redis.call('XADD', KEYS[1], 'MAXLEN', '~', tonumber(ARGV[6]), '*', unpack(nf)) "
+                    "else redis.call('XADD', KEYS[1], '*', unpack(nf)) end "
                     "return {1, rc}"
                 ),
                 1,
@@ -459,7 +470,7 @@ class RedisStreamQueue:
                 str(time.time()),
                 "true",
                 str(self._delivery_count_limit),
-                str(self._max_length),
+                str(self._main_stream_maxlen),
             )
             if result and len(result) >= 2:
                 action = int(result[0])
@@ -574,9 +585,15 @@ class RedisStreamQueue:
         }
 
         try:
-            await self._redis.xadd(
-                target_stream, fields, maxlen=self._max_length, approximate=True
-            )
+            if self._main_stream_maxlen:
+                await self._redis.xadd(
+                    target_stream,
+                    fields,
+                    maxlen=self._main_stream_maxlen,
+                    approximate=True,
+                )
+            else:
+                await self._redis.xadd(target_stream, fields)
             return True
         except Exception as e:
             self.logger.error(f"XADD failed: {e}")
@@ -1203,7 +1220,8 @@ class RedisStreamQueue:
             "fields['reenqueued_at'] = ARGV[4] "
             "local nf = {} "
             "for k, v in pairs(fields) do nf[#nf + 1] = k; nf[#nf + 1] = v end "
-            "redis.call('XADD', KEYS[1], 'MAXLEN', '~', tonumber(ARGV[6]), '*', unpack(nf)) "
+            "if tonumber(ARGV[6]) > 0 then redis.call('XADD', KEYS[1], 'MAXLEN', '~', tonumber(ARGV[6]), '*', unpack(nf)) "
+            "else redis.call('XADD', KEYS[1], '*', unpack(nf)) end "
             "return {1, retry_count}"
         )
         try:
@@ -1216,7 +1234,7 @@ class RedisStreamQueue:
                 (error or "unknown"),
                 str(time.time()),
                 str(self._delivery_count_limit),
-                str(self._max_length),
+                str(self._main_stream_maxlen),
             )
             if result:
                 action = int(result[0]) if len(result) > 0 else -1

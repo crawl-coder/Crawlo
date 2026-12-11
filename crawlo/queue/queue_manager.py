@@ -939,6 +939,13 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                     [],
                 ),
             )
+            # QUE-06：默认不按 STREAM_MAX_LENGTH 裁剪未 ACK 的任务（裁剪即丢任务，[03 B20]）
+            queue.trim_unacked = safe_get_config(
+                self.config.settings if hasattr(self.config, 'settings') else None,
+                'LEGACY_STREAM_TRIM_UNACKED',
+                False,
+                bool,
+            )
             # Stream queue 需要立即 connect 以创建 Consumer Group
             await queue.connect()
             return queue
