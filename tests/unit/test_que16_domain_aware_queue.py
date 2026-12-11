@@ -56,18 +56,15 @@ async def test_saturated_domains_are_skipped_and_kept():
 
 
 @pytest.mark.asyncio
-async def test_saturated_on_empty_queue_waits_like_plain_get():
+async def test_saturated_on_empty_queue_returns_none_without_waiting():
+    """传入 saturated 时不在空队列上等待：否则随后入队的饱和域名请求会被直接返回"""
     q = SpiderPriorityQueue()
-
-    async def later():
-        await asyncio.sleep(0.05)
-        await q.put(_r("a.com", 1))
-
-    task = asyncio.create_task(later())
-    got = await q.get(timeout=1, saturated={"a.com"})
-    assert got.url == "http://a.com/1"
-    await task
-    assert await q.get(timeout=0.01, saturated={"x"}) is None
+    t0 = asyncio.get_running_loop().time()
+    assert await q.get(timeout=1, saturated={"a.com"}) is None
+    assert asyncio.get_running_loop().time() - t0 < 0.1
+    await q.put(_r("a.com", 1))
+    assert await q.get(timeout=1, saturated={"a.com"}) is None
+    assert (await q.get(timeout=0.1)).url == "http://a.com/1"  # 不传 saturated 照常取
 
 
 @pytest.mark.asyncio

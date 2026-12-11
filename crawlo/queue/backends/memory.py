@@ -801,18 +801,19 @@ class SpiderPriorityQueue(asyncio.PriorityQueue):
 
         Args:
             timeout: 超时时间（秒），默认0.01秒
-            saturated: 跳过这些域名的请求（QUE-16）。队列非空但全部属于这些域名时立即返回 None；
-                队列为空时与普通 get 相同地等待
+            saturated: 跳过这些域名的请求（QUE-16）。传入时不等待：队列为空或只剩这些域名的请求
+                都立即返回 None（由调用方在有新请求入队时再取）。若在空队列上等待，会把随后入队的
+                任意请求——包括已饱和域名的——直接返回，使跳过失效
 
         Returns:
             队列元素或None(超时)
         """
-        if saturated and self._queue:
-            entry = self._queue.pop(saturated)
-            if entry is None:
+        if saturated:
+            found = self._queue.pop(saturated) if self._queue else None
+            if found is None:
                 return None
             self._wakeup_next(self._putters)  # type: ignore[attr-defined]
-            return entry[-1]
+            return found[-1]
         try:
             if timeout > 0:
                 entry = await asyncio.wait_for(super().get(), timeout=timeout)

@@ -140,6 +140,10 @@ class RuntimeEngine(Engine):
             logger=self.logger,
         )
 
+    async def _crawl(self, request):
+        """单个请求经 Limiter 派发（分布式空闲回收等路径直接调用；CORE-07）"""
+        await self._dispatcher.dispatch_requests([request], 0)
+
     async def _handle_spider_output(self, outputs, parent_request=None):
         await self.output_handler.handle(outputs, parent_request)
 
