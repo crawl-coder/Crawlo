@@ -23,6 +23,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from crawlo.utils.errors import ErrorHandler, error_handler, handle_exception
 
+import pytest
+
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:crawlo.utils.errors.handle_exception:DeprecationWarning"
+)  # 测试对象即已弃用的 handle_exception（UTIL-04）
+
 
 class TestErrorHandlerCompatibility(unittest.TestCase):
     """错误处理模块兼容性测试"""
