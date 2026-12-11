@@ -28,10 +28,12 @@ class IgnoreRequestError(RequestException):
 
     Attributes:
         msg: 忽略原因
+        status: 因响应状态码被过滤时的状态码（结构化统计用，STAT-04），否则为 None
     """
 
-    def __init__(self, msg: str = "") -> None:
+    def __init__(self, msg: str = "", status: Optional[int] = None) -> None:
         self.msg = msg
+        self.status = status
         super().__init__(msg)
 
     def __str__(self) -> str:

@@ -172,18 +172,17 @@ class TestRedisAsyncioSupport(unittest.TestCase):
 class TestPerformanceMetricsDedup(unittest.TestCase):
     """测试性能计算逻辑去重"""
 
-    def test_calculate_rate_metrics_method_exists(self):
-        """测试 _calculate_rate_metrics 方法存在"""
-        # 创建一个 mock crawler
+    def test_rate_metrics_have_single_entry_point(self):
+        """STAT-04：速率只由 _finalize 计算，旧的两套计算已合并"""
         mock_crawler = Mock()
         mock_crawler.settings = Mock()
         mock_crawler.settings.get = Mock(return_value=True)
 
         collector = StatsCollector(mock_crawler)
 
-        # 验证方法存在
-        self.assertTrue(hasattr(collector, '_calculate_rate_metrics'))
-        self.assertTrue(hasattr(collector, '_calculate_performance_metrics'))
+        self.assertTrue(callable(getattr(collector, '_finalize', None)))
+        self.assertFalse(hasattr(collector, '_calculate_rate_metrics'))
+        self.assertFalse(hasattr(collector, '_calculate_performance_metrics'))
 
 
 class TestDatetimeImportFix(unittest.TestCase):

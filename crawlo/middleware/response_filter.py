@@ -134,4 +134,6 @@ class ResponseFilterMiddleware:
 
         # 抛出异常以忽略该响应
         # 优化：只包含状态码和原因，避免每个URL产生独立统计项
-        raise IgnoreRequestError(f"response filtered: {reason} - {response.status}")
+        raise IgnoreRequestError(
+            f"response filtered: {reason} - {response.status}", status=response.status
+        )

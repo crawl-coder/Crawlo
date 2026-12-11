@@ -3,7 +3,7 @@
 """
 统计层接口定义
 ==============
-IStatsCollector（统计收集器接口）。
+IStatsCollector（统计收集器接口，1.8 起弃用，改用 crawlo.stats.backends.StatsBackend）。
 """
 
 from abc import abstractmethod
@@ -14,7 +14,7 @@ from typing import Dict, Any, Protocol, runtime_checkable
 
 
 @runtime_checkable
-class IStatsCollector(Protocol):
+class _IStatsCollector(Protocol):
     """
     统计收集器接口
 
@@ -85,6 +85,19 @@ class IStatsCollector(Protocol):
         ...
 
 
-__all__ = [
-    'IStatsCollector',
-]
+def __getattr__(name):
+    # IStatsCollector 已弃用（STAT-04）：框架内无引用，统计后端协议统一为 crawlo.stats.backends.StatsBackend
+    if name == 'IStatsCollector':
+        import warnings
+
+        warnings.warn(
+            "crawlo.stats.interfaces.IStatsCollector 已弃用，请改用 "
+            "crawlo.stats.backends.StatsBackend（计划 2.0 删除）",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return _IStatsCollector
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+__all__: list = []

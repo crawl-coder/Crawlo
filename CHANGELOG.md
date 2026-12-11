@@ -33,6 +33,7 @@
 - `crawlo.project.load_class`、`crawlo.project.merge_settings`（计划 2.0 删除）。
 - `crawlo.core.factories`、`component_registry`、`component_utils`、`component_base`、`interfaces`：组件注册表已移除，Crawler 直接构造组件（BOOT-04），计划 2.0 删除。
 - `Response.xpath()` / `css()` 的 `timeout` 参数（已被忽略，计划 2.0 删除）。
+- `crawlo.stats.interfaces.IStatsCollector`：改用 `crawlo.stats.backends.StatsBackend`，计划 2.0 删除。
 - `Subscriber(max_concurrency=...)`：该限制从未生效（订阅者任务创建即开始运行），计划 2.0 删除。
 
 ### Removed
@@ -44,6 +45,7 @@
 - `CurlParser` 实现迁至 `crawlo.http.curl`；`crawlo.utils.parsing.CurlParser` 旧路径继续可用。
 - 预发布版本（a/b/rc）可从 `develop` 打 tag 发布。
 - 事件开销（CORE-03）：新增 `Subscriber.emit_nowait()` / `has_subscribers()`；无订阅者的事件不再创建任务，单订阅者直接 await；本地 50 页基准中每请求创建的任务数 12.4 → 11.4。
+- 统计收尾（STAT-04）：速率只在一处计算；被状态码过滤的忽略请求在源头写结构化键 `request_ignore_count/status_code/<码>`（`IgnoreRequestError` 新增可选 `status`），收尾聚合不再从原因文本中解析状态码，`request_ignore_count/reason/*` 原样保留在输出中。
 - `filter/duplicate_rps` 改由 LogIntervalExtension 每个日志周期写入（取两次 tick 间的增量），HealthCheckExtension 不再运行每秒一次的采样循环（EXT-04）。
 - `Response.encoding` 惰性计算，非文本类型不按内容猜测编码（HTTP-01）。
 - 计数下沉（PIPE-10、EXT-04）：`item_successful_count` / `item_discard_count` 由 PipelineManager、`request_scheduler_count` 由 Scheduler 直接累加，LogStats 与 HealthCheck 不再订阅逐请求事件；新增 `item_error_count` 统计与 `ITEM_ERROR` 事件（管道抛出 ItemDiscard 以外的异常时）。计数值不变，本地 50 页基准每请求任务数 11.4 → 4.4。`LEGACY_EVENT_COUNTERS=True` 恢复旧方式（2.0 删除）。

@@ -10,7 +10,6 @@
 """
 
 import json
-import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict
@@ -40,6 +39,7 @@ class StatsCollector:
 
         self._dump = safe_get_config(self.crawler.settings, 'STATS_DUMP', True, bool)
         self._closed = False  # 防止 close 重复调用
+        self._finalized = False  # 速率是否已计算（close_spider 或 close 中只算一次）
 
         # 创建统计后端
         self.backend = StatsBackendFactory.from_settings(self.crawler.settings)
@@ -104,8 +104,8 @@ class StatsCollector:
         end_time = datetime.now()
         self.backend.set_value('end_time', end_time.strftime('%Y-%m-%d %H:%M:%S'))
 
-        # 计算并记录性能指标
-        self._calculate_rate_metrics(end_time)
+        # 计算并记录性能指标（唯一的速率计算入口）
+        self._finalize(end_time)
 
         # 集成并发监控指标
         self._collect_task_manager_stats()
@@ -176,8 +176,10 @@ class StatsCollector:
                     spider_name = spider.name
                     self.backend.set_value('spider_name', spider_name)
 
-            # 计算并添加性能指标
-            self._calculate_performance_metrics(stats)
+            # 未经 close_spider 直接 close 时补算一次（已算过则跳过）
+            if not self._finalized:
+                self._finalize(datetime.now())
+                stats = self.backend.get_stats() or {}
 
             # 格式化浮点数
             formatted_stats = {}
@@ -192,71 +194,28 @@ class StatsCollector:
 
         self.backend.close()
 
-    def _calculate_rate_metrics(self, end_time: datetime) -> None:
-        """
-        计算并记录速率指标（items/pages per minute）
-
-        Args:
-            end_time: 结束时间
-        """
+    def _finalize(self, end_time: datetime) -> None:
+        """收尾时唯一的速率计算：elapsed_time、items_per_minute、pages_per_minute（STAT-04）"""
+        self._finalized = True
         start_time_str = self.backend.get_value('start_time')
         if not start_time_str:
             return
-
         try:
             start_time = datetime.strptime(start_time_str, '%Y-%m-%d %H:%M:%S')
-            elapsed_seconds = (end_time - start_time).total_seconds()
-
-            if elapsed_seconds <= 0:
-                return
-
-            # 记录消耗时间
-            self.backend.set_value('elapsed_time', f'{elapsed_seconds:.2f}s')
-
-            # 计算每分钟速率
-            item_count = self.backend.get_value('item_successful_count', 0)
-            response_count = self.backend.get_value('response_received_count', 0)
-
-            items_per_min = (item_count / elapsed_seconds) * 60
-            pages_per_min = (response_count / elapsed_seconds) * 60
-
-            self.backend.set_value('items_per_minute', round(items_per_min, 2))
-            self.backend.set_value('pages_per_minute', round(pages_per_min, 2))
         except (ValueError, TypeError):
-            pass
-
-    def _calculate_performance_metrics(self, stats: Dict[str, Any]) -> None:
-        """
-        计算并添加性能指标（close 时调用）
-
-        Args:
-            stats: 当前统计信息
-        """
-        start_time_str = stats.get('start_time')
-        end_time_str = stats.get('end_time')
-
-        if not (start_time_str and end_time_str):
             return
-
-        try:
-            start_time = datetime.strptime(start_time_str, '%Y-%m-%d %H:%M:%S')
-            end_time = datetime.strptime(end_time_str, '%Y-%m-%d %H:%M:%S')
-            elapsed_seconds = (end_time - start_time).total_seconds()
-
-            if elapsed_seconds <= 0:
-                return
-
-            # 计算每分钟速率
-            item_count = stats.get('item_successful_count', 0)
-            response_count = stats.get('response_received_count', 0)
-
-            items_per_min = (item_count / elapsed_seconds) * 60
-            pages_per_min = (response_count / elapsed_seconds) * 60
-
-            self.backend.set_value('items_per_minute', round(items_per_min, 2))
-            self.backend.set_value('pages_per_minute', round(pages_per_min, 2))
-        except (ValueError, TypeError):
-            pass
+        elapsed_seconds = (end_time - start_time).total_seconds()
+        if elapsed_seconds <= 0:
+            return
+        self.backend.set_value('elapsed_time', f'{elapsed_seconds:.2f}s')
+        item_count = self.backend.get_value('item_successful_count', 0) or 0
+        response_count = self.backend.get_value('response_received_count', 0) or 0
+        self.backend.set_value(
+            'items_per_minute', round(item_count / elapsed_seconds * 60, 2)
+        )
+        self.backend.set_value(
+            'pages_per_minute', round(response_count / elapsed_seconds * 60, 2)
+        )
 
     def _aggregate_similar_stats(self, stats: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -275,36 +234,10 @@ class StatsCollector:
 
         for key, value in stats.items():
             # 识别需要聚合的统计项模式
-            if key.startswith('request_ignore_count/reason/'):
-                # 提取错误类型（状态码）
-                reason_part = key[len('request_ignore_count/reason/') :]
-
-                # 尝试提取状态码（支持多种格式）
-                status_code = None
-
-                # 格式1: "状态码 403 不在允许列表中 - 403"
-                match = re.search(r'状态码\s+(\d+)', reason_part)
-                if match:
-                    status_code = match.group(1)
-
-                # 格式2: "response filtered: 状态码 403 不在允许列表中 - 403"
-                if not status_code:
-                    match = re.search(r'状态码\s+(\d+)', reason_part)
-                    if match:
-                        status_code = match.group(1)
-
-                # 格式3: 直接是状态码数字
-                if not status_code and reason_part.isdigit():
-                    status_code = reason_part
-
-                if status_code:
-                    # 按状态码分类聚合
-                    agg_key = f'request_ignore_count/status_code/{status_code}'
-                    prefix_groups.setdefault(agg_key, 0)
-                    prefix_groups[agg_key] += value
-                else:
-                    # 无法提取状态码，保留原样
-                    aggregated_stats[key] = value
+            if key.startswith('request_ignore_count/status_code/'):
+                # 结构化键由 RequestIgnoreMiddleware 在源头写入，直接累加
+                prefix_groups.setdefault(key, 0)
+                prefix_groups[key] += value
 
             elif (
                 key.startswith('response_status_code/')

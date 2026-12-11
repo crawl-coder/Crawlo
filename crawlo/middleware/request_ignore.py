@@ -60,6 +60,10 @@ class RequestIgnoreMiddleware(object):
         reason = getattr(exc, 'msg', 'unknown')
         if reason:
             self.stats.inc_value(f'request_ignore_count/reason/{reason}')
+        # 结构化键：按状态码计数，收尾聚合不再从原因文本里解析（STAT-04）
+        status = getattr(exc, 'status', None)
+        if isinstance(status, int):
+            self.stats.inc_value(f'request_ignore_count/status_code/{status}')
 
         # 记录请求的域名分布
         try:
