@@ -18,6 +18,7 @@ import json
 from typing import Dict, Optional, List
 
 from crawlo.logging import get_logger
+from crawlo.utils.redis.keys import ClusterKeys
 
 
 class DynamicConfig:
@@ -56,10 +57,11 @@ class DynamicConfig:
         self._enabled = enabled
 
         # Keys
-        self._control_key = f"{self._ns}:control:state"
-        self._rate_key = f"{self._ns}:config:rate_limits"
-        self._seed_key = f"{self._ns}:config:seed_urls"
-        self._concurrency_key = f"{self._ns}:config:concurrency"
+        self._keys = ClusterKeys.from_base(namespace)
+        self._control_key = self._keys.control_state
+        self._rate_key = self._keys.config_rate_limits
+        self._seed_key = self._keys.config_seed_urls
+        self._concurrency_key = self._keys.config_concurrency
 
         self.logger = get_logger(self.__class__.__name__)
 
@@ -129,14 +131,14 @@ class DynamicConfig:
         注意：不删除 config:rate_limits 和 config:seed_urls，这些是用户配置。
         """
         keys_to_delete = [
-            f"{self._ns}:lock:leader",
+            self._keys.lock("leader"),
         ]
 
         try:
             deleted = await self._redis.delete(*keys_to_delete)
             # 重置 control:state 为 running（而非删除），防止后续 Worker
             # 在 Leader 退出后获取锁时误判为 running 并重复触发 shutdown
-            await self._redis.set(f"{self._ns}:control:state", "running")
+            await self._redis.set(self._control_key, "running")
 
             # 不清理以下 key：
             # - stream:tasks：ACK+XDEL 已逐条删除消息，空 Stream 下次启动复用（XGROUP CREATE MKSTREAM）

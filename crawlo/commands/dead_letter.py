@@ -27,6 +27,7 @@ import sys
 
 from crawlo.logging import get_logger
 from crawlo.commands._redis_url import resolve_redis_url
+from crawlo.utils.redis.keys import ClusterKeys
 
 logger = get_logger(__name__)
 
@@ -203,10 +204,8 @@ def _print_usage():
 
 
 def _dead_keys(project, spider):
-    return (
-        f"crawlo:{project}:{spider}:stream:failed",
-        f"crawlo:{project}:{spider}:stream:tasks",
-    )
+    keys = ClusterKeys(project, spider)
+    return keys.stream_failed, keys.stream_tasks
 
 
 async def _replay_round(r, project, spider, limit):
@@ -291,7 +290,7 @@ async def _list_dead_letters(project, spider, args, redis_url=None, limit=None):
 
         r = aioredis.from_url(redis_url or resolve_redis_url())
 
-        key = f"crawlo:{project}:{spider}:stream:failed"
+        key = ClusterKeys(project, spider).stream_failed
         length = await r.xlen(key)
 
         if length == 0:
@@ -328,8 +327,7 @@ async def _retry_dead_letters(project, spider, count, redis_url=None):
 
         r = aioredis.from_url(redis_url or resolve_redis_url())
 
-        dead_key = f"crawlo:{project}:{spider}:stream:failed"
-        stream_key = f"crawlo:{project}:{spider}:stream:tasks"
+        dead_key, stream_key = _dead_keys(project, spider)
 
         msgs = await r.xrevrange(dead_key, count=count)
         if not msgs:
@@ -373,13 +371,12 @@ async def _show_stats(project, spider, redis_url=None):
 
         r = aioredis.from_url(redis_url or resolve_redis_url())
 
-        dead_key = f"crawlo:{project}:{spider}:stream:failed"
-        stream_key = f"crawlo:{project}:{spider}:stream:tasks"
+        dead_key, stream_key = _dead_keys(project, spider)
 
         dead_count = await r.xlen(dead_key)
         task_count = await r.xlen(stream_key)
         pending = await r.xpending(
-            stream_key, f"crawlo:{project}:{spider}:group:workers"
+            stream_key, ClusterKeys(project, spider).consumer_group
         )
 
         print(f"项目: {project}/{spider}")

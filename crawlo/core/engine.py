@@ -30,6 +30,7 @@ from crawlo.event import CrawlerEvent
 from crawlo.utils.aio import common_call
 from crawlo.errors import Failure, ErrorClassifier
 from crawlo.logging import get_logger
+from crawlo.utils.redis.keys import ClusterKeys
 from crawlo.core.scheduling.task_manager import TaskManager
 from crawlo.downloader import DownloaderBase
 from crawlo.middleware.middleware_manager import pop_rescheduled_flag
@@ -305,7 +306,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
             if run_mode == 'distributed' and self._cluster_state.redis:
                 project = safe_get_config(self.settings, 'PROJECT_NAME', 'crawlo')
                 spider_name = safe_get_config(self.settings, 'SPIDER_NAME', 'default')
-                seed_lock_key = f"crawlo:{project}:{spider_name}:seed:generator"
+                seed_lock_key = ClusterKeys(project, spider_name).seed_generator_lock
 
                 acquired = await self._try_acquire_seed_lock_atomic(
                     seed_lock_key, project, spider_name

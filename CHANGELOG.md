@@ -86,6 +86,7 @@
 - 命令行项目上下文（CLI-02）：各命令统一由 `ProjectContext` 定位项目、加载 settings；`crawlo list` / `check` 改为读 `SPIDER_MODULES`，与 `crawlo run` 能运行的爬虫一致（此前自定义 `SPIDER_MODULES` 的爬虫不显示）；`crawlo start_schedule` 不再重复加载 settings。只有包结构、没有 `crawlo.cfg` 的目录，`check` / `list` 的报错由"找不到项目"改为"crawlo.cfg 无效"。
 - 新增 `crawlo.downloader.standalone`（`StandaloneFetcher` / `create_session` / `StandaloneConfig`），供 `crawlo shell` 与 MCP `QuickFetcher` basic 模式共用（CLI-04）。
 - 模板端到端测试（TEST-03）：6 个项目模板各自 startproject → genspider → 检查 → 导入 → 对本地服务器运行，纳入 CI。
+- Redis 键名（CLU-02）：新增 `crawlo.cluster.keys.ClusterKeys`（实现位于 `crawlo.utils.redis.keys`）作为全部键名的唯一来源，队列、去重、集群组件、引擎种子锁与 `crawlo cluster` / `dead-letter` / `migrate-queue` 命令改用它，生成的键名与此前完全一致（快照测试）；`RedisKeyManager` 缓存已生成的键；修 `extract_spider_name_from_key('crawlo:P:dedup:request')` 返回 `'dedup'`、`get_key_info` 把 stream 键的爬虫名当成组件（[09 B15]）。
 - 新增 `Request.fingerprint()`：默认去重指纹按 method / url / body 缓存，同一请求多次判重只计算一次；过滤器默认使用它（配置了 `DUPEFILTER_INCLUDE_HEADERS/META` 时仍现算）。
 
 ## [1.7.5] - 2026-11-28

@@ -11,6 +11,7 @@ from typing import Optional, Union
 
 from crawlo.queue.queue_types import QueueType
 from crawlo.utils.misc import safe_get_config
+from crawlo.utils.redis.keys import ClusterKeys
 
 
 class QueueConfig:
@@ -79,7 +80,7 @@ class QueueConfig:
     def from_settings(cls, settings) -> 'QueueConfig':
         """Create configuration from settings"""
         project_name = safe_get_config(settings, 'PROJECT_NAME', 'default')
-        default_queue_name = f"crawlo:{project_name}:queue:requests"
+        default_queue_name = ClusterKeys(project_name).requests_queue
 
         queue_name = safe_get_config(
             settings, 'SCHEDULER_QUEUE_NAME', default_queue_name

@@ -33,7 +33,7 @@ from crawlo.queue.legacy_pickle import (
     convert_legacy_payload,
     is_legacy_pickle,
 )
-from crawlo.utils.redis.keys import RedisKeyManager
+from crawlo.utils.redis.keys import ClusterKeys, RedisKeyManager
 from crawlo.commands._redis_url import resolve_redis_url
 
 logger = get_logger(__name__)
@@ -127,13 +127,13 @@ async def migrate_priority_queue(
 
 
 def _stream_keys(project: str, spider: str):
-    base = f"crawlo:{project}:{spider}"
+    keys = ClusterKeys(project, spider)
     return (
-        f"{base}:stream:tasks",
-        f"{base}:stream:tasks:high",
-        f"{base}:stream:failed",
-        f"{base}:stream:legacy",
-        f"{base}:group:workers",
+        keys.stream_tasks,
+        keys.stream_tasks_high,
+        keys.stream_failed,
+        keys.stream_legacy,
+        keys.consumer_group,
     )
 
 

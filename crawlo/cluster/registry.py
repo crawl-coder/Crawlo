@@ -16,7 +16,7 @@ import time
 from typing import Optional, Dict, List, Any
 
 from crawlo.logging import get_logger
-from crawlo.utils.redis.keys import RedisKeyManager
+from crawlo.utils.redis.keys import ClusterKeys, RedisKeyManager
 
 
 class WorkerRegistry:
@@ -63,9 +63,9 @@ class WorkerRegistry:
         self.logger = get_logger(self.__class__.__name__)
 
         # Key
-        ns = key_manager.namespace
-        self._workers_key = f"crawlo:{ns}:registry:workers"
-        self._heartbeats_key = f"crawlo:{ns}:registry:heartbeats"
+        keys = ClusterKeys.of(key_manager)
+        self._workers_key = keys.registry_workers
+        self._heartbeats_key = keys.registry_heartbeats
 
     # ---- 公开属性（供 FailoverManager 等外部组件使用） ----
 

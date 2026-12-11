@@ -19,6 +19,7 @@ import asyncio
 from typing import Optional, Callable, Dict, Any
 
 from crawlo.logging import get_logger
+from crawlo.utils.redis.keys import ClusterKeys
 
 
 class ClusterMessenger:
@@ -71,7 +72,7 @@ class ClusterMessenger:
         }
 
         # 持久化 Key
-        self._control_state_key = f"{self._ns}:control:state"
+        self._control_state_key = ClusterKeys.from_base(namespace).control_state
 
         self._pubsub: Optional[asyncio.Task] = None
         self._running = False

@@ -28,6 +28,7 @@ from typing import Optional, Any, Dict, List, Tuple
 
 from crawlo.logging import get_logger
 from crawlo.queue.task_tracker import TaskResult
+from crawlo.utils.redis.keys import ClusterKeys
 from crawlo.utils.redis.stream_utils import (
     detect_redis_version,
     supports_xautoclaim,
@@ -145,18 +146,15 @@ class RedisStreamQueue:
         # Stream keys：主 Stream + 可选高优 Stream + 死信 Stream
         # priority_enabled=True  → 双 Stream（priority < 0 → 高优）
         # priority_enabled=False → 单 Stream（所有 priority → 同一个）
-        namespace = f"{project_name}:{self.spider_name}"
-        self._stream = f"crawlo:{namespace}:stream:tasks"
+        # 键名统一来自 ClusterKeys（CLU-02）
+        keys = ClusterKeys.from_namespace(f"{project_name}:{self.spider_name}")
+        self._stream = keys.stream_tasks
         self._priority_enabled = priority_enabled
-        self._high_stream = (
-            f"crawlo:{namespace}:stream:tasks:high"
-            if priority_enabled
-            else self._stream
-        )
-        self._failed_stream = f"crawlo:{namespace}:stream:failed"
+        self._high_stream = keys.stream_tasks_high if priority_enabled else self._stream
+        self._failed_stream = keys.stream_failed
         # 旧版 pickle 数据隔离区（等待 `crawlo migrate-queue` 迁移）
-        self._legacy_stream = f"crawlo:{namespace}:stream:legacy"
-        self._group_name = f"crawlo:{namespace}:group:workers"
+        self._legacy_stream = keys.stream_legacy
+        self._group_name = keys.consumer_group
 
         # 兼容旧代码的别名
         self._low_stream = self._stream

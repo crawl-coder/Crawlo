@@ -17,6 +17,7 @@ import os
 from typing import Dict, Any, Optional, List, Tuple, Type
 
 from crawlo.logging import get_logger
+from crawlo.utils.redis.keys import ClusterKeys
 
 # ==================== 工厂实现（原 crawlo.core.config_factories） ====================
 
@@ -85,7 +86,7 @@ def _make_distributed(
             'REDIS_SENTINEL_URLS': effective_sentinel_urls,
             'REDIS_SENTINEL_SERVICE': sentinel_service_val,
             'PROJECT_NAME': project_name,
-            'SCHEDULER_QUEUE_NAME': f'crawlo:{project_name}:queue:requests',
+            'SCHEDULER_QUEUE_NAME': ClusterKeys(project_name).requests_queue,
         }
     )
     settings.update({k.upper(): v for k, v in kwargs.items()})

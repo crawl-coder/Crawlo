@@ -18,6 +18,7 @@ import sys
 import asyncio
 
 from crawlo.logging import get_logger
+from crawlo.utils.redis.keys import ClusterKeys
 
 logger = get_logger(__name__)
 
@@ -159,7 +160,8 @@ def _extract_redis_url(args):
 
 
 async def _show_state(project, spider, redis_url):
-    ns = f"crawlo:{project}:{spider}"
+    keys = ClusterKeys(project, spider)
+    ns = keys.base
     try:
         import redis.asyncio as aioredis
 
@@ -168,12 +170,11 @@ async def _show_state(project, spider, redis_url):
         print(f"[cluster state] 无法创建 Redis 客户端: {e}")
         sys.exit(1)
 
-    control_key = f"{ns}:control:state"
-    # 与运行时一致：DistributedLock 自动加 crawlo: 前缀 → crawlo:{p}:{s}:lock:leader；
-    # registry 键为 crawlo:{p}:{s}:registry:*（ns 已含 crawlo: 前缀）
-    leader_key = f"{ns}:lock:leader"
-    workers_key = f"{ns}:registry:workers"
-    heartbeats_key = f"{ns}:registry:heartbeats"
+    # 键名与运行时同源（ClusterKeys，CLU-02）
+    control_key = keys.control_state
+    leader_key = keys.lock("leader")
+    workers_key = keys.registry_workers
+    heartbeats_key = keys.registry_heartbeats
 
     # ---- 控制状态 ----
     state = await r.get(control_key)
@@ -185,9 +186,9 @@ async def _show_state(project, spider, redis_url):
     alive_cnt = await r.zcard(heartbeats_key)
     workers_cnt = await r.hlen(workers_key)
 
-    stream_main = f"{ns}:stream:tasks"
-    stream_high = f"{ns}:stream:tasks:high"
-    stream_failed = f"{ns}:stream:failed"
+    stream_main = keys.stream_tasks
+    stream_high = keys.stream_tasks_high
+    stream_failed = keys.stream_failed
     xlen_main = await r.xlen(stream_main)
     xlen_high = await r.xlen(stream_high)
     xlen_dead = await r.xlen(stream_failed)
@@ -219,7 +220,8 @@ async def _show_state(project, spider, redis_url):
 
 async def _reset(project, spider, redis_url):
     """B-02 方案 C 兜底：强制清理 control:state + lock:leader 以及可选 stream:failed 清零"""
-    ns = f"crawlo:{project}:{spider}"
+    keys = ClusterKeys(project, spider)
+    ns = keys.base
     print(f"[cluster reset] namespace={ns} 即将执行：")
     print(f"  - SET  {ns}:control:state = running   （替代 shutdown/paused 残留）")
     print(f"  - DEL  {ns}:lock:leader                （清孤立 Leader 锁）")
@@ -238,15 +240,15 @@ async def _reset(project, spider, redis_url):
         sys.exit(1)
 
     try:
-        control_key = f"{ns}:control:state"
-        leader_key = f"{ns}:lock:leader"
+        control_key = keys.control_state
+        leader_key = keys.lock("leader")
         await r.set(control_key, "running")
         await r.delete(leader_key)
         print("  ✓ control:state → running")
         print("  ✓ lock:leader deleted")
 
         # 额外：如果 registry:heartbeats 全 dead（> 1 天老）也提示
-        heartbeats_key = f"{ns}:registry:heartbeats"
+        heartbeats_key = keys.registry_heartbeats
         hb_cnt = await r.zcard(heartbeats_key)
         if hb_cnt == 0:
             print(
@@ -273,7 +275,10 @@ async def _pause(project, spider, redis_url):
 
         r = aioredis.from_url(redis_url, socket_connect_timeout=3)
         dc = DynamicConfig(
-            r, messenger=None, namespace=f"crawlo:{project}:{spider}", enabled=False
+            r,
+            messenger=None,
+            namespace=ClusterKeys(project, spider).base,
+            enabled=False,
         )
         await dc.pause_spider()
         print("✓ pause 成功：SET control:state = paused + PUBLISH control:pause 发出")
@@ -291,7 +296,10 @@ async def _resume(project, spider, redis_url):
 
         r = aioredis.from_url(redis_url, socket_connect_timeout=3)
         dc = DynamicConfig(
-            r, messenger=None, namespace=f"crawlo:{project}:{spider}", enabled=False
+            r,
+            messenger=None,
+            namespace=ClusterKeys(project, spider).base,
+            enabled=False,
         )
         await dc.resume_spider()
         print(
@@ -311,7 +319,10 @@ async def _shutdown(project, spider, redis_url, cleanup=True):
 
         r = aioredis.from_url(redis_url, socket_connect_timeout=3)
         dc = DynamicConfig(
-            r, messenger=None, namespace=f"crawlo:{project}:{spider}", enabled=False
+            r,
+            messenger=None,
+            namespace=ClusterKeys(project, spider).base,
+            enabled=False,
         )
         await dc.shutdown_cluster(cleanup=cleanup)
         print(

@@ -140,6 +140,7 @@ class ClusterLifecycleMixin:
             project = safe_get_config(self.settings, 'PROJECT_NAME', 'crawlo')
             spider_name = safe_get_config(self.settings, 'SPIDER_NAME', 'default')
             key_manager = RedisKeyManager(project, spider_name)
+            cluster_keys = key_manager.keys
 
             self._cluster_state.redis = redis_client
             leader_lock_ttl = (
@@ -148,7 +149,7 @@ class ClusterLifecycleMixin:
             )
             self._cluster_state.leader_lock = DistributedLock(
                 redis_client,
-                f"{project}:{spider_name}:lock:leader",
+                cluster_keys.lock_name("leader"),
                 default_timeout=leader_lock_ttl,
                 retry_count=1,
                 retry_delay=0.5,
@@ -208,7 +209,7 @@ class ClusterLifecycleMixin:
             )
             self._cluster_state.lock = DistributedLock(
                 redis_client,
-                f"{project}:{spider_name}:lock:failover",
+                cluster_keys.lock_name("failover"),
                 default_timeout=lock_timeout,
                 retry_count=lock_retry,
                 retry_delay=lock_retry_delay,
@@ -246,7 +247,7 @@ class ClusterLifecycleMixin:
             )
             self._cluster_state.rate_limiter = DistributedRateLimiter(
                 redis_client,
-                f"crawlo:{project}:{spider_name}",
+                cluster_keys.base,
                 enabled=rate_limit_enabled,
                 default_rate=rate_limit_rate,
                 default_capacity=rate_limit_capacity,
@@ -262,7 +263,7 @@ class ClusterLifecycleMixin:
 
             # 8. ClusterMessenger
             self._cluster_state.messenger = ClusterMessenger(
-                redis_client, f"crawlo:{project}:{spider_name}"
+                redis_client, cluster_keys.base
             )
 
             # 9. DynamicConfig
@@ -272,7 +273,7 @@ class ClusterLifecycleMixin:
             self._cluster_state.dynamic_config = DynamicConfig(
                 redis_client,
                 messenger=self._cluster_state.messenger,
-                namespace=f"crawlo:{project}:{spider_name}",
+                namespace=cluster_keys.base,
                 rate_limiter=self._cluster_state.rate_limiter,
                 enabled=dynamic_config_enabled,
             )

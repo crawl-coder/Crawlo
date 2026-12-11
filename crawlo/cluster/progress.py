@@ -15,6 +15,7 @@ import time
 from typing import Dict, Any, Optional
 
 from crawlo.logging import get_logger
+from crawlo.utils.redis.keys import ClusterKeys
 
 
 class ProgressAggregator:
@@ -38,11 +39,11 @@ class ProgressAggregator:
         self._km = key_manager
         self._report_interval = report_interval
 
-        ns = key_manager.namespace
-        self._stats_key = f"crawlo:{ns}:progress:stats"
-        self._items_key = f"crawlo:{ns}:progress:items"
+        keys = ClusterKeys.of(key_manager)
+        self._stats_key = keys.progress_stats
+        self._items_key = keys.progress_items
         # 记录首次上报时间，用于速率计算
-        self._first_report_key = f"crawlo:{ns}:progress:first_report"
+        self._first_report_key = keys.progress_first_report
 
         self.logger = get_logger(self.__class__.__name__)
 
