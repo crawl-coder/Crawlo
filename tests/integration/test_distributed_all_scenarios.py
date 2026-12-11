@@ -18,6 +18,7 @@ import pytest_asyncio
 import redis.asyncio as aioredis
 
 from crawlo import Request
+from crawlo.http.request import RequestPriority
 from crawlo.http.request import Request
 from crawlo.cluster.registry import WorkerRegistry
 from crawlo.cluster.lock import DistributedLock
@@ -220,9 +221,10 @@ class TestQueuePriority:
 
     @pytest.mark.asyncio
     async def test_high_priority_routes_to_high_stream(self, queue, redis_client):
-        """priority < 0 → 高优 Stream"""
+        """用户优先级 >= HIGH（内部值 <= -100）→ 高优 Stream（QUE-05 阈值）"""
         await queue.put(
-            Request(url="http://hi.com", headers={"Accept": "*/*"}), priority=-1
+            Request(url="http://hi.com", headers={"Accept": "*/*"}),
+            priority=-RequestPriority.HIGH,
         )
         hi = await redis_client.xlen(queue._high_stream)
         lo = await redis_client.xlen(queue._stream)
@@ -247,7 +249,8 @@ class TestQueuePriority:
     async def test_mixed_priority(self, queue, redis_client):
         """混合优先级：两个 Stream 都有消息"""
         await queue.put(
-            Request(url="http://hi.com", headers={"Accept": "*/*"}), priority=-1
+            Request(url="http://hi.com", headers={"Accept": "*/*"}),
+            priority=-RequestPriority.HIGH,
         )
         await queue.put(
             Request(url="http://normal.com", headers={"Accept": "*/*"}), priority=0
@@ -261,7 +264,8 @@ class TestQueuePriority:
         """size() 返回两个 Stream 的总长度"""
         for i in range(5):
             await queue.put(
-                Request(url=f"http://h{i}.com", headers={"Accept": "*/*"}), priority=-1
+                Request(url=f"http://h{i}.com", headers={"Accept": "*/*"}),
+                priority=-RequestPriority.HIGH,
             )
         for i in range(3):
             await queue.put(
@@ -277,7 +281,8 @@ class TestQueuePriority:
             Request(url="http://normal.com", headers={"Accept": "*/*"}), priority=0
         )
         await queue.put(
-            Request(url="http://high.com", headers={"Accept": "*/*"}), priority=-1
+            Request(url="http://high.com", headers={"Accept": "*/*"}),
+            priority=-RequestPriority.HIGH,
         )
 
         result = await queue.get_with_receipt(timeout=2)

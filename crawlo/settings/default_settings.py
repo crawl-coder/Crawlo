@@ -732,6 +732,9 @@ LEGACY_RESPONSE_PASSTHROUGH = True
 # 裁剪即静默丢任务，[03 B20]）。设为 True 恢复旧的 XADD MAXLEN ~ 裁剪；队列长度由
 # REDIS_SCHEDULER_MAX_QUEUE_SIZE 与种子水位控制（QUE-06），计划 2.0 删除
 LEGACY_STREAM_TRIM_UNACKED = False
+# Redis Stream 双流：用户优先级 >= 本值的请求进高优流（默认 100 = RequestPriority.HIGH，QUE-05）。
+# 此前只要内部优先级 < 0 就进高优流，默认 DEPTH_PRIORITY=1 会使所有请求都进高优流
+STREAM_HIGH_PRIORITY_THRESHOLD = 100
 # 引擎选择（CORE-13，方案 3.15）：True 运行现有引擎；False 运行 1.8 新运行时（crawlo.core.runtime），
 # 对外接口相同、无需修改用户代码。1.8.0a2 期间默认 True（新运行时逐步补齐），
 # 1.8.0b1 起默认 False，2.0 删除旧引擎与本开关

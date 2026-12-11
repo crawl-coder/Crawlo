@@ -22,6 +22,7 @@ import uuid
 import pytest
 
 from crawlo import Request
+from crawlo.http.request import RequestPriority
 from crawlo.utils.request.request_serializer import RequestSerializer
 
 REDIS_URL = "redis://127.0.0.1:6379/0"
@@ -229,10 +230,14 @@ async def test_round_trip_preserves_request_fields(qm):
 
 @pytest.mark.parametrize("qm", backends(), indirect=True)
 async def test_priority_high_before_normal(qm):
-    """两档：高优（priority>0）先于普通（priority=0），与入队顺序无关。"""
+    """两档：高优（priority >= RequestPriority.HIGH）先于普通，与入队顺序无关。
+
+    Stream 只有高 / 普通两个流，用户优先级 >= STREAM_HIGH_PRIORITY_THRESHOLD（默认 HIGH）
+    才进高优流（QUE-05，修 [03 B10]）。
+    """
     await put(qm, Request("http://example.com/n1"))
     await put(qm, Request("http://example.com/n2"))
-    await put(qm, Request("http://example.com/hi", priority=10))
+    await put(qm, Request("http://example.com/hi", priority=RequestPriority.HIGH))
 
     got = await drain(qm, 3)
     assert got[0].url == "http://example.com/hi"

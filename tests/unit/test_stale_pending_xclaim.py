@@ -66,6 +66,8 @@ def _make_minimal_stream_queue(priority_enabled=True):
     q._redis_version = (7, 0, 0)
     q._has_xautoclaim = True
     q._message_stream = {}
+    q._scripts = {}
+    q._is_cluster = False
     q.logger = Mock()
     return q
 
@@ -111,43 +113,50 @@ def _make_minimal_engine(settings=None):
 
 
 class TestReenqueueClaimedMessage:
-    """_reenqueue_claimed_message Lua 脚本重新入队测试"""
+    """_reenqueue_claimed_message Lua 脚本重新入队测试（脚本经 _eval 以 EVALSHA 执行，QUE-05）"""
 
     @pytest.mark.asyncio
     async def test_reenqueue_success(self):
         """Lua 返回 {1, rc} → 重新入队成功，返回 1"""
         q = _make_minimal_stream_queue()
-        q._redis = AsyncMock()
-        # Lua 返回 [1, 1] 表示重新入队成功，retry_count=1
-        q._redis.eval = AsyncMock(return_value=[1, 1])
+        q._eval = AsyncMock(return_value=[1, 1])
 
         result = await q._reenqueue_claimed_message(q._stream, "1234-0", reason="stale")
         assert result == 1
-        q._redis.eval.assert_called_once()
+        q._eval.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_reenqueue_dead_letter(self):
-        """Lua 返回 {0, rc, flat} → 超限进死信，返回 0"""
+    async def test_reenqueue_dead_letter_atomic(self):
+        """非 Cluster：超限时交给原子死信脚本（摘除 + 写死信流在同一个 Lua 中）"""
         q = _make_minimal_stream_queue()
-        q._redis = AsyncMock()
-        # flat 字段列表 [field1, value1, ...]
-        flat = [b"data", b"\x80\x04test", b"retry_count", b"3"]
-        q._redis.eval = AsyncMock(return_value=[0, 3, flat])
+        q._eval = AsyncMock(side_effect=[[0, 3], b"3"])
         q._redis.xadd = AsyncMock()
 
         result = await q._reenqueue_claimed_message(q._stream, "1234-0", reason="stale")
         assert result == 0
-        # 应该 xadd 到死信队列
+        keys = q._eval.call_args_list[1].args[1]
+        assert keys == [q._stream, q._failed_stream]
+        q._redis.xadd.assert_not_called()  # 不再在 Python 层写死信
+
+    @pytest.mark.asyncio
+    async def test_reenqueue_dead_letter_cluster(self):
+        """Cluster：主流与死信流不在同一 slot，Lua 返回 {0, rc, flat} 后由 Python 写死信"""
+        q = _make_minimal_stream_queue()
+        q._is_cluster = True
+        flat = [b"data", b"\x80\x04test", b"retry_count", b"3"]
+        q._eval = AsyncMock(return_value=[0, 3, flat])
+        q._redis.xadd = AsyncMock()
+
+        result = await q._reenqueue_claimed_message(q._stream, "1234-0", reason="stale")
+        assert result == 0
         q._redis.xadd.assert_called_once()
-        args = q._redis.xadd.call_args
-        assert args[0][0] == q._failed_stream
+        assert q._redis.xadd.call_args[0][0] == q._failed_stream
 
     @pytest.mark.asyncio
     async def test_reenqueue_message_not_found(self):
         """Lua 返回 {-2, 0} → 消息已不存在，返回 -2"""
         q = _make_minimal_stream_queue()
-        q._redis = AsyncMock()
-        q._redis.eval = AsyncMock(return_value=[-2, 0])
+        q._eval = AsyncMock(return_value=[-2, 0])
 
         result = await q._reenqueue_claimed_message(q._stream, "9999-0", reason="stale")
         assert result == -2
@@ -156,8 +165,7 @@ class TestReenqueueClaimedMessage:
     async def test_reenqueue_exception(self):
         """Lua 异常 → 返回 -1，不抛出"""
         q = _make_minimal_stream_queue()
-        q._redis = AsyncMock()
-        q._redis.eval = AsyncMock(side_effect=Exception("Redis error"))
+        q._eval = AsyncMock(side_effect=Exception("Redis error"))
 
         result = await q._reenqueue_claimed_message(q._stream, "1234-0", reason="stale")
         assert result == -1

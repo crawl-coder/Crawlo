@@ -19,6 +19,7 @@ Redis 版本要求：基础功能 5.0+，XAUTOCLAIM 需要 6.2+。
 """
 
 import json
+from collections import deque
 import msgpack
 
 from crawlo.queue.legacy_pickle import is_legacy_pickle, legacy_queue_hint
@@ -165,6 +166,10 @@ class RedisStreamQueue:
 
         # message_id → stream_key 映射（支持双 Stream 的 ACK/NACK）
         self._message_stream: dict = {}
+        # Lua 脚本以 EVALSHA 执行（QUE-05）：按脚本文本缓存 redis-py Script 对象，客户端重建后重新注册
+        self._scripts: dict = {}
+        # 一次 XREADGROUP 读两个流时多读到的消息（已投递给本 consumer，下次出队优先返回）
+        self._read_buffer: deque = deque()
 
         self.logger = get_logger(self.__class__.__name__)
 
@@ -179,6 +184,11 @@ class RedisStreamQueue:
     #: 剩下的都是未投递 / 未确认的任务，裁剪即丢任务（[03 B20]），因此默认不裁剪；
     #: ``LEGACY_STREAM_TRIM_UNACKED=True`` 时由 QueueManager 设为 True 恢复旧行为。死信流始终按上限裁剪
     trim_unacked: bool = False
+    #: 进入高优流的用户优先级下限（QUE-05，修 [03 B10]）：用户标度 ``priority >= 阈值``
+    #: （内部值 ``<= -阈值``）才进高优流。此前只要内部值 < 0 就进高优流，而默认
+    #: ``DEPTH_PRIORITY=1`` 会把所有请求的内部值减到 ≤ -1，双流形同虚设。
+    #: 由 QueueManager 按 ``STREAM_HIGH_PRIORITY_THRESHOLD``（默认 100 = RequestPriority.HIGH）设置
+    high_priority_threshold: int = 100
 
     @property
     def _main_stream_maxlen(self) -> int:
@@ -375,6 +385,32 @@ class RedisStreamQueue:
         """根据 message_id 返回正确的 Stream key（支持双 Stream）"""
         return self._message_stream.pop(message_id, self._stream)
 
+    #: 回执中流名与消息 ID 的分隔符（消息 ID 形如 ``1700000000000-0``，不含该字符）
+    _RECEIPT_SEP = "|"
+
+    def _make_receipt(self, stream_key: str, message_id: str) -> str:
+        """回执自带流名（QUE-05）：跨进程 / 重启后 ack、nack 仍能定位到正确的流"""
+        return f"{stream_key}{self._RECEIPT_SEP}{message_id}"
+
+    def _resolve_receipt(self, receipt: str) -> Tuple[str, str]:
+        """回执 → (流名, 消息 ID)；兼容只有消息 ID 的旧写法（按本进程记录的映射，缺省主流）"""
+        if self._RECEIPT_SEP in receipt:
+            stream_key, _, message_id = receipt.rpartition(self._RECEIPT_SEP)
+            self._message_stream.pop(message_id, None)
+            return stream_key, message_id
+        return self._get_message_stream(receipt), receipt
+
+    async def _eval(self, lua: str, keys: List[str], args: List[Any]) -> Any:
+        """以 EVALSHA 执行 Lua 脚本（首次 / 脚本缓存被清空时 redis-py 自动退回 EVAL）"""
+        script = self._scripts.get(lua)
+        if (
+            script is None
+            or getattr(script, "registered_client", None) is not self._redis
+        ):
+            script = self._redis.register_script(lua)
+            self._scripts[lua] = script
+        return await script(keys=keys, args=args)
+
     async def _recover_orphan_pending(self):
         """
         启动时回收两个 Stream 的孤儿 pending 消息。
@@ -445,13 +481,16 @@ class RedisStreamQueue:
             -1: 异常
         """
         try:
-            result = await self._redis.eval(
+            # ARGV[7]='1'：超限时不在此摘除，交给原子死信脚本（非 Cluster，QUE-05）
+            atomic_dead_letter = not self._is_cluster
+            result = await self._eval(
                 (
                     "local msgs = redis.call('XRANGE', KEYS[1], ARGV[1], ARGV[1], 'COUNT', 1) "
                     "if #msgs == 0 then redis.call('XACK', KEYS[1], ARGV[2], ARGV[1]); return {-2, 0} end "
                     "local flat = msgs[1][2]; local fields = {} "
                     "for i = 1, #flat, 2 do fields[flat[i]] = flat[i + 1] end "
                     "local rc = 1; if fields['retry_count'] then rc = tonumber(fields['retry_count']) + 1 end "
+                    "if rc >= tonumber(ARGV[5]) and ARGV[7] == '1' then return {0, rc} end "
                     "redis.call('XACK', KEYS[1], ARGV[2], ARGV[1]) "
                     "redis.call('XDEL', KEYS[1], ARGV[1]) "
                     "if rc >= tonumber(ARGV[5]) then return {0, rc, flat} end "
@@ -463,17 +502,26 @@ class RedisStreamQueue:
                     "else redis.call('XADD', KEYS[1], '*', unpack(nf)) end "
                     "return {1, rc}"
                 ),
-                1,
-                stream_key,
-                msg_id,
-                self._group_name,
-                str(time.time()),
-                "true",
-                str(self._delivery_count_limit),
-                str(self._main_stream_maxlen),
+                [stream_key],
+                [
+                    msg_id,
+                    self._group_name,
+                    str(time.time()),
+                    "true",
+                    str(self._delivery_count_limit),
+                    str(self._main_stream_maxlen),
+                    "1" if atomic_dead_letter else "0",
+                ],
             )
             if result and len(result) >= 2:
                 action = int(result[0])
+                if action == 0 and atomic_dead_letter:
+                    ok = await self._escalate_to_dead_letter(
+                        self._make_receipt(stream_key, msg_id),
+                        f"{reason} pending, max retries exceeded",
+                        retry_count=int(result[1]),
+                    )
+                    return 0 if ok else -1
                 if action == 0:
                     # 超限进死信
                     flat = result[2]
@@ -554,8 +602,8 @@ class RedisStreamQueue:
         """
         XADD 入队。
 
-        priority < 0 → 高优 Stream (tasks:high)
-        priority >= 0 → 普通 Stream (tasks)
+        priority <= -high_priority_threshold（用户标度 ≥ 阈值，默认 HIGH）→ 高优 Stream (tasks:high)
+        其余 → 普通 Stream (tasks)
 
         Args:
             request: Request 对象
@@ -572,7 +620,7 @@ class RedisStreamQueue:
         # 选择目标 Stream（优先级关闭时一律走主 Stream）
         target_stream = (
             self._high_stream
-            if (self._priority_enabled and priority < 0)
+            if (self._priority_enabled and priority <= -self.high_priority_threshold)
             else self._stream
         )
 
@@ -645,16 +693,21 @@ class RedisStreamQueue:
             self.logger.debug(f"Blocking get failed: {e}")
             return None
 
+    #: 支持 ``get_with_receipt(qualified=True)``：回执带流名（QueueManager 使用）
+    supports_qualified_receipt = True
+
     async def get_with_receipt(
-        self, timeout: float = 30.0
+        self, timeout: float = 30.0, *, qualified: bool = False
     ) -> Optional[Tuple[Optional[Any], Optional[str]]]:
         """
         带 ACK 语义的出队。
 
-        返回 (request, receipt)，receipt = message_id，用于后续 ack/nack。
+        返回 (request, receipt)，用于后续 ack/nack。receipt 默认为消息 ID（1.7 起的行为）；
+        ``qualified=True`` 时为 ``"<流名>|<消息 ID>"``，跨进程 / 重启后也能定位到正确的流（QUE-05）。
+        ``ack`` / ``nack`` 两种形式都接受。
 
         Returns:
-            (Request, message_id) 或 None
+            (Request, receipt) 或 None
         """
         self._ensure_connected()
         consumer = self._consumer_name
@@ -668,7 +721,11 @@ class RedisStreamQueue:
                 return None
 
             request, message_id = self._parse_message_with_id(msgs[0])
-            return (request, message_id)
+            if message_id is None or not qualified:
+                return (request, message_id)
+            stream = msgs[0][0]
+            stream_key = stream.decode("utf-8") if isinstance(stream, bytes) else stream
+            return (request, self._make_receipt(stream_key, message_id))
         except Exception as e:
             self.logger.debug(f"get_with_receipt failed: {e}")
             return None
@@ -682,16 +739,14 @@ class RedisStreamQueue:
         原子性地 XACK + XDEL，消除两条命令之间的崩溃窗口。
         """
         self._ensure_connected()
-        stream = self._get_message_stream(message_id)
+        stream, message_id = self._resolve_receipt(message_id)
         lua = (
             "local acked = redis.call('XACK', KEYS[1], ARGV[1], ARGV[2]) "
             "if acked > 0 then redis.call('XDEL', KEYS[1], ARGV[2]) end "
             "return tostring(acked)"
         )
         try:
-            result = await self._redis.eval(
-                lua, 1, stream, self._group_name, message_id
-            )
+            result = await self._eval(lua, [stream], [self._group_name, message_id])
             return result and int(result) > 0
         except Exception as e:
             self.logger.error(f"Atomic ACK failed for {message_id}: {e}")
@@ -1044,7 +1099,7 @@ class RedisStreamQueue:
                 "redis.call('XACK', KEYS[1], ARGV[1], ARGV[2]) "
                 "return redis.call('XDEL', KEYS[1], ARGV[2])"
             )
-            await self._redis.eval(lua, 1, stream_key, self._group_name, message_id)
+            await self._eval(lua, [stream_key], [self._group_name, message_id])
         except Exception as e:
             self.logger.error(f"Failed to quarantine legacy message {message_id}: {e}")
             return True
@@ -1094,18 +1149,60 @@ class RedisStreamQueue:
 
     async def _read(
         self, consumer: str, count: int = 1, block: Optional[int] = None
-    ) -> Optional[List[Tuple[bytes, Dict[bytes, bytes]]]]:
+    ) -> Optional[List[Any]]:
         """
-        Stream 读取：优先高优，普通兜底。
+        Stream 读取：高优流优先，普通流兜底。
 
-        1. 若启用双 Stream：先非阻塞检查高优 Stream（10ms）
-        2. 阻塞读取普通 Stream（带完整超时）
+        非 Cluster 且启用双流时（QUE-05）：先对高优流做一次不阻塞读取，有消息即返回；
+        高优流为空时两个流合读并阻塞等待——此前每次出队都先对高优流阻塞 10ms
+        （高优流为空时每次白等 10ms，[03 B10]）。合读时两个流可能同时各返回一条，
+        多出的放入本地缓冲，下次出队直接返回（已投递给本 consumer，异常退出时由 XCLAIM 回收）。
 
+        Cluster 下两个流不在同一 slot，仍分两次读取。
         单次阻塞不超过 _MAX_BLOCK_MS（须短于 socket_timeout，见模块顶部说明）。
         """
+        buffer = getattr(self, "_read_buffer", None)
+        if buffer is None:  # 兼容绕过 __init__ 构造的实例
+            buffer = self._read_buffer = deque()
+        if buffer:
+            stream_key, message = buffer.popleft()
+            return [(stream_key, [message])]
         if block and block > _MAX_BLOCK_MS:
             block = _MAX_BLOCK_MS
-        if self._priority_enabled and self._high_stream != self._stream:
+        dual = self._priority_enabled and self._high_stream != self._stream
+        if dual and not self._is_cluster:
+            try:
+                # 1) 高优流不阻塞读一次：有高优消息时它总在普通消息之前出队
+                high = await self._redis.xreadgroup(
+                    self._group_name, consumer, {self._high_stream: ">"}, count=count
+                )
+                if high and high[0][1]:
+                    return high
+                # 2) 高优流为空：两个流合读并阻塞等待（任一流来消息即返回）
+                kwargs = {"count": count}
+                if block and block > 0:
+                    kwargs["block"] = block
+                result = await self._redis.xreadgroup(
+                    self._group_name,
+                    consumer,
+                    {self._high_stream: ">", self._stream: ">"},
+                    **kwargs,
+                )
+            except Exception as e:
+                self.logger.debug("Suppressed exception: %s", e)
+                return None
+            messages = [
+                (stream_key, message)
+                for stream_key, stream_messages in (result or [])
+                for message in (stream_messages or [])
+            ]
+            if not messages:
+                return None
+            buffer.extend(messages[1:])
+            stream_key, message = messages[0]
+            return [(stream_key, [message])]
+
+        if dual:
             try:
                 high_msgs = await stream_read(
                     self._redis,
@@ -1198,10 +1295,12 @@ class RedisStreamQueue:
         self, message_id: str, error: Optional[str] = None
     ) -> bool:
         """
-        原子重试：读取原消息 → XACK+XDEL → XADD 重新入队。
-        全程使用 Lua 脚本在 Redis 服务端原子执行。
+        原子重试：读取原消息 → XACK+XDEL → XADD 重新入队（Lua 在 Redis 服务端原子执行）。
+
+        Lua 执行失败时**不再退回 ACK**（此前会丢任务，[03 B21]）：消息保持未确认，
+        由 XCLAIM / 孤儿回收重新投递。
         """
-        stream = self._get_message_stream(message_id)
+        stream, message_id = self._resolve_receipt(message_id)
         lua_retry = (
             "local msgs = redis.call('XRANGE', KEYS[1], ARGV[1], ARGV[1], 'COUNT', 1) "
             "if #msgs == 0 then return {-1, 0} end "
@@ -1225,33 +1324,93 @@ class RedisStreamQueue:
             "return {1, retry_count}"
         )
         try:
-            result = await self._redis.eval(
+            result = await self._eval(
                 lua_retry,
-                1,
-                stream,
-                message_id,
-                self._group_name,
-                (error or "unknown"),
-                str(time.time()),
-                str(self._delivery_count_limit),
-                str(self._main_stream_maxlen),
+                [stream],
+                [
+                    message_id,
+                    self._group_name,
+                    (error or "unknown"),
+                    str(time.time()),
+                    str(self._delivery_count_limit),
+                    str(self._main_stream_maxlen),
+                ],
             )
-            if result:
-                action = int(result[0]) if len(result) > 0 else -1
-                if action == -1:
-                    return False
-                if action == 0:
-                    return await self._escalate_to_dead_letter(message_id, error)
-                return True
         except Exception as e:
-            self.logger.debug(f"Atomic retry failed for {message_id}: {e}")
-        return await self.ack(message_id)
+            self.logger.warning(
+                f"Atomic retry failed for {message_id}, leaving it pending for recovery: {e}"
+            )
+            return False
+        if not result:
+            return False
+        action = int(result[0])
+        if action == -1:
+            return False
+        if action == 0:
+            return await self._escalate_to_dead_letter(
+                self._make_receipt(stream, message_id), error
+            )
+        return True
+
+    # 死信：XACK + XDEL + 写入死信流在同一个 Lua 中完成（QUE-05，修 [03 B21] 的崩溃窗口）。
+    # Redis Cluster 下主流与死信流不在同一 slot，退回"Lua 摘除 + Python 写入"。
+    _LUA_DEAD_LETTER = (
+        "local msgs = redis.call('XRANGE', KEYS[1], ARGV[1], ARGV[1], 'COUNT', 1) "
+        "if #msgs == 0 then return nil end "
+        "redis.call('XACK', KEYS[1], ARGV[2], ARGV[1]) "
+        "redis.call('XDEL', KEYS[1], ARGV[1]) "
+        "local flat = msgs[1][2] "
+        "local nf = {}; local rc = '0' "
+        "for i = 1, #flat, 2 do "
+        "  if flat[i] == 'retry_count' then rc = flat[i + 1] "
+        "  else nf[#nf + 1] = flat[i]; nf[#nf + 1] = flat[i + 1] end "
+        "end "
+        "nf[#nf + 1] = 'original_message_id'; nf[#nf + 1] = ARGV[1] "
+        "nf[#nf + 1] = 'dead_at'; nf[#nf + 1] = ARGV[3] "
+        "nf[#nf + 1] = 'dead_reason'; nf[#nf + 1] = ARGV[4] "
+        "if ARGV[6] and ARGV[6] ~= '' then rc = ARGV[6] end "
+        "nf[#nf + 1] = 'retry_count'; nf[#nf + 1] = rc "
+        "redis.call('XADD', KEYS[2], 'MAXLEN', '~', tonumber(ARGV[5]), '*', unpack(nf)) "
+        "return rc"
+    )
 
     async def _escalate_to_dead_letter(
-        self, message_id: str, error: Optional[str] = None
+        self,
+        message_id: str,
+        error: Optional[str] = None,
+        retry_count: Optional[int] = None,
     ) -> bool:
-        """原子地将消息从主 Stream 移除，然后 Python 层写入死信"""
-        stream = self._get_message_stream(message_id)
+        """把消息从主流移入死信流"""
+        stream, message_id = self._resolve_receipt(message_id)
+        reason = error or "max retries exceeded"
+        if not self._is_cluster:
+            try:
+                dead_retry_count = await self._eval(
+                    self._LUA_DEAD_LETTER,
+                    [stream, self._failed_stream],
+                    [
+                        message_id,
+                        self._group_name,
+                        str(time.time()),
+                        reason,
+                        str(max(1, self._max_length // 10)),
+                        "" if retry_count is None else str(retry_count),
+                    ],
+                )
+            except Exception as e:
+                self.logger.warning(
+                    f"Dead letter escalation failed for {message_id}: {e}"
+                )
+                return False
+            if dead_retry_count is None:
+                return False
+            if isinstance(dead_retry_count, bytes):
+                dead_retry_count = dead_retry_count.decode()
+            self.logger.warning(
+                f"Message {message_id} escalated to dead letter (retries: {dead_retry_count})"
+            )
+            return True
+
         lua_claim = (
             "local msgs = redis.call('XRANGE', KEYS[1], ARGV[1], ARGV[1], 'COUNT', 1) "
             "if #msgs == 0 then return nil end "
@@ -1263,11 +1422,10 @@ class RedisStreamQueue:
             "return out"
         )
         try:
-            raw_fields = await self._redis.eval(
-                lua_claim, 1, stream, message_id, self._group_name
+            raw_fields = await self._eval(
+                lua_claim, [stream], [message_id, self._group_name]
             )
             if raw_fields:
-                # 解析 Lua 返回的平铺数组 → dict
                 dead_fields = {}
                 retry_count = 0
                 it = iter(raw_fields)
@@ -1281,7 +1439,7 @@ class RedisStreamQueue:
 
                 dead_fields[b'original_message_id'] = message_id.encode()
                 dead_fields[b'dead_at'] = str(time.time()).encode()
-                dead_fields[b'dead_reason'] = (error or "max retries exceeded").encode()
+                dead_fields[b'dead_reason'] = reason.encode()
                 dead_fields[b'retry_count'] = str(retry_count).encode()
 
                 await self._redis.xadd(

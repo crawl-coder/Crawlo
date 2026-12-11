@@ -226,6 +226,11 @@ class _BackendAdapter:
 
     async def get_with_receipt(self, timeout: float) -> Optional[Tuple[Any, Receipt]]:
         if self.has_receipt:
+            if getattr(self.backend, "supports_qualified_receipt", False) is True:
+                # 回执带流名（Redis Stream，QUE-05）
+                return await self.backend.get_with_receipt(
+                    timeout=timeout, qualified=True
+                )
             return await self.backend.get_with_receipt(timeout=timeout)
         request = await self.backend.get(timeout=timeout)
         return None if request is None else (request, None)

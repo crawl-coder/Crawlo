@@ -939,6 +939,13 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                     [],
                 ),
             )
+            # QUE-05：进入高优流的用户优先级下限（修 [03 B10]）
+            queue.high_priority_threshold = safe_get_config(
+                self.config.settings if hasattr(self.config, 'settings') else None,
+                'STREAM_HIGH_PRIORITY_THRESHOLD',
+                100,
+                int,
+            )
             # QUE-06：默认不按 STREAM_MAX_LENGTH 裁剪未 ACK 的任务（裁剪即丢任务，[03 B20]）
             queue.trim_unacked = safe_get_config(
                 self.config.settings if hasattr(self.config, 'settings') else None,

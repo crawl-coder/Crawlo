@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- 分布式 / Redis Stream 队列（QUE-05）：重试的 Lua 执行失败时此前退回 ACK、任务丢失，现在保持未确认、由 XCLAIM 回收（[03 B21]）；进死信时"摘除 + 写入死信流"此前分两步（中间崩溃即丢消息），非 Cluster 模式下现在在同一个 Lua 中完成；默认 `DEPTH_PRIORITY=1` 使所有请求都进高优流、双流形同虚设，现在按用户优先级 `>= STREAM_HIGH_PRIORITY_THRESHOLD`（新配置，默认 100 = `RequestPriority.HIGH`，与文档一致）分流（[03 B10]）；高优流为空时此前每次出队都阻塞 10ms，现在先不阻塞地查高优流、为空再两流合读阻塞等待（本地 20 次出队 ≥ 0.2 秒 → < 0.15 秒）。Lua 脚本改用 EVALSHA；经 QueueManager 取得的回执带流名，跨进程 / 重启后也能 ack 到正确的流（`RedisStreamQueue.get_with_receipt()` 默认仍返回纯消息 ID）。
 - 分布式 / Redis Stream 队列（QUE-06）：主 Stream 入队、重试重新入队、孤儿回收此前都带 `XADD MAXLEN ~ STREAM_MAX_LENGTH`，而主 Stream 中的消息在 ACK 时已逐条删除，被裁掉的只会是未投递或未确认的任务——生产快于消费时任务静默丢失（[03 B20]，本地 `STREAM_MAX_LENGTH=10` 入队 300 个未消费任务只剩 17 个）。现在主 Stream 默认不裁剪，队列长度由 `REDIS_SCHEDULER_MAX_QUEUE_SIZE` 与种子水位控制；死信流仍按上限裁剪。`LEGACY_STREAM_TRIM_UNACKED=True` 恢复旧行为。
 - 性能（a2 剖析）：`Response.css()` 此前每次调用新建 CSS 翻译器、重新翻译选择器（parsel 的翻译缓存在共享翻译器实例上），改用 `parsel.csstranslator.css2xpath`（2000 次翻译 22ms → 0.2ms，两种引擎均受益）；`AioHttpDownloader.close()` 此前无条件等待 0.25 秒，现在只在发起过 HTTPS 请求时等待（aiohttp 建议的 SSL 优雅关闭）；新运行时的 SeedFeeder 此前每个种子都让出一次事件循环，队列几乎一直为空，并发 32 时平均只有约 4 个请求在下载，改为每 64 个种子让出一次。本地基准（3000 页、并发 32）：新运行时 3127 → 4290 页/秒（占裸 aiohttp + parsel 上限 43% → 60%），现有引擎 2944 → 3912 页/秒，1.7.5 为 2444。
 - 现有引擎关闭时的竞态：关闭信号直接调用 `close_spider()` 时主循环仍在派发，排队等槽的请求会被派给已关闭的下载器，报 "Downloader is closed" 并计为下载失败（此前被 aiohttp 关闭时的 0.25 秒等待掩盖）。现在关闭开始即停止派发，尚未开始下载的请求按"未完成"交还（Stream 队列 NACK 重投）。这也是 CORE-B15（Python 3.10 上关闭时在途请求被记为下载失败）的根因，3.10 上同样不再复现。
