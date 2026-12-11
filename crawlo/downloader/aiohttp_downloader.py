@@ -552,13 +552,4 @@ class AioHttpDownloader(DownloaderBase):
         self.logger = None  # type: ignore[assignment]
         self._log_interval_ext = None  # 兼容引用
 
-    def idle(self) -> bool:
-        """检查下载器是否空闲（无活跃请求）"""
-        is_idle = self._active_requests == 0
-        if not is_idle:
-            self.logger.debug(
-                "下载器忙碌: active_requests=%s/%s",
-                self._active_requests,
-                self._concurrency,
-            )
-        return is_idle
+    # idle()：沿用基类（按整个 fetch() 含中间件阶段统计在途请求，DL-11 / [04 X6]）

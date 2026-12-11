@@ -15,6 +15,9 @@ Crawlo Downloader Module
 - ActivateRequestManager: 活跃请求管理器
 """
 
+import functools
+import inspect
+import warnings
 from abc import abstractmethod, ABC
 from typing import Final, Set, Optional, TYPE_CHECKING, Dict, Any
 
@@ -114,8 +117,49 @@ def _utf8_content_type_headers(headers: Dict[str, Any]) -> Dict[str, Any]:
     return result
 
 
+def _template_close(close):
+    """把子类的 ``close`` 包装为模板方法（DL-11）：只执行一次，结束后置 ``_closed``。
+
+    子类不必调用 ``super().close()``；重复关闭直接返回（此前部分下载器关闭时清空了
+    logger 等引用，第二次关闭会抛 AttributeError）。
+    """
+
+    @functools.wraps(close)
+    async def wrapper(self, *args, **kwargs):
+        if getattr(self, '_closing_done', False):
+            return None
+        try:
+            return await close(self, *args, **kwargs)
+        finally:
+            self._closing_done = True
+            self._closed = True
+
+    wrapper.__crawlo_template_close__ = True  # type: ignore[attr-defined]
+    return wrapper
+
+
 class DownloaderBase(ABC):
-    """下载器基类 — 所有下载器实现应继承此类"""
+    """下载器基类 — 所有下载器实现应继承此类
+
+    生命周期（DL-11）：``open()``（同步）/ ``aopen()``（异步，默认调用 ``open()``；新运行时优先使用）
+    → ``fetch()`` / ``download()`` → ``close()``（模板方法：只执行一次）。
+    ``idle()`` 由基类按整个 ``fetch()``（含中间件阶段）的在途数判断，子类不应覆盖。
+    """
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        close = cls.__dict__.get('close')
+        if close is not None and inspect.iscoroutinefunction(close):
+            if not getattr(close, '__crawlo_template_close__', False):
+                cls.close = _template_close(close)  # type: ignore[method-assign]
+        if 'idle' in cls.__dict__ and not cls.__module__.startswith('crawlo.'):
+            warnings.warn(
+                f"{cls.__qualname__} 覆盖了 DownloaderBase.idle()：基类按整个 fetch()"
+                "（含中间件阶段）统计在途请求，子类覆盖只看下载阶段会误报空闲（[04 X6]）。"
+                "1.8 仍使用子类实现，计划 2.0 起忽略",
+                DeprecationWarning,
+                stacklevel=2,
+            )
 
     def __init__(self, crawler):
         self.crawler = crawler
@@ -178,6 +222,11 @@ class DownloaderBase(ABC):
         except Exception as e:
             self.logger.error(f"Middleware initialization failed: {e}")
             raise
+
+    async def aopen(self) -> None:
+        """异步打开（DL-11）：默认调用 ``open()``。需要异步初始化（如启动浏览器）的下载器覆盖它，
+        避免在事件循环里同步阻塞；新运行时的组合根优先调用它"""
+        self.open()
 
     def _get_main_downloader_cls(self):
         """解析 settings 中配置的主下载器类（避免字符串匹配，使用 isinstance）"""

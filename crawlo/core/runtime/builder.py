@@ -76,9 +76,9 @@ class RuntimeBuilder:
         engine.downloader = downloader
         await stack.enter(
             f"downloader.{downloader_cls.__name__}",
-            downloader.open,
+            getattr(downloader, "aopen", None) or downloader.open,
             downloader.close,
-            timeout=settings.get_float("DOWNLOADER_CLOSE_TIMEOUT", 5.0),
+            timeout=settings.get_float("DOWNLOADER_CLOSE_TIMEOUT", 30.0),
         )
 
         # 3. 管道（Processor 只作为 pipelines 的持有者保留，公开方法不变；输出不经其队列）

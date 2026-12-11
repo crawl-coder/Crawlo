@@ -701,7 +701,16 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                     if asyncio.iscoroutine(close_result):
                         close_task = asyncio.ensure_future(close_result)
                         try:
-                            await asyncio.wait_for(close_task, timeout=5.0)
+                            # DL-11：此前写死 5 秒，浏览器下载器来不及关闭会留下孤儿进程
+                            await asyncio.wait_for(
+                                close_task,
+                                timeout=safe_get_config(
+                                    self.settings,
+                                    'DOWNLOADER_CLOSE_TIMEOUT',
+                                    30.0,
+                                    float,
+                                ),
+                            )
                         except asyncio.TimeoutError:
                             close_task.cancel()
                             try:

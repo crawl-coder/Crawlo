@@ -736,8 +736,9 @@ LIMITER_MAX_WAITING = 1000
 # 新运行时的种子水位（CORE-05）：队列长度 < 队列上限 × 本值时才从 start_requests 拉取下一个种子。
 # 回调产出的子请求不受队列上限阻塞（超过 2 倍上限时 WARNING 一次）
 SEED_QUEUE_WATERMARK = 0.5
-# 新运行时：关闭阶段每个组件（下载器）的关闭超时（秒），超时只记录、不影响其他组件关闭
-DOWNLOADER_CLOSE_TIMEOUT = 5.0
+# 关闭下载器的超时（秒，DL-11）：浏览器类下载器关闭较慢，此前写死 5 秒，超时会留下孤儿浏览器进程。
+# 超时只记录、不影响其他组件关闭
+DOWNLOADER_CLOSE_TIMEOUT = 30.0
 STATS_PREFIX = 'crawlo'  # 统计键前缀
 
 # ---- Prometheus 监控（STATS_BACKEND='prometheus' 时生效） ----

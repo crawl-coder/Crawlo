@@ -153,7 +153,7 @@
 
 | 符号 | 状态 | 说明 |
 |---|---|---|
-| `DownloaderBase` | frozen | 下载器 ABC：`create_instance` / `open` / `fetch` / `download` / `close` / `idle` / `get_stats` / `health_check` |
+| `DownloaderBase` | frozen | 下载器 ABC：`create_instance` / `open` / `fetch` / `download` / `close` / `idle` / `get_stats` / `health_check`；1.8 新增 `aopen()`（experimental，DL-11）。子类的 `close()` 自动包装为只执行一次；`idle()` 不应被子类覆盖 |
 | `ActivateRequestManager` | frozen | 活跃请求管理器 |
 | `register_downloader(name, cls)` | frozen | 插件注册 API（P3 已落地） |
 | `unregister_downloader(name)` | frozen | 注销 API |
