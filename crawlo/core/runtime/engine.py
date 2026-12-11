@@ -18,12 +18,25 @@ RuntimeEngine — 新运行时的引擎（CORE-13 骨架，CORE-04 接入 Limite
 尚未接入的部分（种子供给、输出处理、退出状态机、ClusterNode）沿用现有引擎的实现。
 """
 
+import asyncio
+import warnings
 from collections import Counter
+from typing import Optional
 
 from crawlo.core.engine import Engine
 from crawlo.core.runtime.dispatch import RuntimeDispatcher
 from crawlo.core.runtime.limiter import DelayPolicy, Limiter
+from crawlo.core.runtime.seeds import SeedFeeder
+from crawlo.event import CrawlerEvent
 from crawlo.utils.request.slot import request_slot
+
+
+_IGNORED_GENERATION_SETTINGS = (
+    "BACKPRESSURE_STRATEGY",
+    "ENABLE_CONTROLLED_REQUEST_GENERATION",
+    "REQUEST_GENERATION_BATCH_SIZE",
+    "REQUEST_GENERATION_INTERVAL",
+)
 
 
 class RuntimeEngine(Engine):
@@ -74,6 +87,59 @@ class RuntimeEngine(Engine):
             dispatcher_cls=dispatcher_cls,
             distributed_cls=distributed_cls,
         )
+        self.seed_feeder: Optional[SeedFeeder] = None
+        self._warn_ignored_generation_settings(settings)
+
+    # ------------------------------------------------------------------
+    # 种子供给与入队（CORE-05）
+    # ------------------------------------------------------------------
+
+    def _setup_generation(self):
+        """种子由 SeedFeeder 供给（单一水位），取代传统 / 受控两种生成模式"""
+        self.seed_feeder = SeedFeeder(
+            self, self.settings.get_float("SEED_QUEUE_WATERMARK", 0.5)
+        )
+        return asyncio.create_task(self.seed_feeder.run())
+
+    async def enqueue_request(self, request):
+        """回调产出的子请求、中间件的重新调度：非阻塞入队（不受队列上限阻塞，消除 [01 B6] 活锁）"""
+        if self.scheduler is not None:
+            await self._schedule_request(request, block=False)
+        else:
+            self.logger.warning("Scheduler 未初始化，无法入队请求")
+
+    async def _schedule_request(self, request, block: bool = True):
+        scheduler = self.scheduler
+        if scheduler is not None and await scheduler.enqueue_request(
+            request, block=block
+        ):
+            self._request_available.set()
+            if self.crawler is not None and self.crawler.spider is not None:
+                self.crawler.subscriber.emit_nowait(
+                    CrawlerEvent.REQUEST_SCHEDULED,
+                    request,
+                    self.crawler.spider,
+                    _spawn=self._create_background_task,
+                )
+
+    @staticmethod
+    def _warn_ignored_generation_settings(settings) -> None:
+        """现有引擎的生成设置在新运行时下不生效（1.8 弃用，CORE-05）"""
+        from crawlo.settings import default_settings
+
+        ignored = [
+            key
+            for key in _IGNORED_GENERATION_SETTINGS
+            if key in settings
+            and settings.get(key) != getattr(default_settings, key, None)
+        ]
+        if ignored:
+            warnings.warn(
+                f"{', '.join(ignored)} 在新运行时（LEGACY_ENGINE=False）下不生效：种子生成只按 "
+                "SEED_QUEUE_WATERMARK 控制。这些设置已弃用，计划 2.0 删除",
+                DeprecationWarning,
+                stacklevel=3,
+            )
 
     def _on_limiter_change(self) -> None:
         dispatcher = getattr(self, "_dispatcher", None)

@@ -728,6 +728,9 @@ LEGACY_ENGINE = True
 CONCURRENCY_PER_DOMAIN = 0
 # 新运行时：已出队、尚未开始下载的请求数上限（防止把整个队列拉进内存）
 LIMITER_MAX_WAITING = 1000
+# 新运行时的种子水位（CORE-05）：队列长度 < 队列上限 × 本值时才从 start_requests 拉取下一个种子。
+# 回调产出的子请求不受队列上限阻塞（超过 2 倍上限时 WARNING 一次）
+SEED_QUEUE_WATERMARK = 0.5
 STATS_PREFIX = 'crawlo'  # 统计键前缀
 
 # ---- Prometheus 监控（STATS_BACKEND='prometheus' 时生效） ----

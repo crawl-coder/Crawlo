@@ -113,6 +113,9 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
         # 正在阻塞等待入队的请求数（防死锁：idle 判定需检查此值）
         # 若 > 0 表示有 put 在 block 等待，Engine 不应提前退出
         self._pending_enqueue_count = 0
+        # 非阻塞入队（block=False）未占用内存信号量的次数；出队时据此少释放，保持信号量平衡
+        self._unacquired_puts = 0
+        self._overflow_warned = False
 
         # 初始化新的背压策略系统
         from crawlo.queue.backpressure import (
@@ -256,7 +259,12 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             return False
 
     async def put(
-        self, request: "Request", priority: int = 0, *, timeout: Optional[float] = None
+        self,
+        request: "Request",
+        priority: int = 0,
+        *,
+        timeout: Optional[float] = None,
+        block: bool = True,
     ) -> bool:
         """Unified enqueue interface
 
@@ -268,6 +276,8 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             request: 请求对象
             priority: 优先级
             timeout: 阻塞等待超时（秒）。``None`` = 无限等待；超时抛 ``QueueFullTimeout``。
+            block: False 时不做容量等待与队列侧背压延迟，直接入队（新运行时的子请求，CORE-05）：
+                队列允许超过上限，超过 2 倍时记录一次 WARNING
 
         Returns:
             True 表示入队成功
@@ -280,6 +290,7 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             raise RuntimeError("队列未初始化")
 
         semaphore_acquired = False  # 跟踪信号量状态
+        unacquired_counted = False  # 非阻塞入队未占信号量并已记账
 
         try:
             # 应用智能调度算法计算优先级
@@ -304,9 +315,17 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             # 获取配置的最大队列大小
             max_size = self.config.max_queue_size if hasattr(self, 'config') else 1000
 
+            if not block:
+                if current_queue_size >= 2 * max_size and not self._overflow_warned:
+                    self._overflow_warned = True
+                    self.logger.warning(
+                        f"队列长度 {current_queue_size} 已超过上限 {max_size} 的 2 倍"
+                        "（回调产出的子请求不受上限阻塞）。内存占用持续增长时请改用 Redis 队列"
+                        "或调小 SEED_QUEUE_WATERMARK"
+                    )
             # ===== 硬限制改为阻塞等待（替代原 return False）=====
             # 队列满时用 Condition 等待消费者腾出空间，超时抛 QueueFullTimeout
-            if current_queue_size >= max_size:
+            elif current_queue_size >= max_size:
                 if not self._backpressure_controller.active:
                     self.logger.info(
                         f"Queue full ({current_queue_size}/{max_size}), "
@@ -330,7 +349,8 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
 
             # ===== 软限制：队列超过阈值时延迟入队（流量整形，非阻塞）=====
             if (
-                hasattr(self, '_backpressure_controller')
+                block
+                and hasattr(self, '_backpressure_controller')
                 and self._backpressure_controller.enabled
             ):
                 # 使用新的背压策略系统检查是否需要应用背压
@@ -365,10 +385,15 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
 
             # 背压控制（仅对内存队列）
             if self._queue_semaphore:
-                # 对于大量请求，使用阻塞式等待而不是跳过
-                # 这样可以确保不会丢失任何请求
-                await self._queue_semaphore.acquire()
-                semaphore_acquired = True
+                if block or not self._queue_semaphore.locked():
+                    # 对于大量请求，使用阻塞式等待而不是跳过
+                    # 这样可以确保不会丢失任何请求
+                    await self._queue_semaphore.acquire()
+                    semaphore_acquired = True
+                else:
+                    # 非阻塞入队且信号量已满：不占信号量，记账以便出队时对应地少释放一次
+                    self._unacquired_puts += 1
+                    unacquired_counted = True
 
             # 统一的入队操作（QUE-02：经适配器调用，后端返回 None 视为成功）
             success = await self._backend.put(request, final_priority)
@@ -376,6 +401,8 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             # 修复信号量泄漏：如果 put 返回 False（请求未真正入队），
             # 必须释放已 acquire 的信号量，否则会造成永久泄漏
             # （get 时不会 release，因为队列里没有对应元素）
+            if not success and unacquired_counted:
+                self._unacquired_puts -= 1
             if not success and semaphore_acquired and self._queue_semaphore:
                 try:
                     self._queue_semaphore.release()
@@ -388,6 +415,8 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             # 队列满超时：不在此处理，向上抛给 Scheduler 按 policy 决策
             raise
         except Exception as e:
+            if unacquired_counted:
+                self._unacquired_puts -= 1
             self.logger.error(f"Failed to enqueue request: {e}")
             # 只在已获取信号量时才释放
             if semaphore_acquired and self._queue_semaphore:
@@ -458,7 +487,10 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             # 使用 try/finally 确保对称释放。
             if self._queue_semaphore and result is not None:
                 try:
-                    self._queue_semaphore.release()
+                    if self._unacquired_puts:
+                        self._unacquired_puts -= 1  # 对应一次未占信号量的非阻塞入队
+                    else:
+                        self._queue_semaphore.release()
                 except ValueError:
                     # 信号量可能已被其他路径释放，忽略下溢
                     pass

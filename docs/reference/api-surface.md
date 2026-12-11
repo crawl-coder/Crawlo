@@ -54,6 +54,7 @@
 | `build_engine` / `use_legacy_engine` | experimental | 按 `LEGACY_ENGINE` 构造引擎；Crawler 内部使用 |
 | `crawlo.core.runtime.limiter`：`Limiter` / `DelayPolicy` / `Slot` / `TokenSource` / `request_domain` | experimental | 新运行时唯一限流点（CORE-04）：全局 + 按域名并发、槽外域名延迟、`meta['_not_before']`、可选令牌来源 |
 | `crawlo.core.runtime.dispatch.RuntimeDispatcher` | internal | 新运行时的派发器（每请求一个任务） |
+| `crawlo.core.runtime.seeds.SeedFeeder` | internal | 新运行时的种子供给（单一水位，CORE-05） |
 
 ### 3.2 ApplicationContext 应用上下文
 
@@ -236,6 +237,7 @@
 ### 8.1 管理入口
 
 - `QueueManager`（frozen）：`initialize` / `put` / `get` / `get_blocking` / `size` / `max_size` / `async_empty` / `close` / `get_status` / `get_queue_stats`
+- `QueueManager.put(..., *, timeout=None, block=True)`、`Scheduler.enqueue_request(request, *, block=True)`（1.8，CORE-05）：`block=False` 时不受队列上限阻塞、不经满时策略与队列侧背压延迟，直接入队
 - `QueueManager.get(*, saturated=None)`、`Scheduler.next_request(*, saturated=None)`（1.8，QUE-16）：可选的域名集合，后端支持按域名出队（内存队列）时跳过这些域名；其他后端忽略
 - `QueueManager` 1.8 新增（experimental，QUE-02）：`get_with_receipt` / `ack` / `nack` / `recover_stale` / `pending_count` / `snapshot` / `size_nowait` / `backend`（只读，底层后端对象）。后端不具备相应能力时为安全的空操作（`recover_stale` / `pending_count` 返回 0，`size_nowait` 返回 None）
 - `crawlo.queue.protocol`（experimental，QUE-02）：`QueueBackend`（put / get / size / close）与可选能力 `SupportsReceipt` / `SupportsRecovery` / `SupportsPendingInfo` / `SupportsBacklog` / `SupportsBlockingGet` / `SupportsDomainAwareGet`（均为 `runtime_checkable` Protocol，后端无需继承）、`QueueSnapshot`、`Receipt`

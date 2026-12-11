@@ -42,6 +42,7 @@
 | `crawlo.queue.queue_helper`（`QueueHelper` / `QueuePresets` / `apply_queue_config`） | 直接配置 `QUEUE_TYPE` / `REDIS_URL` / `SCHEDULER_MAX_QUEUE_SIZE` | 1.8.0 | 2.0 | 访问时 DeprecationWarning |
 | `crawlo.queue.backpressure.BackpressureMetricsCollector` / `QueueMetrics` / `IntelligentBackpressureCalculator` / `BackpressureMonitor` | `BackpressureController` + `QueueSizeStrategy` / `AdaptiveStrategy` | 1.8.0 | 2.0 | 包级访问时 DeprecationWarning |
 | `crawlo.filters.interfaces.IFilter` | 继承 `crawlo.filters.BaseFilter` | 1.8.0 | 2.0 | 访问时 DeprecationWarning |
+| `BACKPRESSURE_STRATEGY` / `ENABLE_CONTROLLED_REQUEST_GENERATION` / `REQUEST_GENERATION_BATCH_SIZE` / `REQUEST_GENERATION_INTERVAL` | `SEED_QUEUE_WATERMARK`（种子单一水位） | 1.8.0 | 2.0 | 现有引擎照常生效；新运行时（`LEGACY_ENGINE=False`）下不生效，设置了非默认值时 DeprecationWarning |
 | `RETRY_PRIORITY` 配置语义（对内部值加法） | 1.7.4 起作用于**用户优先级标度**；1.8.0 引入 `RETRY_QUEUE_MODE=requeue` 后该值被队列真实消费 | 1.7.4 | —（语义修正非移除） | 已修符号 + 注释如实声明"重试默认内存递归不重新入队"，见 `docs/reference/DEPRECATION.md` 本行与 `crawlo/middleware/retry.py` |
 
 > **2026-08-24 RETRY_PRIORITY 说明**：历史实现对已取反的内部优先级做加法，

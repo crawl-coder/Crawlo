@@ -397,8 +397,10 @@ class Scheduler:
             )
             return None
 
-    async def enqueue_request(self, request):
+    async def enqueue_request(self, request, *, block: bool = True):
         """Add request to queue with dedup check.
+
+        ``block=False``（新运行时的子请求，CORE-05）：不受队列上限阻塞、不经满时策略，直接入队。
 
         背压双层合并后，等待策略下沉到 ``QueueManager.put``。
         本方法只负责：去重 → 转发 put → 按 ``ENQUEUE_FULL_POLICY`` 处理 ``QueueFullTimeout``。
@@ -431,9 +433,16 @@ class Scheduler:
         put_timeout = self._resolve_put_timeout(policy)
 
         try:
-            success = await self.queue_manager.put(
-                request, priority=getattr(request, 'priority', 0), timeout=put_timeout
-            )
+            if block:
+                success = await self.queue_manager.put(
+                    request,
+                    priority=getattr(request, 'priority', 0),
+                    timeout=put_timeout,
+                )
+            else:
+                success = await self.queue_manager.put(
+                    request, priority=getattr(request, 'priority', 0), block=False
+                )
             if success and getattr(
                 self.queue_manager, 'use_priority_calculator', False
             ):
