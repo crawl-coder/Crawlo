@@ -22,6 +22,7 @@
 
 ### Added
 
+- HTTP/2 入口（DL-12）：下载器以 `capabilities` 声明能力（`http2` / `tls_fingerprint` / `javascript`）；新配置 `DOWNLOAD_HTTP2`（默认 False）与请求级 `meta['http2']`，为真时 HybridDownloader 把协议请求路由到 `HYBRID_HTTP2_DOWNLOADERS` 中第一个支持 HTTP/2 的下载器（默认 httpx，其次 curl_cffi），没有可用实现时启动报错。默认行为不变（aiohttp，HTTP/1.1）。HttpXDownloader 未安装 h2 时不再因 `http2=True` 无法创建客户端。下载器文档新增能力表。
 - `HttpDownloaderBase`（DL-03，`crawlo.downloader._http_base`）：三个协议下载器共用按请求超时、分块读取体积上限、多值响应头、异常包装；新运行时下并发由 Limiter 统一控制，协议下载器不再创建自己的 `Semaphore(CONCURRENCY)`。新增 `Response.get_header_list(name)`（读取同名响应头的全部取值）。**行为变化**：协议下载器的网络异常（aiohttp / httpx / curl_cffi 的连接、超时等异常及 `OSError`）统一包装为 `DownloadError`，原异常在 `__cause__` 与 `.original`；errback 中按库异常类型判断的代码需改为检查 `failure.value.original`。
 - 重试方式（MW-04）：新增 `RETRY_QUEUE_MODE`——`'inline'`（1.8 默认）在原任务内退避后重新下载；`'requeue'` 把重试副本写入 `_not_before`（退避结束时间）后以 `dont_filter=True` 重新入队，`RETRY_PRIORITY` 真正生效、退避期间不占并发槽（需新运行时；现有引擎下告警并按 inline 执行），2.0 默认 `'requeue'`。新运行时的 inline 重试也先释放并发槽再退避（此前在槽内 sleep，并发 1 时退避期间整个爬虫停顿）。退避只由 RetryMiddleware 计算（上限 30 秒），MiddlewareManager 不再另算一遍。重试深度上限由固定 5 改为 `max(5, MAX_RETRY_TIMES + 1)`：此前 `MAX_RETRY_TIMES > 5` 时第 6 次重试直接失败（[05 B3]）。
 - 下载器生命周期（DL-11）：新增 `DownloaderBase.aopen()`（默认调用 `open()`，需要异步初始化的下载器覆盖它；新运行时优先调用）；子类的 `close()` 自动包装为模板方法——只执行一次并置 `_closed`，子类不必调用 `super().close()`，重复关闭不再报错；`idle()` 统一由基类按整个 `fetch()`（含中间件阶段）判断，删除 aiohttp / httpx 只看下载阶段的覆盖（[04 X6]），第三方子类覆盖 `idle()` 时 DeprecationWarning；新增 `DOWNLOADER_CLOSE_TIMEOUT`（默认 30 秒）取代现有引擎写死的 5 秒（浏览器下载器来不及关闭会留下孤儿进程）。

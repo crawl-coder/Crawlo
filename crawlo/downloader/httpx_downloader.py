@@ -15,6 +15,8 @@ except ImportError as _e:  # DEP-02：缺失时给出安装命令
         name='httpx',
     ) from _e
 
+import importlib.util
+
 from crawlo.http.response import Response
 from crawlo.downloader._http_base import HttpDownloaderBase
 from crawlo.logging import get_logger
@@ -28,6 +30,12 @@ from crawlo.constants import (
 # 代理 / verify / 超时 不同的请求所用 client 的 LRU 缓存上限（DL-04）；<=0 表示不缓存（每次新建）。
 # 暂不开放 settings 键；如需调整可在子类 __init__ 中修改 self._client_cache_size
 _DEFAULT_CLIENT_CACHE_SIZE = 16
+
+
+# httpx 的 HTTP/2 依赖 h2 包；未安装时不声明 http2 能力（DL-12 据此报错或改路由）
+_HTTPX_CAPABILITIES = (
+    frozenset({'http2'}) if importlib.util.find_spec('h2') is not None else frozenset()
+)
 
 
 class _CachedClient:
@@ -53,6 +61,9 @@ class HttpXDownloader(HttpDownloaderBase):
     - 智能处理 Request 的 json_body 和 form_data
     - 支持代理失败后自动降级为直连
     """
+
+    #: 下载器能力（DL-12）：HTTP/2 需要安装 h2（pip install 'httpx[http2]'）
+    capabilities = _HTTPX_CAPABILITIES
 
     def __init__(self, crawler):
         super().__init__(crawler)
@@ -142,7 +153,7 @@ class HttpXDownloader(HttpDownloaderBase):
             keepalive_expiry=5.0,  # 保活连接过期时间（5秒，httpx 默认值）
         )
         self._client_verify = verify_ssl
-        self._client_http2 = True  # 启用 HTTP/2 支持
+        self._client_http2 = 'http2' in self.capabilities  # 安装了 h2 时启用 HTTP/2
 
         # 创建持久化客户端（不设置代理；代理/verify=False/重试严格超时的请求走 LRU 缓存的 client）
         self._client = AsyncClient(

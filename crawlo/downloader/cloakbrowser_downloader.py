@@ -78,6 +78,9 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
     - Playwright/Camoufox 被检测后的降级方案
     """
 
+    #: 下载器能力（DL-12）：真实浏览器（HTTP/2 由浏览器协商，执行 JavaScript）
+    capabilities = frozenset({'http2', 'javascript'})
+
     def __init__(self, crawler):
         super().__init__(crawler)
         self.logger = get_logger(self.__class__.__name__)

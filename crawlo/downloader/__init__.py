@@ -138,6 +138,19 @@ def _template_close(close):
     return wrapper
 
 
+def http2_enabled(settings) -> bool:
+    """``DOWNLOAD_HTTP2`` 是否开启（DL-12）；只认显式的真值（布尔 / 1 / "true" 等）"""
+    if settings is None:
+        return False
+    try:
+        value = settings.get("DOWNLOAD_HTTP2", False)
+    except Exception:
+        return False
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return value is True or (type(value) is int and value == 1)
+
+
 class DownloaderBase(ABC):
     """下载器基类 — 所有下载器实现应继承此类
 
@@ -160,6 +173,10 @@ class DownloaderBase(ABC):
                 DeprecationWarning,
                 stacklevel=2,
             )
+
+    #: 下载器能力（DL-12）：``'http2'``（支持 HTTP/2）、``'tls_fingerprint'``（模拟浏览器 TLS 指纹）、
+    #: ``'javascript'``（执行页面脚本）。``DOWNLOAD_HTTP2`` / ``meta['http2']`` 据此路由
+    capabilities: frozenset = frozenset()
 
     def __init__(self, crawler):
         self.crawler = crawler
@@ -198,6 +215,16 @@ class DownloaderBase(ABC):
 
         if not is_sub_downloader and not is_hybrid:
             self.logger.info(f"enabled downloader: {downloader_class}")
+            if http2_enabled(self.crawler.settings) and (
+                'http2' not in type(self).capabilities
+            ):
+                # DL-12：只有 HybridDownloader 会按请求路由到支持 HTTP/2 的下载器
+                raise RuntimeError(
+                    f"DOWNLOAD_HTTP2=True，但下载器 {type(self).__name__} 不支持 HTTP/2。"
+                    "请使用 DOWNLOADER='crawlo.downloader.HybridDownloader'（默认，按请求路由到 "
+                    "httpx / curl_cffi）或 DOWNLOADER_TYPE='httpx'（需 pip install 'httpx[http2]'）"
+                    " / 'curl_cffi'"
+                )
 
         concurrency = safe_get_config(self.crawler.settings, "CONCURRENCY", 8, int)
         self.logger.debug(

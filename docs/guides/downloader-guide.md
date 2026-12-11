@@ -166,6 +166,37 @@ Redis 队列下各跑一遍（4 场景 × 2 队列 = 8 组），全部通过且�
 
 ---
 
+## 下载器能力表与 HTTP/2
+
+每个下载器以类属性 `capabilities` 声明能力（1.8 起），框架据此路由：
+
+| 下载器 | `capabilities` | HTTP/2 | 代理类型 | TLS 指纹 | 流式体积上限（`DOWNLOAD_MAXSIZE`） |
+|--------|----------------|--------|---------|---------|------|
+| AioHttpDownloader | — | 否（HTTP/1.1） | HTTP | 否 | 是 |
+| HttpXDownloader | `http2`（安装 h2 时） | 是（`pip install 'httpx[http2]'`） | HTTP（SOCKS 需 `httpx[socks]`） | 否 | 是 |
+| CurlCffiDownloader | `http2`、`tls_fingerprint` | 是（ALPN 协商） | HTTP / SOCKS | 是 | 是 |
+| Playwright / Camoufox / CloakBrowser / DrissionPage | `http2`、`javascript` | 由浏览器协商 | 浏览器上下文代理 | 真实浏览器 | 否 |
+
+开启 HTTP/2 不需要记下载器名：
+
+```python
+# settings.py —— 全部协议请求走 HTTP/2
+DOWNLOAD_HTTP2 = True
+# 依次尝试的 HTTP/2 下载器（默认 httpx，其次 curl_cffi）
+HYBRID_HTTP2_DOWNLOADERS = ['httpx', 'curl_cffi']
+
+# 或只对单个请求开启 / 关闭
+yield Request(url, meta={'http2': True})
+```
+
+- 默认的 `HybridDownloader` 把这些请求从 aiohttp 路由到第一个可用且支持 HTTP/2 的下载器；
+  `DOWNLOAD_HTTP2=True` 但没有可用实现时启动即报错并给出安装命令；只设了 `meta['http2']` 时
+  记录一次警告并按 HTTP/1.1 下载。
+- 直接指定了不支持 HTTP/2 的下载器（如 `DOWNLOADER='crawlo.downloader.AioHttpDownloader'`）
+  同时 `DOWNLOAD_HTTP2=True` 时启动报错。
+
+---
+
 ## 协议下载器
 
 ### AioHttpDownloader（默认）

@@ -34,6 +34,9 @@ class CurlCffiDownloader(HttpDownloaderBase):
     - 代理由 ProxyMiddleware 统一管理
     """
 
+    #: 下载器能力（DL-12）：libcurl 经 ALPN 协商 HTTP/2，并模拟浏览器 TLS 指纹
+    capabilities = frozenset({'http2', 'tls_fingerprint'})
+
     def __init__(self, crawler):
         super().__init__(crawler)
         self.logger = get_logger(self.__class__.__name__)

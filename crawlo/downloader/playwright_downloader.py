@@ -74,6 +74,9 @@ class PlaywrightDownloader(
     - 自动滚动：滚动加载懒加载内容
     """
 
+    #: 下载器能力（DL-12）：真实浏览器（HTTP/2 由浏览器协商，执行 JavaScript）
+    capabilities = frozenset({'http2', 'javascript'})
+
     def __init__(self, crawler):
         super().__init__(crawler)
         self.playwright: Optional[Playwright] = None

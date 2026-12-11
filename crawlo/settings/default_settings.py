@@ -207,6 +207,11 @@ DYNAMIC_CONFIG_ENABLED = False  # 是否启用动态配置
 # ---------------------------------------------------------------------------#
 
 DOWNLOAD_TIMEOUT = 15  # 下载超时时间（秒）
+# HTTP/2（DL-12）：True 时 HybridDownloader 把协议请求路由到支持 HTTP/2 的下载器
+# （HYBRID_HTTP2_DOWNLOADERS 中第一个可用的：httpx 需 pip install 'httpx[http2]'，其次 curl_cffi），
+# 没有可用实现时启动报错；单个请求可用 meta['http2']=True / False 覆盖。默认 aiohttp 只支持 HTTP/1.1
+DOWNLOAD_HTTP2 = False
+HYBRID_HTTP2_DOWNLOADERS = ['httpx', 'curl_cffi']
 VERIFY_SSL = True  # 是否验证 SSL 证书
 CONNECTION_POOL_LIMIT = 100  # 连接池大小限制
 CONNECTION_POOL_LIMIT_PER_HOST = 20  # 每个主机的连接池大小限制

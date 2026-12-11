@@ -103,6 +103,9 @@ class AioHttpDownloader(HttpDownloaderBase):
     - 代理由 ProxyMiddleware 统一管理
     """
 
+    #: 下载器能力（DL-12）：aiohttp 只支持 HTTP/1.1
+    capabilities = frozenset()
+
     def __init__(self, crawler: 'Crawler') -> None:
         """
         初始化 AioHttp 下载器

@@ -28,7 +28,7 @@ from typing import Optional, Dict, Type, List
 import re
 from urllib.parse import urlparse
 
-from crawlo.downloader import DownloaderBase
+from crawlo.downloader import DownloaderBase, http2_enabled
 from crawlo.http.request import Request
 from crawlo.http.response import Response
 from crawlo.logging import get_logger
@@ -90,11 +90,53 @@ class HybridDownloader(DownloaderBase):
             "HYBRID_VERBOSE_LOGGING", False
         )
 
+        # HTTP/2（DL-12）：DOWNLOAD_HTTP2=True 或 meta['http2']=True 的协议请求，
+        # 协议下载器不支持 HTTP/2 时改由下列下载器中第一个可用且支持 HTTP/2 的处理
+        self.http2_all = http2_enabled(crawler.settings)
+        self.http2_candidates = list(
+            crawler.settings.get_list(
+                "HYBRID_HTTP2_DOWNLOADERS", ["httpx", "curl_cffi"]
+            )
+            or []
+        )
+        self._http2_type: Optional[str] = None  # 解析后的下载器名；"" 表示无可用实现
+        self._http2_warned = False
+
     def open(self):
         super().open()
 
+        if self.http2_all and self._resolve_http2_type() is None:
+            raise RuntimeError(
+                "DOWNLOAD_HTTP2=True，但没有可用的 HTTP/2 下载器"
+                f"（依次尝试 {self.http2_candidates}）。请安装：pip install 'httpx[http2]'"
+                " 或 pip install curl_cffi"
+            )
+
         # 初始化默认下载器
         self._initialize_default_downloaders()
+
+    def _resolve_http2_type(self) -> Optional[str]:
+        """返回用于 HTTP/2 请求的下载器名：协议下载器本身支持时为 "protocol"，否则为候选中
+        第一个可用且声明 http2 能力的下载器名；没有可用实现时返回 None"""
+        if self._http2_type is None:
+            resolved = ""
+            protocol_cls = self._get_downloader_class(self.default_protocol_downloader)
+            if protocol_cls is not None and "http2" in protocol_cls.capabilities:
+                resolved = "protocol"
+            else:
+                for name in self.http2_candidates:
+                    cls = self._get_downloader_class(name)
+                    if cls is not None and "http2" in cls.capabilities:
+                        resolved = name
+                        break
+            self._http2_type = resolved
+        return self._http2_type or None
+
+    def _wants_http2(self, request: Request) -> bool:
+        flag = request.meta.get("http2")
+        if flag is None:
+            return self.http2_all
+        return bool(flag)
 
     def _initialize_default_downloaders(self):
         """Initialize default downloaders
@@ -167,6 +209,17 @@ class HybridDownloader(DownloaderBase):
         """根据请求特征选择合适的下载器并下载"""
         # 确定应该使用的下载器类型
         downloader_type = self._determine_downloader_type(request)
+        if downloader_type == "protocol" and self._wants_http2(request):
+            http2_type = self._resolve_http2_type()
+            if http2_type is None:
+                if not self._http2_warned:
+                    self._http2_warned = True
+                    self.logger.warning(
+                        "meta['http2']=True，但没有可用的 HTTP/2 下载器，按 HTTP/1.1 下载。"
+                        "请安装：pip install 'httpx[http2]' 或 pip install curl_cffi"
+                    )
+            elif http2_type != "protocol":
+                downloader_type = f"http2:{http2_type}"
 
         # 获取对应的下载器
         downloader = self._get_or_create_downloader(downloader_type)
@@ -300,6 +353,8 @@ class HybridDownloader(DownloaderBase):
             )
         elif downloader_type == "dynamic":
             downloader_cls = self._get_downloader_class(self.default_dynamic_downloader)
+        elif downloader_type.startswith("http2:"):
+            downloader_cls = self._get_downloader_class(downloader_type[6:])
         else:
             self.logger.warning(f"Unknown downloader type: {downloader_type}")
             return None
