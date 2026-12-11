@@ -12,6 +12,7 @@ Crawler 单爬虫控制器子模块。
 from __future__ import annotations
 
 import asyncio
+import inspect
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -356,6 +357,16 @@ class Crawler:
 
             if self.subscriber:
                 await self.subscriber.notify(CrawlerEvent.SPIDER_CLOSED, reason=reason)
+
+            # 扩展在 SPIDER_CLOSED 之后关闭：取消订阅并调用各扩展的 close()（EXT-02）
+            extension_close = getattr(self._extension, 'close', None)
+            if extension_close is not None:
+                try:
+                    result = extension_close()
+                    if inspect.isawaitable(result):
+                        await result
+                except Exception as e:
+                    self._logger.warning(f"Extension manager close failed: {e}")
 
             # 先记录 end_time（metrics 仍可用），再进入 CLOSED + 破环
             if self._metrics is not None:

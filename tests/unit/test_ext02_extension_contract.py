@@ -1,0 +1,179 @@
+"""
+EXT-02 ExtensionManager 契约：
+- 按方法名订阅 async 钩子（含 spider_opened，此前不订阅）；同名同步方法加载时报错；
+- 钩子只需声明用到的参数（spider_closed(self) / spider_closed(self, reason) 都能收到通知）；
+- 跳过 enabled=False 的实例；支持 from_crawler；
+- 订阅幂等（扩展自行订阅过的同一方法不重复订阅）；
+- close() 取消订阅并调用扩展的 close()，只执行一次；
+- 每个内置扩展都能处理 opened / closed(reason=…)。
+"""
+
+from unittest.mock import MagicMock
+
+import pytest
+
+from crawlo.errors import ExtensionInitError
+from crawlo.event import CrawlerEvent, Subscriber
+from crawlo.extensions import ExtensionManager
+from crawlo.settings.setting_manager import SettingManager
+
+_calls = []
+
+
+class OpenCloseExt:
+    def __init__(self, crawler):
+        self.closed = 0
+
+    @classmethod
+    def create_instance(cls, crawler):
+        return cls(crawler)
+
+    async def spider_opened(self):
+        _calls.append("opened")
+
+    async def spider_closed(self):  # 不声明 reason 也能被通知
+        _calls.append("closed")
+
+    async def item_successful(self, item):  # 只取第一个位置参数
+        _calls.append(("item", item))
+
+    async def close(self):
+        self.closed += 1
+
+
+class ReasonExt:
+    @classmethod
+    def from_crawler(cls, crawler):  # from_crawler 别名
+        return cls()
+
+    async def spider_closed(self, reason):
+        _calls.append(("reason", reason))
+
+
+class DisabledExt:
+    enabled = False
+
+    @classmethod
+    def create_instance(cls, crawler):
+        return cls()
+
+    async def spider_closed(self):
+        _calls.append("disabled-called")
+
+
+class SyncHookExt:
+    @classmethod
+    def create_instance(cls, crawler):
+        return cls()
+
+    def spider_opened(self):
+        pass
+
+
+class SelfSubscribingExt:
+    @classmethod
+    def create_instance(cls, crawler):
+        instance = cls()
+        crawler.subscriber.subscribe(
+            instance.spider_closed, event=CrawlerEvent.SPIDER_CLOSED
+        )
+        return instance
+
+    async def spider_closed(self, reason=None):
+        _calls.append("self-subscribed")
+
+
+def _crawler(*names):
+    crawler = MagicMock()
+    settings = SettingManager()
+    settings.set("EXTENSIONS", [f"{__name__}.{n}" for n in names])
+    crawler.settings = settings
+    crawler.subscriber = Subscriber()
+    return crawler
+
+
+@pytest.fixture(autouse=True)
+def _reset():
+    _calls.clear()
+
+
+async def test_hooks_subscribed_by_name_with_flexible_signatures():
+    crawler = _crawler("OpenCloseExt", "ReasonExt", "DisabledExt")
+    manager = ExtensionManager(crawler)
+    assert [type(e).__name__ for e in manager.extensions] == [
+        "OpenCloseExt",
+        "ReasonExt",
+    ]
+
+    await crawler.subscriber.notify(CrawlerEvent.SPIDER_OPENED)
+    await crawler.subscriber.notify(CrawlerEvent.ITEM_SUCCESSFUL, "it", "spider")
+    await crawler.subscriber.notify(CrawlerEvent.SPIDER_CLOSED, reason="finished")
+    assert "opened" in _calls and "closed" in _calls
+    assert ("item", "it") in _calls and ("reason", "finished") in _calls
+    assert "disabled-called" not in _calls
+
+
+def test_sync_hook_rejected():
+    with pytest.raises(ExtensionInitError, match="async def"):
+        ExtensionManager(_crawler("SyncHookExt"))
+
+
+async def test_subscription_is_idempotent():
+    crawler = _crawler("SelfSubscribingExt")
+    manager = ExtensionManager(crawler)
+    manager._subscribe_extensions()  # 再次订阅不重复
+    await crawler.subscriber.notify(CrawlerEvent.SPIDER_CLOSED, reason="x")
+    assert _calls == ["self-subscribed"]
+
+
+async def test_close_unsubscribes_and_closes_once():
+    crawler = _crawler("OpenCloseExt")
+    manager = ExtensionManager(crawler)
+    extension = manager.extensions[0]
+    await manager.close()
+    await manager.close()
+    assert extension.closed == 1
+    await crawler.subscriber.notify(CrawlerEvent.SPIDER_CLOSED, reason="x")
+    assert _calls == []
+
+
+BUILTIN = [
+    "crawlo.extensions.LogIntervalExtension",
+    "crawlo.extensions.LogStats",
+    "crawlo.extensions.CustomLoggerExtension",
+    "crawlo.extensions.HealthCheckExtension",
+    "crawlo.extensions.MemoryMonitorExtension",
+    "crawlo.extensions.MySQLMonitorExtension",
+    "crawlo.extensions.RedisMonitorExtension",
+    "crawlo.extensions.EventloopLagProbe",
+    "crawlo.extensions.RequestRecorderExtension",
+]
+
+
+@pytest.mark.parametrize("path", BUILTIN, ids=[p.rsplit(".", 1)[1] for p in BUILTIN])
+async def test_builtin_extensions_handle_opened_and_closed(path, tmp_path):
+    from crawlo.stats.collector import StatsCollector
+    from crawlo.utils.misc import load_object
+
+    settings = SettingManager()
+    settings.set("EXTENSIONS", [path])
+    settings.set("LOG_ENABLE_CUSTOM", True)
+    settings.set("REQUEST_RECORDER_ENABLED", True)
+    settings.set("REQUEST_RECORDER_DIR", str(tmp_path))
+    cls = load_object(path)
+    if getattr(cls, "config_key", None):
+        settings.set(cls.config_key, True)
+    crawler = MagicMock()
+    crawler.settings = settings
+    crawler.subscriber = Subscriber()
+    crawler.stats = StatsCollector(crawler)
+    crawler.spider = MagicMock(name="spider")
+    crawler.spider.name = "contract"
+
+    manager = ExtensionManager(crawler)
+    results = await crawler.subscriber.notify(CrawlerEvent.SPIDER_OPENED)
+    assert not [r for r in results if isinstance(r, Exception)]
+    assert crawler.subscriber._last_notify_result.errors == []
+    await crawler.subscriber.notify(CrawlerEvent.SPIDER_CLOSED, reason="finished")
+    assert crawler.subscriber._last_notify_result.errors == []
+    await manager.close()

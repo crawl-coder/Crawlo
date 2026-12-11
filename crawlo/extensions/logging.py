@@ -53,7 +53,7 @@ class CustomLoggerExtension:
 
         return cls(crawler.settings)
 
-    def spider_opened(self, spider: Any) -> None:
+    async def spider_opened(self, spider: Any = None) -> None:
         try:
             _logger.info(
                 f"CustomLoggerExtension: Logging initialized. "
