@@ -85,6 +85,8 @@ def test_stub_reexports_names():
     script = _load_script()
     assert release.SEMVER_RE.pattern == script.SEMVER_RE.pattern
     assert release.DEV_VERSION_RE.match("1.8.0.dev0")
+    assert release.DEV_VERSION_RE.match("1.8.0a2.dev0")
+    assert not release.DEV_VERSION_RE.match("1.8.0a2")
     assert release.VERSION_FILE.name == "__version__.py"
     with pytest.raises(AttributeError):
         release.NO_SUCH_NAME  # noqa: B018

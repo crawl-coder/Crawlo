@@ -36,8 +36,8 @@ RELEASES_DIR = ROOT / "docs" / "releases"
 
 # 发布版本：MAJOR.MINOR.PATCH，可带 PEP 440 预发布后缀（1.8.0a1 / 1.8.0b1 / 1.8.0rc1）
 SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?$")
-# 开发版本：develop 分支上的 1.8.0.dev0 等，不对应任何发布
-DEV_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+\.dev\d+$")
+# 开发版本：develop 分支上的 1.8.0.dev0、1.8.0a2.dev0 等，不对应任何发布
+DEV_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?\.dev\d+$")
 UNRELEASED_RE = re.compile(r"^## \[Unreleased\]", re.MULTILINE)
 CHANGELOG_ENTRY_RE = re.compile(
     r"^## \[(\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?)\] - \d{4}-\d{2}-\d{2}",
