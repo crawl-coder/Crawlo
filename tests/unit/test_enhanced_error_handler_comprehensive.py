@@ -1,3 +1,5 @@
+import pytest
+
 #!/usr/bin/python
 # -*- coding: UTF-8 -*-
 import sys
@@ -26,6 +28,10 @@ from crawlo.utils.errors import (
     DetailedException,
     handle_exception,
 )
+
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:crawlo.utils.errors.handle_exception:DeprecationWarning"
+)  # 测试对象即已弃用的 handle_exception（UTIL-04）
 
 
 class TestErrorContext(unittest.TestCase):

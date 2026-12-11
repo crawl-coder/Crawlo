@@ -25,6 +25,8 @@
 | `crawlo.project.load_class` | `crawlo.utils.misc.load_object` | 1.8.0 | 2.0 | 调用时 DeprecationWarning |
 | `crawlo.core.factories` / `component_registry` / `component_utils` / `component_base` / `interfaces` | 无需替代（Crawler 直接构造组件） | 1.8.0 | 2.0 | 从框架外导入时 DeprecationWarning |
 | `Response.xpath()` / `css()` 的 `timeout` 参数 | 删除该参数（查询直接执行，已不再有超时） | 1.8.0 | 2.0 | 传入非默认值时 DeprecationWarning，参数被忽略 |
+| `crawlo.utils.errors.handle_exception` | 直接 try/except + logger | 1.8.0 | 2.0 | 使用时 DeprecationWarning |
+| `crawlo.utils.db.pipeline_utils.ErrorClassifier` | `MySQLErrorClassifier`（旧名为别名，不告警） | 1.8.0 | — | 改名避免与 `crawlo.core.errors.ErrorClassifier` 混淆 |
 | `crawlo.utils.redis_cli` | `crawlo.commands._redis_url`（CLI 内部使用） | 1.8.0 | 2.0 | 导入时 DeprecationWarning |
 | `crawlo.utils.decorators` | 无（框架内未使用） | 1.8.0 | 2.0 | 导入时 DeprecationWarning |
 | `crawlo.utils._compat` | 无（内部模块） | 1.8.0 | 2.0 | 导入时 DeprecationWarning |

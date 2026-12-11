@@ -38,7 +38,7 @@ class PerformanceStats:
         return self.batch_time / self.batch_count if self.batch_count > 0 else 0.0
 
 
-class ErrorClassifier:
+class MySQLErrorClassifier:
     """MySQL 错误分类器"""
 
     ERROR_CONFIGS = {
@@ -127,3 +127,7 @@ class ErrorClassifier:
         if config:
             return f"{config.description} (Error {config.code})"
         return str(error)
+
+
+# 旧名别名：与 crawlo.core.errors.ErrorClassifier 同名易混淆（UTIL-04），保留兼容
+ErrorClassifier = MySQLErrorClassifier

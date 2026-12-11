@@ -5,6 +5,7 @@
 提供详细、一致的错误处理和日志记录机制
 """
 
+import warnings
 import asyncio
 import inspect
 import time
@@ -207,41 +208,16 @@ class ErrorHandler:
         self.error_history.clear()
 
 
-def _resolve_runtime_context():
-    """优先从容器拿 RuntimeContext，否则 fallback ctx.runtime。"""
-    try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import RuntimeContext
-
-        if default_container.is_registered(RuntimeContext):
-            return default_container.resolve(RuntimeContext)
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().runtime
+_GLOBAL_ERROR_HANDLER: Optional[ErrorHandler] = None
 
 
 def _get_global_error_handler() -> ErrorHandler:
-    """获取全局 ErrorHandler 单例（DI 容器优先 + RuntimeContext fallback）。"""
-    try:
-        from crawlo.core.application import default_container
-
-        if default_container.is_registered(ErrorHandler):
-            return default_container.resolve(ErrorHandler)
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
-    rctx = _resolve_runtime_context()
-    if rctx.error_handler_instance is None:
-        inst = ErrorHandler()
-        rctx.error_handler_instance = inst
-        try:
-            from crawlo.core.application import default_container as _c
-
-            _c.register_instance(ErrorHandler, inst)
-        except Exception as e:
-            get_logger(__name__).debug("Suppressed exception: %s", e)
-    return rctx.error_handler_instance
+    """handle_exception 使用的模块级 ErrorHandler（UTIL-04：不再经 DI 容器 / 全局上下文查找，
+    utils 层不再反向依赖 core.application）"""
+    global _GLOBAL_ERROR_HANDLER
+    if _GLOBAL_ERROR_HANDLER is None:
+        _GLOBAL_ERROR_HANDLER = ErrorHandler()
+    return _GLOBAL_ERROR_HANDLER
 
 
 def handle_exception(
@@ -262,7 +238,16 @@ def handle_exception(
         raise_error: 是否重新抛出异常
         log_error: 是否记录错误日志
         error_code: 错误代码
+
+    .. deprecated:: 1.8
+        请直接 try/except 并使用 logger 记录（计划 2.0 删除）。
     """
+    warnings.warn(
+        "crawlo.utils.errors.handle_exception 已弃用，请直接 try/except 并用 logger 记录"
+        "（计划 2.0 删除）",
+        DeprecationWarning,
+        stacklevel=2,
+    )
 
     def decorator(func):
         @wraps(func)
