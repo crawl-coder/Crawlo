@@ -257,78 +257,136 @@ class DownloaderBase(ABC):
 
 
 # ============================================================
-# 延迟导入具体的下载器实现（仅在库可用时加载）
-# 导入后修正 __module__，使日志/序列化显示短路径
+# 具体下载器按需导入（DL-02）
+# ------------------------------------------------------------
+# 此前 import crawlo.downloader 会立即导入全部 8 个实现（拉起 aiohttp / httpx /
+# curl_cffi 等），依赖缺失的类静默变成 None，并改写 __module__ 为短路径。
+# 现在：访问类名时才导入；依赖缺失时抛出带安装提示的 ImportError；不改写 __module__。
 # ============================================================
 
+import importlib as _importlib  # noqa: E402
+import importlib.util as _importlib_util  # noqa: E402
 
-def _import_downloader(mod_name, cls_name):
-    """导入下载器并设置 __module__ 为短路径"""
+from crawlo.utils import plugins as _plugins  # noqa: E402
+
+# 类名 -> (模块名, 需要的第三方包, pip extra)
+_BUILTIN_DOWNLOADERS: Dict[str, tuple] = {
+    'AioHttpDownloader': ('aiohttp_downloader', 'aiohttp', None),
+    'HttpXDownloader': ('httpx_downloader', 'httpx', 'httpx'),
+    'CurlCffiDownloader': ('cffi_downloader', 'curl_cffi', 'curl'),
+    'DrissionPageDownloader': ('drissionpage_downloader', 'DrissionPage', 'drission'),
+    'PlaywrightDownloader': ('playwright_downloader', 'playwright', 'playwright'),
+    'HybridDownloader': ('hybrid_downloader', None, None),
+    'CloakBrowserDownloader': (
+        'cloakbrowser_downloader',
+        'cloakbrowser',
+        'cloakbrowser',
+    ),
+    'CamoufoxDownloader': ('camoufox_downloader', 'camoufox', 'camoufox'),
+}
+# 配置中可用的短名称
+_SHORT_NAMES: Dict[str, str] = {
+    'aiohttp': 'AioHttpDownloader',
+    'httpx': 'HttpXDownloader',
+    'curl_cffi': 'CurlCffiDownloader',
+    'cffi': 'CurlCffiDownloader',
+    'drissionpage': 'DrissionPageDownloader',
+    'playwright': 'PlaywrightDownloader',
+    'hybrid': 'HybridDownloader',
+    'cloakbrowser': 'CloakBrowserDownloader',
+    'camoufox': 'CamoufoxDownloader',
+}
+
+
+def _load_builtin(class_name: str):
+    module_name, package, extra = _BUILTIN_DOWNLOADERS[class_name]
     try:
-        import importlib
+        module = _importlib.import_module(f'crawlo.downloader.{module_name}')
+    except ImportError as e:
+        hint = f"pip install 'crawlo[{extra}]'" if extra else f"pip install {package}"
+        raise ImportError(
+            f"{class_name} 需要可选依赖 {package or ''}，当前不可用：{e}。安装：{hint}"
+        ) from e
+    cls = getattr(module, class_name)
+    globals()[class_name] = cls  # 缓存，后续访问不再走 __getattr__
+    return cls
 
-        mod = importlib.import_module(f'crawlo.downloader.{mod_name}')
-        cls = getattr(mod, cls_name)
-        cls.__module__ = 'crawlo.downloader'
-        return cls
-    except ImportError:
-        return None
+
+def __getattr__(name: str):
+    if name in _BUILTIN_DOWNLOADERS:
+        return _load_builtin(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-AioHttpDownloader = _import_downloader('aiohttp_downloader', 'AioHttpDownloader')
-CurlCffiDownloader = _import_downloader('cffi_downloader', 'CurlCffiDownloader')
-HttpXDownloader = _import_downloader('httpx_downloader', 'HttpXDownloader')
-DrissionPageDownloader = _import_downloader(
-    'drissionpage_downloader', 'DrissionPageDownloader'
-)
-PlaywrightDownloader = _import_downloader(
-    'playwright_downloader', 'PlaywrightDownloader'
-)
-HybridDownloader = _import_downloader('hybrid_downloader', 'HybridDownloader')
-CloakBrowserDownloader = _import_downloader(
-    'cloakbrowser_downloader', 'CloakBrowserDownloader'
-)
-CamoufoxDownloader = _import_downloader('camoufox_downloader', 'CamoufoxDownloader')
+def _dependency_installed(class_name: str) -> bool:
+    package = _BUILTIN_DOWNLOADERS[class_name][1]
+    return package is None or _importlib_util.find_spec(package) is not None
+
+
+def available_downloaders() -> Dict[str, str]:
+    """返回依赖已安装、可直接使用的内置下载器：短名称 -> 类名（不导入实现模块）"""
+    return {
+        short: cls_name
+        for short, cls_name in _SHORT_NAMES.items()
+        if _dependency_installed(cls_name)
+    }
+
+
+class _LazyDownloaderMap(dict):
+    """统一插件注册表的 downloader 分区：内置项以类名占位，首次访问时才导入。
+
+    用户注册的下载器直接存类对象；内置项缺依赖时访问抛 ImportError（带安装提示）。
+    """
+
+    def _resolve(self, key, value):
+        if isinstance(value, str) and value in _BUILTIN_DOWNLOADERS:
+            value = _load_builtin(value)
+            dict.__setitem__(self, key, value)
+        return value
+
+    def __getitem__(self, key):
+        return self._resolve(key, dict.__getitem__(self, key))
+
+    def get(self, key, default=None):
+        if key not in self:
+            return default
+        return self[key]
+
+    def _usable_keys(self):
+        # 遍历时跳过依赖缺失的内置项（与旧版本"映射中不含不可用下载器"一致）
+        for key in self.keys():
+            value = dict.__getitem__(self, key)
+            if isinstance(value, str) and value in _BUILTIN_DOWNLOADERS:
+                if not _dependency_installed(value):
+                    continue
+            yield key
+
+    def values(self):
+        return [self[k] for k in self._usable_keys()]
+
+    def items(self):
+        return [(k, self[k]) for k in self._usable_keys()]
+
+
+def _install_downloader_map() -> Dict[str, Any]:
+    existing = _plugins.registry('downloader')
+    lazy = _LazyDownloaderMap({k: v for k, v in _SHORT_NAMES.items()})
+    lazy.update(existing)  # 保留已注册的用户下载器
+    _plugins.install_registry('downloader', lazy)
+    return lazy
+
+
+# DOWNLOADER_MAP 就是统一插件注册表的 downloader 分区（同一个对象，BOOT-06）
+DOWNLOADER_MAP = _install_downloader_map()
 
 
 __all__ = [
     'DownloaderBase',
     'ActivateRequestManager',
-]
-
-# 添加可用的下载器到 __all__
-_ALL_DOWNLOADERS = [
-    ('AioHttpDownloader', AioHttpDownloader),
-    ('CurlCffiDownloader', CurlCffiDownloader),
-    ('HttpXDownloader', HttpXDownloader),
-    ('DrissionPageDownloader', DrissionPageDownloader),
-    ('PlaywrightDownloader', PlaywrightDownloader),
-    ('HybridDownloader', HybridDownloader),
-    ('CloakBrowserDownloader', CloakBrowserDownloader),
-    ('CamoufoxDownloader', CamoufoxDownloader),
-]
-for name, cls in _ALL_DOWNLOADERS:
-    if cls:
-        __all__.append(name)
-
-# 下载器映射（仅包含可用的）
-from crawlo.utils import plugins as _plugins  # noqa: E402
-
-DOWNLOADER_MAP = {
-    'aiohttp': AioHttpDownloader,
-    'httpx': HttpXDownloader,
-    'curl_cffi': CurlCffiDownloader,
-    'cffi': CurlCffiDownloader,
-    'drissionpage': DrissionPageDownloader,
-    'playwright': PlaywrightDownloader,
-    'hybrid': HybridDownloader,
-    'cloakbrowser': CloakBrowserDownloader,
-    'camoufox': CamoufoxDownloader,
-}
-# DOWNLOADER_MAP 就是统一插件注册表的 downloader 分区（同一个 dict，BOOT-06）
-_builtin_downloaders = {k: v for k, v in DOWNLOADER_MAP.items() if v is not None}
-DOWNLOADER_MAP = _plugins.registry('downloader')
-DOWNLOADER_MAP.update(_builtin_downloaders)
+    'DOWNLOADER_MAP',
+    'available_downloaders',
+    'get_downloader_class',
+] + [name for name in _BUILTIN_DOWNLOADERS if _dependency_installed(name)]
 
 
 def get_downloader_class(name: str):

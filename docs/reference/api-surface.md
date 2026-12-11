@@ -140,7 +140,8 @@
 | `ActivateRequestManager` | frozen | 活跃请求管理器 |
 | `register_downloader(name, cls)` | frozen | 插件注册 API（P3 已落地） |
 | `unregister_downloader(name)` | frozen | 注销 API |
-| `get_downloader_class(name)` / `DOWNLOADER_MAP` | frozen | 名称→类解析 |
+| `get_downloader_class(name)` / `DOWNLOADER_MAP` | frozen | 名称→类解析；1.8 起内置下载器按需导入，依赖缺失时访问抛 `ImportError`（此前为 `None`） |
+| `available_downloaders()` | stable（1.8 新增） | 依赖已安装的内置下载器：短名称→类名，不导入实现模块 |
 
 ### 5.2 插件注册表（`crawlo.plugin`）
 

@@ -56,6 +56,12 @@ def registry(kind: str) -> Dict[Any, Any]:
     return _REGISTRY[kind]
 
 
+def install_registry(kind: str, mapping: Dict[Any, Any]) -> None:
+    """用自定义映射对象替换某分区（如下载器的懒加载映射，DL-02）"""
+    _check_kind(kind)
+    _REGISTRY[kind] = mapping
+
+
 def register(kind: str, name: Any, obj: Any, *, log: bool = True) -> None:
     """注册插件。``name`` 通常为字符串；queue_backend 允许使用 QueueType 枚举"""
     _check_kind(kind)
