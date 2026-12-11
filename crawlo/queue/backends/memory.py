@@ -701,15 +701,16 @@ class SpiderPriorityQueue(asyncio.PriorityQueue):
         """
         # 兼容旧写法 put((priority, item))：未显式给优先级时取元组里的数值排序，
         # 出队仍返回原元组
+        sort_key: float = priority
         if (
             priority == 0
             and isinstance(item, tuple)
             and len(item) == 2
             and isinstance(item[0], (int, float))
         ):
-            priority = item[0]
+            sort_key = item[0]
         # (priority, seq, item)：同优先级按入队顺序出队，也不再比较 item 本身（QUE-03，修 QUE-B5）
-        await super().put((priority, next(self._seq), item))
+        await super().put((sort_key, next(self._seq), item))
 
     async def get(self, timeout: float = 0.01) -> Optional[Any]:
         """
