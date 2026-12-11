@@ -93,19 +93,13 @@ class HealthCheckExtension(BaseMonitorExtension):
     # ---- spider_closed 清理 ----
 
     def _on_spider_closed_cleanup(self) -> None:
-        """取消所有派生 task → 输出最终健康报告 → 清内部缓存。"""
-        # 先 cancel 派生 task（历史遗留的旧 _log 类异步任务）
+        """取消所有派生 task"""
         self._cancel_extra_tasks()
 
-        async def _log():
-            try:
-                await self._check_health()
-            except asyncio.CancelledError:
-                pass
-            except Exception as e:
-                self.logger.debug("Suppressed exception: %s", e)
-
-        self._track_task(_log())
+    async def final_tick(self) -> None:
+        """关闭时同步输出最终健康报告（EXT-03：此前安排成后台任务，执行时 logger 已被置 None，
+        报告从不输出，[07 BUG-3]）"""
+        await self._check_health()
 
     # ---- 事件回调 ----
 
@@ -119,7 +113,7 @@ class HealthCheckExtension(BaseMonitorExtension):
     def subscribed_handlers(self):
         """ExtensionManager 只为本扩展订阅 spider_closed；逐请求事件仅在
         LEGACY_EVENT_COUNTERS=True 时由 _subscribe_events 订阅（EXT-04）"""
-        return ('spider_closed',)
+        return ('spider_opened', 'spider_closed')
 
     async def request_scheduled(self, request: Any, spider: Any) -> None:
         """公开方法保留（frozen API），行为同旧版"""

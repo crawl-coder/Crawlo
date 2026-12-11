@@ -36,7 +36,6 @@ class ResourceCleanup:
         await self._cleanup_resources(resource_manager)
 
         # 清理监控管理器
-        await self._cleanup_monitor_manager()
 
         # 清理数据库连接池
         await self._cleanup_databases()
@@ -75,16 +74,6 @@ class ResourceCleanup:
             self.logger.info("资源清理完成")
         except Exception as e:
             self.logger.error(f"资源清理失败: {e}")
-
-    async def _cleanup_monitor_manager(self):
-        """清理监控管理器"""
-        try:
-            from crawlo.extensions.monitor.monitor_manager import monitor_manager
-
-            monitor_manager.cleanup()
-            self.logger.info("监控管理器清理完成")
-        except Exception as e:
-            self.logger.error(f"监控管理器清理失败: {e}")
 
     async def _cleanup_databases(self):
         """清理数据库连接池"""

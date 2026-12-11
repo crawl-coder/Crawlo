@@ -124,7 +124,18 @@ def _resolve_runtime_context():
 
 
 def get_monitor_manager() -> MonitorManager:
-    """获取全局 MonitorManager 单例（DI 容器优先 + RuntimeContext fallback）。"""
+    """获取全局 MonitorManager 单例（DI 容器优先 + RuntimeContext fallback）。
+
+    1.8 起已弃用（EXT-03）：监控扩展每个 crawler 一个实例，框架不再使用进程级去重；计划 2.0 删除。
+    """
+    import warnings
+
+    warnings.warn(
+        "MonitorManager / get_monitor_manager() 已弃用：1.8 起监控扩展每个 crawler 一个实例"
+        "（PeriodicExtension），不再经进程级去重；计划 2.0 删除",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     try:
         from crawlo.core.application import default_container
 

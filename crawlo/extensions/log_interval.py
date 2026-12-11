@@ -11,8 +11,6 @@ import time
 from typing import Any, Optional, Tuple
 
 from crawlo.logging import get_logger
-from crawlo.event import CrawlerEvent
-from .monitor.monitor_manager import get_monitor_manager
 
 try:
     from crawlo.extensions.notifications import async_send_crawler_alert, ChannelType
@@ -56,46 +54,29 @@ class LogIntervalExtension:
 
     @classmethod
     def create_instance(cls, crawler: Any) -> 'LogIntervalExtension':
-        mm = get_monitor_manager()
-        existing = mm.get_monitor('log_interval_monitor')
-        if existing is not None:
-            o = cls(crawler)
-            o.enabled = False
-            return o
-
-        o = cls(crawler)
-        registered = mm.register_monitor('log_interval_monitor', o)
-        if registered:
-            crawler.subscriber.subscribe(
-                o.spider_opened, event=CrawlerEvent.SPIDER_OPENED
-            )
-            crawler.subscriber.subscribe(
-                o.spider_closed, event=CrawlerEvent.SPIDER_CLOSED
-            )
-        return o
+        # EXT-03：每个 crawler 一个实例（此前经进程级 MonitorManager 去重，同一进程只有第一个
+        # crawler 输出间隔日志）；spider_opened / spider_closed 由 ExtensionManager 按方法名订阅
+        return cls(crawler)
 
     async def spider_opened(self) -> None:
-        if (
-            not self.enabled
-            or get_monitor_manager().get_monitor('log_interval_monitor') != self
-        ):
+        if not self.enabled:
             return
         if self.task is None or self.task.done():
             self.task = asyncio.create_task(self.interval_log())
             self.logger.debug(f"Interval logging task started (id={id(self)}).")
 
     async def spider_closed(self, **kwargs) -> None:
-        mm = get_monitor_manager()
-        if mm.get_monitor('log_interval_monitor') == self:
+        await self.close()
+
+    async def close(self) -> None:
+        task, self.task = self.task, None
+        if task is not None and not task.done():
             self.logger.debug("Spider closed, stopping interval logging task")
-            if self.task:
-                self.task.cancel()
-                try:
-                    await self.task
-                except asyncio.CancelledError:
-                    pass
-                self.task = None
-            mm.unregister_monitor('log_interval_monitor')
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
     # ---- 队列/背压查询 ----
 

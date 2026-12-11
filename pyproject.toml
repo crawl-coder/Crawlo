@@ -113,7 +113,6 @@ ignore_imports = [
     "crawlo.core.interfaces -> crawlo.crawler",
     "crawlo.extensions.interfaces -> crawlo.crawler",
     "crawlo.extensions.interfaces -> crawlo.http.response",
-    "crawlo.extensions.monitor.base -> crawlo.core.resource_scope",
     "crawlo.extensions.monitor.monitor_manager -> crawlo.core.application",
     "crawlo.extensions.monitor.performance_monitor -> crawlo.core.application",
     "crawlo.extensions.notifications.channels.dingtalk -> crawlo.core.application",

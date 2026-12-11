@@ -155,20 +155,11 @@ class TestHealthCheckExtensionPhase4:
         crawler = _make_mock_crawler()
         ext = HealthCheckExtension(crawler)
 
-        # enabled=True（默认） 且 monitor_manager 中自己是主实例
-        with patch(
-            'crawlo.extensions.monitor.base.get_monitor_manager'
-        ) as mock_mm_factory:
-            mock_mm = MagicMock()
-            mock_mm.get_monitor.return_value = ext  # 认为自己是主实例
-            mock_mm_factory.return_value = mock_mm
-
-            # 调用 spider_opened
-            # 因为 spider_opened 里会 create_task(_monitor_loop)，这里我们 patch
-            with patch(
-                'crawlo.extensions.monitor.base.asyncio.create_task'
-            ) as mock_create:
-                await ext.spider_opened()
+        # EXT-03：每个 crawler 一个实例，不再经 MonitorManager 判断主实例
+        with patch('crawlo.extensions.base.asyncio.create_task') as mock_create:
+            await ext.spider_opened()
+        mock_create.assert_called_once()
+        mock_create.call_args.args[0].close()  # 未调度的协程
 
         # start_time 被设置为 datetime
         assert ext.stats['start_time'] is not None
@@ -206,15 +197,7 @@ class TestLogStatsAndIntervalPhase4:
         """
         # 情况 A：INTERVAL=60 → 1 min → interval_display=""
         crawler60 = _make_mock_crawler(interval_sec=60)
-        with patch(
-            'crawlo.extensions.log_interval.get_monitor_manager'
-        ) as mock_mm_factory:
-            mock_mm = MagicMock()
-            mock_mm.get_monitor.return_value = None  # 没有已存在的
-            mock_mm.register_monitor.return_value = True  # 注册成功
-            mock_mm_factory.return_value = mock_mm
-
-            ext60 = LogIntervalExtension(crawler60)
+        ext60 = LogIntervalExtension(crawler60)
 
         assert ext60.enabled is True
         assert ext60.seconds == 60
@@ -226,15 +209,7 @@ class TestLogStatsAndIntervalPhase4:
 
         # 情况 B：INTERVAL=30 → 30 s → 直接显示 30s
         crawler30 = _make_mock_crawler(interval_sec=30)
-        with patch(
-            'crawlo.extensions.log_interval.get_monitor_manager'
-        ) as mock_mm_factory2:
-            mock_mm2 = MagicMock()
-            mock_mm2.get_monitor.return_value = None
-            mock_mm2.register_monitor.return_value = True
-            mock_mm_factory2.return_value = mock_mm2
-
-            ext30 = LogIntervalExtension(crawler30)
+        ext30 = LogIntervalExtension(crawler30)
 
         assert ext30.seconds == 30
         assert ext30.interval == 30

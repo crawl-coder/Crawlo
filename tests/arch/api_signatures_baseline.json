@@ -183,23 +183,23 @@
   },
   "crawlo.extensions.eventloop_lag.EventloopLagProbe": {
     "__init__": "186901bb487bb8806eadee472bbf2d22a4ade84dc1cf1792da1aaa235365b085",
-    "crawler": "881f6d18d24f2079120cca7a076dde62dbf3ca45354d002b55c96b2b11bf5ae6",
-    "create_instance": "513cb9e2d76b9ff099956f596c54127d19eb254b3d3b2938e5b6c197a6a87f6d",
+    "crawler": "33b1287c92fa56e0dad77c97572522d98ee98f2f0e9a1d3bebcd72f75aebd8b7",
+    "create_instance": "0494ac9e14d4b05897af4d08a15fb45ef4709b343d7064e2a42f9af497258e3b",
     "from_crawler": "705b4dada73b725b46ebdcb61c7171b1b1670d24b3833003160cb19e00aac952",
-    "is_scheduler_mode": "f0584a1c8cd7eab2cf8cdc13b7ff76e7d3cc7895e237c7869a5c60dae6627fd8",
-    "settings": "c9b76281c8bb32c4e006c18ee990d76c62e53f50b0d9e8356cf14f7b34c46401",
+    "is_scheduler_mode": "89b052bda02b13ed073e08201f76f4cfe68980c57f60d5d9ddf34bccce266571",
+    "settings": "dea5a46d2b6b0963689fd073749db75131b059ac0d8b905901c3d12a6e0167a9",
     "spider_closed": "58b258bf30c95492ce746ed1dd7465f1a621876a2dad5043b2e42566da274d0d",
     "spider_opened": "5bbdab3b932d0ad29a7fbc6f937593acd34f85337c5a2cbb7270a642609ec34c"
   },
   "crawlo.extensions.health_check.HealthCheckExtension": {
     "__init__": "35660c36e5845b42d6841841fd210b3a175aeb252fb918915472b3425892f11c",
-    "crawler": "881f6d18d24f2079120cca7a076dde62dbf3ca45354d002b55c96b2b11bf5ae6",
-    "create_instance": "513cb9e2d76b9ff099956f596c54127d19eb254b3d3b2938e5b6c197a6a87f6d",
-    "is_scheduler_mode": "f0584a1c8cd7eab2cf8cdc13b7ff76e7d3cc7895e237c7869a5c60dae6627fd8",
+    "crawler": "33b1287c92fa56e0dad77c97572522d98ee98f2f0e9a1d3bebcd72f75aebd8b7",
+    "create_instance": "0494ac9e14d4b05897af4d08a15fb45ef4709b343d7064e2a42f9af497258e3b",
+    "is_scheduler_mode": "89b052bda02b13ed073e08201f76f4cfe68980c57f60d5d9ddf34bccce266571",
     "request_scheduled": "e11b4fef9e3fcb5cd427c5f86a8f9de28be05917e655aa7c23df5b27d50aeebf",
     "response_received": "e3ae03575c68fef6c80fb42601a0ad8575e1bf78f1e45b2a7bd954de94b293c6",
-    "settings": "c9b76281c8bb32c4e006c18ee990d76c62e53f50b0d9e8356cf14f7b34c46401",
-    "spider_closed": "685f1290ef1a19f1e0091d409d63f428ac678d459e5ad50dd4618900936a509c",
+    "settings": "dea5a46d2b6b0963689fd073749db75131b059ac0d8b905901c3d12a6e0167a9",
+    "spider_closed": "adac3ce99a046bc7523d2a1cf7a5292ec3b34d3c6f9b249a7655d23fea02d363",
     "spider_opened": "25a457ecee56f874418524dbd5c62ac8bb11059522d831f418995d8c2c6171bd"
   },
   "crawlo.extensions.log_interval.LogIntervalExtension": {

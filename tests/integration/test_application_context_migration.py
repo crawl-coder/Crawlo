@@ -150,7 +150,8 @@ class TestPhase2_FrameworkManagers:
         from crawlo.extensions.monitor.monitor_manager import get_monitor_manager
 
         reset_global_context()
-        manager = get_monitor_manager()
+        with pytest.warns(DeprecationWarning, match="MonitorManager"):  # EXT-03 起弃用
+            manager = get_monitor_manager()
         assert manager is not None
 
     def test_error_handler(self):

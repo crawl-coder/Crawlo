@@ -367,10 +367,7 @@ class TestEventloopLagProbeLifecycle(unittest.TestCase):
                 }
             )
             probe = EventloopLagProbe(crawler)
-            # 模拟未注册到 MonitorManager（from_crawler 路径）
-            with patch('crawlo.extensions.monitor.base.get_monitor_manager') as mock_mm:
-                mock_mm.return_value.get_monitor.return_value = None
-                await probe.spider_opened()
+            await probe.spider_opened()
 
             self.assertIsNotNone(probe._sample_task)
             self.assertIsNotNone(probe._publish_task)
@@ -404,19 +401,13 @@ class TestEventloopLagProbeLifecycle(unittest.TestCase):
                 }
             )
             probe = EventloopLagProbe(crawler)
-            with patch('crawlo.extensions.monitor.base.get_monitor_manager') as mock_mm:
-                mock_mm.return_value.get_monitor.return_value = None
-                await probe.spider_opened()
+            await probe.spider_opened()
 
             # 确认任务在运行
             self.assertFalse(probe._sample_task.done())
 
             # 关闭
-            with patch(
-                'crawlo.extensions.monitor.base.get_monitor_manager'
-            ) as mock_mm2:
-                mock_mm2.return_value.get_monitor.return_value = None
-                await probe.spider_closed()
+            await probe.spider_closed()
 
             # 任务已被取消
             self.assertTrue(probe._stopping)
@@ -458,9 +449,7 @@ class TestEventloopLagProbeIntegration(unittest.TestCase):
                 }
             )
             probe = EventloopLagProbe(crawler)
-            with patch('crawlo.extensions.monitor.base.get_monitor_manager') as mock_mm:
-                mock_mm.return_value.get_monitor.return_value = None
-                await probe.spider_opened()
+            await probe.spider_opened()
 
             # 等待足够时间让采样和发布各执行至少一次
             await asyncio.sleep(1.0)
@@ -499,9 +488,7 @@ class TestEventloopLagProbeIntegration(unittest.TestCase):
                 }
             )
             probe = EventloopLagProbe(crawler)
-            with patch('crawlo.extensions.monitor.base.get_monitor_manager') as mock_mm:
-                mock_mm.return_value.get_monitor.return_value = None
-                await probe.spider_opened()
+            await probe.spider_opened()
 
             await asyncio.sleep(1.5)
 
@@ -578,11 +565,7 @@ class TestEventloopLagProbeIntegration(unittest.TestCase):
 
             loop.call_later = _patched_call_later
             try:
-                with patch(
-                    'crawlo.extensions.monitor.base.get_monitor_manager'
-                ) as mock_mm:
-                    mock_mm.return_value.get_monitor.return_value = None
-                    await probe.spider_opened()
+                await probe.spider_opened()
 
                 # 等待足够时间：10 个阻塞 probe (每个 0.3s + 0.05s sleep ≈ 3.5s)
                 # + 3 个 publish 周期 (0.15s each)
