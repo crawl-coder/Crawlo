@@ -93,13 +93,7 @@ class RuntimeBuilder:
         pipelines = await PipelineManager.from_crawler(crawler)
         processor.pipelines = pipelines
 
-        async def open_pipelines():
-            if crawler.spider and hasattr(pipelines, "pipelines"):
-                for pipeline in pipelines.pipelines:
-                    if hasattr(pipeline, "open_spider"):
-                        await pipeline.open_spider(crawler.spider)
-
-        await stack.enter("pipelines", open_pipelines, pipelines.close)
+        await stack.enter("pipelines", pipelines.open, pipelines.close)
 
         # 4. 中间件 open 钩子（最后打开、最先关闭：关闭时下载与管道都已停止使用中间件）
         await stack.enter("middleware_manager", middleware.open, middleware.close)

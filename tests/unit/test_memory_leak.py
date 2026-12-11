@@ -564,7 +564,7 @@ class TestPipelineMemoryLeak:
         self.profiler.take_snapshot("after_processing")
 
         # 清理
-        await pipeline._on_spider_closed()
+        await pipeline._close_pipeline()
         if os.path.exists(temp_file):
             os.remove(temp_file)
 
@@ -601,7 +601,7 @@ class TestPipelineMemoryLeak:
         self.profiler.take_snapshot("after_processing")
 
         # 清理
-        await pipeline._on_spider_closed()
+        await pipeline._close_pipeline()
         if os.path.exists(temp_file):
             os.remove(temp_file)
 

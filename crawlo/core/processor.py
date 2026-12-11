@@ -108,17 +108,8 @@ class Processor:
 
         self.pipelines = await PipelineManager.from_crawler(self.crawler)
 
-        # Call open_spider method of all pipelines (if exists)
-        if self.crawler.spider and hasattr(self.pipelines, 'pipelines'):
-            for pipeline in self.pipelines.pipelines:
-                if hasattr(pipeline, 'open_spider'):
-                    try:
-                        await pipeline.open_spider(self.crawler.spider)
-                    except Exception as e:
-                        self.logger.error(
-                            f"Failed to open pipeline {pipeline.__class__.__name__}: {e}"
-                        )
-                        raise
+        # 各管道的 open_spider 由 PipelineManager.open() 统一调用（PIPE-03）
+        await self.pipelines.open()
 
         # Call open lifecycle method of middleware manager
         if (

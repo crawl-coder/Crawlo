@@ -58,7 +58,7 @@ def _expected_csv(items):
 
 
 async def _close(pipeline):
-    await pipeline._on_spider_closed()
+    await pipeline._close_pipeline()
 
 
 # ---------------------------------------------------------------- CSV

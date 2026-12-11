@@ -59,7 +59,7 @@ class TestCSVPipelineExtreme:
             # 应该有清晰的错误，不崩溃
             assert 'csv' in str(e).lower() or 'file' in str(e).lower()
 
-        await pipeline._on_spider_closed()
+        await pipeline._close_pipeline()
 
     @pytest.mark.asyncio
     async def test_csv_special_characters(self, tmp_path):
@@ -79,7 +79,7 @@ class TestCSVPipelineExtreme:
         # 应该能正确处理特殊字符
         await pipeline.process_item(item, crawler.spider)
 
-        await pipeline._on_spider_closed()
+        await pipeline._close_pipeline()
 
     @pytest.mark.asyncio
     async def test_csv_many_fields(self, tmp_path):
@@ -97,7 +97,7 @@ class TestCSVPipelineExtreme:
         # 应该能处理超多字段
         await pipeline.process_item(item, crawler.spider)
 
-        await pipeline._on_spider_closed()
+        await pipeline._close_pipeline()
 
 
 class TestJSONPipelineExtreme:
@@ -122,7 +122,7 @@ class TestJSONPipelineExtreme:
         # 应该能处理嵌套结构
         await pipeline.process_item(item, crawler.spider)
 
-        await pipeline._on_spider_closed()
+        await pipeline._close_pipeline()
 
     @pytest.mark.asyncio
     async def test_json_many_items(self, tmp_path):
@@ -140,7 +140,7 @@ class TestJSONPipelineExtreme:
             item['url'] = f'http://example.com/{i}'
             await pipeline.process_item(item, crawler.spider)
 
-        await pipeline._on_spider_closed()
+        await pipeline._close_pipeline()
 
 
 @pytest.mark.skip(
@@ -200,7 +200,7 @@ class TestMongoPipelineExtreme:
                 item['id'] = i
                 await pipeline.process_item(item, None)
 
-            await pipeline._on_spider_closed()
+            await pipeline._close_pipeline()
 
 
 class TestPipelineManagerExtreme:

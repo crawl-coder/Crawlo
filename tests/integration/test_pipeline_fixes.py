@@ -151,7 +151,7 @@ class TestJsonArrayPipelineMemoryLimit:
             await pipeline.process_item(item, crawler.spider)
 
         # 关闭爬虫（重构后方法更名为 _on_spider_closed）
-        await pipeline._on_spider_closed()
+        await pipeline._close_pipeline()
 
         # 验证最终文件存在
         assert output_file.exists()
