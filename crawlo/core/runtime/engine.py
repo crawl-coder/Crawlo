@@ -20,15 +20,19 @@ RuntimeEngine — 新运行时的引擎（CORE-13 骨架，CORE-04 接入 Limite
 
 import asyncio
 import warnings
+from inspect import isasyncgen, isawaitable
 from collections import Counter
 from typing import Optional
 
 from crawlo.core.engine import Engine
 from crawlo.core.runtime.dispatch import RuntimeDispatcher
 from crawlo.core.runtime.limiter import DelayPolicy, Limiter
+from crawlo.core.runtime.outputs import OutputHandler, iter_outputs
 from crawlo.core.runtime.seeds import SeedFeeder
 from crawlo.core.runtime.sink import RuntimeRequestSink
+from crawlo.errors import Failure
 from crawlo.event import CrawlerEvent
+from crawlo.middleware.middleware_manager import pop_rescheduled_flag
 from crawlo.utils.request.slot import request_slot
 
 
@@ -91,7 +95,58 @@ class RuntimeEngine(Engine):
         self.seed_feeder: Optional[SeedFeeder] = None
         #: 框架内部入队的唯一入口（CORE-12）：按 origin 决定去重、容量与是否阻塞
         self.request_sink = RuntimeRequestSink(self)
+        self.output_handler = OutputHandler(self)
         self._warn_ignored_generation_settings(settings)
+
+    # ------------------------------------------------------------------
+    # 输出处理（CORE-06）：回调 / errback 输出当场处理，不经 Processor 队列
+    # ------------------------------------------------------------------
+
+    async def _fetch(self, request):
+        if self.spider is None:
+            self.logger.warning(
+                f"_fetch called but engine.spider is None ({request.url if request else 'n/a'}), "
+                "skip callback processing, return None"
+            )
+            return None
+        if self.downloader is None:
+            self.logger.error("Downloader is not initialized, cannot fetch request")
+            return Failure(RuntimeError("Downloader not available"), request=request)
+        response = await self.downloader.fetch(request)
+        if response is None:
+            if pop_rescheduled_flag(request):
+                # 中间件已产出新请求并重新入队（如 Cloudflare 绕过、重定向）：原请求视为正常完成
+                self.logger.debug(
+                    "Request rescheduled by middleware, no response for %s", request.url
+                )
+                return None
+            self.logger.warning(
+                f"Downloader returned None for {request.url}, routing to errback"
+            )
+            return Failure(
+                RuntimeError(f"Downloader returned empty response for {request.url}"),
+                request=request,
+            )
+        callback = request.callback or self.spider.parse
+        result = callback(response, **(request.cb_kwargs or {}))
+        if isawaitable(result) and not isasyncgen(result):
+            # 协程回调在这里求值：其异常与现有引擎一样直接走请求失败处理（不发 SPIDER_ERROR）
+            result = await result
+        if result is None:
+            return None
+        return iter_outputs(
+            result,
+            source=f"Callback {getattr(callback, '__name__', callback)}",
+            logger=self.logger,
+        )
+
+    async def _handle_spider_output(self, outputs, parent_request=None):
+        await self.output_handler.handle(outputs, parent_request)
+
+    async def _handle_errback_output(self, result, parent_request=None):
+        await self.output_handler.handle(
+            iter_outputs(result, source="errback", logger=self.logger), parent_request
+        )
 
     # ------------------------------------------------------------------
     # 种子供给与入队（CORE-05）

@@ -55,6 +55,7 @@
 | `crawlo.core.runtime.limiter`：`Limiter` / `DelayPolicy` / `Slot` / `TokenSource` / `request_domain` | experimental | 新运行时唯一限流点（CORE-04）：全局 + 按域名并发、槽外域名延迟、`meta['_not_before']`、可选令牌来源 |
 | `crawlo.core.runtime.dispatch.RuntimeDispatcher` | internal | 新运行时的派发器（每请求一个任务） |
 | `crawlo.core.runtime.seeds.SeedFeeder` | internal | 新运行时的种子供给（单一水位，CORE-05） |
+| `crawlo.core.runtime.outputs`：`OutputHandler` / `iter_outputs` | internal | 新运行时的输出处理（CORE-06）：回调 / errback 输出当场处理；`iter_outputs` 为统一的输出归一化 |
 | `crawlo.core.runtime.sink.RuntimeRequestSink` | internal | 新运行时的 RequestSink 实现（CORE-12） |
 | `crawlo.utils.request.sink`：`RequestSink` / `Origin` / `ORIGINS` / `EngineRequestSink` / `request_sink_of` | experimental | 入队端口（CORE-12）：`enqueue(request, *, origin, delay=0)`，origin 为 seed / child / reschedule / retry；现有引擎经 `EngineRequestSink` 原样转调 `engine.enqueue_request` |
 
