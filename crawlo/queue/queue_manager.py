@@ -999,6 +999,13 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                 spider_name=spider_name,  # 使用解析后的spider_name参数
                 serialization_format=self.config.serialization_format,  # 传递序列化格式
             )
+            # QUE-07：True 时新写入仍用旧 member（hash(url)），[03 B3]
+            queue.legacy_member_hash = safe_get_config(
+                self.config.settings if hasattr(self.config, 'settings') else None,
+                'LEGACY_REDIS_PRIORITY_MEMBER_HASH',
+                False,
+                bool,
+            )
             # 不需要立即连接，使用 lazy connect
             return queue
 

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import time
 import traceback
 from typing import Optional, List, Tuple, Any
@@ -31,6 +32,23 @@ logger = get_logger(__name__)
 # 单次 BZPOPMIN 阻塞上限（秒），须短于连接池 socket_timeout=30
 _MAX_BZPOP_TIMEOUT = 25
 
+# QUE-07：出队原子化——弹出 member、读出并删除载荷在同一个 Lua 中完成
+# （此前 ZPOPMIN / HGET / HDEL 三次往返，进程在中间退出会留下孤儿载荷）
+_LUA_POP = """
+local r = redis.call('ZPOPMIN', KEYS[1])
+if #r == 0 then return false end
+local data = redis.call('HGET', KEYS[2], r[1])
+redis.call('HDEL', KEYS[2], r[1])
+return {r[1], r[2], data or false}
+"""
+
+# BZPOPMIN 已弹出 member 后，读出并删除其载荷
+_LUA_TAKE_DATA = """
+local data = redis.call('HGET', KEYS[1], ARGV[1])
+redis.call('HDEL', KEYS[1], ARGV[1])
+return data or false
+"""
+
 
 class RedisPriorityQueue:
     """
@@ -38,6 +56,11 @@ class RedisPriorityQueue:
     """
 
     _stats: dict
+
+    #: QUE-07：True 时新写入的 ZSET member 仍为 ``hash(url) & 0x7FFFFFFF``（旧行为：同 URL
+    #: 不同 method/body 合并、31 位碰撞覆盖、各进程 PYTHONHASHSEED 不同导致重试计数错乱，[03 B3]）；
+    #: 默认 False：member = 请求指纹 + 唯一后缀。读取对两种 member 都兼容
+    legacy_member_hash: bool = False
 
     def __init__(
         self,
@@ -114,6 +137,7 @@ class RedisPriorityQueue:
             serialization_format=serialization_format
         )
         self._serialization_validated: bool = False
+        self._scripts: dict = {}
 
     def _serialize(self, data: Any) -> bytes:
         """将请求字典编码为 Redis 可存储的字节串。"""
@@ -188,18 +212,35 @@ class RedisPriorityQueue:
                         )
 
     async def _ensure_connection(self) -> None:
-        """确保连接有效"""
+        """未连接时建立连接。
+
+        QUE-07：不再每次操作前 PING（每个请求多一次往返）；连接池会丢弃断开的连接、
+        下一条命令自动重连，命令本身的失败由各方法的异常处理兜底。
+        """
         if self._redis is None:
             await self.connect()
-        try:
-            if self._redis:
-                await self._redis.ping()
-        except Exception as e:
-            logger.warning(
-                f"Redis 连接失效 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name})，尝试重连...: {e}"
-            )
-            self._redis = None
-            await self.connect()
+
+    async def _eval(self, lua: str, keys: list, args: list):
+        """以 EVALSHA 执行 Lua（脚本对象按客户端缓存；NOSCRIPT 时 redis-py 自动回退 EVAL）"""
+        client = self._redis
+        if client is None:
+            raise ConnectionError("Redis 未连接")
+        cached = self._scripts.get(lua)
+        if cached is None or cached[0] is not client:
+            cached = (client, client.register_script(lua))
+            self._scripts[lua] = cached
+        return await cached[1](keys=keys, args=args)
+
+    def _queue_key(self) -> str:
+        return (
+            f"{self.queue_name}{{queue}}"
+            if self._is_cluster_mode()
+            else self.queue_name
+        )
+
+    def _data_key(self) -> str:
+        key = self.key_manager.get_requests_data_key()
+        return f"{key}{{queue}}" if self._is_cluster_mode() else key
 
     def _validate_serialization_format(self) -> None:
         """
@@ -484,33 +525,22 @@ class RedisPriorityQueue:
 
             start_time = time.time()
 
+            queue_key = self._queue_key()
+            data_key = self._data_key()
             while True:
-                # 尝试获取任务
-                if self._is_cluster_mode():
-                    # 集群模式处理
-                    hash_tag = "{queue}"
-                    queue_name_with_tag = f"{self.queue_name}{hash_tag}"
-                    result = await self._redis.zpopmin(queue_name_with_tag, count=1)
-                else:
-                    result = await self._redis.zpopmin(self.queue_name, count=1)
-
-                if result:
-                    key, score = result[0]
-                    data_key = self.key_manager.get_requests_data_key()
-                    if self._is_cluster_mode():
-                        hash_tag = "{queue}"
-                        data_key = self.key_manager.get_requests_data_key() + hash_tag
-
-                    serialized = await self._redis.hget(data_key, key)
+                # 弹出 member + 读出并删除载荷：一次 Lua 往返（QUE-07）
+                popped = await self._eval(_LUA_POP, [queue_key, data_key], [])
+                if popped:
+                    key, score, serialized = popped
                     if not serialized:
-                        # 脏数据：ZSET 中有 key 但 hash 中无数据 → 委托 _deserialize_request 清理
-                        await self._deserialize_request(
-                            None, key, data_key, queue_name=self.queue_name
-                        )
+                        # 脏数据：ZSET 中有 member 但 hash 中无载荷（已一并清除）
                         continue
-
                     result = await self._deserialize_request(
-                        serialized, key, data_key, score=score
+                        serialized,
+                        key,
+                        data_key,
+                        score=float(score),
+                        consumed=True,
                     )
                     if result:
                         return result
@@ -537,10 +567,15 @@ class RedisPriorityQueue:
         key = f"{self.queue_name}:legacy"
         return f"{key}{{queue}}" if self._is_cluster_mode() else key
 
-    async def _quarantine_legacy(self, key, score) -> None:
+    async def _quarantine_legacy(
+        self, key, score, data_key=None, serialized=None
+    ) -> None:
         """隔离旧 pickle 数据：数据留在 data hash，key 移入 legacy ZSET，等待迁移。"""
         if self._redis is None:
             return
+        if data_key is not None and serialized is not None:
+            # 原子出队已删除载荷：放回 data hash 供 migrate-queue 迁移
+            await self._redis.hset(data_key, key, serialized)
         await self._redis.zadd(
             self._legacy_queue_key(), {key: score if score is not None else 0}
         )
@@ -555,7 +590,7 @@ class RedisPriorityQueue:
             logger.debug(f"Quarantined legacy pickle request: {key}")
 
     async def _deserialize_request(
-        self, serialized, key, data_key, queue_name=None, score=None
+        self, serialized, key, data_key, queue_name=None, score=None, consumed=False
     ):
         """反序列化请求，含脏数据清理
 
@@ -566,6 +601,7 @@ class RedisPriorityQueue:
             key: 请求 key
             data_key: Redis data key
             queue_name: 队列名（脏数据清理时用于 zrem）
+            consumed: 载荷已由出队 Lua 从 data hash 删除（无需再 HDEL）
 
         Returns:
             Optional[Request]: 请求对象或 None
@@ -580,7 +616,9 @@ class RedisPriorityQueue:
         if is_legacy_pickle(serialized):
             # 旧版本写入的 pickle 数据：不解析（安全）、不删除（避免丢任务），隔离待迁移
             try:
-                await self._quarantine_legacy(key, score)
+                await self._quarantine_legacy(
+                    key, score, data_key, serialized if consumed else None
+                )
             except Exception as quarantine_error:
                 logger.error(
                     f"Failed to quarantine legacy request {key}: {quarantine_error}"
@@ -614,7 +652,8 @@ class RedisPriorityQueue:
 
             # 清理脏数据
             try:
-                await self._redis.hdel(data_key, key)
+                if not consumed:
+                    await self._redis.hdel(data_key, key)
                 if queue_name:
                     await self._redis.zrem(queue_name, key)
                 logger.warning(
@@ -630,6 +669,8 @@ class RedisPriorityQueue:
 
         # 成功出队：删除 data hash 中的载荷，避免 requests_data 无限增长（QUE-B3b）。
         # 删除失败不影响本次出队（请求已在内存中），仅留下可被下次同 key 覆盖的残留。
+        if consumed:
+            return request
         try:
             await self._redis.hdel(data_key, key)
         except Exception as hdel_error:
@@ -680,20 +721,15 @@ class RedisPriorityQueue:
                 return None
 
             _, key, score = result
-            data_key = self.key_manager.get_requests_data_key()
-            if self._is_cluster_mode():
-                data_key = self.key_manager.get_requests_data_key() + "{queue}"
-
-            serialized = await self._redis.hget(data_key, key)
+            data_key = self._data_key()
+            # 读出并删除载荷：一次 Lua 往返（QUE-07）
+            serialized = await self._eval(_LUA_TAKE_DATA, [data_key], [key])
             if not serialized:
-                # 脏数据：ZSET 有 key 但 hash 无数据 → 委托 _deserialize_request 统一清理
-                return await self._deserialize_request(
-                    None, key, data_key, queue_name=queue_name_with_tag
-                )
+                return None  # 脏数据：ZSET 有 member 但 hash 无载荷
 
             # 复用现有的反序列化逻辑
             return await self._deserialize_request(
-                serialized, key, data_key, score=score
+                serialized, key, data_key, score=score, consumed=True
             )
 
         except Exception as e:
@@ -740,7 +776,7 @@ class RedisPriorityQueue:
             if not self._redis:
                 return
 
-            key = self._get_request_key(request)
+            key = self._retry_id(request)
             await self.ack(request)
 
             retry_key = f"{self.failed_queue}:retries:{key}"
@@ -791,8 +827,18 @@ class RedisPriorityQueue:
         Returns:
             str: 请求唯一键
         """
-        # 使用key_manager的namespace来确保一致性
-        return f"{self.key_manager.namespace}:url:{hash(request.url) & 0x7FFFFFFF}"  # 确保正数
+        if self.legacy_member_hash:
+            # 旧格式（LEGACY_REDIS_PRIORITY_MEMBER_HASH=True）
+            return f"{self.key_manager.namespace}:url:{hash(request.url) & 0x7FFFFFFF}"
+        # QUE-07：请求指纹 + 唯一后缀——同 URL 不同 method/body 不再合并，无 31 位碰撞，
+        # 与 PYTHONHASHSEED 无关；去重由去重过滤器负责，队列不再按 URL 合并
+        return f"{self.key_manager.namespace}:req:{request.fingerprint()}:{os.urandom(6).hex()}"
+
+    def _retry_id(self, request: 'Request') -> str:
+        """fail() 重试计数的键：同一请求在各进程一致（不含唯一后缀）"""
+        if self.legacy_member_hash:
+            return self._get_request_key(request)
+        return f"{self.key_manager.namespace}:req:{request.fingerprint()}"
 
     async def size(self) -> int:
         """

@@ -735,6 +735,9 @@ LEGACY_STREAM_TRIM_UNACKED = False
 # Redis Stream 双流：用户优先级 >= 本值的请求进高优流（默认 100 = RequestPriority.HIGH，QUE-05）。
 # 此前只要内部优先级 < 0 就进高优流，默认 DEPTH_PRIORITY=1 会使所有请求都进高优流
 STREAM_HIGH_PRIORITY_THRESHOLD = 100
+# Redis ZSET 队列 member：默认 = 请求指纹 + 唯一后缀（QUE-07）；True 时新写入仍用旧的
+# hash(url) & 0x7FFFFFFF（同 URL 不同 method/body 合并、31 位碰撞，[03 B3]）。读取两种都兼容
+LEGACY_REDIS_PRIORITY_MEMBER_HASH = False
 # 引擎选择（CORE-13，方案 3.15）：True 运行现有引擎；False 运行 1.8 新运行时（crawlo.core.runtime），
 # 对外接口相同、无需修改用户代码。1.8.0a2 期间默认 True（新运行时逐步补齐），
 # 1.8.0b1 起默认 False，2.0 删除旧引擎与本开关
