@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `DownloadDelayMiddleware`（MW-05）：同一域名的并发请求此前同时计算等待时间、同时醒来一起发出，`DOWNLOAD_DELAY` 只对第一个请求生效（[05 B14]，本地 6 个并发请求中后 5 个在几毫秒内发出）；现在先预约开始时间再等待，依次按间隔排开。`DOWNLOAD_DELAY_OVERRIDES` 的 `*.example.com` 不再误匹配 `badexample.com`（[05 B13]）。延迟规则与新运行时的 Limiter 共用 `crawlo.utils.request.delay.DelayPolicy`；"域名"改为与 Limiter 一致：`meta['download_slot']`（若设置）否则主机名（不含端口）。
+
 ### Added
 
 - 新运行时的限流（CORE-04，`LEGACY_ENGINE=False` 时生效）：新增唯一限流点 `crawlo.core.runtime.limiter.Limiter`——全局 `CONCURRENCY` + 新配置 `CONCURRENCY_PER_DOMAIN` + 域名延迟（`DOWNLOAD_DELAY` / `DOWNLOAD_DELAY_OVERRIDES` / `RANDOMNESS`，语义不变）。等待域名延迟的请求不再占用并发槽：本地 20 个域名、`DOWNLOAD_DELAY=0.5`、并发 8 的测试中约 44 req/s（现有引擎约 16）；每请求一个任务（现有引擎 2 个），不再有自适应并发与派发在途上限，`DownloadDelayMiddleware` 在新运行时下直接放行。`DOWNLOAD_DELAY_OVERRIDES` 的 `*.example.com` 通配不再误匹配 `badexample.com`（新运行时）。新增 `LIMITER_MAX_WAITING`（默认 1000）；`TaskManager.create_task` 新增仅限关键字参数 `acquire`（默认 True）。`scripts/throughput_bench.py` 新增 `--engine {legacy,runtime}`，CI 基准增加新运行时一行。

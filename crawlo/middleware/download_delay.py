@@ -14,17 +14,23 @@ Domain-specific delays:
     DOWNLOAD_DELAY_OVERRIDES = {
         'example.com': 3.0,
         'api.example.com': 0.5,
+        '*.example.org': 1.0,   # 匹配 example.org 及其子域名
     }
+
+1.8（MW-05）：薄壳——延迟规则与新运行时的 Limiter 共用 ``crawlo.utils.request.delay.DelayPolicy``；
+新运行时（``LEGACY_ENGINE=False``）下由 Limiter 在占槽之前处理间隔，本中间件直接放行；
+现有引擎下先预约开始时间再睡眠，同一域名的并发请求依次排开（修 [05 B14]）。
+"域名"取 ``meta['download_slot']``（若设置）否则 URL 主机名。
 """
 
 import asyncio
 import time
-from random import uniform
 from typing import Dict, Optional
-from urllib.parse import urlparse
 
 from crawlo.logging import get_logger
 from crawlo.middleware import BaseMiddleware
+from crawlo.utils.request.delay import DelayPolicy
+from crawlo.utils.request.slot import request_slot
 
 
 class DownloadDelayMiddleware(BaseMiddleware):
@@ -56,8 +62,16 @@ class DownloadDelayMiddleware(BaseMiddleware):
         self.random_range = random_range
         self.domain_overrides = domain_overrides or {}
 
-        # Track last request time per domain (LRU, 最多跟踪 1024 个域名)
-        self._last_request_time: Dict[str, float] = {}
+        # 延迟规则与新运行时的 Limiter 共用（MW-05）
+        self._policy = DelayPolicy(
+            delay=delay,
+            overrides=self.domain_overrides,
+            randomness=randomness,
+            random_range=random_range,
+        )
+        # 每个域名下一个请求最早可开始的时间（单调时钟；LRU，最多跟踪 1024 个域名）。
+        # 先预约再睡眠：同一域名的并发请求依次排开，不再同时醒来一起发出（[05 B14]）
+        self._next_allowed: Dict[str, float] = {}
         self._max_domains = 1024
 
         self.logger = get_logger(self.__class__.__name__)
@@ -111,81 +125,32 @@ class DownloadDelayMiddleware(BaseMiddleware):
         return self._limiter_active
 
     def _get_delay(self, domain: str) -> float:
-        """
-        Get delay for domain
+        """域名的基础延迟（不含随机化；``*.example.com`` 匹配其自身与子域名）"""
+        return self._policy.base_delay(domain)
 
-        Args:
-            domain: Domain name
-
-        Returns:
-            float: Delay in seconds
-        """
-        # Check domain override
-        if domain in self.domain_overrides:
-            return self.domain_overrides[domain]
-
-        # Check wildcard patterns
-        for pattern, delay in self.domain_overrides.items():
-            if pattern.startswith('*.'):
-                suffix = pattern[2:]
-                if domain.endswith(suffix):
-                    return delay
-
-        return self.default_delay
+    def _reserve(self, domain: str) -> float:
+        """为本次请求预约开始时间，返回需要等待的秒数"""
+        now = time.monotonic()
+        start = max(now, self._next_allowed.get(domain, 0.0))
+        if (
+            domain not in self._next_allowed
+            and len(self._next_allowed) >= self._max_domains
+        ):
+            self._next_allowed.pop(next(iter(self._next_allowed)))  # 淘汰最早记录的域名
+        self._next_allowed[domain] = start + self._policy(domain)
+        return start - now
 
     def _calculate_wait_time(self, domain: str) -> float:
-        """
-        Calculate how long to wait before next request
-
-        Args:
-            domain: Domain name
-
-        Returns:
-            float: Wait time in seconds (0 if no wait needed)
-        """
-        delay = self._get_delay(domain)
-
-        # Apply randomness
-        if self.randomness:
-            delay = uniform(delay * self.random_range[0], delay * self.random_range[1])  # nosec B311
-
-        # Calculate actual wait time
-        last_time = self._last_request_time.get(domain, 0)
-        elapsed = time.time() - last_time
-
-        wait_time = max(0, delay - elapsed)
-        return wait_time
+        """当前还需等待多久（只读，不预约）"""
+        return max(0.0, self._next_allowed.get(domain, 0.0) - time.monotonic())
 
     async def process_request(self, request, spider):
-        """
-        Process request - apply delay if needed
-
-        Args:
-            request: Request object
-            spider: Spider instance
-
-        Returns:
-            None: Continue processing
-        """
+        """按域名间隔等待（新运行时由 Limiter 在占槽之前处理，这里直接放行）"""
         if self._uses_limiter():
             return None
-
-        domain = urlparse(request.url).netloc
-
-        wait_time = self._calculate_wait_time(domain)
-
+        wait_time = self._reserve(request_slot(request))
         if wait_time > 0:
             await asyncio.sleep(wait_time)
-
-        # Record request time (LRU: 超容量时淘汰最早记录的域名)
-        if (
-            domain not in self._last_request_time
-            and len(self._last_request_time) >= self._max_domains
-        ):
-            # 移除最早记录的下一个域名（pop 首个插入项）
-            self._last_request_time.pop(next(iter(self._last_request_time)))
-        self._last_request_time[domain] = time.time()
-
         return None
 
 

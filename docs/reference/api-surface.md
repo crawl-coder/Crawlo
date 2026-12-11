@@ -60,6 +60,7 @@
 | `crawlo.core.runtime.seeds.SeedFeeder` | internal | 新运行时的种子供给（单一水位，CORE-05） |
 | `crawlo.core.runtime.outputs`：`OutputHandler` / `iter_outputs` | internal | 新运行时的输出处理（CORE-06）：回调 / errback 输出当场处理；`iter_outputs` 为统一的输出归一化 |
 | `crawlo.core.runtime.sink.RuntimeRequestSink` | internal | 新运行时的 RequestSink 实现（CORE-12） |
+| `crawlo.utils.request.delay.DelayPolicy` | experimental | 按域名计算抓取间隔（`DOWNLOAD_DELAY` / `DOWNLOAD_DELAY_OVERRIDES` / `RANDOMNESS`），Limiter 与 `DownloadDelayMiddleware` 共用（MW-05） |
 | `crawlo.utils.request.sink`：`RequestSink` / `Origin` / `ORIGINS` / `EngineRequestSink` / `request_sink_of` | experimental | 入队端口（CORE-12）：`enqueue(request, *, origin, delay=0)`，origin 为 seed / child / reschedule / retry；现有引擎经 `EngineRequestSink` 原样转调 `engine.enqueue_request` |
 
 ### 3.2 ApplicationContext 应用上下文
