@@ -3,6 +3,9 @@ name: Release
 # 推送版本 tag（如 v1.7.4、v1.8.0a1）时触发：
 # 校验 → 全量测试 → 构建 → 发布 PyPI（可信发布，无需 API token）→ GitHub Release
 #
+# 预发布版（aN / bN / rcN）不上传 PyPI，只构建并创建 GitHub Release（附 sdist / wheel）：
+# 1.8 重构期间按维护者决定，等正式版再发布到 PyPI。
+#
 # 若该版本已在 PyPI 上（例如此前手动上传过），则跳过上传，并改用 PyPI 上的原始文件
 # （校验 sha256）作为 GitHub Release 附件，保证 Release 附件与用户安装到的文件一致。
 on:
@@ -17,6 +20,8 @@ jobs:
     name: Verify tag
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      prerelease: ${{ steps.kind.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -24,6 +29,13 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Pre-release?
+        id: kind
+        run: |
+          case "${GITHUB_REF_NAME}" in
+            *a[0-9]*|*b[0-9]*|*rc[0-9]*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
       - name: Tag must match crawlo/__version__.py
         run: |
           tag="${GITHUB_REF_NAME#v}"
@@ -106,9 +118,9 @@ jobs:
 
   publish-pypi:
     name: Publish to PyPI
-    needs: build
-    # 版本已在 PyPI 上时跳过（PyPI 不允许重复上传同一版本）
-    if: needs.build.outputs.on_pypi != 'true'
+    needs: [verify, build]
+    # 版本已在 PyPI 上时跳过（PyPI 不允许重复上传同一版本）；预发布版跳过（见文件头）
+    if: needs.build.outputs.on_pypi != 'true' && needs.verify.outputs.prerelease != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:

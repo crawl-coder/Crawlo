@@ -9,7 +9,7 @@
 
 ## [1.8.0a1] - 2026-12-11
 
-1.8 的第一个预发布版本（`pip install --pre crawlo`）：测试护栏与行为基线、无争议的独立改进与缺陷修复，**引擎主流程未改动**。升级说明见 [docs/migration/1.7-to-1.8.md](docs/migration/1.7-to-1.8.md)，发布说明见 [docs/releases/v1.8.0a1.md](docs/releases/v1.8.0a1.md)。
+1.8 的第一个预发布版本（不发布到 PyPI，从 Git tag `v1.8.0a1` 安装）：测试护栏与行为基线、无争议的独立改进与缺陷修复，**引擎主流程未改动**。升级说明见 [docs/migration/1.7-to-1.8.md](docs/migration/1.7-to-1.8.md)，发布说明见 [docs/releases/v1.8.0a1.md](docs/releases/v1.8.0a1.md)。
 
 ### Fixed
 
