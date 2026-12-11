@@ -114,20 +114,6 @@ WEBGL_DISABLE_ARGS = (
 # Canvas 指纹保护参数
 CANVAS_NOISE_ARG = "--fingerprinting-canvas-image-data-noise"
 
-# 屏蔽的资源类型（用于加速加载）
-EXTRA_RESOURCES = {
-    "font",
-    "image",
-    "media",
-    "beacon",
-    "object",
-    "imageset",
-    "texttrack",
-    "websocket",
-    "csp_report",
-    "stylesheet",
-}
-
 # 广告域名黑名单
 AD_DOMAINS = {
     'googlesyndication.com',

@@ -370,29 +370,6 @@ class CurlCffiDownloader(DownloaderBase):
             request=request,
         )
 
-    async def _handle_download_error(self, request, error: Exception) -> None:
-        """
-        处理下载错误，不在此处重试，交由框架的 RetryMiddleware 处理
-
-        Args:
-            request: 请求对象
-            error: 错误信息
-        """
-        error_type = type(error).__name__
-
-        # 不在此处重试，避免与中间件重试逻辑冲突
-        # 框架的 RetryMiddleware 会处理重试
-        if "CurlError" in error_type or "ClientError" in error_type:
-            self.logger.error(f"Client error for {request.url}: {error}")
-        elif "TimeoutError" in error_type:
-            self.logger.error(f"Timeout error for {request.url}: {error}")
-        elif isinstance(error, OverflowError):
-            self.logger.error(f"Response size error for {request.url}: {error}")
-        else:
-            self.logger.error(
-                f"Unexpected error for {request.url}: {error}", exc_info=True
-            )
-
     async def close(self) -> None:
         """关闭会话资源"""
         if self.session:

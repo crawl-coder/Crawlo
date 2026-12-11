@@ -118,6 +118,4 @@ WebGLRenderingContext.prototype.getSupportedExtensions = function() {
         return !ext.includes('WEBGL_debug_');
     });
 };
-
-console.log('[Stealth] WebGL anti-detection scripts injected');
 """

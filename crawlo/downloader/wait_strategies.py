@@ -4,7 +4,7 @@
 Playwright 智能等待策略 Mixin
 
 提取自 PlaywrightDownloader，包含：
-- WaitStrategy / ResourceType 枚举常量
+- WaitStrategy 枚举常量
 - 智能等待（网络空闲、DOM 就绪、SPA 检测）
 - 资源屏蔽（图片/CSS/字体/广告）
 - 自动滚动（懒加载内容）
@@ -42,23 +42,6 @@ class WaitStrategy:
     DOM_READY = "domcontentloaded"  # 等待 DOM 加载完成
     ELEMENT = "element"  # 等待特定元素出现
     CUSTOM = "custom"  # 自定义等待函数
-
-
-# ==================== 资源类型常量 ====================
-
-
-class ResourceType:
-    """资源类型枚举"""
-
-    IMAGE = "image"
-    STYLESHEET = "stylesheet"
-    FONT = "font"
-    MEDIA = "media"
-    SCRIPT = "script"
-    XHR = "xhr"
-    FETCH = "fetch"
-    DOCUMENT = "document"
-    OTHER = "other"
 
 
 # ==================== 智能等待 Mixin ====================

@@ -2,7 +2,6 @@
 # -*- coding:UTF-8 -*-
 import httpx
 import asyncio
-import time
 from typing import Optional
 
 from httpx import HTTPStatusError
@@ -142,10 +141,6 @@ class HttpXDownloader(DownloaderBase):
                 self._active_requests -= 1
                 self._semaphore.release()
             return None
-
-        if self.crawler.settings.get_bool("DOWNLOAD_STATS", True):
-            # time 已在顶部导入
-            time.time()
 
         # 初始化客户端变量
         effective_client = self._client  # 默认使用主客户端（直连）
