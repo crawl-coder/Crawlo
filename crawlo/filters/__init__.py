@@ -18,6 +18,7 @@ Core Interface:
 
 import inspect
 from abc import ABC, abstractmethod
+from typing import Iterable, Optional, Set
 
 from crawlo.utils.request.fingerprint import generate_request_fingerprint
 
@@ -49,6 +50,27 @@ class BaseFilter(ABC):
     @classmethod
     def create_instance(cls, *args, **kwargs) -> 'BaseFilter':
         return cls(*args, **kwargs)
+
+    # ---- 检查点（CKPT-02）----
+
+    def snapshot(self) -> Optional[Set[str]]:
+        """导出当前指纹集合（检查点保存时使用）。
+
+        默认实现读取内存中的 ``fingerprints`` 集合；指纹不在本进程内存中的过滤器
+        （如 Redis 过滤器，数据已持久化在 Redis）返回 None。
+        """
+        fingerprints = getattr(self, 'fingerprints', None)
+        if isinstance(fingerprints, set):
+            return set(fingerprints)
+        return None
+
+    def restore(self, fingerprints: Iterable[str]) -> bool:
+        """恢复指纹（检查点加载时使用）；不支持时返回 False"""
+        target = getattr(self, 'fingerprints', None)
+        if not isinstance(target, set):
+            return False
+        target.update(fingerprints)
+        return True
 
     def _get_fingerprint(self, request) -> str:
         """

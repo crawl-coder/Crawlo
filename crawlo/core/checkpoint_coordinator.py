@@ -15,6 +15,7 @@ from typing import Any, Optional
 
 from crawlo.checkpoint import CheckpointManager
 from crawlo.logging import get_logger
+from crawlo.utils.misc import safe_get_config
 
 
 class CheckpointCoordinator:
@@ -70,6 +71,15 @@ class CheckpointCoordinator:
             fingerprints = checkpoint.get('fingerprints', set())
             if fingerprints and scheduler is not None:
                 checkpoint_mgr.restore_fingerprints(fingerprints, scheduler)
+
+            # 恢复计数类统计（CKPT-02，默认关闭：续爬的统计只反映本次运行）
+            if safe_get_config(
+                self._settings, 'CHECKPOINT_RESTORE_STATS', False, bool
+            ) and (restored_count or fingerprints):
+                crawler = getattr(spider, 'crawler', None)
+                checkpoint_mgr.restore_stats(
+                    checkpoint.get('stats') or {}, getattr(crawler, 'stats', None)
+                )
 
             # 关键修复：只有当真的恢复了请求 OR 恢复了指纹时才算恢复成功
             # 否则（空 checkpoint：0 请求、0 指纹）应返回 False，让 start_requests 正常执行

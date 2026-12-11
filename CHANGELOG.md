@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- 检查点（CKPT-02）：保存检查点时此前把内存队列中的请求逐个取出、序列化后再放回——放回失败即丢请求，且与仍在运行的派发循环竞争。现在队列与去重过滤器以 `snapshot()` / `restore()` 导出与恢复（队列后端可选能力 `SupportsSnapshot`、`QueueManager.pending_requests()`、`BaseFilter.snapshot()/restore()`），不支持的第三方后端仍走旧方式。请求只以 `Request.to_dict()` 格式保存（删除手写序列化与按字符串解析回调的回退路径），旧检查点文件仍可读取；`SchedulerLike` 协议替代此前指向 commands 层的错误注解。新增 `CHECKPOINT_RESTORE_STATS`（默认 False），开启后续爬时把计数类统计累加回本次统计。
 - 出队不再轮询（QUE-10）：新运行时出队改为不等待（`QueueManager.try_get()`，后端可选能力 `SupportsTryGet`，三个内置后端均已实现），队列为空时由派发循环等待唤醒事件；此前每次出队以 `timeout=0.01` 进行——内存队列空等 10ms、ZSET 每 1ms 一次 ZPOPMIN、Stream 以 BLOCK 10ms 读取。ZSET 的 `get(timeout)` 空队列时改为 5ms→50ms 退避（等待 0.3 秒的 Redis 往返从约 300 次降到不超过 12 次）。同时修复新运行时退出时的丢失唤醒：请求任务结束时在移出在途集合之前唤醒主循环，主循环可能因此多等 1 秒兜底间隔才退出（此前被出队的 10ms 等待掩盖）。现有引擎的 `QueueManager.get()` 行为不变。
 - 队列入队路径（QUE-04）：`QueueManager.put` 此前叠加三层容量控制——硬上限等待、内存队列 `Semaphore(max_queue_size)`、队列超过 `BACKPRESSURE_RATIO` 后每次入队 sleep 的背压延迟（[03 W5]）。后者让队列远未满时入队就被逐个拖慢（本地内存队列上限 2000、阈值 0.5 时入队 1500 个请求 10.1 秒，现在 0.003 秒）。现在只保留硬上限与种子水位；新增 `put(..., wait=False)`（`block=False` 的别名，供子请求使用）。`LEGACY_QUEUE_BACKPRESSURE=True` 恢复旧行为。
 - 分布式 / Redis ZSET 队列（QUE-07）：member 此前为 `hash(url) & 0x7FFFFFFF`——同 URL 不同 method/body 的请求被合并（后写入的覆盖前者载荷）、31 位哈希可能碰撞、各进程 `PYTHONHASHSEED` 不同使 `fail()` 的重试计数错乱（[03 B3]）。现在 member = 请求指纹 + 唯一后缀（去重仍由去重过滤器负责），读取兼容 1.7 写入的旧 member；`LEGACY_REDIS_PRIORITY_MEMBER_HASH=True` 时新写入仍用旧 member。出队的 ZPOPMIN + HGET + HDEL 合为一个 Lua（EVALSHA，一次往返，中途退出不再留下孤儿载荷），并去掉每次操作前的 PING。

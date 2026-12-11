@@ -10,14 +10,20 @@
 
 注意：Redis 队列模式下请求天然持久化（已在 Redis 中），
 检查点主要解决单机模式（Memory 队列）的持久化问题。
+
+CKPT-02：
+- 请求只以 ``Request.to_dict()`` 格式保存（HTTP-04 的唯一格式），恢复用对称的
+  ``RequestSerializer.restore_after_deserialization``；仍可读取旧格式的检查点文件；
+- 队列 / 去重过滤器通过 ``snapshot()`` / ``restore()`` 能力导出与恢复，不再从队列逐个取出
+  再放回（放回失败即丢请求，且会与正在消费的派发循环竞争）；
+- ``CHECKPOINT_RESTORE_STATS=True`` 时恢复保存时的计数类统计。
 """
 
-import json
+import inspect
 import time
-from typing import Any, Dict, List, Optional, Set, TYPE_CHECKING
+from typing import Any, Dict, List, Optional, Protocol, Set, TYPE_CHECKING
 
 from crawlo.logging import get_logger
-from crawlo.http.request import Request
 from crawlo.utils.misc import safe_get_config
 from crawlo.checkpoint.storage import BaseStorage, JsonStorage, SqliteStorage
 
@@ -25,9 +31,15 @@ if TYPE_CHECKING:
     from crawlo.stats import StatsCollector
 
 
-# 注解用的类型别名：实际传入的是引擎的调度器（core.scheduling.Scheduler），
-# 名称沿用旧注解以保持公开签名不变；不再从 commands 层导入（CLI-09）
-SchedulerDaemon = Any
+class SchedulerLike(Protocol):
+    """检查点使用的调度器能力：队列管理器与去重过滤器（实际传入 core.scheduling.Scheduler）"""
+
+    queue_manager: Any
+    dupe_filter: Any
+
+
+# 旧注解名（公开签名中以字符串出现，保持不变）；此前错误地指向 commands 层的 SchedulerDaemon
+SchedulerDaemon = SchedulerLike
 
 
 class CheckpointManager:
@@ -199,189 +211,91 @@ class CheckpointManager:
     async def _extract_pending_requests(
         self, scheduler: Optional['SchedulerDaemon']
     ) -> List[Dict[str, Any]]:
-        """从调度器中提取所有待处理请求
+        """导出调度器队列中的全部待处理请求（``Request.to_dict()`` 格式）
 
-        注意：此方法会临时从队列中取出请求，序列化后再放回。
-        如果调度器同时也在消费队列，可能存在竞态条件。
-        建议在保存检查点时暂停调度器。
-
-        Args:
-            scheduler: 调度器实例
-
-        Returns:
-            list: 序列化后的请求字典列表
+        队列支持 ``snapshot()``（内存队列）时不出队地读取；不支持时退回旧的"逐个取出、
+        序列化、放回"方式（第三方后端）。
         """
         if scheduler is None:
             return []
-
-        requests_data = []
-
+        queue_manager = getattr(scheduler, 'queue_manager', None)
+        if queue_manager is None:
+            return []
         try:
-            queue_manager = getattr(scheduler, 'queue_manager', None)
-            if queue_manager is None:
-                return []
-
-            # 获取队列大小
-            queue_size = await queue_manager.size()
-            if queue_size == 0:
-                return []
-
-            self.logger.debug(f"Extracting {queue_size} pending requests from queue")
-
-            # 从队列中逐个取出请求并序列化
-            extracted = []
-            for _ in range(queue_size):
-                try:
-                    request = await queue_manager.get()
-                    if request is None:
-                        break
-                    extracted.append(request)
-                except Exception:
-                    break
-
-            # 记录实际取出的数量（可能少于 queue_size，如果有其他消费者）
-            actual_count = len(extracted)
-            if actual_count < queue_size:
-                self.logger.warning(
-                    f"Queue size changed during extraction: expected {queue_size}, "
-                    f"got {actual_count}. Another consumer may be active."
-                )
-
-            # 序列化请求
-            serializer = getattr(scheduler, 'request_serializer', None)
-            for request in extracted:
-                try:
-                    # 使用 RequestSerializer 序列化
-                    if serializer:
-                        req_dict = serializer.prepare_for_serialization(request)
-                    else:
-                        # 回退到旧版方法
-                        req_dict = self._serialize_request(request)
-
-                    if req_dict:
-                        requests_data.append(req_dict)
-                except Exception as e:
-                    self.logger.debug(
-                        f"Failed to serialize request {getattr(request, 'url', '?')}: {e}"
-                    )
-                    # 尝试最简序列化
-                    try:
-                        requests_data.append({'url': str(getattr(request, 'url', ''))})
-                    except Exception as e:
-                        self.logger.debug("Suppressed exception: %s", e)
-
-            # 将取出的请求放回队列
-            returned_count = 0
-            for request in extracted:
-                try:
-                    await queue_manager.put(
-                        request, priority=getattr(request, 'priority', 0)
-                    )
-                    returned_count += 1
-                except Exception as e:
-                    self.logger.debug("Suppressed exception: %s", e)
-
-            # 验证是否全部放回
-            if returned_count < actual_count:
-                self.logger.error(
-                    f"Failed to return all requests to queue: {actual_count} extracted, "
-                    f"{returned_count} returned. {actual_count - returned_count} requests may be lost!"
-                )
-
+            pending = None
+            exporter = getattr(queue_manager, 'pending_requests', None)
+            if inspect.ismethod(exporter):
+                pending = exporter()
+            if pending is None:
+                pending = await self._drain_and_return(queue_manager)
         except Exception as e:
             self.logger.error(f"Failed to extract pending requests: {e}")
+            return []
 
+        requests_data = []
+        for request in pending:
+            try:
+                if isinstance(request, dict):  # 已是序列化形式（第三方队列）
+                    requests_data.append(dict(request))
+                    continue
+                requests_data.append(request.to_dict())
+            except Exception as e:
+                self.logger.warning(
+                    f"Failed to serialize request {getattr(request, 'url', '?')}: {e}"
+                )
         return requests_data
 
-    def _serialize_request(self, request: Any) -> Optional[Dict[str, Any]]:
-        """将 Request 对象序列化为字典
-
-        Args:
-            request: Request 对象
-
-        Returns:
-            dict: 序列化后的字典
-        """
-        try:
-            from crawlo.utils.request.request import request_to_dict
-
-            return request_to_dict(request)
-        except ImportError:
-            pass
-
-        # 手动序列化
-        try:
-            d = {
-                'url': str(getattr(request, 'url', '')),
-                'method': getattr(request, 'method', 'GET'),
-                'headers': dict(getattr(request, 'headers', {})),
-                'meta': dict(getattr(request, 'meta', {})),
-                'priority': getattr(request, 'priority', 0),
-                'dont_filter': getattr(request, 'dont_filter', False),
-                'encoding': getattr(request, 'encoding', 'utf-8'),
-            }
-
-            # 可选字段
-            for attr in ('body', 'cookies', 'timeout', 'proxy', 'callback', 'errback'):
-                val = getattr(request, attr, None)
-                if val is not None:
-                    if callable(val):
-                        # callback/err_back 只保存函数路径
-                        if hasattr(val, '__self__') and hasattr(val, '__name__'):
-                            d[attr] = (
-                                f"{val.__self__.__class__.__name__}.{val.__name__}"
-                            )
-                        elif hasattr(val, '__name__'):
-                            d[attr] = val.__name__
-                    else:
-                        try:
-                            json.dumps(val)  # 测试是否可序列化
-                            d[attr] = val
-                        except (TypeError, ValueError):
-                            d[attr] = str(val)
-
-            return d
-
-        except Exception as e:
-            self.logger.debug(f"Manual serialization failed: {e}")
-            return None
+    async def _drain_and_return(self, queue_manager) -> List[Any]:
+        """旧方式：逐个取出再放回（仅用于不支持 snapshot 的队列后端）"""
+        queue_size = await queue_manager.size()
+        extracted: List[Any] = []
+        for _ in range(queue_size):
+            request = await queue_manager.get()
+            if request is None:
+                break
+            extracted.append(request)
+        if len(extracted) < queue_size:
+            self.logger.warning(
+                f"Queue size changed during extraction: expected {queue_size}, "
+                f"got {len(extracted)}. Another consumer may be active."
+            )
+        returned = 0
+        for request in extracted:
+            try:
+                await queue_manager.put(
+                    request, priority=getattr(request, 'priority', 0)
+                )
+                returned += 1
+            except Exception as e:
+                self.logger.debug("Suppressed exception: %s", e)
+        if returned < len(extracted):
+            self.logger.error(
+                f"Failed to return all requests to queue: {len(extracted)} extracted, "
+                f"{returned} returned. {len(extracted) - returned} requests may be lost!"
+            )
+        return extracted
 
     def _extract_fingerprints(self, scheduler: Optional['SchedulerDaemon']) -> Set[str]:
-        """从去重过滤器中提取指纹集合
-
-        Args:
-            scheduler: 调度器实例
-
-        Returns:
-            set: 指纹字符串集合
-        """
-        if scheduler is None:
+        """经去重过滤器的 ``snapshot()`` 导出指纹集合"""
+        dupe_filter = getattr(scheduler, 'dupe_filter', None) if scheduler else None
+        if dupe_filter is None:
             return set()
-
         try:
-            dupe_filter = getattr(scheduler, 'dupe_filter', None)
-            if dupe_filter is None:
+            snapshot = getattr(dupe_filter, 'snapshot', None)
+            fingerprints = snapshot() if inspect.ismethod(snapshot) else None
+            if fingerprints is None:
+                fps = getattr(
+                    dupe_filter, 'fingerprints', None
+                )  # 未继承 BaseFilter 的过滤器
+                fingerprints = set(fps) if isinstance(fps, set) else None
+            if fingerprints is None:
+                if 'redis' in type(dupe_filter).__name__.lower():
+                    self.logger.warning(
+                        "Redis dedup filter detected: fingerprints not saved in checkpoint. "
+                        "Ensure Redis persistence is enabled (AOF/RDB) to prevent data loss."
+                    )
                 return set()
-
-            # MemoryFilter：直接获取 fingerprints 属性
-            if hasattr(dupe_filter, 'fingerprints'):
-                fps = dupe_filter.fingerprints
-                if isinstance(fps, set):
-                    return fps.copy()
-
-            # Redis 过滤器：无法直接提取（数据在 Redis 中）
-            # 检查是否是 Redis 过滤器
-            if (
-                hasattr(dupe_filter, 'redis_client')
-                or 'redis' in type(dupe_filter).__name__.lower()
-            ):
-                self.logger.warning(
-                    "Redis dedup filter detected: fingerprints not saved in checkpoint. "
-                    "Ensure Redis persistence is enabled (AOF/RDB) to prevent data loss."
-                )
-
-            return set()
-
+            return set(fingerprints)
         except Exception as e:
             self.logger.debug(f"Failed to extract fingerprints: {e}")
             return set()
@@ -412,6 +326,10 @@ class CheckpointManager:
     def restore_request(self, request_data: Dict[str, Any], spider: Any = None) -> Any:
         """从序列化数据恢复 Request 对象
 
+        当前格式为 ``Request.to_dict()``（HTTP-04），用对称的 ``RequestSerializer`` 恢复
+        （params、用户优先级、callback / errback 方法名）。仍可读取旧版检查点：带 ``_class`` /
+        ``_callback`` 的旧字典格式经 ``request_from_dict`` 恢复。
+
         Args:
             request_data: 序列化的请求字典
             spider: 爬虫实例（用于恢复 callback）
@@ -419,176 +337,73 @@ class CheckpointManager:
         Returns:
             Request: 恢复后的请求对象
         """
-        # 复制一份，避免下面的解析过程修改调用方传入的 dict
+        # 复制一份，避免解析过程修改调用方传入的 dict
         request_data = dict(request_data)
-
-        # 保存端（scheduler.request_serializer）写的是 Request.to_dict() 格式：
-        # params 单独存放、priority 为用户值；回调名在 v2 的 callback / errback 字段
-        # （v1 为 meta['_callback_info']）。
-        # 必须用对称的 Request.from_dict + RequestSerializer 恢复，
-        # 否则会丢 query 参数、callback 回落到 parse、优先级符号反转。
-        if request_data.get('_v') or not any(
-            k in request_data for k in ('_class', '_callback', 'callback')
-        ):
-            try:
-                from crawlo.utils.request.request_serializer import RequestSerializer
-
-                return RequestSerializer().restore_after_deserialization(
-                    dict(request_data), spider
-                )
-            except Exception as e:
-                self.logger.debug(f"Request.from_dict failed: {e}, falling back")
-
-        try:
-            # 优先使用框架的 request_from_dict
-            from crawlo.utils.request.request import request_from_dict
-
-            request = request_from_dict(dict(request_data), spider)
-
-            # request_from_dict 不处理的部分，手动恢复
-            for attr in ('dont_filter', 'timeout', 'proxy', 'priority'):
-                if attr in request_data:
-                    setattr(request, attr, request_data[attr])
-
-            # 恢复 cookies（request_from_dict 不处理）
-            if 'cookies' in request_data and request_data['cookies']:
-                request.cookies = request_data['cookies']
-
-            return request
-        except ImportError:
-            pass
-        except Exception as e:
-            self.logger.debug(
-                f"request_from_dict failed: {e}, falling back to manual restore"
-            )
-
-        # 手动恢复
-        url = request_data.get('url', '')
-        if not url:
+        if not request_data.get('url'):
             raise ValueError("No URL in request data")
 
-        # 构建参数，过滤掉非 Request 构造参数
-        request_kwargs = {
-            'url': url,
-            'method': request_data.get('method', 'GET'),
-            'headers': request_data.get('headers'),
-            'meta': request_data.get('meta'),
-            'priority': request_data.get('priority', 0),
-            'dont_filter': request_data.get('dont_filter', False),
-            'encoding': request_data.get('encoding', 'utf-8'),
-        }
+        if request_data.get('_v') or not any(
+            k in request_data for k in ('_class', '_callback')
+        ):
+            from crawlo.utils.request.request_serializer import RequestSerializer
 
-        # 可选字段
-        if 'body' in request_data:
-            request_kwargs['body'] = request_data['body']
-        if 'cookies' in request_data:
-            request_kwargs['cookies'] = request_data['cookies']
-        if 'timeout' in request_data:
-            request_kwargs['timeout'] = request_data['timeout']
-        if 'proxy' in request_data:
-            request_kwargs['proxy'] = request_data['proxy']
+            return RequestSerializer().restore_after_deserialization(
+                dict(request_data), spider
+            )
 
-        # 移除 None 值
-        request_kwargs = {k: v for k, v in request_kwargs.items() if v is not None}
+        # 旧格式（request_to_dict 写出的 _class / _callback 字典）
+        from crawlo.utils.request.request import request_from_dict
 
-        request = Request(**request_kwargs)
-
-        # 恢复 callback 和 errback（回退路径）
-        for attr_name in ('callback', 'errback'):
-            func_path = request_data.get(attr_name)
-            if func_path and isinstance(func_path, str) and spider:
-                try:
-                    restored_func = self._resolve_function(func_path, spider)
-                    if restored_func:
-                        setattr(request, attr_name, restored_func)
-                        self.logger.debug(
-                            f"Restored {attr_name} '{func_path}' for {url}"
-                        )
-                except Exception as e:
-                    self.logger.debug(
-                        f"Failed to restore {attr_name} '{func_path}' for {url}: {e}"
-                    )
-
+        request = request_from_dict(dict(request_data), spider)
+        for attr in ('dont_filter', 'timeout', 'proxy', 'priority'):
+            if attr in request_data:
+                setattr(request, attr, request_data[attr])
+        if request_data.get('cookies'):
+            request.cookies = request_data['cookies']
         return request
-
-    @staticmethod
-    def _resolve_function(func_path: str, spider: Any):
-        """解析函数路径字符串为实际可调用对象
-
-        支持格式：
-        - "ClassName.method_name" → spider.method_name 或 SpiderClass.method_name
-        - "function_name" → 尝试作为 spider 的方法
-        - "package.module.function" → 尝试导入
-
-        Args:
-            func_path: 函数路径字符串
-            spider: 爬虫实例
-
-        Returns:
-            可调用对象或 None
-        """
-        if not func_path:
-            return None
-
-        # 格式 1: "ClassName.method_name"
-        if '.' in func_path:
-            parts = func_path.rsplit('.', 1)
-            if len(parts) == 2:
-                prefix, method_name = parts
-                # 尝试从 spider 实例获取
-                if hasattr(spider, method_name):
-                    return getattr(spider, method_name)
-                # 尝试从 spider 类获取
-                spider_cls = type(spider)
-                if hasattr(spider_cls, method_name):
-                    return getattr(spider_cls, method_name)
-                # 尝试通过模块导入
-                try:
-                    import importlib
-
-                    module = importlib.import_module(prefix)
-                    return getattr(module, method_name, None)
-                except (ImportError, AttributeError):
-                    pass
-
-        # 格式 2: 简单函数名，尝试 spider 方法
-        if hasattr(spider, func_path):
-            return getattr(spider, func_path)
-        spider_cls = type(spider)
-        if hasattr(spider_cls, func_path):
-            return getattr(spider_cls, func_path)
-
-        return None
 
     def restore_fingerprints(
         self, fingerprints: Set[str], scheduler: Optional['SchedulerDaemon']
     ) -> bool:
-        """恢复去重指纹到过滤器
-
-        Args:
-            fingerprints: 指纹集合
-            scheduler: 调度器实例
-
-        Returns:
-            bool: 是否恢复成功
-        """
+        """经去重过滤器的 ``restore()`` 恢复指纹；过滤器不支持（如 Redis 过滤器）时返回 False"""
         if not fingerprints or scheduler is None:
             return False
-
-        try:
-            dupe_filter = getattr(scheduler, 'dupe_filter', None)
-            if dupe_filter is None:
-                return False
-
-            # MemoryFilter：直接添加指纹
-            if hasattr(dupe_filter, 'fingerprints'):
-                dupe_filter.fingerprints.update(fingerprints)
-                self.logger.debug(f"Restored {len(fingerprints)} fingerprints")
-                return True
-
-            # Redis 过滤器不需要恢复（数据在 Redis 中）
+        dupe_filter = getattr(scheduler, 'dupe_filter', None)
+        if dupe_filter is None:
             return False
-
+        try:
+            restore = getattr(dupe_filter, 'restore', None)
+            if inspect.ismethod(restore):
+                restored = bool(restore(fingerprints))
+            else:
+                target = getattr(dupe_filter, 'fingerprints', None)
+                restored = isinstance(target, set)
+                if isinstance(target, set):
+                    target.update(fingerprints)
+            if restored:
+                self.logger.debug(f"Restored {len(fingerprints)} fingerprints")
+            return restored
         except Exception as e:
             self.logger.debug(f"Failed to restore fingerprints: {e}")
             return False
+
+    def restore_stats(self, saved: Dict[str, Any], stats: Any) -> int:
+        """把保存时的计数类统计累加回当前统计（``CHECKPOINT_RESTORE_STATS=True`` 时调用）。
+
+        只恢复数值（不含布尔值）且非时间类的键（``*time*`` / ``*_at`` / ``elapsed*``），返回恢复的键数。
+        """
+        if not saved or stats is None or not hasattr(stats, 'inc_value'):
+            return 0
+        count = 0
+        for key, value in saved.items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                continue
+            lowered = str(key).lower()
+            if 'time' in lowered or lowered.endswith('_at') or 'elapsed' in lowered:
+                continue
+            try:
+                stats.inc_value(key, value)
+                count += 1
+            except Exception as e:
+                self.logger.debug("Failed to restore stat %s: %s", key, e)
+        return count

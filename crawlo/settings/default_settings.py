@@ -938,3 +938,5 @@ CHECKPOINT_DIR = None  # 存储目录（默认 .checkpoints/{project}/{spider}�
 CHECKPOINT_SAVE_ON_SIGNAL = (
     False  # Ctrl+C 时是否自动保存检查点（默认关闭，跟随 CHECKPOINT_ENABLED 显式开启）
 )
+# 断点续爬时把检查点中的计数类统计累加回本次统计（CKPT-02；默认关闭，统计只反映本次运行）
+CHECKPOINT_RESTORE_STATS = False

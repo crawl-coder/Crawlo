@@ -400,15 +400,10 @@ class TestCheckpointManager(unittest.TestCase):
         """测试提取队列中的请求"""
         import asyncio
 
-        # 创建模拟请求
-        mock_request = Mock()
-        mock_request.url = 'http://example.com'
-        mock_request.method = 'GET'
-        mock_request.priority = 1
-        mock_request.headers = {}
-        mock_request.meta = {}
-        mock_request.dont_filter = False
-        mock_request.encoding = 'utf-8'
+        from crawlo.http.request import Request
+
+        # 不支持 snapshot 的队列管理器：退回逐个取出再放回（CKPT-02）
+        mock_request = Request('http://example.com', priority=1)
 
         mock_scheduler = Mock()
         mock_queue_manager = AsyncMock()
@@ -439,14 +434,14 @@ class TestCheckpointManager(unittest.TestCase):
             dont_filter=True,
         )
 
-        result = self.manager._serialize_request(request)
-
-        self.assertIsNotNone(result)
-        self.assertEqual(result['url'].rstrip('/'), 'http://example.com')
-        self.assertEqual(result['method'], 'POST')
-        # request_to_dict 不包含 priority，需要手动添加
-        # 验证基本字段即可
-        self.assertIn('headers', result)
+        # CKPT-02：检查点只保存 Request.to_dict() 格式，恢复与原请求一致
+        result = request.to_dict()
+        self.assertTrue(result.get('_v'))
+        restored = self.manager.restore_request(result)
+        self.assertEqual(restored.url, request.url)
+        self.assertEqual(restored.method, 'POST')
+        self.assertEqual(restored.priority, request.priority)
+        self.assertTrue(restored.dont_filter)
 
     def test_restore_request(self):
         """测试请求恢复"""

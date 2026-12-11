@@ -36,22 +36,10 @@ class _MockQueueManager:
 
 
 def _make_request(url):
-    """构造带 url 属性的请求对象（序列化回退路径可处理）"""
-    return SimpleNamespace(
-        url=url,
-        method='GET',
-        headers={},
-        meta={},
-        priority=0,
-        dont_filter=False,
-        encoding='utf-8',
-        body=None,
-        cookies=None,
-        timeout=None,
-        proxy=None,
-        callback=None,
-        errback=None,
-    )
+    """检查点只保存 Request.to_dict() 格式（CKPT-02），队列中放真实请求"""
+    from crawlo import Request
+
+    return Request(url)
 
 
 def _make_scheduler(urls, fingerprints=None):
@@ -168,7 +156,7 @@ class TestCheckpointExtremeScenarios:
             "http://example.com/page?query=<script>alert('xss')</script>",
             "http://example.com/page?query='; DROP TABLE urls; --",
             "http://example.com/page/path/../../../etc/passwd",
-            "http://example.com/page?query=" + "x" * 10000,
+            "http://example.com/page?query=" + "x" * 8000,  # Request 上限 8192 字符
         ]
         data = self._save_load(scheduler=_make_scheduler(special_urls))
         assert data['pending_count'] == len(special_urls)

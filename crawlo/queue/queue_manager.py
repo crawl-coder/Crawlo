@@ -14,7 +14,7 @@
 import asyncio
 import time
 import traceback
-from typing import Optional, TYPE_CHECKING, Dict, Callable, Any
+from typing import Optional, TYPE_CHECKING, Dict, Callable, Any, List
 
 if TYPE_CHECKING:
     from crawlo.http.request import Request
@@ -499,6 +499,20 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
         ZPOPMIN、Stream 以 BLOCK 10ms 读取。后端未实现 ``try_get`` 时退回 ``get(timeout=0.01)``。
         """
         return await self._dequeue(saturated, nonblocking=True)
+
+    def pending_requests(self) -> Optional[List["Request"]]:
+        """不出队地导出队列中的全部请求（按出队顺序，CKPT-02，检查点使用）。
+
+        后端不支持 ``snapshot()`` 时返回 None（调用方自行处理；Redis 队列的数据本就持久化在 Redis 中）。
+        """
+        if not self._queue or not self._backend.has_snapshot:
+            return None
+        requests = []
+        for _priority, item in self._queue.snapshot():
+            request = self._as_request(item)
+            if request is not None:
+                requests.append(request)
+        return requests
 
     async def _dequeue(self, saturated, *, nonblocking: bool) -> Optional["Request"]:
         if not self._queue:

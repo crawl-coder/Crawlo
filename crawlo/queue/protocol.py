@@ -16,6 +16,8 @@
   - :class:`SupportsBlockingGet`：阻塞出队；
   - :class:`SupportsDomainAwareGet`：按域名感知出队，``get(timeout, saturated=...)`` 跳过已饱和域名
     （内存队列实现，QUE-16；Redis 后端无法跳读，是已知局限）；
+  - :class:`SupportsSnapshot`：不出队地导出 / 放回全部元素（``snapshot()`` / ``restore()``，CKPT-02，
+    检查点使用；此前检查点逐个 get 再 put 回去）；
   - :class:`SupportsTryGet`：不等待的出队 ``try_get()``（QUE-10）。引擎在队列为空时自己等待唤醒事件，
     出队本身不应再等待；未实现的后端退回 ``get(timeout=0.01)``。
 
@@ -108,6 +110,15 @@ class SupportsDomainAwareGet(Protocol):
 
 
 @runtime_checkable
+class SupportsSnapshot(Protocol):
+    """``snapshot()`` 返回按出队顺序的 ``[(priority, request), ...]``（不出队）；``restore(items)`` 放回"""
+
+    def snapshot(self) -> Any: ...
+
+    async def restore(self, items: Any) -> Any: ...
+
+
+@runtime_checkable
 class SupportsTryGet(Protocol):
     """``try_get()``：立即返回一个元素或 None，不等待（QUE-10）"""
 
@@ -152,6 +163,7 @@ class _BackendAdapter:
         "has_blocking_get",
         "has_domain_aware_get",
         "has_try_get",
+        "has_snapshot",
         "_size_kind",
     )
 
@@ -168,6 +180,9 @@ class _BackendAdapter:
             getattr(backend, "supports_domain_aware_get", False) is True
         )
         self.has_try_get = _is_async(backend, "try_get")
+        self.has_snapshot = callable(getattr(backend, "snapshot", None)) and _is_async(
+            backend, "restore"
+        )
         # 长度来源：Stream 用 backlog（size 为历史总长）；asyncio 队列用同步 qsize；其余用 size()
         self._size_kind: Optional[str]
         if self.has_backlog:
@@ -293,5 +308,6 @@ __all__ = [
     "SupportsPendingInfo",
     "SupportsReceipt",
     "SupportsRecovery",
+    "SupportsSnapshot",
     "SupportsTryGet",
 ]

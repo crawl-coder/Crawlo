@@ -16,7 +16,7 @@ import itertools
 import time
 import logging
 import warnings
-from typing import AbstractSet, Any, Dict, List, Optional
+from typing import AbstractSet, Any, Dict, List, Optional, Tuple
 
 from crawlo.queue.queue_types import QueueType
 from crawlo.utils.request.slot import request_slot
@@ -822,6 +822,20 @@ class SpiderPriorityQueue(asyncio.PriorityQueue):
             return entry[-1]
         except asyncio.TimeoutError:
             return None
+
+    def snapshot(self) -> List[Tuple[Any, Any]]:
+        """不出队地导出全部元素：按出队顺序的 ``[(priority, item), ...]``（CKPT-02）"""
+        entries = [entry for heap in self._queue._domains.values() for entry in heap]
+        entries.sort(key=lambda entry: (entry[0], entry[1]))
+        return [(entry[0], entry[-1]) for entry in entries]
+
+    async def restore(self, items) -> int:
+        """按 ``[(priority, item), ...]`` 放回元素，返回放回数"""
+        count = 0
+        for priority, item in items:
+            await self.put(item, priority=priority)
+            count += 1
+        return count
 
     async def try_get(self) -> Optional[Any]:
         """立即取出一个元素，队列为空时返回 None（QUE-10：不再每次空等 10ms）"""
