@@ -173,7 +173,9 @@ def test_p2_1_dynamic_sub_downloader_detection():
             patch.object(
                 _SubDownloader, "_get_main_downloader_cls", return_value=main_cls
             ),
-            patch("crawlo.downloader.MiddlewareManager.create_instance"),
+            patch(
+                "crawlo.middleware.middleware_manager.MiddlewareManager.create_instance"
+            ),
         ):
             downloader.open()
         return [c.args[0] for c in downloader.logger.info.call_args_list]

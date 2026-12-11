@@ -269,6 +269,11 @@ class Engine(RequestGenerationMixin, ClusterMixin):
 
         downloader_cls = self._get_downloader_cls()
         self.downloader = downloader_cls(self.crawler)
+        # 中间件管理器由引擎创建并注入（DL-10）；此前由下载器 open() 自建
+        if getattr(self.downloader, 'middleware', None) is None:
+            from crawlo.middleware.middleware_manager import MiddlewareManager
+
+            self.downloader.middleware = MiddlewareManager.create_instance(self.crawler)
         if hasattr(self.downloader, 'open'):
             self.downloader.open()
 

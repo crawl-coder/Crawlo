@@ -22,11 +22,13 @@ from abc import abstractmethod, ABC
 from typing import Final, Set, Optional, TYPE_CHECKING, Dict, Any
 
 from crawlo.logging import get_logger
-from crawlo.middleware.middleware_manager import MiddlewareManager
-from crawlo.utils.misc import safe_get_config
+from crawlo.utils.misc import load_object, safe_get_config
+
+# 未注入中间件管理器时按路径加载（DL-10：下载器层不导入同层的 middleware 包）
+_MIDDLEWARE_MANAGER_PATH = 'crawlo.middleware.middleware_manager.MiddlewareManager'
 
 if TYPE_CHECKING:
-    from crawlo import Response
+    from crawlo.http.response import Response
 
 
 class _ActivatedRequest:
@@ -181,7 +183,7 @@ class DownloaderBase(ABC):
     def __init__(self, crawler):
         self.crawler = crawler
         self._active = ActivateRequestManager()
-        self.middleware: Optional[MiddlewareManager] = None
+        self.middleware: Optional[Any] = None  # MiddlewareManager，由引擎注入
         self.logger = get_logger(self.__class__.__name__)
         self._closed = False
         self._stats_enabled = safe_get_config(
@@ -238,8 +240,13 @@ class DownloaderBase(ABC):
             # MW-02：中间件管理器只在未注入时创建。新运行时由组合根创建唯一实例并注入；
             # HybridDownloader 把自己的实例注入子下载器（子下载器的 download 由 Hybrid 直接调用，
             # 此前各自创建的管理器从未被使用，却重复实例化全部中间件、重复订阅事件）
+            # DL-10：中间件管理器由引擎创建并注入；未注入（单独使用下载器）时按路径加载，
+            # 下载器层不再导入同层的 middleware 包
             if self.middleware is None:
-                self.middleware = MiddlewareManager.create_instance(self.crawler)
+                manager_cls = globals().get('MiddlewareManager') or load_object(
+                    _MIDDLEWARE_MANAGER_PATH
+                )
+                self.middleware = manager_cls.create_instance(self.crawler)
             # 暴露给 Processor 以执行中间件 open/close 生命周期钩子。
             # 只由最先 open 的下载器赋值（HybridDownloader 先于其子下载器 open，
             # 赋值的是实际处理请求的那个 manager）。
@@ -399,6 +406,9 @@ def _load_builtin(class_name: str):
 def __getattr__(name: str):
     if name in _BUILTIN_DOWNLOADERS:
         return _load_builtin(name)
+    if name == 'MiddlewareManager':
+        # 兼容 1.7 的 ``crawlo.downloader.MiddlewareManager`` 访问 / 打补丁（DL-10 起不再模块级导入）
+        return load_object(_MIDDLEWARE_MANAGER_PATH)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

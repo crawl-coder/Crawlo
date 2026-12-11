@@ -41,6 +41,7 @@
 
 ### Changed
 
+- 下载器分层（DL-10）：中间件管理器改由引擎创建并注入（下载器 `open()` 只在未注入时按路径加载，单独使用下载器的代码不受影响），`Crawler` 注解改为下载器层的 `CrawlerLike` 协议，清除 4 条越层导入例外（52 → 48）；`crawlo.downloader.MiddlewareManager` 仍可访问。
 - 分层（QUE-14）：消除 queue / filters 的 3 处越层导入（`aioredis_filter -> crawler`、`queue_manager -> crawlo`、`redis_priority` 运行时 `from crawlo import Request`），import-linter 例外 54 → 52。
 
 ## [1.8.0a1] - 2026-12-11

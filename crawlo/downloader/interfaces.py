@@ -7,12 +7,26 @@ IDownloader（下载器接口）。
 """
 
 from abc import abstractmethod
-from typing import Optional, Protocol, runtime_checkable, TYPE_CHECKING
+from typing import Any, Optional, Protocol, runtime_checkable, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from crawlo.http.request import Request
     from crawlo.http.response import Response
-    from crawlo.crawler import Crawler
+
+
+class CrawlerLike(Protocol):
+    """下载器使用的 crawler 能力（实际传入 ``crawlo.crawler.Crawler``）。
+
+    下载器层位于 crawler 之下，不导入上层类型（DL-10）；用户扩展点仍接收完整的 Crawler。
+    """
+
+    settings: Any
+    stats: Any
+    spider: Any
+
+
+# 旧注解名（签名中以字符串 'Crawler' 出现，保持不变）
+Crawler = CrawlerLike
 
 
 # ==================== 下载器接口 ====================

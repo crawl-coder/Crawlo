@@ -46,9 +46,12 @@ from crawlo.constants import (
     ABSOLUTE_TIMEOUT_MULTIPLIER_EXTENDED,
 )
 
+from crawlo.downloader.interfaces import (
+    Crawler,
+)  # 下层协议（DL-10：不再导入 crawlo.crawler）
+
 if TYPE_CHECKING:
     from crawlo.http.request import Request
-    from crawlo.crawler import Crawler
 
 
 def _supports_happy_eyeballs() -> bool:
