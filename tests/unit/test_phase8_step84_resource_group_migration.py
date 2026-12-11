@@ -141,23 +141,19 @@ async def test_cleanup_all_managers_operates_on_runtime_resource_managers():
 # ---------------------------------------------------------------- 4) 全局 ErrorHandler 单例
 
 
-def test_global_error_handler_lazy_rebind_singleton():
-    """_get_global_error_handler() 懒创建 ErrorHandler 并 rebind。"""
-    from crawlo.core.application import default_container
+def test_global_error_handler_is_module_level_singleton():
+    """UTIL-04：_get_global_error_handler() 为模块级单例，不再写入上下文 / DI 容器"""
     from crawlo.core import application as app_mod
     from crawlo.core.application import ApplicationContext
     from crawlo.utils.errors import ErrorHandler, _get_global_error_handler
 
     ctx = ApplicationContext()
     app_mod.set_global_context(ctx)
-    assert ctx.runtime.error_handler_instance is None
 
     h = _get_global_error_handler()
     assert isinstance(h, ErrorHandler)
-    assert ctx.runtime.error_handler_instance is h
-    assert default_container.resolve(ErrorHandler) is h
-    # Singleton: 再拿还是它
     assert _get_global_error_handler() is h
+    assert ctx.runtime.error_handler_instance is None
 
 
 # ---------------------------------------------------------------- 5) 队列模块级 ErrorHandler（单独 tag）
@@ -185,8 +181,8 @@ def test_module_error_handler_uses_queue_tag_and_does_not_conflict_global():
     # 两个单例不是同一个
     assert global_h is not queue_h
     assert ctx.runtime.queue_error_handler is queue_h
-    # 容器里两个 key 分别绑定到对应单例
-    assert default_container.resolve(ErrorHandler) is global_h
+    # 队列模块级 handler 仍绑定在 _QueueErrorHandlerTag；全局 handler 自 UTIL-04 起不再进容器
+    assert isinstance(global_h, ErrorHandler)
     assert default_container.resolve(_QueueErrorHandlerTag) is queue_h
     # 再调用一致
     assert get_module_error_handler() is queue_h
