@@ -44,7 +44,9 @@ def serve(port: int) -> None:
     web.run_app(app, port=port, print=None, access_log=None)
 
 
-def run_once(n: int, concurrency: int, downloader: str, port: int) -> dict:
+def run_once(
+    n: int, concurrency: int, downloader: str, port: int, count_tasks: bool = False
+) -> dict:
     from crawlo import Request, Spider
     from crawlo.crawler import CrawlerProcess
 
@@ -77,7 +79,22 @@ def run_once(n: int, concurrency: int, downloader: str, port: int) -> dict:
     # 在仓库根目录运行时会误用 examples/* 的配置（如 Redis 去重，跨运行持久化）
     from crawlo.settings.setting_manager import SettingManager
 
-    asyncio.run(CrawlerProcess(SettingManager()).crawl(BenchSpider, settings=settings))
+    tasks = {"count": 0}
+
+    async def crawl():
+        if count_tasks:
+            # 统计整次运行创建的任务数（每请求派生任务数 = 总数 / 页数，含固定开销）
+            loop = asyncio.get_running_loop()
+            original = loop.create_task
+
+            def counting_create_task(coro, *a, **k):
+                tasks["count"] += 1
+                return original(coro, *a, **k)
+
+            loop.create_task = counting_create_task
+        await CrawlerProcess(SettingManager()).crawl(BenchSpider, settings=settings)
+
+    asyncio.run(crawl())
     elapsed = time.perf_counter() - start
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     peak_mb = peak / 1024 / 1024 if sys.platform == "darwin" else peak / 1024
@@ -88,6 +105,11 @@ def run_once(n: int, concurrency: int, downloader: str, port: int) -> dict:
         "seconds": round(elapsed, 2),
         "pages_per_s": round(parsed["count"] / elapsed),
         "peak_rss_mb": round(peak_mb),
+        **(
+            {"tasks_per_request": round(tasks["count"] / max(parsed["count"], 1), 2)}
+            if count_tasks
+            else {}
+        ),
     }
 
 
@@ -138,6 +160,10 @@ def main() -> None:
     parser.add_argument(
         "--matrix", action="store_true", help="下载器 × 并发 全组合，每组独立子进程"
     )
+    parser.add_argument(
+        "--count-tasks", action="store_true", help="统计每请求创建的任务数（TEST-08）"
+    )
+    parser.add_argument("--json", action="store_true", help="以 JSON 输出结果")
     args = parser.parse_args()
 
     if args.matrix:
@@ -169,13 +195,20 @@ def main() -> None:
             if args.ceiling
             else None
         )
-        result = run_once(args.n, args.concurrency, args.downloader, args.port)
+        result = run_once(
+            args.n, args.concurrency, args.downloader, args.port, args.count_tasks
+        )
         if raw:
             result["raw_pages_per_s"] = raw
             result["ratio"] = round(result["pages_per_s"] / raw, 2)
     finally:
         server.terminate()
-    print(" ".join(f"{k}={v}" for k, v in result.items()))
+    if args.json:
+        import json
+
+        print(json.dumps(result))
+    else:
+        print(" ".join(f"{k}={v}" for k, v in result.items()))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,35 @@
+name: Benchmark
+
+# TEST-08：非阻塞基准。当前代码 vs PyPI 上的 crawlo 1.7.5，结果写入 job summary。
+# 同机 mock 站点与爬虫竞争 CPU，数值只用于同一次运行内的相对比较。
+on:
+  pull_request:
+    branches: [develop, master]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: Throughput / tasks per request
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install current
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Install baseline crawlo 1.7.5 (separate venv)
+        run: |
+          python -m venv /tmp/baseline
+          /tmp/baseline/bin/pip install "crawlo==1.7.5"
+      - name: Run benchmark
+        run: python scripts/ci_bench.py -n 3000 --repeat 3 --baseline-python /tmp/baseline/bin/python
