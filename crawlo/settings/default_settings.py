@@ -257,10 +257,12 @@ CURL_BROWSER_VERSION_MAP = {
 HYBRID_DEFAULT_PROTOCOL_DOWNLOADER = "aiohttp"  # 默认协议下载器（1.7.5 起 aiohttp；可设 "httpx" 切回，httpx 支持 HTTP/2）
 HYBRID_DEFAULT_DYNAMIC_DOWNLOADER = "cloakbrowser"  # 默认动态下载器
 HYBRID_VERBOSE_LOGGING = False  # 是否启用详细日志
-HYBRID_DYNAMIC_URL_PATTERNS = []  # 需要动态加载的 URL 模式
-HYBRID_PROTOCOL_URL_PATTERNS = []  # 需要协议请求的 URL 模式
-HYBRID_DYNAMIC_DOMAINS = []  # 需要动态加载的域名
-HYBRID_PROTOCOL_DOMAINS = []  # 需要协议请求的域名
+# 以下 4 个路由键已弃用（MW-06）：作为 DYNAMIC_RENDER_URL_PATTERNS / DYNAMIC_RENDER_STATIC_PATTERNS /
+# DYNAMIC_RENDER_DOMAINS / DYNAMIC_RENDER_STATIC_DOMAINS 的别名合并，设置时警告；计划 2.0 删除
+HYBRID_DYNAMIC_URL_PATTERNS = []
+HYBRID_PROTOCOL_URL_PATTERNS = []
+HYBRID_DYNAMIC_DOMAINS = []
+HYBRID_PROTOCOL_DOMAINS = []
 
 # ---------------------------------------------------------------------------#
 # 3.4.1 浏览器下载器通用配置
@@ -657,7 +659,9 @@ ALLOWED_DOMAINS = []  # 允许的域名列表
 # 与 HybridDownloader 分层协作：中间件设置请求标记，下载器读取标记选择下载方式
 DYNAMIC_RENDER_ENABLED = True  # 是否启用动态渲染中间件
 DYNAMIC_RENDER_DEFAULT_DYNAMIC = False  # 默认是否使用动态下载器
-DYNAMIC_RENDER_CACHE_ENABLED = True  # 是否启用检测结果缓存
+DYNAMIC_RENDER_CACHE_ENABLED = (
+    True  # 已无作用（MW-06：不再按域名缓存 URL 模式命中结果）
+)
 DYNAMIC_RENDER_DOMAINS = []  # 需要动态渲染的域名列表
 DYNAMIC_RENDER_STATIC_DOMAINS = []  # 静态内容域名列表
 DYNAMIC_RENDER_URL_PATTERNS = []  # 动态内容 URL 模式

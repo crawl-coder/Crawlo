@@ -20,10 +20,9 @@ Usage:
     yield Request(url, meta={'use_dynamic_loader': True})
 """
 
-import re
 from typing import Optional, Set, Dict, Any
-from urllib.parse import urlparse
 
+from crawlo.http.routing import RouteRules
 from crawlo.logging import get_logger
 from crawlo.middleware import BaseMiddleware
 
@@ -41,7 +40,8 @@ class DynamicRenderMiddleware(BaseMiddleware):
     - 本中间件的 meta 标记在 HybridDownloader 路由中**优先级最高**，
       因此只在拥有**显式配置知识**时才打标：
       DYNAMIC_RENDER_URL_PATTERNS / STATIC_PATTERNS / DOMAINS /
-      STATIC_DOMAINS 命中，或缓存了此类命中结果。
+      STATIC_DOMAINS 命中（与 HybridDownloader 共用 RouteRules，MW-06；
+      HYBRID_* 路由键作为别名合并）。
     - 无任何显式配置命中时不打标，交由 HybridDownloader 按
       HYBRID_DYNAMIC_URL_PATTERNS / HYBRID_DYNAMIC_DOMAINS / 默认协议
       自行路由——避免"未配置的中间件默认打 protocol 标记"短路掉
@@ -76,11 +76,13 @@ class DynamicRenderMiddleware(BaseMiddleware):
         self.dynamic_domains: Set[str] = set()
         self.static_domains: Set[str] = set()
 
-        # 缓存
+        # MW-06：不再按域名缓存 URL 模式的命中结果（此前同域其他 URL 会被带到同一通道，
+        # [04 B8][05 B15]）；保留属性供旧代码读取，始终为空
         self._domain_cache: Dict[str, bool] = {}
         self._cache_max_size: int = 1000
 
-        # 编译后的正则模式
+        # 路由规则（与 HybridDownloader 共用）
+        self.route_rules = RouteRules()
         self._dynamic_pattern_regex: list = []
         self._static_pattern_regex: list = []
 
@@ -98,25 +100,15 @@ class DynamicRenderMiddleware(BaseMiddleware):
             "DYNAMIC_RENDER_DEFAULT_DYNAMIC", False
         )
 
-        # 加载 URL 模式（用户显式配置）
-        instance.dynamic_url_patterns = crawler.settings.get_list(
-            "DYNAMIC_RENDER_URL_PATTERNS", []
-        )
-
-        instance.static_url_patterns = crawler.settings.get_list(
-            "DYNAMIC_RENDER_STATIC_PATTERNS", []
-        )
-
-        # 加载域名配置
-        instance.dynamic_domains = set(
-            crawler.settings.get_list("DYNAMIC_RENDER_DOMAINS", [])
-        )
-        instance.static_domains = set(
-            crawler.settings.get_list("DYNAMIC_RENDER_STATIC_DOMAINS", [])
-        )
-
-        # 编译正则模式
-        instance._compile_patterns()
+        # 路由规则：DYNAMIC_RENDER_* 为准，合并 HYBRID_* 别名（MW-06）
+        instance.route_rules = RouteRules.from_settings(crawler.settings)
+        rules = instance.route_rules
+        instance.dynamic_url_patterns = [p.pattern for p in rules.dynamic_patterns]
+        instance.static_url_patterns = [p.pattern for p in rules.protocol_patterns]
+        instance.dynamic_domains = set(rules.dynamic_domains)
+        instance.static_domains = set(rules.protocol_domains)
+        instance._dynamic_pattern_regex = rules.dynamic_patterns
+        instance._static_pattern_regex = rules.protocol_patterns
 
         # 只打印一次初始化日志
         if not DynamicRenderMiddleware._logged_init:
@@ -132,13 +124,15 @@ class DynamicRenderMiddleware(BaseMiddleware):
         return instance
 
     def _compile_patterns(self):
-        """编译正则模式"""
-        self._dynamic_pattern_regex = [
-            re.compile(pattern) for pattern in self.dynamic_url_patterns
-        ]
-        self._static_pattern_regex = [
-            re.compile(pattern) for pattern in self.static_url_patterns
-        ]
+        """按 ``dynamic_url_patterns`` 等属性重建路由规则（兼容直接修改属性的旧代码）"""
+        self.route_rules = RouteRules(
+            dynamic_patterns=self.dynamic_url_patterns,
+            protocol_patterns=self.static_url_patterns,
+            dynamic_domains=self.dynamic_domains,
+            protocol_domains=self.static_domains,
+        )
+        self._dynamic_pattern_regex = self.route_rules.dynamic_patterns
+        self._static_pattern_regex = self.route_rules.protocol_patterns
 
     async def process_request(self, request, spider) -> Optional[Any]:
         """
@@ -172,67 +166,22 @@ class DynamicRenderMiddleware(BaseMiddleware):
         """
         判定请求应使用的下载通道
 
-        Detection strategy (by priority):
-        1. URL pattern matching (user configured) -> "dynamic" / "protocol"
-        2. Domain configuration (user configured) -> "dynamic" / "protocol"
-        3. Cache query（缓存值均来自显式命中） -> "dynamic" / "protocol"
-        4. Default value: default_dynamic=True -> "dynamic"；
-           False -> None（不打标，交由 HybridDownloader 自身路由）
+        1. URL 模式 / 域名配置（RouteRules，与 HybridDownloader 相同的判定）
+        2. 默认：default_dynamic=True -> "dynamic"；False -> None（不打标，交由 HybridDownloader）
 
         Returns:
             "dynamic" / "protocol" / None
         """
-        url = request.url
-        parsed_url = urlparse(url)
-        domain = parsed_url.netloc.lower()
-
-        # 1. Check URL pattern (user configured)
-        for pattern in self._dynamic_pattern_regex:
-            if pattern.search(url):
-                self.logger.debug("URL pattern matched, using dynamic: %s", url)
-                self._cache_domain(url, True)  # Cache result
-                return "dynamic"
-
-        for pattern in self._static_pattern_regex:
-            if pattern.search(url):
-                self.logger.debug("Static URL pattern matched, using protocol: %s", url)
-                self._cache_domain(url, False)  # Cache result
-                return "protocol"
-
-        # 2. Check domain configuration (user configured)
-        if domain in self.dynamic_domains:
-            self.logger.debug("Domain in dynamic list: %s", domain)
-            self._cache_domain(url, True)  # Cache result
-            return "dynamic"
-        if domain in self.static_domains:
-            self.logger.debug("Domain in static list: %s", domain)
-            self._cache_domain(url, False)  # Cache result
-            return "protocol"
-
-        # 3. Check cache (缓存内容均来自上面的显式命中)
-        if self.cache_enabled and domain in self._domain_cache:
-            return "dynamic" if self._domain_cache[domain] else "protocol"
-
-        # 4. 默认回退：仅当用户显式要求默认动态时打 dynamic 标；
-        #    默认静态时不打标——HybridDownloader 的默认通道同样是协议下载，
-        #    行为等价，且不会短路 HYBRID_DYNAMIC_URL_PATTERNS 等规则。
+        channel, reason = self.route_rules.explain(request.url)
+        if channel is not None:
+            self.logger.debug("%s -> %s (%s)", request.url, channel, reason)
+            return channel
         if self.default_dynamic:
             return "dynamic"
         return None
 
     def _cache_domain(self, url: str, needs_dynamic: bool):
-        """缓存域名检测结果"""
-        if not self.cache_enabled:
-            return
-
-        domain = urlparse(url).netloc.lower()
-
-        # 限制缓存大小
-        if len(self._domain_cache) >= self._cache_max_size:
-            oldest_key = next(iter(self._domain_cache))
-            del self._domain_cache[oldest_key]
-
-        self._domain_cache[domain] = needs_dynamic
+        """已停用（MW-06）：不再按域名缓存命中结果，保留供旧代码调用"""
 
     def get_stats(self) -> Dict[str, Any]:
         """获取中间件统计信息"""

@@ -61,7 +61,7 @@ def main():
         'DOWNLOADER_TYPE': 'hybrid',
         'HYBRID_DEFAULT_PROTOCOL_DOWNLOADER': 'httpx',
         'HYBRID_DEFAULT_DYNAMIC_DOWNLOADER': backend,
-        'HYBRID_DYNAMIC_DOMAINS': ['www.infoq.cn'],
+        'DYNAMIC_RENDER_DOMAINS': ['www.infoq.cn'],
         'PLAYWRIGHT_REAL_CHROME': True,  # backend=playwright 时复用系统 Chrome
         'PLAYWRIGHT_SINGLE_BROWSER_MODE': True,
         # 长跑礼貌性限速

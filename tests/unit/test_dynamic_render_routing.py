@@ -119,23 +119,19 @@ async def test_default_dynamic_true_stamps_dynamic():
 
 
 @pytest.mark.asyncio
-async def test_cache_holds_explicit_results_only():
-    """ "缓存只存显式命中的结果；缓存命中视为显式知识照常打标"""
+async def test_url_pattern_hit_is_not_cached_by_domain():
+    """MW-06（修 [04 B8][05 B15]）：URL 模式命中只作用于该 URL，不再按域名缓存——
+    此前同域其他 URL 会被缓存带到动态通道"""
     mw = _make_middleware(dynamic_patterns=[r"/d-"])
     first = _make_request("http://x.com/d-a")
     await mw.process_request(first, spider=Mock())
     assert first.meta.get('use_dynamic_loader') is True
 
-    # 同域第二个请求走缓存路径，结果一致
     second = _make_request("http://x.com/s-b")
     await mw.process_request(second, spider=Mock())
-    assert second.meta.get('use_dynamic_loader') is True
-
-    # 缓存内容应来自显式命中而非默认回退：
-    mw2 = _make_middleware()  # 零配置
-    probe = _make_request("http://y.com/a")
-    await mw2.process_request(probe, spider=Mock())
-    assert mw2._domain_cache == {}  # 默认回退不写缓存
+    assert 'use_dynamic_loader' not in second.meta
+    assert 'use_protocol_loader' not in second.meta
+    assert mw._domain_cache == {}
 
 
 @pytest.mark.asyncio

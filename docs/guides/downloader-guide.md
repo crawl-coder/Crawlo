@@ -65,8 +65,8 @@ HybridDownloader 维护两类下载器：
 ### 自动路由规则
 
 1. **请求标记**：`yield Request(url, meta={'use_dynamic_loader': True})` → 使用动态下载器
-2. **URL 模式**：`HYBRID_DYNAMIC_URL_PATTERNS` → 匹配正则表达式的 URL 走动态层
-3. **域名匹配**：`HYBRID_DYNAMIC_DOMAINS` → 匹配的域名自动走动态层
+2. **URL 模式**：`DYNAMIC_RENDER_URL_PATTERNS` → 匹配正则表达式的 URL 走动态层
+3. **域名匹配**：`DYNAMIC_RENDER_DOMAINS` → 匹配的域名自动走动态层
 4. **默认**：其余走协议下载器
 
 > **与 DynamicRenderMiddleware 的分工**：请求标记之所以优先级最高，
@@ -87,10 +87,10 @@ HYBRID_DEFAULT_PROTOCOL_DOWNLOADER = 'aiohttp'
 HYBRID_DEFAULT_DYNAMIC_DOWNLOADER = 'playwright' # 或 'camoufox' / 'cloakbrowser'
 
 # 特定域名自动走浏览器
-HYBRID_DYNAMIC_DOMAINS = ['www.cloudflare-site.com', 'spa.example.com']
+DYNAMIC_RENDER_DOMAINS = ['www.cloudflare-site.com', 'spa.example.com']
 
 # URL 正则匹配
-HYBRID_DYNAMIC_URL_PATTERNS = [r'.*/captcha.*', r'.*/dashboard.*']
+DYNAMIC_RENDER_URL_PATTERNS = [r'.*/captcha.*', r'.*/dashboard.*']
 ```
 
 ### 请求级控制

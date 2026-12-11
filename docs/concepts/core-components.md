@@ -23,8 +23,8 @@
 
 路由规则：
 1. `request.meta['use_dynamic_loader'] = True` → 使用动态下载器
-2. `HYBRID_DYNAMIC_DOMAINS` 中的域名 → 自动走动态下载器
-3. `HYBRID_DYNAMIC_URL_PATTERNS` 匹配的 URL → 自动走动态下载器
+2. `DYNAMIC_RENDER_DOMAINS` 中的域名 → 自动走动态下载器
+3. `DYNAMIC_RENDER_URL_PATTERNS` 匹配的 URL → 自动走动态下载器
 4. 其余 → 走协议下载器
 
 详见 [下载器选择与使用指南](../guides/downloader-guide.md)。

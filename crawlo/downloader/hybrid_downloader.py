@@ -30,6 +30,7 @@ from urllib.parse import urlparse
 
 from crawlo.downloader import DownloaderBase, http2_enabled
 from crawlo.http.request import Request
+from crawlo.http.routing import RouteRules
 from crawlo.http.response import Response
 from crawlo.logging import get_logger
 
@@ -67,23 +68,15 @@ class HybridDownloader(DownloaderBase):
             "HYBRID_DEFAULT_DYNAMIC_DOWNLOADER", "playwright"
         )
 
-        # URL模式配置（支持正则表达式）
-        self.dynamic_url_patterns: List[re.Pattern] = [
-            re.compile(p)
-            for p in crawler.settings.get_list("HYBRID_DYNAMIC_URL_PATTERNS", [])
-        ]
-        self.protocol_url_patterns: List[re.Pattern] = [
-            re.compile(p)
-            for p in crawler.settings.get_list("HYBRID_PROTOCOL_URL_PATTERNS", [])
-        ]
-
-        # Domain configuration
-        self.dynamic_domains = set(
-            crawler.settings.get_list("HYBRID_DYNAMIC_DOMAINS", [])
+        # 路由规则（MW-06）：与 DynamicRenderMiddleware 共用 RouteRules；
+        # DYNAMIC_RENDER_* 为准，HYBRID_* 路由键作为别名合并（设置时警告）
+        self.route_rules = RouteRules.from_settings(crawler.settings)
+        self.dynamic_url_patterns: List[re.Pattern] = self.route_rules.dynamic_patterns
+        self.protocol_url_patterns: List[re.Pattern] = (
+            self.route_rules.protocol_patterns
         )
-        self.protocol_domains = set(
-            crawler.settings.get_list("HYBRID_PROTOCOL_DOMAINS", [])
-        )
+        self.dynamic_domains = self.route_rules.dynamic_domains
+        self.protocol_domains = self.route_rules.protocol_domains
 
         # Enable smart detection logging
         self.verbose_logging = crawler.settings.get_bool(
@@ -252,7 +245,6 @@ class HybridDownloader(DownloaderBase):
         """
         url = request.url
         parsed_url = urlparse(url)
-        domain = parsed_url.netloc.lower()
 
         # 1. 检查请求标记（最高优先级，由 DynamicRenderMiddleware 或用户设置）
         if request.meta.get("use_dynamic_loader"):
@@ -270,41 +262,14 @@ class HybridDownloader(DownloaderBase):
                 )
             return "protocol"
 
-        # 2. 检查URL模式配置（使用正则表达式匹配）
-        for pattern in self.dynamic_url_patterns:
-            if pattern.search(url):
-                detection_reason = f"url_pattern:dynamic:{pattern.pattern}"
-                if self.verbose_logging:
-                    self.logger.debug(
-                        "[Hybrid] %s -> dynamic (reason: %s)", url, detection_reason
-                    )
-                return "dynamic"
-
-        for pattern in self.protocol_url_patterns:
-            if pattern.search(url):
-                detection_reason = f"url_pattern:protocol:{pattern.pattern}"
-                if self.verbose_logging:
-                    self.logger.debug(
-                        "[Hybrid] %s -> protocol (reason: %s)", url, detection_reason
-                    )
-                return "protocol"
-
-        # 3. 检查域名配置
-        if domain in self.dynamic_domains:
-            detection_reason = f"domain_config:dynamic:{domain}"
+        # 2-3. URL 模式与域名配置（RouteRules，与 DynamicRenderMiddleware 相同的判定）
+        channel, detection_reason = self.route_rules.explain(url)
+        if channel is not None:
             if self.verbose_logging:
                 self.logger.debug(
-                    "[Hybrid] %s -> dynamic (reason: %s)", url, detection_reason
+                    "[Hybrid] %s -> %s (reason: %s)", url, channel, detection_reason
                 )
-            return "dynamic"
-
-        if domain in self.protocol_domains:
-            detection_reason = f"domain_config:protocol:{domain}"
-            if self.verbose_logging:
-                self.logger.debug(
-                    "[Hybrid] %s -> protocol (reason: %s)", url, detection_reason
-                )
-            return "protocol"
+            return channel
 
         # 4. 检查文件扩展名（静态资源通常有特定扩展名）
         path = parsed_url.path.lower()

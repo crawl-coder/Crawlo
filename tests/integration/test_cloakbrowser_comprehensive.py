@@ -1674,8 +1674,8 @@ async def test_hybrid_url_pattern():
     crawler.settings.get = Mock(return_value='aiohttp')
     crawler.settings.get_list = Mock(
         side_effect=lambda key, default: {
-            'HYBRID_DYNAMIC_URL_PATTERNS': [r'.*baike\.baidu\.com.*'],
-            'HYBRID_PROTOCOL_URL_PATTERNS': [],
+            'DYNAMIC_RENDER_URL_PATTERNS': [r'.*baike\.baidu\.com.*'],
+            'DYNAMIC_RENDER_STATIC_PATTERNS': [],
         }.get(key, default)
     )
 

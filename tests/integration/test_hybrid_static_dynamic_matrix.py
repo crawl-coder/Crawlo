@@ -10,7 +10,7 @@ HybridDownloader 静态/动态路由矩阵实测（四种组合端到端）
   3. 列表动态、详情动态   （d-list → d-detail/*）
   4. 列表静态、详情静态   （s-list → s-detail/*）
 
-路由机制：DOWNLOADER='hybrid' + HYBRID_DYNAMIC_URL_PATTERNS=[r'/d-']。
+路由机制：DOWNLOADER='hybrid' + DYNAMIC_RENDER_URL_PATTERNS=[r'/d-']。
 mock 站点对动态页面返回 JS 注入内容的空壳页——若 hybrid 路由错误把动态页
 交给协议下载器，title 将为空字符串，断言即失败（真正验证路由而非仅跑通）。
 
@@ -224,7 +224,7 @@ def _load(tmp_path: Path, name: str):
 
 
 # ----------------------------------------------------------------------
-# 场景矩阵：(列表种类, 详情种类, HYBRID_DYNAMIC_URL_PATTERNS)
+# 场景矩阵：(列表种类, 详情种类, DYNAMIC_RENDER_URL_PATTERNS)
 # ----------------------------------------------------------------------
 
 SCENARIOS = {
@@ -269,7 +269,7 @@ def _run_scenario(tmp_path, monkeypatch, base_url, scenario: dict) -> list:
         "DOWNLOADER_TYPE": "hybrid",  # 短名走 DOWNLOADER_MAP
         # 注意：不关闭 DynamicRenderMiddleware（保持默认 enabled=True）。
         # 它只在 DYNAMIC_RENDER_* 显式配置命中时才打 meta 标记，未配置时
-        # 不打标、交由本测试要验证的 HYBRID_DYNAMIC_URL_PATTERNS 生效
+        # 不打标、交由本测试要验证的 DYNAMIC_RENDER_URL_PATTERNS 生效
         # （修复前它会无条件打 use_protocol_loader 短路 HYBRID 规则）。
         "HYBRID_DEFAULT_PROTOCOL_DOWNLOADER": "httpx",
         "HYBRID_DEFAULT_DYNAMIC_DOWNLOADER": "playwright",
@@ -279,7 +279,7 @@ def _run_scenario(tmp_path, monkeypatch, base_url, scenario: dict) -> list:
         "ROBOTSTXT_OBEY": False,
         "CONCURRENCY": scenario.get("concurrency", 4),
         "DOWNLOAD_DELAY": 0,
-        "HYBRID_DYNAMIC_URL_PATTERNS": scenario["patterns"],
+        "DYNAMIC_RENDER_URL_PATTERNS": scenario["patterns"],
         # 队列类型：memory / redis（显式指定；不传则走框架 auto 探测）
         **(
             {"QUEUE_TYPE": scenario["queue_type"]} if scenario.get("queue_type") else {}

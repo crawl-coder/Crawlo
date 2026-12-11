@@ -122,8 +122,8 @@ DOWNLOAD_DELAY_OVERRIDES = {
 | :--- | :--- | :--- |
 | `DOWNLOADER` | `"hybrid"` | 默认启用混合下载器。 |
 | `HYBRID_DEFAULT_PROTOCOL_DOWNLOADER` | `"aiohttp"` | 默认使用的协议库 (`aiohttp`, `httpx`, `curl_cffi`)。1.7.5 起默认 aiohttp（吞吐约为 httpx 的 3 倍）；需要 HTTP/2 时设为 `httpx`。 |
-| `HYBRID_DYNAMIC_DOMAINS` | `[]` | 配置后，列表中的域名将自动使用浏览器渲染。 |
-| `HYBRID_DYNAMIC_URL_PATTERNS` | `[]` | 配置后，匹配这些正则表达式的 URL 将使用浏览器渲染。 |
+| `DYNAMIC_RENDER_DOMAINS` | `[]` | 配置后，列表中的域名将自动使用浏览器渲染。 |
+| `DYNAMIC_RENDER_URL_PATTERNS` | `[]` | 配置后，匹配这些正则表达式的 URL 将使用浏览器渲染。 |
 
 ---
 

@@ -85,7 +85,7 @@ class TestHybridDownloaderLazyLoading:
                 r".*\.js$",  # 匹配 JS 文件
                 r".*api/v\d+",  # 匹配 API 路径
             ]
-            if key == "HYBRID_PROTOCOL_URL_PATTERNS"
+            if key == "DYNAMIC_RENDER_STATIC_PATTERNS"
             else []
         )
         mock_crawler.settings.get_bool.return_value = False
@@ -243,7 +243,7 @@ class TestHybridDownloaderDetermineType:
         mock_crawler = Mock()
         mock_crawler.settings.get.return_value = "aiohttp"
         mock_crawler.settings.get_list.side_effect = lambda key, default: (
-            [r".*dynamic.*"] if key == "HYBRID_DYNAMIC_URL_PATTERNS" else []
+            [r".*dynamic.*"] if key == "DYNAMIC_RENDER_URL_PATTERNS" else []
         )
         mock_crawler.settings.get_bool.return_value = False
 
