@@ -348,35 +348,30 @@ def start_scheduler(project_root: str = None):
         project_root: 项目根目录路径
     """
     import os
-    import sys
     import time
     import asyncio
     from datetime import datetime
 
-    # 先配置日志系统
-    from crawlo.project import get_settings
+    from crawlo.commands._project import load_settings_optional
     from crawlo.logging import configure_logging, get_logger
 
+    # 指定项目根目录时先切换过去，再加载一次项目 settings（CLI-02：此前先按当前目录
+    # 加载一次用于配置日志、切换目录后再加载一次，两次可能不是同一个项目）
+    if project_root:
+        project_root = os.path.abspath(project_root)
+        if not os.path.isdir(project_root):
+            raise RuntimeError(f"项目目录不存在: {project_root}")
+        os.chdir(project_root)
+
+    _, settings = load_settings_optional()
     try:
-        temp_settings = get_settings()
-        configure_logging(temp_settings)
+        configure_logging(settings)
     except Exception:
         configure_logging()
 
     logger = get_logger("SchedulerStarter")
-
-    # 如果指定了项目根目录
     if project_root:
-        project_root = os.path.abspath(project_root)
-        if os.path.isdir(project_root):
-            os.chdir(project_root)
-            sys.path.insert(0, project_root)
-            logger.info(f"切换到项目目录: {project_root}")
-        else:
-            raise RuntimeError(f"项目目录不存在: {project_root}")
-
-    # get_settings 已在上面导入
-    settings = get_settings()
+        logger.info(f"切换到项目目录: {project_root}")
 
     if not settings.get_bool('SCHEDULER_ENABLED', False):
         logger.info("定时任务未启用，如需启用请在配置中设置 SCHEDULER_ENABLED = True")

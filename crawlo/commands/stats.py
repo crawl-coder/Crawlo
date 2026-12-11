@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Dict, Any
 
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 from rich.panel import Panel
 from rich.text import Text
@@ -31,14 +32,11 @@ def get_stats_dir() -> Path:
     获取统计文件存储目录，优先使用项目根下的 logs/stats/
     如果不在项目中，回退到当前目录
     """
-    current = Path.cwd()
-    for _ in range(10):
-        if (current / "crawlo.cfg").exists():
-            return current / STATS_DIR
-        if current == current.parent:
-            break
-        current = current.parent
-    return Path.cwd() / STATS_DIR
+    from crawlo.commands._project import find_project_root
+
+    # 只定位项目根（CLI-02 统一查找规则），不导入项目包、不加载 settings
+    root = find_project_root()
+    return (root or Path.cwd()) / STATS_DIR
 
 
 def record_stats(crawler):
@@ -177,7 +175,7 @@ def main(args):
     # 显示指定爬虫的历史
     if spider_name not in all_stats:
         console.print(
-            f"[bold red]未找到爬虫 '[cyan]{spider_name}[/cyan]' 的统计信息[/bold red]"
+            f"[bold red]未找到爬虫 '[cyan]{escape(spider_name)}[/cyan]' 的统计信息[/bold red]"
         )
         available = ', '.join(all_stats.keys())
         if available:

@@ -334,56 +334,21 @@ def main(args):
     no_resume = ns.no_resume
     clean_checkpoint = ns.clean_checkpoint
 
+    from crawlo.commands._output import Reporter
+    from crawlo.commands._project import ProjectContext, ProjectError
+
+    reporter = Reporter(json=show_json, console=console)
+
     try:
-        # 1. 查找项目根目录
-        project_root = _find_project_root()
-        if not project_root:
-            msg = "[bold red]找不到 'crawlo.cfg'[/bold red]\n请在项目目录中运行此命令。"
-            if show_json:
-                console.print_json(data={"success": False, "error": "未找到项目根目录"})
-                return 1
-            else:
-                console.print(
-                    Panel(
-                        Text.from_markup(msg),
-                        title="非Crawlo项目",
-                        border_style="red",
-                        padding=(1, 2),
-                    )
-                )
-                return 1
-
-        project_root_str = str(project_root)
-        if project_root_str not in sys.path:
-            sys.path.insert(0, project_root_str)
-
-        # 2. 读取 crawlo.cfg 获取 settings 模块
-        cfg_file = os.path.join(project_root, "crawlo.cfg")
-        settings_module = read_crawlo_cfg(cfg_file)
-
-        if not settings_module:
-            msg = "crawlo.cfg 无效或不存在"
-            if show_json:
-                console.print_json(data={"success": False, "error": msg})
-                return 1
-            else:
-                console.print(Panel(msg, title="无效配置", border_style="red"))
-                return 1
-
-        project_package = settings_module.split(".")[0]
-
-        # 3. 确保项目包可导入
+        # 1-3. 定位项目、读取 crawlo.cfg、导入项目包（CLI-02：ProjectContext）
         try:
-            import_module(project_package)
-        except ImportError as e:
-            msg = f"导入项目包 '{project_package}' 失败: {e}"
-            if show_json:
-                console.print_json(data={"success": False, "error": msg})
-                return 1
-            else:
-                console.print(Panel(msg, title="导入错误", border_style="red"))
-                return 1
-
+            ctx = ProjectContext.discover(
+                find_root=_find_project_root,
+                read_cfg=read_crawlo_cfg,
+                importer=import_module,
+            )
+        except ProjectError as e:
+            return reporter.project_error(e)
         # 4. 启动框架并加载 settings
         # 如果指定了日志级别，则添加到自定义设置中
         custom_settings = {}
@@ -399,7 +364,7 @@ def main(args):
             custom_settings.update(_mode_priority_overrides(run_mode))
         custom_settings.update(setting_overrides)
 
-        settings = initialize_framework(custom_settings if custom_settings else None)
+        settings = ctx.load_settings(custom_settings, loader=initialize_framework)
         # --mode 或 -s RUN_MODE=...：切换模式时同步其余模式配置（auto 模式探测 Redis）
         if run_mode in RUN_MODES:
             _apply_run_mode(settings, run_mode, setting_overrides)
@@ -407,9 +372,7 @@ def main(args):
         # crawlo stats 读取 <项目>/logs/stats；项目未自行配置时由 crawlo run 开启记录
         if not settings.get('STATS_RECORD_DIR'):
             # initialize_framework 可能返回 dict 或 SettingManager，两者都支持下标赋值
-            settings['STATS_RECORD_DIR'] = os.path.join(
-                project_root_str, 'logs', 'stats'
-            )
+            settings['STATS_RECORD_DIR'] = str(ctx.stats_dir)
 
         # 清除检查点文件（--fresh/--no-resume/--clean-checkpoint 都清除检查点）
         if (fresh or no_resume or clean_checkpoint) and spider_arg.lower() != 'all':
@@ -421,7 +384,7 @@ def main(args):
                 if clean_checkpoint:
                     console.print(f"[green]检查点已清除: {spider_arg}[/green]")
             except Exception as e:
-                console.print(f"[yellow]清除检查点失败: {e}[/yellow]")
+                console.print(f"[yellow]清除检查点失败: {escape(str(e))}[/yellow]")
 
         # 检查Redis连接（如果是分布式模式）
         if not check_redis_connection(settings):
@@ -433,8 +396,8 @@ def main(args):
             else:
                 return 1
 
-        # 从配置中获取SPIDER_MODULES
-        spider_modules = settings.get('SPIDER_MODULES', [f"{project_package}.spiders"])
+        # SPIDER_MODULES 为空时回退 <包>.spiders（与 list / check 一致）
+        spider_modules = ctx.spider_modules(settings)
         # 合并重复的调试信息
         process = CrawlerProcess(settings=settings, spider_modules=spider_modules)
 
@@ -503,7 +466,7 @@ def main(args):
         spider_name = spider_arg
         if not process.is_spider_registered(spider_name):
             available = process.get_spider_names()
-            msg = f"爬虫 '[cyan]{spider_name}[/cyan]' 未找到。"
+            msg = f"爬虫 '[cyan]{escape(spider_name)}[/cyan]' 未找到。"
             if show_json:
                 console.print_json(
                     data={"success": False, "error": msg, "available": available}
@@ -568,7 +531,7 @@ def main(args):
         if show_json:
             console.print_json(data={"success": False, "error": msg})
         else:
-            console.print(f"[bold red]{msg}[/bold red]")
+            console.print(f"[bold red]{escape(msg)}[/bold red]")
         return 1
 
 

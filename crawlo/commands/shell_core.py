@@ -4,6 +4,16 @@
 CrawloShell 核心类
 ==================
 交互式终端的核心实现，提供 fetch、view 等功能。
+
+事件循环模型（CLI-04，修 [11 B6]）：每个 ``CrawloShell`` 在后台线程里常驻一个事件循环，
+下载器 / aiohttp session 只在这个 loop 上创建和使用：
+
+- 同步 ``fetch()``（原生 Console / IPython 默认）经 ``run_coroutine_threadsafe`` 提交到该 loop；
+- ``await fetch_async()``（IPython ``%autoawait``，每个 cell 可能是不同的 loop）同样转发到该 loop；
+- 控制台在主线程同步运行，不再放进 ``asyncio.run(shell.start())`` 的协程里。
+
+此前 ``_run_async`` 每次新开线程 + 新 loop，而 session 绑定第一次使用的 loop：
+``fetch()`` 只能成功一次，之后报 "attached to a different loop" 并泄漏 session。
 """
 
 import os
@@ -12,13 +22,60 @@ import tempfile
 import webbrowser
 import atexit
 import threading
-import aiohttp
 from typing import Optional, Any, Dict
 
 from crawlo.logging import get_logger
 from crawlo.http.request import Request
 from crawlo.http.response import Response
 from crawlo.settings.setting_manager import SettingManager
+from crawlo.downloader.standalone import (
+    StandaloneConfig,
+    StandaloneFetcher,
+    create_session,
+)
+
+
+class _ShellLoop:
+    """后台线程中常驻的事件循环（shell 下载器只在这个 loop 上运行）"""
+
+    def __init__(self):
+        self.loop = asyncio.new_event_loop()
+        self._ready = threading.Event()
+        self.thread = threading.Thread(
+            target=self._run, name='crawlo-shell-loop', daemon=True
+        )
+        self.thread.start()
+        self._ready.wait()
+
+    def _run(self):
+        asyncio.set_event_loop(self.loop)
+        self.loop.call_soon(self._ready.set)
+        try:
+            self.loop.run_forever()
+        finally:
+            try:
+                self.loop.run_until_complete(self.loop.shutdown_asyncgens())
+            except Exception as e:
+                get_logger(__name__).debug("Suppressed exception: %s", e)
+            self.loop.close()
+
+    @property
+    def alive(self) -> bool:
+        return self.thread.is_alive() and not self.loop.is_closed()
+
+    def in_loop_thread(self) -> bool:
+        return threading.current_thread() is self.thread
+
+    def submit(self, coro):
+        """提交协程，返回 concurrent.futures.Future"""
+        return asyncio.run_coroutine_threadsafe(coro, self.loop)
+
+    def stop(self, timeout: float = 5.0) -> None:
+        if self.loop.is_closed():
+            return
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        if not self.in_loop_thread():
+            self.thread.join(timeout)
 
 
 class _MockCrawler:
@@ -95,7 +152,8 @@ class CrawloShell:
 
         # 内部状态
         self._downloader = None
-        self._loop = None
+        self._loop: Optional[_ShellLoop] = None  # 后台常驻 loop（首次使用时创建）
+        self._loop_lock = threading.Lock()
         self._temp_files = []
         self._user_ns = {}  # 交互式终端命名空间
 
@@ -125,8 +183,8 @@ class CrawloShell:
             # 创建 Request
             self.request = Request(url=url, **kwargs)
 
-            # 执行下载
-            self.response = await downloader.fetch(self.request)
+            # 执行下载（在 shell 的常驻 loop 上，session 始终绑定同一个 loop）
+            self.response = await self._on_shell_loop(downloader.fetch(self.request))
 
             if self.response:
                 status = getattr(
@@ -180,7 +238,7 @@ class CrawloShell:
             from crawlo.http.curl import CurlParser
         except ImportError:
             self.logger.error(
-                "CurlParser not available. Install: pip install crawlo[curl]"
+                "CurlParser not available (crawlo.http.curl import failed)"
             )
             return None
 
@@ -194,7 +252,7 @@ class CrawloShell:
                 return None
 
             self.request = request
-            self.response = await downloader.fetch(self.request)
+            self.response = await self._on_shell_loop(downloader.fetch(self.request))
 
             if self.response:
                 status = getattr(
@@ -287,9 +345,25 @@ class CrawloShell:
 
     # ==================== 终端启动 ====================
 
+    def run(self, url: Optional[str] = None, curl_cmd: Optional[str] = None) -> None:
+        """同步启动交互式终端（``crawlo shell`` 使用）：先预抓取，再在当前线程运行控制台
+
+        Args:
+            url: 可选，启动时预抓取的 URL
+            curl_cmd: 可选，启动时用 curl 命令预抓取
+        """
+        self.get_namespace()
+        if curl_cmd:
+            self.sync_from_curl(curl_cmd)
+        if url:
+            self.logger.info(f"Pre-fetching {url}...")
+            self.sync_fetch(url)
+        self._interact(url)
+
     async def start(self, url: Optional[str] = None) -> None:
         """
-        启动交互式终端
+        启动交互式终端（保留的异步入口；控制台会阻塞调用方的事件循环，
+        命令行入口改用同步的 ``run()``）
 
         Args:
             url: 可选，启动时预抓取的 URL
@@ -302,30 +376,33 @@ class CrawloShell:
             self.logger.info(f"Pre-fetching {url}...")
             await self.fetch(url)
 
-        # 启动终端
+        self._interact(url)
+
+    def _interact(self, url: Optional[str] = None) -> None:
+        """运行交互式终端：优先 IPython，否则原生 Console"""
         try:
             from IPython import embed
-
-            # 使用 IPython
-            self._user_ns['fetch_async'] = self.fetch  # 保留异步版本
-            self._user_ns['from_curl_async'] = self.from_curl  # 异步 from_curl
-
-            self.logger.info("Starting IPython shell...")
-            self.logger.info(
-                "Available: fetch(url), view(response), request, response, settings"
-            )
-            self.logger.info("Use 'await fetch_async(url)' for async fetch in IPython")
-
-            embed(
-                user_ns=self._user_ns,
-                colors='Neutral',
-                banner2=self._get_banner(url),
-            )
-
         except ImportError:
             # 降级到原生 Console
             self.logger.info("IPython not found, using standard Python console")
             self._start_basic_console(url)
+            return
+
+        # fetch_async 可在任意事件循环中 await（内部转发到 shell 的常驻 loop）
+        self._user_ns['fetch_async'] = self.fetch
+        self._user_ns['from_curl_async'] = self.from_curl
+
+        self.logger.info("Starting IPython shell...")
+        self.logger.info(
+            "Available: fetch(url), view(response), request, response, settings"
+        )
+        self.logger.info("Use 'await fetch_async(url)' for async fetch in IPython")
+
+        embed(
+            user_ns=self._user_ns,
+            colors='Neutral',
+            banner2=self._get_banner(url),
+        )
 
     def _start_basic_console(self, url: Optional[str] = None) -> None:
         """启动原生 Python 交互式终端"""
@@ -401,61 +478,60 @@ class CrawloShell:
 
         # 2. 回退到纯 aiohttp
         try:
-            self._downloader = _SimpleFetcher()
+            self._downloader = _SimpleFetcher(self.settings)
             self.logger.info("Using simple aiohttp fetcher (no framework features)")
             return self._downloader
         except Exception as e:
             self.logger.error(f"Failed to initialize any downloader: {e}")
             return None
 
+    def _shell_loop(self) -> _ShellLoop:
+        """后台常驻 loop（惰性创建；关闭后再次使用会重新创建）"""
+        with self._loop_lock:
+            if self._loop is None or not self._loop.alive:
+                self._loop = _ShellLoop()
+            return self._loop
+
+    async def _on_shell_loop(self, coro):
+        """在 shell 的常驻 loop 上执行协程（当前已在该 loop 上时直接 await）"""
+        shell_loop = self._shell_loop()
+        if shell_loop.in_loop_thread():
+            return await coro
+        return await asyncio.wrap_future(shell_loop.submit(coro))
+
     def _run_async(self, coro):
-        """在事件循环中运行异步协程（同步包装）
+        """同步运行协程（同步 fetch / from_curl 使用）
 
-        处理两种情况：
-        1. 无事件循环：直接使用 asyncio.run()
-        2. 有事件循环（IPython）：在新线程中创建独立事件循环运行
+        协程总是提交到 shell 的后台常驻 loop 并阻塞等待结果：无论调用方是否处在
+        运行中的事件循环里（IPython / 旧的 ``asyncio.run(shell.start())``），下载器都
+        始终在同一个 loop 上运行。
         """
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            loop = None
-
-        if loop and loop.is_running():
-            # 在现有事件循环中，需要在新线程中运行以避免阻塞
-            result = [None]
-            exception = [None]
-
-            def run_in_thread():
-                try:
-                    # 创建新事件循环
-                    new_loop = asyncio.new_event_loop()
-                    asyncio.set_event_loop(new_loop)
-                    result[0] = new_loop.run_until_complete(coro)
-                except Exception as e:
-                    exception[0] = e
-                finally:
-                    new_loop.close()
-
-            thread = threading.Thread(target=run_in_thread)
-            thread.start()
-            thread.join()
-
-            if exception[0]:
-                raise exception[0]
-            return result[0]
-        else:
-            # 无事件循环，直接运行
-            return asyncio.run(coro)
+        shell_loop = self._shell_loop()
+        if shell_loop.in_loop_thread():
+            coro.close()
+            raise RuntimeError(
+                "不能在 shell 事件循环内部同步等待协程，请使用 await fetch_async(...)"
+            )
+        return shell_loop.submit(coro).result()
 
     async def close(self) -> None:
         """关闭 Shell 并清理资源"""
         if self._downloader is not None:
             try:
                 if hasattr(self._downloader, 'close'):
-                    await self._downloader.close()
+                    closing = self._downloader.close()
+                    if self._loop is not None and self._loop.alive:
+                        # 下载器的 session 绑定在 shell loop 上，在那里关闭
+                        await self._on_shell_loop(closing)
+                    else:
+                        await closing
             except Exception as e:
                 self.logger.debug(f"Error closing downloader: {e}")
             self._downloader = None
+
+        loop, self._loop = self._loop, None
+        if loop is not None:
+            loop.stop()
 
         self._cleanup_temp_files()
         self.logger.info("Shell closed")
@@ -508,23 +584,16 @@ class _DownloaderAdapter:
 
         if hasattr(dl, 'session') and dl.session is None:
             try:
-                # aiohttp 已在顶部导入
-                from aiohttp import TCPConnector
+                # 从项目 settings 读取 DOWNLOAD_TIMEOUT / DOWNLOAD_MAXSIZE 等（[11 B18]：
+                # 此前用 getattr 读 dict / SettingManager，恒取默认值）
+                config = StandaloneConfig.from_settings(self._settings)
+                dl.session = create_session(config)
 
-                # 从 settings 读取配置
-                max_connections = getattr(self._settings, 'CONCURRENT_REQUESTS', 10)
-                timeout = getattr(self._settings, 'DOWNLOAD_TIMEOUT', 30)
-                max_size = getattr(self._settings, 'DOWNLOAD_MAXSIZE', 10 * 1024 * 1024)
-
-                dl.session = aiohttp.ClientSession(
-                    connector=TCPConnector(limit=max_connections, ttl_dns_cache=300),
-                    timeout=aiohttp.ClientTimeout(total=timeout),
-                )
-
-                # 设置默认的最大下载大小
-                # open() 未调用时此值为 0，会导致所有请求被拒绝
-                if hasattr(dl, 'max_download_size') and dl.max_download_size == 0:
-                    dl.max_download_size = max_size
+                # open() 未调用时 max_download_size 为 0，会导致所有请求被拒绝
+                if hasattr(dl, 'max_download_size') and not dl.max_download_size:
+                    dl.max_download_size = config.max_size
+                if hasattr(dl, '_timeout_secs'):
+                    dl._timeout_secs = config.timeout
 
                 self._session_initialized = True
             except Exception as e:
@@ -547,45 +616,16 @@ class _DownloaderAdapter:
             get_logger(__name__).debug(f"Error closing downloader: {e}")
 
 
-class _SimpleFetcher:
-    """最简单的 HTTP 抓取器（无框架依赖时的回退方案）"""
+class _SimpleFetcher(StandaloneFetcher):
+    """纯 aiohttp 回退抓取器（AioHttpDownloader 不可用时）
+
+    与 MCP QuickFetcher 共用 ``crawlo.downloader.standalone``（CLI-04）；session 在
+    多次请求间复用（Cookie 保持），失败时记录日志并返回 None。
+    """
 
     async def fetch(self, request: Request) -> Optional[Response]:
-        """使用 aiohttp 直接抓取，支持所有 HTTP 方法"""
         try:
-            # aiohttp 已在顶部导入
-
-            # 获取请求方法和参数
-            method = getattr(request, 'method', 'GET').upper()
-            headers = getattr(request, 'headers', None) or {}
-            cookies = getattr(request, 'cookies', None) or {}
-            body = getattr(request, 'body', None) or getattr(request, 'data', None)
-
-            async with aiohttp.ClientSession() as session:
-                async with session.request(
-                    method,
-                    request.url,
-                    headers=headers,
-                    cookies=cookies,
-                    data=body,
-                    timeout=aiohttp.ClientTimeout(total=30),
-                ) as resp:
-                    resp_body = await resp.read()
-                    return Response(
-                        url=request.url,
-                        status=resp.status,
-                        headers=dict(resp.headers),
-                        body=resp_body,
-                        request=request,
-                    )
-        except ImportError:
-            get_logger(__name__).error(
-                "aiohttp is required. Install: pip install aiohttp"
-            )
-            return None
+            return await super().fetch(request)
         except Exception as e:
             get_logger(__name__).error(f"Fetch error: {e}")
             return None
-
-    async def close(self):
-        """无需清理"""

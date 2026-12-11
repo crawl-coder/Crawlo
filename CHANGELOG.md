@@ -26,6 +26,10 @@
 
 - 分布式（Redis Stream 队列）：`QueueManager.size()` 此前恒返回 0，`REDIS_SCHEDULER_MAX_QUEUE_SIZE` 硬上限、队列背压与种子生成背压全部失效；现在返回未被取走的消息数（QUE-B32）。
 
+- `crawlo shell`：`fetch()` 只能成功一次（session 绑定第一个事件循环）并泄漏 session（CLI-B6）；现在下载在后台线程中常驻的事件循环里执行，控制台在主线程运行，可连续 `fetch()`，回退抓取器在多次请求间复用 session（Cookie 保留）。shell 现在读取项目的 `DOWNLOAD_TIMEOUT` / `DOWNLOAD_MAXSIZE` / `VERIFY_SSL`（此前恒用默认值，[11 B18]）。
+- `crawlo startproject x high-performance` 此前生成 default 模板的 settings；default 模板注释中残留未渲染的 `{{timestamp}}`。均已修复（TEST-03 发现）。
+- 命令行输出中的动态内容（爬虫名、异常信息、用户输入）不再被当作 rich 标记解析，含 `[...]` 时不再报 MarkupError 或被吞掉。
+
 - 队列优先级（QUE-03）：PriorityCalculator 默认关闭，此前它把用户优先级再加一遍并按域名访问次数调整，使"降低优先级"实为提高（QUE-B4）；内存队列同优先级不保证入队顺序（QUE-B5）。`LEGACY_QUEUE_PRIORITY_CALCULATOR=True` 恢复旧行为。
 
 ### Deprecated
@@ -79,6 +83,9 @@
 - 自适应选择器（HTTP-06）：配置变化或调用 `configure_adaptive` 时关闭旧的指纹存储（此前泄漏连接）；存储初始化失败只告警一次，告警不再提到不存在的 `ADAPTIVE_SELECTOR_ENABLED`；非 HTML 页面上 `find_similar` 返回空。id 后缀错位、settings 未传入、`find_similar` AttributeError 三项已于 1.7.5 修复，本次补回归测试。
 - 数据项去重管道（PIPE-04）：新增 `DedupPipeline._add_if_absent()`，内置后端一次往返完成"检查并记录"：Redis 每个 item 一条 `SADD`（此前 `SISMEMBER` + `SADD`）、MySQL 一条 `INSERT IGNORE` 按 rowcount 判断；`_check_fingerprint_exists` / `_record_fingerprint` 不再是抽象方法，作为默认实现保留，改写了这两个钩子的子类行为不变。
 - `DiskQueue` 加固（QUE-11）：默认序列化改为 msgpack，`serialization='pickle'` 仍可显式使用但发出 `UserWarning`（反序列化可执行任意代码）；默认目录由共享的 `/tmp/crawlo_disk_queue` 改为 `~/.crawlo/disk_queue`（0700）；出队即删除行（修 `ttl=0` 时已处理行永不清理，QUE-B23）；单个长连接 + `asyncio.to_thread`，不再阻塞事件循环；`get(timeout=None)` 无限等待（此前立即返回 None）。旧库可直接打开：遗留的已处理行打开时清理，旧 pickle 数据在默认模式下只隔离、不反序列化。
+- 命令行项目上下文（CLI-02）：各命令统一由 `ProjectContext` 定位项目、加载 settings；`crawlo list` / `check` 改为读 `SPIDER_MODULES`，与 `crawlo run` 能运行的爬虫一致（此前自定义 `SPIDER_MODULES` 的爬虫不显示）；`crawlo start_schedule` 不再重复加载 settings。只有包结构、没有 `crawlo.cfg` 的目录，`check` / `list` 的报错由"找不到项目"改为"crawlo.cfg 无效"。
+- 新增 `crawlo.downloader.standalone`（`StandaloneFetcher` / `create_session` / `StandaloneConfig`），供 `crawlo shell` 与 MCP `QuickFetcher` basic 模式共用（CLI-04）。
+- 模板端到端测试（TEST-03）：6 个项目模板各自 startproject → genspider → 检查 → 导入 → 对本地服务器运行，纳入 CI。
 - 新增 `Request.fingerprint()`：默认去重指纹按 method / url / body 缓存，同一请求多次判重只计算一次；过滤器默认使用它（配置了 `DUPEFILTER_INCLUDE_HEADERS/META` 时仍现算）。
 
 ## [1.7.5] - 2026-11-28

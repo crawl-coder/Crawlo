@@ -14,7 +14,8 @@ from rich import box
 
 from crawlo.crawler import CrawlerProcess
 from crawlo.logging import get_logger
-from .utils import validate_project_environment, show_error_panel
+from crawlo.commands._output import Reporter
+from crawlo.commands._project import ProjectContext, ProjectError
 
 logger = get_logger(__name__)
 console = Console()
@@ -54,19 +55,20 @@ def main(args):
         return 1
     warn_unknown_args(parser.prog, unknown)
 
+    reporter = Reporter(json=show_json, console=console)
     try:
-        # 验证项目环境
-        is_valid, project_package, error_msg = validate_project_environment()
-        if not is_valid:
-            if show_json:
-                console.print_json(data={"success": False, "error": error_msg})
-            else:
-                show_error_panel("非Crawlo项目", error_msg)
-            return 1
+        # 定位项目（CLI-02）
+        try:
+            ctx = ProjectContext.discover()
+        except ProjectError as e:
+            return reporter.legacy_project_error(e)
+        project_package = ctx.package
 
-        # 初始化 CrawlerProcess 并加载爬虫模块
-        spider_modules = [f"{project_package}.spiders"]
-        process = CrawlerProcess(spider_modules=spider_modules)
+        # 爬虫模块读 SPIDER_MODULES（与 crawlo run 一致，[11 X2]），为空时回退 <包>.spiders
+        settings = ctx.settings
+        process = CrawlerProcess(
+            settings=settings, spider_modules=ctx.spider_modules(settings)
+        )
 
         # 获取所有爬虫名称
         spider_names = process.get_spider_names()
@@ -170,6 +172,6 @@ def main(args):
         if show_json:
             console.print_json(data={"success": False, "error": str(e)})
         else:
-            console.print(f"[bold red]意外错误:[/bold red] {e}")
+            reporter.unexpected("意外错误: ", e)
         logger.exception("执行 'crawlo list' 时发生异常")
         return 1

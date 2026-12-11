@@ -11,39 +11,21 @@ import ast
 import re
 import time
 from pathlib import Path
-from importlib import import_module
-
-from crawlo.project import read_crawlo_cfg
 
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 from rich import box
 
+from crawlo.commands._output import Reporter
+from crawlo.commands._project import ProjectContext, ProjectError
 from crawlo.crawler import CrawlerProcess
 from crawlo.logging import get_logger
 
-# Maximum directory levels to search upward for project root
-MAX_SEARCH_DEPTH = 10
-
 logger = get_logger(__name__)
 console = Console()
-
-
-def get_project_root():
-    """
-    Search upward from current directory for crawlo.cfg to determine project root
-    """
-    current = Path.cwd()
-    for _ in range(MAX_SEARCH_DEPTH):
-        cfg = current / "crawlo.cfg"
-        if cfg.exists():
-            return current
-        if current == current.parent:
-            break
-        current = current.parent
-    return None
 
 
 def auto_fix_spider_file(spider_cls, file_path: Path):
@@ -332,7 +314,9 @@ class SpiderChangeHandler:
             self.console.print(f"[red]检查 {spider_name} 时出错: {e}[/red]")
 
 
-def watch_spiders(project_root: Path, project_package: str, show_fix: bool):
+def watch_spiders(
+    project_root: Path, project_package: str, show_fix: bool, spider_modules=None
+):
     """监听 spiders 目录变化并自动检查"""
     spider_path = project_root / project_package / "spiders"
     if not spider_path.exists():
@@ -351,7 +335,7 @@ def watch_spiders(project_root: Path, project_package: str, show_fix: bool):
     class _WatchdogHandler(SpiderChangeHandler, FileSystemEventHandler):
         pass
 
-    spider_modules = [f"{project_package}.spiders"]
+    spider_modules = spider_modules or [f"{project_package}.spiders"]
     event_handler = _WatchdogHandler(project_root, spider_modules, show_fix, console)
     observer = Observer()
     observer.schedule(event_handler, str(spider_path), recursive=False)
@@ -420,68 +404,22 @@ def main(args):
     show_watch = ns.watch
     spider_arg = ns.spider
 
+    reporter = Reporter(json=show_json, ci=show_ci, console=console)
+
     try:
-        # 1. 查找项目根目录
-        project_root = get_project_root()
-        if not project_root:
-            msg = "[bold red]找不到 'crawlo.cfg'[/bold red]\n请在项目目录中运行此命令。"
-            if show_json:
-                console.print_json(data={"success": False, "error": "未找到项目根目录"})
-                return 1
-            elif show_ci:
-                console.print("未找到项目根目录。缺少 crawlo.cfg。")
-                return 1
-            else:
-                console.print(
-                    Panel(
-                        Text.from_markup(msg),
-                        title="非Crawlo项目",
-                        border_style="red",
-                        padding=(1, 2),
-                    )
-                )
-                return 1
-
-        project_root_str = str(project_root)
-        if project_root_str not in sys.path:
-            sys.path.insert(0, project_root_str)
-
-        # 2. 读取 crawlo.cfg
-        cfg_file = str(project_root / "crawlo.cfg")
-        settings_module = read_crawlo_cfg(cfg_file)
-
-        if not settings_module:
-            msg = "crawlo.cfg 无效或不存在"
-            if show_json:
-                console.print_json(data={"success": False, "error": msg})
-                return 1
-            elif show_ci:
-                console.print(f"{msg}")
-                return 1
-            else:
-                console.print(Panel(msg, title="无效配置", border_style="red"))
-                return 1
-
-        project_package = settings_module.split(".")[0]
-
-        # 3. 确保项目包可导入
+        # 1-3. 定位项目、读取 crawlo.cfg、导入项目包（CLI-02：ProjectContext）
         try:
-            import_module(project_package)
-        except ImportError as e:
-            msg = f"导入项目包 '{project_package}' 失败: {e}"
-            if show_json:
-                console.print_json(data={"success": False, "error": msg})
-                return 1
-            elif show_ci:
-                console.print(f"{msg}")
-                return 1
-            else:
-                console.print(Panel(msg, title="导入错误", border_style="red"))
-                return 1
+            ctx = ProjectContext.discover()
+        except ProjectError as e:
+            return reporter.project_error(e)
+        project_root = ctx.root
+        project_package = ctx.package
 
         # 4. 加载爬虫
-        spider_modules = [f"{project_package}.spiders"]
-        process = CrawlerProcess(spider_modules=spider_modules)
+        # 爬虫模块读 SPIDER_MODULES（与 crawlo run 一致，[11 X2]），为空时回退 <包>.spiders
+        settings = ctx.settings
+        spider_modules = ctx.spider_modules(settings)
+        process = CrawlerProcess(settings=settings, spider_modules=spider_modules)
         spider_names = process.get_spider_names()
 
         if not spider_names:
@@ -512,7 +450,7 @@ def main(args):
         # 5. 如果启用 watch 模式，启动监听
         if show_watch:
             console.print("[bold blue]启动监听模式...[/bold blue]")
-            watch_spiders(project_root, project_package, show_fix)
+            watch_spiders(project_root, project_package, show_fix, spider_modules)
             return 0  # watch 是长期运行，不返回
 
         # 6. 开始检查（非 watch 模式）
@@ -525,7 +463,7 @@ def main(args):
         # 指定爬虫名时，校验其存在性并只检查该爬虫
         if spider_arg is not None:
             if spider_arg not in spider_names:
-                msg = f"爬虫 '[cyan]{spider_arg}[/cyan]' 未找到。可用爬虫: {', '.join(sorted(spider_names))}"
+                msg = f"爬虫 '[cyan]{escape(spider_arg)}[/cyan]' 未找到。可用爬虫: {', '.join(sorted(spider_names))}"
                 if show_json:
                     console.print_json(data={"success": False, "error": msg})
                     return 1
@@ -673,13 +611,9 @@ def main(args):
 
     except Exception as e:
         logger.exception("执行 'crawlo check' 时发生异常")
-        if show_json:
-            console.print_json(data={"success": False, "error": str(e)})
-        elif show_ci:
-            console.print(f"意外错误: {e}")
-        else:
-            console.print(f"[bold red]检查过程中发生意外错误:[/bold red] {e}")
-        return 1
+        if show_ci or show_json:
+            return reporter.unexpected("意外错误: ", e)
+        return reporter.unexpected("检查过程中发生意外错误: ", e)
 
 
 if __name__ == "__main__":

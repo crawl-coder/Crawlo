@@ -81,8 +81,11 @@ class TestSimpleFetcherHTTPMethods:
         request = Request(url="https://httpbin.org/get", method="GET")
 
         with patch('aiohttp.ClientSession') as mock_session_class:
-            mock_session = AsyncMock()
-            mock_session_class.return_value.__aenter__.return_value = mock_session
+            # CLI-04：_SimpleFetcher 复用 downloader/standalone.py，session 跨请求复用
+            # （不再每次 async with ClientSession()）
+            mock_session = MagicMock()
+            mock_session.closed = False
+            mock_session_class.return_value = mock_session
 
             mock_response = AsyncMock()
             mock_response.status = 200
@@ -115,8 +118,11 @@ class TestSimpleFetcherHTTPMethods:
         )
 
         with patch('aiohttp.ClientSession') as mock_session_class:
-            mock_session = AsyncMock()
-            mock_session_class.return_value.__aenter__.return_value = mock_session
+            # CLI-04：_SimpleFetcher 复用 downloader/standalone.py，session 跨请求复用
+            # （不再每次 async with ClientSession()）
+            mock_session = MagicMock()
+            mock_session.closed = False
+            mock_session_class.return_value = mock_session
 
             mock_response = AsyncMock()
             mock_response.status = 200
@@ -147,8 +153,11 @@ class TestSimpleFetcherHTTPMethods:
         )
 
         with patch('aiohttp.ClientSession') as mock_session_class:
-            mock_session = AsyncMock()
-            mock_session_class.return_value.__aenter__.return_value = mock_session
+            # CLI-04：_SimpleFetcher 复用 downloader/standalone.py，session 跨请求复用
+            # （不再每次 async with ClientSession()）
+            mock_session = MagicMock()
+            mock_session.closed = False
+            mock_session_class.return_value = mock_session
 
             mock_response = AsyncMock()
             mock_response.status = 200

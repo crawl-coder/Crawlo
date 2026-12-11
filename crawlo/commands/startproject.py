@@ -139,7 +139,10 @@ def _copytree_with_templates(
                     # 对于设置文件，根据模板类型选择相应的内容模板
                     if template_type != 'default':
                         # 使用特定模板类型的设置文件
-                        template_file_name = f'settings_{template_type}.py.tmpl'
+                        # 模板文件名用下划线（high-performance → settings_high_performance）
+                        template_file_name = (
+                            f"settings_{template_type.replace('-', '_')}.py.tmpl"
+                        )
                         template_file_path = src_path / template_file_name
                         if template_file_path.exists():
                             rendered_content = _render_template(

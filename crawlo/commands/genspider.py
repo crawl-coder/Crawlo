@@ -10,10 +10,12 @@ import re
 from pathlib import Path
 import importlib
 from rich.console import Console
+from rich.markup import escape
+
+from crawlo.commands._output import Reporter
+from crawlo.commands._project import ProjectContext, ProjectError
 
 from .utils import (
-    get_project_root,
-    validate_project_environment,
     show_error_panel,
     validate_spider_name,
     is_valid_domain,
@@ -120,13 +122,12 @@ def main(args):
         )
         return 1
 
-    # 验证项目环境
-    is_valid, project_package, error_msg = validate_project_environment()
-    if not is_valid:
-        show_error_panel("非Crawlo项目", error_msg)
-        return 1
-
-    project_root = get_project_root()
+    # 定位项目（CLI-02）
+    try:
+        ctx = ProjectContext.discover()
+    except ProjectError as e:
+        return Reporter(console=console).legacy_project_error(e)
+    project_package = ctx.package
 
     # 确定 items 模块的路径
     items_module_path = f"{project_package}.items"
@@ -158,7 +159,7 @@ def main(args):
         # 仍使用默认 ExampleItem，不中断流程
 
     # 创建爬虫文件
-    spiders_dir = project_root / project_package / 'spiders'
+    spiders_dir = ctx.spiders_dir
     spiders_dir.mkdir(parents=True, exist_ok=True)
 
     spider_file = spiders_dir / f'{spider_name}.py'
@@ -202,5 +203,5 @@ def main(args):
         return 0
 
     except Exception as e:
-        show_error_panel("创建失败", f"创建爬虫失败: {e}")
+        show_error_panel("创建失败", f"创建爬虫失败: {escape(str(e))}")
         return 1

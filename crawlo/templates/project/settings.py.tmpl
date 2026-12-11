@@ -57,7 +57,8 @@ SPIDER_MODULES = ['{{project_name}}.spiders']
 
 LOG_LEVEL = 'INFO'
 # 固定日志文件名（按天轮转，保留 LOG_FILE_BACKUP_COUNT 份），便于日志采集与排查。
-# 如需每次启动独立文件，可改为带时间戳：f'logs/{{project_name}}_{{timestamp}}.log'
+# 如需每次启动独立文件，可改为带时间戳（需 from datetime import datetime）：
+# LOG_FILE = f'logs/{{project_name}}_{datetime.now():%Y%m%d_%H%M%S}.log'
 LOG_FILE = f'logs/{{project_name}}.log'
 LOG_FILE_WHEN = 'midnight'            # 轮转周期：每天 0 点（可改 S/M/H/D）
 LOG_FILE_BACKUP_COUNT = 7             # 保留 7 份轮转文件

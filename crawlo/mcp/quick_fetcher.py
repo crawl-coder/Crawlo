@@ -28,7 +28,7 @@ from urllib.parse import urlparse
 from crawlo.http.response import Response
 
 import aiohttp
-from aiohttp import ClientSession, TCPConnector, ClientTimeout
+from aiohttp import ClientSession
 
 # Cookie 持久化文件路径
 # v2 按主机名分组存储（{host: {name: value}}），文件权限 0600。
@@ -136,16 +136,13 @@ class QuickFetcher:
     async def _get_session(self) -> ClientSession:
         """获取或创建 aiohttp session"""
         if self._session is None or self._session.closed:
-            timeout = ClientTimeout(total=30, connect=15)
-            connector = TCPConnector(
-                limit=10,
-                limit_per_host=5,
-                ttl_dns_cache=300,
-            )
-            self._session = ClientSession(
-                connector=connector,
-                timeout=timeout,
-                cookie_jar=aiohttp.CookieJar(unsafe=True),
+            # 与 crawlo shell 共用 downloader/standalone.py 的 session 构造（CLI-04）
+            from crawlo.downloader.standalone import StandaloneConfig, create_session
+
+            self._session = create_session(
+                StandaloneConfig(
+                    timeout=30, connect_timeout=15, pool_limit=10, pool_limit_per_host=5
+                )
             )
         return self._session
 
