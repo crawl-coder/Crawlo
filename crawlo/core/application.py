@@ -48,7 +48,6 @@ if TYPE_CHECKING:
     from crawlo.spider.spider import Spider
     from crawlo.core.component_registry import ComponentRegistry
     from crawlo.core.initialization.registry import InitializerRegistry
-    from crawlo.commands.registry import JobRegistry
     from crawlo.crawler._framework import CrawloFramework
     from crawlo.extensions.notifications.core.notifier import NotificationDispatcher
     from crawlo.extensions.notifications.core.handlers import CrawlerNotificationHandler
@@ -142,7 +141,8 @@ class RegistryContext:
     spider_registry: Dict[str, Type['Spider']] = field(default_factory=dict)
     component_registry: Optional['ComponentRegistry'] = None
     initializer_registry: Optional['InitializerRegistry'] = None
-    job_registry: Optional['JobRegistry'] = None
+    # 1.8 起不再使用（CLI-09：定时任务注册表由 crawlo.commands.registry 自管），保留字段兼容
+    job_registry: Optional[Any] = None
     framework: Optional['CrawloFramework'] = None
     components_registered: bool = False
 
@@ -327,13 +327,6 @@ class ApplicationContext:
                 default_container.register_instance(
                     InitializerRegistry, regs.initializer_registry
                 )
-            except Exception as e:
-                get_logger(__name__).debug("Suppressed exception: %s", e)
-        if regs.job_registry is not None:
-            try:
-                from crawlo.commands.registry import JobRegistry  # noqa: WPS433
-
-                default_container.register_instance(JobRegistry, regs.job_registry)
             except Exception as e:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
 

@@ -2,7 +2,7 @@
 定时任务注册表
 """
 
-import logging
+import warnings
 
 from typing import Dict, List, Optional
 from .job import ScheduledJob
@@ -36,43 +36,27 @@ class JobRegistry:
         self._jobs.clear()
 
 
-def _resolve_registry_context():
-    """优先从容器拿 RegistryContext，否则 fallback ctx.registries。"""
-    try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import RegistryContext
+_JOB_REGISTRY: Optional[JobRegistry] = None
 
-        if default_container.is_registered(RegistryContext):
-            return default_container.resolve(RegistryContext)
-    except Exception as _exc:  # nosec B110
-        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
-    from crawlo.core.application import get_global_context
 
-    return get_global_context().registries
+def default_job_registry() -> JobRegistry:
+    """进程内的定时任务注册表（CLI-09：不再存放在 ApplicationContext / DI 容器中）"""
+    global _JOB_REGISTRY
+    if _JOB_REGISTRY is None:
+        _JOB_REGISTRY = JobRegistry()
+    return _JOB_REGISTRY
 
 
 def get_job_registry() -> JobRegistry:
-    """获取全局定时任务注册表（DI 容器优先 + RegistryContext fallback）。
+    """获取定时任务注册表。
 
-    与 ComponentRegistry / InitializerRegistry 保持统一策略：容器已注册则直接 resolve，
-    否则 fallback 到 RegistryContext 懒创建并 ``register_instance`` 补充注册。
+    .. deprecated:: 1.8
+        请改用 ``default_job_registry()``（计划 2.0 删除）。
     """
-    try:
-        from crawlo.core.application import default_container
-
-        if default_container.is_registered(JobRegistry):
-            return default_container.resolve(JobRegistry)
-    except Exception as _exc:  # nosec B110
-        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
-
-    rctx = _resolve_registry_context()
-    if rctx.job_registry is None:
-        inst = JobRegistry()
-        rctx.job_registry = inst
-        try:
-            from crawlo.core.application import default_container as _c
-
-            _c.register_instance(JobRegistry, inst)
-        except Exception as _exc:  # nosec B110
-            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
-    return rctx.job_registry
+    warnings.warn(
+        "crawlo.commands.registry.get_job_registry 已弃用，请改用 default_job_registry()"
+        "（计划 2.0 删除）",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return default_job_registry()

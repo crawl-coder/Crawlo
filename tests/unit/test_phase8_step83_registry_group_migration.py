@@ -64,14 +64,19 @@ def test_initializer_registry_lazy_path_rebinds_to_container():
     assert default_container.resolve(InitializerRegistry) is reg
 
 
-def test_job_registry_lazy_path_rebinds_to_container():
-    """scheduling.get_job_registry() lazy 创建 + rebind。"""
-    from crawlo.core.application import default_container
-    from crawlo.commands.registry import JobRegistry, get_job_registry
+def test_job_registry_is_module_level_and_getter_deprecated():
+    """CLI-09：定时任务注册表由 commands.registry 自管（不进 DI 容器），get_job_registry 弃用"""
+    from crawlo.commands.registry import (
+        JobRegistry,
+        default_job_registry,
+        get_job_registry,
+    )
 
-    reg = get_job_registry()
+    reg = default_job_registry()
     assert isinstance(reg, JobRegistry)
-    assert default_container.resolve(JobRegistry) is reg
+    assert default_job_registry() is reg
+    with pytest.warns(DeprecationWarning, match="default_job_registry"):
+        assert get_job_registry() is reg
 
 
 def test_context_created_registry_served_from_container():
@@ -80,24 +85,20 @@ def test_context_created_registry_served_from_container():
     from crawlo.core.application import ApplicationContext
     from crawlo.core.component_registry import ComponentRegistry, get_component_registry
     from crawlo.core.application import InitializerRegistry, get_global_registry
-    from crawlo.commands.registry import JobRegistry, get_job_registry
 
     ctx = ApplicationContext()
     ctx.registries.component_registry = ComponentRegistry()
     ctx.registries.initializer_registry = InitializerRegistry()
-    ctx.registries.job_registry = JobRegistry()
-    # 模拟 Phase 8.2 执行：rebind 这 3 个
+    # 模拟 Phase 8.2 执行：rebind（job_registry 自 CLI-09 起不再经容器）
     default_container.register_instance(
         ComponentRegistry, ctx.registries.component_registry
     )
     default_container.register_instance(
         InitializerRegistry, ctx.registries.initializer_registry
     )
-    default_container.register_instance(JobRegistry, ctx.registries.job_registry)
 
     assert get_component_registry() is ctx.registries.component_registry
     assert get_global_registry() is ctx.registries.initializer_registry
-    assert get_job_registry() is ctx.registries.job_registry
     # 且与容器 resolve 完全一致（即 DI 装配生效）
     assert (
         default_container.resolve(ComponentRegistry)
@@ -107,7 +108,6 @@ def test_context_created_registry_served_from_container():
         default_container.resolve(InitializerRegistry)
         is ctx.registries.initializer_registry
     )
-    assert default_container.resolve(JobRegistry) is ctx.registries.job_registry
 
 
 def test_factories_ensure_components_registered_writes_to_registry_context():
@@ -295,20 +295,15 @@ def test_registry_resolve_after_lazy_getter_returns_same_reference():
     from crawlo.core.application import default_container
     from crawlo.core.component_registry import ComponentRegistry, get_component_registry
     from crawlo.core.application import InitializerRegistry, get_global_registry
-    from crawlo.commands.registry import JobRegistry, get_job_registry
 
     reg1 = get_component_registry()
     reg2 = get_global_registry()
-    reg3 = get_job_registry()
 
     r1 = default_container.resolve(ComponentRegistry)
     r2 = default_container.resolve(InitializerRegistry)
-    r3 = default_container.resolve(JobRegistry)
     assert r1 is reg1
     assert r2 is reg2
-    assert r3 is reg3
 
     # 连续多次 resolve 仍一致（SINGLETON 语义：register_instance 行为）
     assert default_container.resolve(ComponentRegistry) is reg1
     assert default_container.resolve(InitializerRegistry) is reg2
-    assert default_container.resolve(JobRegistry) is reg3

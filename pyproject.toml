@@ -89,7 +89,8 @@ root_package = "crawlo"
 name = "Layered architecture"
 type = "layers"
 layers = [
-    "crawlo.commands | crawlo.mcp | crawlo.cli",
+    "crawlo.cli",
+    "crawlo.commands | crawlo.mcp",
     "crawlo.crawler_process | crawlo.crawler | crawlo.framework",
     "crawlo.core",
     "crawlo.downloader | crawlo.middleware | crawlo.pipelines | crawlo.spider | crawlo.extensions | crawlo.checkpoint",
@@ -102,13 +103,10 @@ layers = [
 ignore_imports = [
     "crawlo -> crawlo.core",
     "crawlo -> crawlo.core.application",
-    "crawlo.checkpoint.manager -> crawlo.commands.scheduler",
-    "crawlo.cli -> crawlo.commands",
     "crawlo.cluster.coordinator -> crawlo.queue.task_tracker",
     "crawlo.cluster.coordinator_lifecycle -> crawlo.queue.backends.redis_stream",
     "crawlo.cluster.coordinator_lifecycle -> crawlo.queue.task_tracker",
     "crawlo.cluster.coordinator_messaging -> crawlo.extensions.notifications",
-    "crawlo.core.application -> crawlo.commands.registry",
     "crawlo.core.application -> crawlo.crawler._framework",
     "crawlo.core.application -> crawlo.mcp.quick_fetcher",
     "crawlo.core.interfaces -> crawlo.crawler",

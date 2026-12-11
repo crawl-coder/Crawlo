@@ -119,10 +119,10 @@ class TestPhase1_CoreRegistries:
 
     def test_job_registry(self):
         """测试 JobRegistry 迁移"""
-        from crawlo.commands.registry import get_job_registry
+        from crawlo.commands.registry import default_job_registry
 
         reset_global_context()
-        registry = get_job_registry()
+        registry = default_job_registry()
         assert registry is not None
 
     def test_framework(self):

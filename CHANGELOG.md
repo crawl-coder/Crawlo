@@ -33,6 +33,7 @@
 - `crawlo.project.load_class`、`crawlo.project.merge_settings`（计划 2.0 删除）。
 - `crawlo.core.factories`、`component_registry`、`component_utils`、`component_base`、`interfaces`：组件注册表已移除，Crawler 直接构造组件（BOOT-04），计划 2.0 删除。
 - `Response.xpath()` / `css()` 的 `timeout` 参数（已被忽略，计划 2.0 删除）。
+- `crawlo.commands.registry.get_job_registry()`：改用 `default_job_registry()`；定时任务注册表不再存放在 ApplicationContext / DI 容器中（CLI-09）。
 - `crawlo.utils.errors.handle_exception`：请直接 try/except 并用 logger 记录，计划 2.0 删除；`pipeline_utils.ErrorClassifier` 更名为 `MySQLErrorClassifier`（旧名保留为别名）（UTIL-04）。
 - `crawlo.utils.decorators`、`crawlo.utils._compat`（框架内不再使用）与 `crawlo.utils.redis_cli`（迁至 `crawlo.commands._redis_url`），计划 2.0 删除（UTIL-11）。
 - `crawlo.stats.interfaces.IStatsCollector`：改用 `crawlo.stats.backends.StatsBackend`，计划 2.0 删除。

@@ -22,8 +22,12 @@ from crawlo.utils.misc import safe_get_config
 from crawlo.checkpoint.storage import BaseStorage, JsonStorage, SqliteStorage
 
 if TYPE_CHECKING:
-    from crawlo.commands.scheduler import SchedulerDaemon  # noqa: F401
     from crawlo.stats import StatsCollector
+
+
+# 注解用的类型别名：实际传入的是引擎的调度器（core.scheduling.Scheduler），
+# 名称沿用旧注解以保持公开签名不变；不再从 commands 层导入（CLI-09）
+SchedulerDaemon = Any
 
 
 class CheckpointManager:
