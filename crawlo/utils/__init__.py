@@ -17,13 +17,6 @@ from .request.response_helper import (
 
 from .request.fingerprint import FingerprintGenerator
 
-# 编码检测
-from .encoding.encoding_detector import (
-    EncodingDetector,
-    detect_encoding,
-    decode_body,
-)
-
 # 中间件优先级常量
 from crawlo.middleware.priority import (
     MiddlewarePriority,
@@ -40,6 +33,11 @@ def __getattr__(name):
     此前 logging/manager.py 经 crawlo.core.singleton 间接触发本包导入，会形成循环
     （1.8 起 LogManager 自带单例，已不再依赖）；保持延迟导入以降低导入开销。
     """
+    if name in ('EncodingDetector', 'detect_encoding', 'decode_body'):
+        # 编码检测在 crawlo.http._encoding（HTTP-02）；惰性再导出，utils 不导入上层
+        import importlib
+
+        return getattr(importlib.import_module('crawlo.http._encoding'), name)
     if name == 'RequestSerializer':
         from .request.request_serializer import RequestSerializer
 

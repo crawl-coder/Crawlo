@@ -731,6 +731,9 @@ LEGACY_QUEUE_PRIORITY_CALCULATOR = False
 # 队列 put 路径（QUE-04）：默认只保留硬上限（SCHEDULER_MAX_QUEUE_SIZE）与种子水位；
 # True 时恢复内存队列 Semaphore 与"队列超过 BACKPRESSURE_RATIO 后每次入队 sleep"的背压延迟
 LEGACY_QUEUE_BACKPRESSURE = False
+# 编码检测（HTTP-02）：True 时恢复 1.7 的判定——GB18030 安全阀作用于 chardet 的任何结果、置信度低时
+# 逐个尝试东亚编码，无声明的繁中 / 日 / 韩 / 德 / 西语页面会被判成 gb18030（[09 B5]）
+LEGACY_ENCODING_GB18030_VALVE = False
 # 数据项去重指纹：True（1.8 默认）沿用旧算法，嵌套 dict 的键顺序会影响指纹；
 # False 时嵌套结构递归排序，指纹稳定（2.0 起为默认，3.0 删除开关）。
 # 改为 False 后含嵌套字段的数据项指纹会变化，已持久化的去重记录不再命中（UTIL-07）

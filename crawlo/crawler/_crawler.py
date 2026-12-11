@@ -264,6 +264,12 @@ class Crawler:
             self._spider = self._create_spider()
             # adaptive 选择器读取本 crawler 的 ADAPTIVE_* 设置（MW-B6b）
             ResponseAdaptiveMixin._adaptive_settings = self._settings
+            # 编码检测的 GB18030 安全阀判定（HTTP-02）
+            from crawlo.http._encoding import EncodingDetector
+
+            EncodingDetector.legacy_gb18030_valve = bool(
+                self._settings.get_bool('LEGACY_ENCODING_GB18030_VALVE', False)
+            )
 
             # 按 LEGACY_ENGINE 选择现有引擎或新运行时（CORE-13）
             self._engine = build_engine(self)

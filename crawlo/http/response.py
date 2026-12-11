@@ -22,7 +22,7 @@ import json as _std_json
 from crawlo.http.request import Request
 from crawlo.http.exceptions import DecodeError
 from crawlo.logging import get_logger
-from crawlo.utils.encoding import EncodingDetector
+from crawlo.http._encoding import EncodingDetector
 from crawlo.utils.request.response_helper import (
     parse_cookies,
     regex_search,

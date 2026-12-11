@@ -331,8 +331,8 @@ class TestEdgeCaseComparison(unittest.TestCase):
         scrapy_enc, _ = html_to_unicode('', body)
         crawlo_enc = EncodingDetector.detect(body)
         print(f"\n--- 4096 边界截断 --- Scrapy: {scrapy_enc}, Crawlo: {crawlo_enc}")
-        # Crawlo 能检测出 gbk，Scrapy 回退到 utf-8
-        self.assertEqual(crawlo_enc, 'gbk')
+        # Crawlo 能检测出 GB 系列（统一报超集 gb18030，HTTP-02），Scrapy 回退到 utf-8
+        self.assertEqual(crawlo_enc, 'gb18030')
 
 
 if __name__ == '__main__':
