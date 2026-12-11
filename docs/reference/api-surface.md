@@ -374,7 +374,7 @@ MCP 工具（`crawlo-mcp` 暴露，frozen）：
 | `crawlo.utils.errors` | `ErrorHandler` / `handle_exception` / `_get_global_error_handler` / `ErrorContext` / `DetailedException` | frozen（`_get_global_error_handler` 为 internal） |
 | `crawlo.utils._compat` | `HAS_SUBINTERPRETERS` / `InterpreterPoolExecutor` / `get_executor` / `get_task_info` / `render_template` | internal（Python 版本兼容层，不承诺） |
 
-`crawlo.settings` 模块（frozen，配置加载）：`default_settings`（默认值字典）/ `setting_manager`（`EnvConfigManager`）/ `validation`（1.7.5 起，配置校验：`validate_settings` / `collect_issues` / `settings_validation_mode` / `format_issues` / `SettingIssue` / `INEFFECTIVE_SETTINGS` / `EXTRA_KNOWN_SETTINGS`）/ `loader`（1.8 起，stable：项目定位与 settings 模块解析 `find_project_root` / `read_crawlo_cfg` / `settings_module_from_env`；环境变量 `CRAWLO_SETTINGS_MODULE`、`CRAWLO_LEGACY_PROJECT_ROOT_SEARCH`）。
+`crawlo.settings` 模块（frozen，配置加载）：`default_settings`（默认值字典）/ `setting_manager`（`EnvConfigManager`）/ `validation`（1.7.5 起，配置校验：`validate_settings` / `collect_issues` / `settings_validation_mode` / `format_issues` / `SettingIssue` / `INEFFECTIVE_SETTINGS` / `EXTRA_KNOWN_SETTINGS`）/ `coerce`（1.8 起，stable：配置值转换唯一规则 `parse_bool` / `to_int` / `to_float`，布尔接受 1/0、true/false、yes/no、on/off）/ `loader`（1.8 起，stable：项目定位与 settings 模块解析 `find_project_root` / `read_crawlo_cfg` / `settings_module_from_env`；环境变量 `CRAWLO_SETTINGS_MODULE`、`CRAWLO_LEGACY_PROJECT_ROOT_SEARCH`）。
 
 ## 17. 设置项（settings keys）
 

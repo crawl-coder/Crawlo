@@ -164,7 +164,8 @@ _TYPE_OVERRIDES: Dict[str, Tuple[str, ...]] = {
     'EXTENSIONS': ('dict', 'list'),
 }
 
-_BOOL_STRINGS = frozenset({'true', 'false', '1', '0', 'yes', 'no', 'on', 'off'})
+from crawlo.settings.coerce import BOOL_STRINGS as _BOOL_STRINGS  # noqa: E402  与读取端共用词表（SET-03）
+
 _INT_RE = re.compile(r'^\s*[-+]?\d+\s*$')
 
 _reported: set = set()

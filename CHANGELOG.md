@@ -52,6 +52,7 @@
 - `crawlo cluster` / `dead-letter` / `migrate-queue` 等命令的 `--redis-url` 支持 `--redis-url=URL` 写法（UTIL-11）。
 - 反检测脚本（DL-08）：DrissionPage 与 Playwright 共用同一份 navigator 脚本；删除注入脚本中的 `console.log`（页面可借此识别注入）以及主动设置 ChromeDriver 特征变量 `window.cdc_*` 的代码。
 - 下载器死代码清理（DL-09）：删除未被调用的 `_handle_download_error`（aiohttp / curl_cffi）、`wait_strategies.ResourceType`、`constants.EXTRA_RESOURCES` 及 httpx 中无效的计时调用。
+- 配置值转换（SET-03）：`SettingManager.get_bool`、`safe_get_config`、`ConfigUtils`、环境变量读取与配置校验共用一套规则（`crawlo.settings.coerce`）；`get_bool` 现在接受 yes/no、on/off（此前校验认为合法、读取却报错）；`get_int` / `get_float` 遇到 None 回退默认值。旧输入的结果不变。
 - 命令行（CLI-03）：每个命令改用 argparse，`crawlo <命令> -h` / `crawlo help <命令>` 显示该命令自己的帮助；选项可写在任意位置（如 `crawlo stats --all`、`crawlo cluster --redis-url URL state p s`）；无法识别的参数打印警告后忽略（2.0 改为报错）；`crawlo startproject` 遇到未知模板时报错（此前静默改用 default）。`crawlo run` 的 `-s/--set`、`-a`、`-L`、`--mode` 真正生效。
 - 请求序列化（HTTP-04）：`Request.to_dict()` 统一为 v2 格式：二进制请求体以 base64 保存（此前按 UTF-8 有损解码）、`errback` 可在队列 / 检查点中恢复（此前丢失，MW-B19）、回调方法名不再写入用户 `meta`；`from_dict` 同时读取 v1 / v2。新增 `QUEUE_SERIALIZATION_COMPAT`（默认 `'v2'`，滚动升级期间设为 `'v1'`）。Stream 精简格式保留 priority，读取 1.7 数据时用消息字段回填（QUE-B30）。
 - 去重过滤器（QUE-08、QUE-09）：`BaseFilter.requested_async` 提供原子"检查并添加"的默认实现（子类实现 `_add` 即可），去重统计只计一次（修 MemoryFileFilter / 自定义过滤器 `filtered_count` 重复计数）；AioRedisFilter 首次创建指纹集合即带 TTL；MemoryFileFilter 默认最多每秒 fsync 一次（`FILTER_FSYNC`，此前每条指纹同步 fsync 阻塞事件循环）且新请求不再触发 DeprecationWarning；MemoryFilter 去锁，达到容量上限后默认只告警、不再随机删除指纹（`LEGACY_MEMORY_FILTER_EVICT=True` 恢复）；新增统计 `AioRedisFilter/dedup_bypassed_count`（Redis 不可用时放行的请求数）。

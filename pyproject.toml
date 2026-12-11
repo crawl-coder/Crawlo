@@ -96,7 +96,8 @@ layers = [
     "crawlo.downloader | crawlo.middleware | crawlo.pipelines | crawlo.spider | crawlo.extensions | crawlo.checkpoint",
     "crawlo.queue | crawlo.filters | crawlo.items | crawlo.cluster | crawlo.stats",
     "crawlo.http",
-    "crawlo.settings | crawlo.utils",
+    "crawlo.settings",
+    "crawlo.utils",
     "crawlo.logging",
 ]
 # 存量例外：逐条清零，每修一处删一条。

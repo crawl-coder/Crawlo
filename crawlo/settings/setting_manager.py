@@ -359,28 +359,28 @@ class SettingManager(MutableMapping):
         return None
 
     def get_int(self, key: str, default: int = 0) -> int:
-        """获取整数配置值"""
-        return int(self.get(key, default=default))
+        """获取整数配置值（值为 None 时回退 default，SET-03）"""
+        from crawlo.settings.coerce import to_int
+
+        return to_int(self.get(key, default=default), default)
 
     def get_float(self, key: str, default: float = 0.0) -> float:
-        """获取浮点数配置值"""
-        return float(self.get(key, default=default))
+        """获取浮点数配置值（值为 None 时回退 default，SET-03）"""
+        from crawlo.settings.coerce import to_float
+
+        return to_float(self.get(key, default=default), default)
 
     def get_bool(self, key: str, default: bool = False) -> bool:
-        """获取布尔配置值"""
+        """获取布尔配置值：接受 1/0、true/false、yes/no、on/off（大小写不敏感，SET-03）"""
+        from crawlo.settings.coerce import parse_bool
+
         got = self.get(key, default=default)
-        if isinstance(got, bool):
-            return got
-        if isinstance(got, (int, float)):
-            return bool(got)
-        got_lower = str(got).strip().lower()
-        if got_lower in ('1', 'true'):
-            return True
-        if got_lower in ('0', 'false'):
-            return False
+        parsed = parse_bool(got)
+        if parsed is not None:
+            return parsed
         raise ValueError(
             f"Unsupported value for boolean setting: {got}. "
-            "Supported values are: 0/1, True/False, '0'/'1', 'True'/'False' (case-insensitive)."
+            "Supported values are: 1/0, true/false, yes/no, on/off (case-insensitive)."
         )
 
     def get_list(self, key: str, default: Optional[List] = None) -> List:

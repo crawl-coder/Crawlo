@@ -37,7 +37,9 @@ class EnvConfigManager:
 
         try:
             if var_type is bool:
-                return value.lower() in ('1', 'true', 'yes', 'on')
+                from crawlo.settings.coerce import parse_bool
+
+                return parse_bool(value) is True
             elif var_type is int:
                 return int(value)
             elif var_type is float:

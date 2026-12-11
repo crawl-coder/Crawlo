@@ -119,13 +119,15 @@ def safe_get_config(settings, key, default=None, value_type=None):
             elif value_type is float:
                 return float(value)
             elif value_type is bool:
-                # 特殊处理bool类型，支持字符串"0"/"1"和数字0/1的转换
+                # 词表见 crawlo.settings.coerce；无法识别的非空字符串仍视为真（保持旧行为）
+                from crawlo.utils.coerce import parse_bool
+
+                parsed = parse_bool(value)
+                if parsed is not None:
+                    return parsed
                 if isinstance(value, str):
-                    return value.lower() not in ('0', 'false', 'no', 'off', '')
-                elif isinstance(value, (int, float)):
-                    return bool(value)
-                else:
-                    return bool(value)
+                    return value.strip() != ''
+                return bool(value)
 
         return value
     except Exception:
@@ -229,7 +231,9 @@ def get_browser_config_bool(
     if isinstance(value, (int, float)):
         return bool(value)
     if isinstance(value, str):
-        return value.lower().strip() in ('1', 'true')
+        from crawlo.utils.coerce import parse_bool
+
+        return parse_bool(value) is True
     return bool(value)
 
 
@@ -286,7 +290,9 @@ class ConfigUtils:
                 try:
                     if value_type is bool:
                         if isinstance(value, str):
-                            return value.lower() in ('1', 'true', 'yes', 'on')
+                            from crawlo.utils.coerce import parse_bool
+
+                            return parse_bool(value) is True
                         return bool(value)
                     elif value_type is int:
                         return int(value)
