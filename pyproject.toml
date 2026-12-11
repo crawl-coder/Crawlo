@@ -141,7 +141,6 @@ ignore_imports = [
     "crawlo.pipelines.dedup.mysql -> crawlo.spider",
     "crawlo.project -> crawlo.core.application",
     "crawlo.project -> crawlo.core.config",
-    "crawlo.queue.backends.redis_priority -> crawlo.core.application",
     "crawlo.queue.queue_manager -> crawlo",
     "crawlo.spider.loader -> crawlo.spider.interfaces",
     "crawlo.spider.registry -> crawlo.core.application",

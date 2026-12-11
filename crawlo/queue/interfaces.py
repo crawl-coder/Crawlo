@@ -6,12 +6,18 @@
 提供所有队列实现的抽象基类，确保不同队列类型有一致的接口。
 
 包含两套接口：
-  - IQueue (ABC)：通用队列抽象基类（完整接口，含背压、close、wait 等）
-  - IRequestQueue (Protocol)：请求队列 Protocol 接口（结构类型，最小化接口）
+  - _IQueue (ABC)：通用队列抽象基类（完整接口，含背压、close、wait 等）
+  - _IRequestQueue (Protocol)：请求队列 Protocol 接口（结构类型，最小化接口）
+
+QUE-12（1.8）：公开名 ``IQueue`` / ``BackpressureableQueueMixin`` / ``IRequestQueue``
+已弃用（计划 2.0 删除），仅通过模块 ``__getattr__`` 提供并发出 DeprecationWarning；
+返回的是同一个类对象，用户侧 isinstance / issubclass 判断不受影响。
+框架内部（DiskQueue 等）直接使用下划线私有名，不会触发警告。
 """
 
 import asyncio
 import time
+import warnings
 from abc import ABC, abstractmethod
 from typing import (
     Optional,
@@ -28,12 +34,12 @@ from crawlo.queue.exceptions import QueueClosedError, QueueFullError, QueueEmpty
 if TYPE_CHECKING:
     from crawlo.http.request import Request
 
-# 注意：所有 IRequestQueue 签名使用 ``'Request'`` 字符串注解。
+# 注意：所有 _IRequestQueue 签名使用 ``'Request'`` 字符串注解。
 # 不在 TYPE_CHECKING 中 ``from crawlo.network.request import Request``，
 # 避免 lint-imports 计为 crawlo.queue -> crawlo.network 违规。
 
 
-class IQueue(ABC):
+class _IQueue(ABC):
     """
     统一的队列接口
 
@@ -211,7 +217,7 @@ class IQueue(ABC):
         return result
 
 
-class BackpressureableQueueMixin(ABC):
+class _BackpressureableQueueMixin(ABC):
     """
     支持背压的队列混入类
 
@@ -221,7 +227,7 @@ class BackpressureableQueueMixin(ABC):
     """
 
     def __init__(self, *args, max_size: int = 0, **kwargs):
-        # 转发到 MRO 中的下一个基类（如 IQueue.__init__，负责 _stats/_name 等）
+        # 转发到 MRO 中的下一个基类（如 _IQueue.__init__，负责 _stats/_name 等）
         super().__init__(*args, **kwargs)  # type: ignore[call-overload]
         self._max_size = max_size
         self._backpressure_enabled = True
@@ -231,7 +237,7 @@ class BackpressureableQueueMixin(ABC):
         self._backpressure_check_interval = 0.1
         self._bp_delegate = None  # 可由 QueueManager 注入统一的 BackpressureController
 
-    size: Any  # 由具体队列后端（IQueue 等）实现
+    size: Any  # 由具体队列后端（_IQueue 等）实现
 
     @property
     def max_size(self) -> int:
@@ -352,14 +358,12 @@ class BackpressureableQueueMixin(ABC):
             return 0.0
 
 
+# QUE-12：IQueue / BackpressureableQueueMixin / IRequestQueue 已弃用，不再列入 __all__
+# （避免 ``from crawlo.queue.interfaces import *`` 触发弃用警告），仍可经 __getattr__ 访问。
 __all__ = [
-    'IQueue',
     'QueueClosedError',
     'QueueFullError',
     'QueueEmptyError',
-    'BackpressureableQueueMixin',
-    # Protocol 版最小化请求队列接口（原 crawlo.interfaces.IQueue）
-    'IRequestQueue',
 ]
 
 
@@ -368,7 +372,7 @@ __all__ = [
 
 
 @runtime_checkable
-class IRequestQueue(Protocol):
+class _IRequestQueue(Protocol):
     """
     请求队列接口（Protocol 版本，结构类型）
 
@@ -416,3 +420,33 @@ class IRequestQueue(Protocol):
         清空队列
         """
         ...
+
+
+# ==================== 弃用公开名（QUE-12，计划 2.0 删除） ====================
+
+_DEPRECATED_NAMES = {
+    'IQueue': (
+        '_IQueue',
+        "crawlo.queue.interfaces.IQueue 已弃用（计划 2.0 删除）：框架队列后端协议请参考 "
+        "QueueManager / register_queue_backend 的后端约定",
+    ),
+    'BackpressureableQueueMixin': (
+        '_BackpressureableQueueMixin',
+        "crawlo.queue.interfaces.BackpressureableQueueMixin 已弃用（计划 2.0 删除）："
+        "背压统一由 crawlo.queue.backpressure.BackpressureController 负责",
+    ),
+    'IRequestQueue': (
+        '_IRequestQueue',
+        "crawlo.queue.interfaces.IRequestQueue 已弃用（计划 2.0 删除）：框架内无实现者，"
+        "自定义队列后端请通过 crawlo.queue.register_queue_backend 注册",
+    ),
+}
+
+
+def __getattr__(name: str) -> Any:
+    entry = _DEPRECATED_NAMES.get(name)
+    if entry is not None:
+        private_name, message = entry
+        warnings.warn(message, DeprecationWarning, stacklevel=2)
+        return globals()[private_name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

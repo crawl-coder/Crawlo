@@ -36,6 +36,12 @@
 | `crawlo.stats.interfaces.IStatsCollector` | `crawlo.stats.backends.StatsBackend` | 1.8.0 | 2.0 | 访问时 DeprecationWarning |
 | `Subscriber(max_concurrency=...)` | 删除该参数（从未生效） | 1.8.0 | 2.0 | 构造时 DeprecationWarning |
 | `crawlo.project.merge_settings` | 无需调用（CrawlerProcess 自动合并 `Spider.custom_settings`） | 1.8.0 | 2.0 | 调用时 DeprecationWarning |
+| `crawlo.queue.interfaces.IQueue` / `BackpressureableQueueMixin` / `IRequestQueue` | QueueManager / `crawlo.queue.register_queue_backend` 的后端约定；背压用 `BackpressureController` | 1.8.0 | 2.0 | 访问时 DeprecationWarning（返回原类，isinstance 不受影响） |
+| `crawlo.queue.queue_types.QueuePriority` | `crawlo.http.request.RequestPriority` | 1.8.0 | 2.0 | 访问时 DeprecationWarning |
+| `crawlo.queue.backends.memory.MemoryQueue` / `DomainAwareQueue` | QueueManager（单机为 `SpiderPriorityQueue`） | 1.8.0 | 2.0 | 访问时 DeprecationWarning |
+| `crawlo.queue.queue_helper`（`QueueHelper` / `QueuePresets` / `apply_queue_config`） | 直接配置 `QUEUE_TYPE` / `REDIS_URL` / `SCHEDULER_MAX_QUEUE_SIZE` | 1.8.0 | 2.0 | 访问时 DeprecationWarning |
+| `crawlo.queue.backpressure.BackpressureMetricsCollector` / `QueueMetrics` / `IntelligentBackpressureCalculator` / `BackpressureMonitor` | `BackpressureController` + `QueueSizeStrategy` / `AdaptiveStrategy` | 1.8.0 | 2.0 | 包级访问时 DeprecationWarning |
+| `crawlo.filters.interfaces.IFilter` | 继承 `crawlo.filters.BaseFilter` | 1.8.0 | 2.0 | 访问时 DeprecationWarning |
 | `RETRY_PRIORITY` 配置语义（对内部值加法） | 1.7.4 起作用于**用户优先级标度**；1.8.0 引入 `RETRY_QUEUE_MODE=requeue` 后该值被队列真实消费 | 1.7.4 | —（语义修正非移除） | 已修符号 + 注释如实声明"重试默认内存递归不重新入队"，见 `docs/reference/DEPRECATION.md` 本行与 `crawlo/middleware/retry.py` |
 
 > **2026-08-24 RETRY_PRIORITY 说明**：历史实现对已取反的内部优先级做加法，

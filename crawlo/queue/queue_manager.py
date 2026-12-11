@@ -153,7 +153,10 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             self.config.settings, 'MEMORY_MONITOR_ENABLED', False, bool
         ):
             try:
-                from crawlo.queue.backpressure import IntelligentBackpressureCalculator
+                # QUE-12：包级名已弃用，内部直接从子模块导入（不触发 DeprecationWarning）
+                from crawlo.queue.backpressure.intelligent_calculator import (
+                    IntelligentBackpressureCalculator,
+                )
 
                 intelligent_calc = IntelligentBackpressureCalculator(base_delay=0.5)
             except ImportError:

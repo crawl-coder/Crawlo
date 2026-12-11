@@ -6,6 +6,8 @@
 
 from enum import Enum
 import time
+import warnings
+from typing import Any
 
 
 class QueueType(Enum):
@@ -65,11 +67,12 @@ class QueueType(Enum):
         return self in (QueueType.REDIS, QueueType.REDIS_STREAM)
 
 
-class QueuePriority(Enum):
+class _QueuePriority(Enum):
     """
-    队列优先级枚举
+    队列优先级枚举（QUE-12：公开名 ``QueuePriority`` 已弃用，计划 2.0 删除）
 
-    用于定义请求的优先级级别
+    框架内无引用，与 Request 优先级体系重复。
+    请改用 ``crawlo.http.request.RequestPriority``。
     """
 
     CRITICAL = 100  # 关键请求
@@ -174,8 +177,20 @@ class QueueStats:
         )
 
 
+# QUE-12：QueuePriority 已弃用，不再列入 __all__，仍可经 __getattr__ 访问
 __all__ = [
     'QueueType',
-    'QueuePriority',
     'QueueStats',
 ]
+
+
+def __getattr__(name: str) -> Any:
+    if name == 'QueuePriority':
+        warnings.warn(
+            "crawlo.queue.queue_types.QueuePriority 已弃用（计划 2.0 删除），"
+            "请改用 crawlo.http.request.RequestPriority",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return _QueuePriority
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

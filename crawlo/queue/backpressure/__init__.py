@@ -3,11 +3,19 @@
 """Backpressure control module
 
 Provides unified backpressure control entry point.
+
+QUE-12（1.8）：「智能背压三件套」——``BackpressureMetricsCollector``（含其数据类
+``QueueMetrics``）、``IntelligentBackpressureCalculator``、``BackpressureMonitor``——
+在框架内不生效（仅已弃用的 MemoryQueue 会启动它们；QueueManager 构造的计算器没有
+metrics_collector，延迟恒为 0），从本包访问时发出 DeprecationWarning，计划 2.0 删除。
+框架内部改为直接从子模块导入，不触发警告。
 """
 
 import asyncio
+import importlib
 import time
-from typing import Optional, Dict, Any
+import warnings
+from typing import TYPE_CHECKING, Optional, Dict, Any
 
 from .interfaces import (
     PressureLevel,
@@ -20,16 +28,9 @@ from .strategies import (
     AdaptiveStrategy,
     CompositeStrategy,
 )
-from .metrics_collector import (
-    BackpressureMetricsCollector,
-    QueueMetrics,
-)
-from .intelligent_calculator import (
-    IntelligentBackpressureCalculator,
-)
-from .monitor import (
-    BackpressureMonitor,
-)
+
+if TYPE_CHECKING:
+    from .intelligent_calculator import IntelligentBackpressureCalculator
 
 
 class BackpressureController:
@@ -221,9 +222,26 @@ __all__ = [
     'QueueSizeStrategy',
     'AdaptiveStrategy',
     'CompositeStrategy',
-    # 智能背压组件
-    'BackpressureMetricsCollector',
-    'QueueMetrics',
-    'IntelligentBackpressureCalculator',
-    'BackpressureMonitor',
+    # QUE-12：智能背压三件套已弃用，不再列入 __all__，仍可经 __getattr__ 访问
 ]
+
+# 弃用名 -> 定义所在子模块
+_DEPRECATED_INTELLIGENT = {
+    'BackpressureMetricsCollector': 'metrics_collector',
+    'QueueMetrics': 'metrics_collector',
+    'IntelligentBackpressureCalculator': 'intelligent_calculator',
+    'BackpressureMonitor': 'monitor',
+}
+
+
+def __getattr__(name: str) -> Any:
+    submodule = _DEPRECATED_INTELLIGENT.get(name)
+    if submodule is not None:
+        warnings.warn(
+            f"crawlo.queue.backpressure.{name} 已弃用（计划 2.0 删除）：智能背压组件在框架内"
+            "不生效，请改用 BackpressureController + QueueSizeStrategy / AdaptiveStrategy",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return getattr(importlib.import_module(f'{__name__}.{submodule}'), name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

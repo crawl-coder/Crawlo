@@ -6,6 +6,7 @@
 基于 asyncio.PriorityQueue 的内存优先队列实现。
 提供两套队列系统：
 - MemoryQueue / DomainAwareQueue：完整 IQueue 实现，支持背压控制、域名感知
+  （QUE-12：框架未使用，公开名已弃用，计划 2.0 删除；内部类名为 _MemoryQueue / _DomainAwareQueue）
 - SpiderPriorityQueue：轻量级 PriorityQueue 封装，供 QueueManager 内存模式使用
 """
 
@@ -13,10 +14,11 @@ import asyncio
 import itertools
 import time
 import logging
+import warnings
 from typing import Optional, Any, Dict, List
 
 from crawlo.queue.queue_types import QueueType
-from crawlo.queue.interfaces import IQueue, BackpressureableQueueMixin
+from crawlo.queue.interfaces import _IQueue, _BackpressureableQueueMixin
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +79,7 @@ class QueueItem:
         return f"QueueItem(priority={self.priority}, item={item_repr})"
 
 
-class MemoryQueue(BackpressureableQueueMixin, IQueue):
+class _MemoryQueue(_BackpressureableQueueMixin, _IQueue):
     """
     内存优先队列
 
@@ -525,7 +527,7 @@ class MemoryQueue(BackpressureableQueueMixin, IQueue):
             return 0
 
 
-class DomainAwareQueue(MemoryQueue):
+class _DomainAwareQueue(_MemoryQueue):
     """
     域名感知队列
 
@@ -744,8 +746,25 @@ class SpiderPriorityQueue(asyncio.PriorityQueue):
         """关闭队列（空实现，用于与Redis队列接口保持一致）"""
 
 
+# QUE-12：MemoryQueue / DomainAwareQueue 已弃用，不再列入 __all__，仍可经 __getattr__ 访问
 __all__ = [
-    'MemoryQueue',
-    'DomainAwareQueue',
     'SpiderPriorityQueue',
 ]
+
+_DEPRECATED_NAMES = {
+    'MemoryQueue': '_MemoryQueue',
+    'DomainAwareQueue': '_DomainAwareQueue',
+}
+
+
+def __getattr__(name: str) -> Any:
+    private_name = _DEPRECATED_NAMES.get(name)
+    if private_name is not None:
+        warnings.warn(
+            f"crawlo.queue.backends.memory.{name} 已弃用（计划 2.0 删除）：框架内存模式使用 "
+            "SpiderPriorityQueue（经 QueueManager），请改用 QueueManager 或 SpiderPriorityQueue",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return globals()[private_name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

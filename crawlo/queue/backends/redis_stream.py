@@ -793,38 +793,8 @@ class RedisStreamQueue:
             except Exception as e:
                 self.logger.warning(f"Failed to claim stale pending on {stream}: {e}")
 
-        # queue/xclaim/recovered_total Counter
-        if total_recovered > 0:
-            try:
-                stats = self._resolve_stats()
-                if stats is not None:
-                    stats.inc_value(
-                        'queue/xclaim/recovered_total', count=total_recovered
-                    )
-            except Exception as e:
-                self.logger.debug("Suppressed exception: %s", e)
-
+        # queue/xclaim/recovered_total 计数由调用方（engine_distributed）记录（QUE-12 删除恒为 None 的 _resolve_stats）
         return total_recovered
-
-    def _resolve_stats(self):
-        """尝试通过 queue_manager → scheduler → crawler 拿到 StatsCollector。
-
-        埋点只在需要时解析（fail-safe，任一环缺失都返回 None，不影响功能）。
-        """
-        try:
-            qm = getattr(self, '_queue_manager_ref', None)
-            if qm is None:
-                # 尝试从闭包/上下文里拿：redis_stream 通常被 QueueManager._queue 持有
-                return None
-            scheduler = getattr(qm, '_scheduler_ref', None)
-            if scheduler is None:
-                return None
-            crawler = getattr(scheduler, '_crawler', None)
-            if crawler is None:
-                return None
-            return getattr(crawler, 'stats', None)
-        except Exception:
-            return None
 
     async def pending_info(self) -> Dict[str, Any]:
         """查询 Pending 状态"""
@@ -1144,14 +1114,6 @@ class RedisStreamQueue:
             count=count,
             block=block,
             cluster_mode=self._is_cluster,
-        )
-
-    async def _read_with_priority(
-        self, consumer: str, count: int = 1, block: int = 5000
-    ) -> Optional[List[Tuple[bytes, Dict[bytes, bytes]]]]:
-        """[兼容旧接口] 单 Stream 读取"""
-        return await self._read(
-            consumer, count=count, block=block if block > 0 else None
         )
 
     def _parse_message(self, stream_msg: Tuple[Any, Any]) -> Optional[Any]:

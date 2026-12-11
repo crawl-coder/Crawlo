@@ -7,7 +7,7 @@ Phase 8 Step 8.4 验收：连接池 & 资源组（C 组 7 处）迁移
 2. ``get_redis_manager()`` 懒创建 + rebind，容器 resolve 同源
 3. ``get_resource_manager(name)`` / ``cleanup_all_managers()`` 读写 RuntimeContext.resource_managers（而非顶栏）
 4. ``_get_global_error_handler()`` 懒创建 + rebind，容器 resolve 同源
-5. ``get_module_error_handler()`` 懒创建 + rebind（通过 ``_QueueErrorHandlerTag`` 单独 key，不与全局 ErrorHandler 类冲突）
+5. （QUE-12 已删除 ``get_module_error_handler()`` 死代码及其用例）
 6. 容器未绑定时 fallback 仍工作（与 Phase 8.3 模式一致）
 7. ``RuntimeContext`` 直接 resolve 的对象，与 ApplicationContext.runtime 为同一引用
 8. 多次调用 getter 返回的仍然是同一实例（SINGLETON 语义保持）
@@ -154,38 +154,6 @@ def test_global_error_handler_is_module_level_singleton():
     assert isinstance(h, ErrorHandler)
     assert _get_global_error_handler() is h
     assert ctx.runtime.error_handler_instance is None
-
-
-# ---------------------------------------------------------------- 5) 队列模块级 ErrorHandler（单独 tag）
-
-
-def test_module_error_handler_uses_queue_tag_and_does_not_conflict_global():
-    """get_module_error_handler() 用 _QueueErrorHandlerTag 注册，与全局 ErrorHandler 类不冲突。"""
-    from crawlo.core.application import default_container
-    from crawlo.core import application as app_mod
-    from crawlo.core.application import ApplicationContext
-    from crawlo.queue.backends.redis_priority import (
-        _QueueErrorHandlerTag,
-        get_module_error_handler,
-    )
-    from crawlo.utils.errors import ErrorHandler, _get_global_error_handler
-
-    ctx = ApplicationContext()
-    app_mod.set_global_context(ctx)
-
-    # 先把全局 ErrorHandler 构造出来（走 ErrorHandler 类 key）
-    global_h = _get_global_error_handler()
-    # 再构造队列模块级 ErrorHandler（走 _QueueErrorHandlerTag key）
-    queue_h = get_module_error_handler()
-
-    # 两个单例不是同一个
-    assert global_h is not queue_h
-    assert ctx.runtime.queue_error_handler is queue_h
-    # 队列模块级 handler 仍绑定在 _QueueErrorHandlerTag；全局 handler 自 UTIL-04 起不再进容器
-    assert isinstance(global_h, ErrorHandler)
-    assert default_container.resolve(_QueueErrorHandlerTag) is queue_h
-    # 再调用一致
-    assert get_module_error_handler() is queue_h
 
 
 # ---------------------------------------------------------------- 6) RuntimeContext 通过容器直接 resolve 同源

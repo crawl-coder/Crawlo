@@ -426,7 +426,8 @@ class TestQueueFlatBackendStubsRemoved:
 
     def test_equivalent_new_backends_still_work(self):
         """新路径 queue/backends/ 仍然可用"""
-        from crawlo.queue.backends.memory import MemoryQueue, SpiderPriorityQueue  # noqa: F401
+        # QUE-12：MemoryQueue 已弃用（访问发 DeprecationWarning，2.0 删除），不再列入
+        from crawlo.queue.backends.memory import SpiderPriorityQueue  # noqa: F401
         from crawlo.queue.backends.disk import DiskQueue, DiskQueueConfig  # noqa: F401
         from crawlo.queue.backends.redis_priority import RedisPriorityQueue  # noqa: F401
         from crawlo.queue.backends.redis_stream import RedisStreamQueue  # noqa: F401

@@ -169,62 +169,6 @@ async def stream_read(
     return None
 
 
-# 兼容旧代码的别名
-async def dual_stream_read(
-    redis_client,
-    group: str,
-    consumer: str,
-    high_stream: str,
-    low_stream: str,
-    count: int = 1,
-    block: int = 5000,
-) -> Optional[List[Tuple[str, List[Tuple[str, Dict[str, Any]]]]]]:
-    """
-    [已废弃] 双 Stream 读取，保留仅为兼容。
-
-    新代码应使用 stream_read()。
-    当 high_stream == low_stream 时，等同于单 Stream 读取。
-    """
-    import warnings
-
-    warnings.warn(
-        "dual_stream_read is deprecated, use stream_read instead",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    # 如果 high == low，直接单 stream 读取
-    if high_stream == low_stream:
-        return await stream_read(
-            redis_client, group, consumer, high_stream, count=count, block=block
-        )
-
-    # 兼容旧逻辑：先非阻塞读 high，再读 low
-    try:
-        msgs = await redis_client.xreadgroup(
-            group, consumer, {high_stream: ">"}, count=count
-        )
-        if msgs:
-            return msgs
-    except Exception as _exc:  # nosec B110
-        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
-
-    try:
-        if block and block > 0:
-            msgs = await redis_client.xreadgroup(
-                group, consumer, {low_stream: ">"}, count=count, block=block
-            )
-        else:
-            msgs = await redis_client.xreadgroup(
-                group, consumer, {low_stream: ">"}, count=count
-            )
-        if msgs:
-            return msgs
-    except Exception as _exc:  # nosec B110
-        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
-
-    return None
-
-
 async def claim_pending_manual(
     redis_client,
     stream: str,
@@ -297,6 +241,5 @@ __all__ = [
     "get_stream_info",
     "get_consumer_group_info",
     "stream_read",
-    "dual_stream_read",
     "claim_pending_manual",
 ]

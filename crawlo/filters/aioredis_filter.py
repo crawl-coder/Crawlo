@@ -228,28 +228,6 @@ class AioRedisFilter(BaseFilter):
                 return True
         return False
 
-    def _execute_with_cluster_support(self, operation_func, *args, **kwargs):
-        """
-        执行支持集群模式的操作
-
-        Args:
-            operation_func: 要执行的操作函数
-            *args: 位置参数
-            **kwargs: 关键字参数
-
-        Returns:
-            操作函数的返回结果
-        """
-        # 确保Redis客户端已初始化
-        if self.redis is None:
-            raise RuntimeError("Redis客户端未初始化")
-
-        # 根据是否为集群模式执行操作
-        if self._is_cluster_mode():
-            return operation_func(cluster_mode=True, *args, **kwargs)
-        else:
-            return operation_func(cluster_mode=False, *args, **kwargs)
-
     def requested(self, request: 'Request') -> bool:
         """
         Check if request already exists (synchronous method)
@@ -412,18 +390,12 @@ class AioRedisFilter(BaseFilter):
             if redis_client is None:
                 return False
 
-            # Define check contains operation
-            def _check_contains_operation(cluster_mode=False):
-                if cluster_mode:
-                    # Cluster mode: use hash tag
-                    hash_tag = "{filter}"
-                    redis_key_with_tag = f"{self.redis_key}{hash_tag}"
-                    return redis_client.sismember(redis_key_with_tag, str(fp))
-                else:
-                    return redis_client.sismember(self.redis_key, str(fp))
-
-            # Execute operation
-            exists = await self._execute_with_cluster_support(_check_contains_operation)
+            # 集群模式使用 hash tag（QUE-12：内联原 _execute_with_cluster_support 间接层）
+            if self._is_cluster_mode():
+                redis_key = f"{self.redis_key}{{filter}}"
+            else:
+                redis_key = self.redis_key
+            exists = await redis_client.sismember(redis_key, str(fp))
 
             return bool(exists)
         except Exception:

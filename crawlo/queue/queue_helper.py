@@ -3,14 +3,20 @@
 """
 队列配置辅助工具
 为用户提供简洁的队列配置接口
+
+QUE-12（1.8）：本模块已弃用（框架内零引用），计划 2.0 删除。公开名 ``QueueHelper`` /
+``QueuePresets`` / ``apply_queue_config`` 仅通过模块 ``__getattr__`` 提供并发出
+DeprecationWarning；请直接在 settings 中设置 ``QUEUE_TYPE`` / ``REDIS_URL`` /
+``SCHEDULER_MAX_QUEUE_SIZE`` 等配置项。
 """
 
+import warnings
 from typing import Dict, Any, Optional
 
 from crawlo.constants import QUEUE_OPERATION_TIMEOUT, QUEUE_EXTENDED_TIMEOUT
 
 
-class QueueHelper:
+class _QueueHelper:
     """队列配置辅助类"""
 
     @staticmethod
@@ -93,7 +99,7 @@ class QueueHelper:
 
         # 添加 Redis 配置（用于自动检测）
         if redis_kwargs:
-            redis_config = QueueHelper.use_redis_queue(**redis_kwargs)
+            redis_config = _QueueHelper.use_redis_queue(**redis_kwargs)
             config.update(redis_config)
             config['QUEUE_TYPE'] = 'auto'  # 确保是自动模式
 
@@ -101,14 +107,14 @@ class QueueHelper:
 
 
 # 预定义的常用配置
-class QueuePresets:
+class _QueuePresets:
     """预定义的队列配置"""
 
     # 开发环境：使用内存队列
-    DEVELOPMENT = QueueHelper.use_memory_queue(max_size=1000)
+    DEVELOPMENT = _QueueHelper.use_memory_queue(max_size=1000)
 
     # 生产环境：使用 Redis 分布式队列
-    PRODUCTION = QueueHelper.use_redis_queue(
+    PRODUCTION = _QueueHelper.use_redis_queue(
         host="127.0.0.1",
         port=6379,
         queue_name="crawlo:production",
@@ -117,7 +123,7 @@ class QueuePresets:
     )
 
     # 测试环境：自动选择，Redis 不可用时使用内存队列
-    TESTING = QueueHelper.auto_queue(
+    TESTING = _QueueHelper.auto_queue(
         redis_fallback=True,
         memory_max_size=500,
         host="127.0.0.1",
@@ -126,7 +132,7 @@ class QueuePresets:
     )
 
     # 高性能环境：Redis 集群
-    HIGH_PERFORMANCE = QueueHelper.use_redis_queue(
+    HIGH_PERFORMANCE = _QueueHelper.use_redis_queue(
         host="redis-cluster.example.com",
         port=6379,
         queue_name="crawlo:cluster",
@@ -135,7 +141,7 @@ class QueuePresets:
     )
 
 
-def apply_queue_config(settings_dict: Dict[str, Any], config: Dict[str, Any]) -> None:
+def _apply_queue_config(settings_dict: Dict[str, Any], config: Dict[str, Any]) -> None:
     """
     将队列配置应用到设置字典
 
@@ -144,3 +150,25 @@ def apply_queue_config(settings_dict: Dict[str, Any], config: Dict[str, Any]) ->
         config: 队列配置字典
     """
     settings_dict.update(config)
+
+
+__all__: list = []
+
+_DEPRECATED_NAMES = {
+    'QueueHelper': '_QueueHelper',
+    'QueuePresets': '_QueuePresets',
+    'apply_queue_config': '_apply_queue_config',
+}
+
+
+def __getattr__(name: str) -> Any:
+    private_name = _DEPRECATED_NAMES.get(name)
+    if private_name is not None:
+        warnings.warn(
+            f"crawlo.queue.queue_helper.{name} 已弃用（计划 2.0 删除）：请直接在 settings 中"
+            "设置 QUEUE_TYPE / REDIS_URL / SCHEDULER_MAX_QUEUE_SIZE 等配置项",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return globals()[private_name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

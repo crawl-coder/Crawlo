@@ -16,7 +16,7 @@ from .interfaces import (
 )
 
 if TYPE_CHECKING:
-    from crawlo.queue.interfaces import IQueue
+    from crawlo.queue.interfaces import _IQueue as IQueue
 
 
 # Delay calculation threshold constants

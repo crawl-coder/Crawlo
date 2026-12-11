@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Dict, Any
 from enum import Enum
 
 if TYPE_CHECKING:
-    from crawlo.queue.interfaces import IQueue
+    from crawlo.queue.interfaces import _IQueue as IQueue
 
 
 class PressureLevel(Enum):

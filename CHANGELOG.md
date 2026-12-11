@@ -39,10 +39,12 @@
 - `crawlo.utils.errors.handle_exception`：请直接 try/except 并用 logger 记录，计划 2.0 删除；`pipeline_utils.ErrorClassifier` 更名为 `MySQLErrorClassifier`（旧名保留为别名）（UTIL-04）。
 - `crawlo.utils.decorators`、`crawlo.utils._compat`（框架内不再使用）与 `crawlo.utils.redis_cli`（迁至 `crawlo.commands._redis_url`），计划 2.0 删除（UTIL-11）。
 - `crawlo.stats.interfaces.IStatsCollector`：改用 `crawlo.stats.backends.StatsBackend`，计划 2.0 删除。
+- 队列与过滤器旧接口（QUE-12，访问时 DeprecationWarning，返回原类）：`crawlo.queue.interfaces.IQueue` / `BackpressureableQueueMixin` / `IRequestQueue`、`queue_types.QueuePriority`、`backends.memory.MemoryQueue` / `DomainAwareQueue`、`queue_helper`、"智能背压"三件套 `BackpressureMetricsCollector` / `IntelligentBackpressureCalculator` / `BackpressureMonitor`（及 `QueueMetrics`）、`crawlo.filters.interfaces.IFilter`，计划 2.0 删除。
 - `Subscriber(max_concurrency=...)`：该限制从未生效（订阅者任务创建即开始运行），计划 2.0 删除。
 
 ### Removed
 
+- 内部死代码（QUE-12）：`RedisPriorityQueue._execute_with_cluster_support`、`AioRedisFilter._execute_with_cluster_support`、`RedisStreamQueue._read_with_priority` / `_resolve_stats`、`crawlo.utils.redis.stream_utils.dual_stream_read`（1.7 起已告警）、`redis_priority.get_module_error_handler`。
 - `crawlo/crawler.py` 扁平模块（被同名包遮蔽、从未能被导入，删除无可观察变化）。
 
 ### Changed
@@ -76,6 +78,7 @@
 - 可选依赖按需导入（DEP-02）：curl-cffi、aiofiles、ujson、chardet、httpx 改为用到时才导入，`import crawlo` 与默认 aiohttp 抓取不再加载它们（此前加载 ujson、aiofiles、httpx）；缺 httpx / curl_cffi / aiofiles 时在使用处抛出带安装命令的 `ImportError`，缺 ujson / chardet 时降级为标准库 json 与内置编码兜底。1.8 默认安装内容不变。内置下载器缺依赖时的安装提示改为实际可用的命令（此前提示不存在的 `crawlo[httpx]` / `crawlo[curl]`）。
 - 自适应选择器（HTTP-06）：配置变化或调用 `configure_adaptive` 时关闭旧的指纹存储（此前泄漏连接）；存储初始化失败只告警一次，告警不再提到不存在的 `ADAPTIVE_SELECTOR_ENABLED`；非 HTML 页面上 `find_similar` 返回空。id 后缀错位、settings 未传入、`find_similar` AttributeError 三项已于 1.7.5 修复，本次补回归测试。
 - 数据项去重管道（PIPE-04）：新增 `DedupPipeline._add_if_absent()`，内置后端一次往返完成"检查并记录"：Redis 每个 item 一条 `SADD`（此前 `SISMEMBER` + `SADD`）、MySQL 一条 `INSERT IGNORE` 按 rowcount 判断；`_check_fingerprint_exists` / `_record_fingerprint` 不再是抽象方法，作为默认实现保留，改写了这两个钩子的子类行为不变。
+- `DiskQueue` 加固（QUE-11）：默认序列化改为 msgpack，`serialization='pickle'` 仍可显式使用但发出 `UserWarning`（反序列化可执行任意代码）；默认目录由共享的 `/tmp/crawlo_disk_queue` 改为 `~/.crawlo/disk_queue`（0700）；出队即删除行（修 `ttl=0` 时已处理行永不清理，QUE-B23）；单个长连接 + `asyncio.to_thread`，不再阻塞事件循环；`get(timeout=None)` 无限等待（此前立即返回 None）。旧库可直接打开：遗留的已处理行打开时清理，旧 pickle 数据在默认模式下只隔离、不反序列化。
 - 新增 `Request.fingerprint()`：默认去重指纹按 method / url / body 缓存，同一请求多次判重只计算一次；过滤器默认使用它（配置了 `DUPEFILTER_INCLUDE_HEADERS/META` 时仍现算）。
 
 ## [1.7.5] - 2026-11-28

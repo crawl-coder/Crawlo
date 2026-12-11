@@ -28,42 +28,6 @@ from crawlo.utils.redis import get_redis_pool, RedisConnectionPool, RedisKeyMana
 logger = get_logger(__name__)
 
 
-class _QueueErrorHandlerTag:
-    """队列模块 ErrorHandler 的 DI 绑定键（区别于全局 ErrorHandler 单例，模块级 tag）。"""
-
-
-def get_module_error_handler() -> ErrorHandler:
-    """获取模块级 ErrorHandler 单例（容器优先 + ctx fallback 懒创建 + rebind）。
-
-    注意：该函数返回的实例固定 ``module_tag == __name__``，因此不与
-    全局「ErrorHandler 无参构造」混淆。这里使用 ``_QueueErrorHandlerTag``
-    作为单独的容器注册键来维护模块级实例。
-    """
-    try:
-        from crawlo.core.application import default_container
-
-        if default_container.is_registered(_QueueErrorHandlerTag):
-            return default_container.resolve(_QueueErrorHandlerTag)
-    except Exception as e:
-        logger.debug("Suppressed exception: %s", e)
-    from crawlo.core.application import get_global_context
-
-    ctx = get_global_context()
-    if ctx and ctx.runtime.queue_error_handler is None:
-        ctx.runtime.queue_error_handler = ErrorHandler(__name__)
-        try:
-            from crawlo.core.application import default_container
-
-            default_container.register_instance(
-                _QueueErrorHandlerTag, ctx.runtime.queue_error_handler
-            )
-        except Exception as e:
-            logger.debug("Suppressed exception: %s", e)
-    if not ctx:
-        return None
-    return ctx.runtime.queue_error_handler
-
-
 # 单次 BZPOPMIN 阻塞上限（秒），须短于连接池 socket_timeout=30
 _MAX_BZPOP_TIMEOUT = 25
 
@@ -276,28 +240,6 @@ class RedisPriorityQueue:
             if self._redis is not None and isinstance(self._redis, RedisCluster):
                 return True
         return False
-
-    def _execute_with_cluster_support(self, operation_func, *args, **kwargs):
-        """
-        执行支持集群模式的操作
-
-        Args:
-            operation_func: 要执行的操作函数
-            *args: 位置参数
-            **kwargs: 关键字参数
-
-        Returns:
-            操作函数的返回结果
-        """
-        # 确保连接有效
-        if self._redis is None:
-            raise RuntimeError("Redis连接未初始化")
-
-        # 根据是否为集群模式执行操作
-        if self._is_cluster_mode():
-            return operation_func(cluster_mode=True, *args, **kwargs)
-        else:
-            return operation_func(cluster_mode=False, *args, **kwargs)
 
     async def put(self, request: 'Request', priority: int = 0) -> bool:
         """
@@ -875,7 +817,7 @@ class RedisPriorityQueue:
             error_context = ErrorContext(
                 context=f"Failed to get queue size (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name})"
             )
-            get_module_error_handler().handle_error(
+            ErrorHandler(__name__).handle_error(
                 e, context=error_context, raise_error=False
             )
             return 0

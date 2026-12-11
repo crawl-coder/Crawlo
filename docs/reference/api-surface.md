@@ -245,7 +245,7 @@
 |---|---|
 | `BackpressureController` / `PressureLevel` / `BackpressureMetrics` / `IBackpressureStrategy` / `BackpressureStrategyConfig` | frozen |
 | `QueueSizeStrategy` / `AdaptiveStrategy` / `CompositeStrategy` | frozen |
-| `BackpressureMetricsCollector` / `QueueMetrics` / `IntelligentBackpressureCalculator` / `BackpressureMonitor` | frozen |
+| `BackpressureMetricsCollector` / `QueueMetrics` / `IntelligentBackpressureCalculator` / `BackpressureMonitor` | deprecated（1.8，2.0 删除；包级访问告警） |
 
 ### 8.4 任务追踪
 
