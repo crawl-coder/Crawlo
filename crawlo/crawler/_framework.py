@@ -84,19 +84,9 @@ class CrawloFramework:
             return {}
 
     def _find_project_root(self):
-        current_path = os.getcwd()
-        checked_paths = set()
-        path = current_path
-        while path not in checked_paths:
-            checked_paths.add(path)
-            cfg_file = os.path.join(path, "crawlo.cfg")
-            if os.path.exists(cfg_file):
-                return path
-            parent = os.path.dirname(path)
-            if parent == path:
-                break
-            path = parent
-        return None
+        from crawlo.settings.loader import find_project_root
+
+        return find_project_root()
 
     @property
     def settings(self):

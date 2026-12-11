@@ -113,31 +113,22 @@ class LoggingInitializer(BaseInitializer):
 
     def _load_project_config(self):
         try:
-            from crawlo.project import read_crawlo_cfg  # noqa: WPS433
+            from crawlo.settings import loader  # noqa: WPS433
 
-            current_path = _os.getcwd()
-            checked_paths = set()
-            path = current_path
-
-            while path not in checked_paths:
-                checked_paths.add(path)
-
-                cfg_file = _os.path.join(path, "crawlo.cfg")
-                settings_module_path = read_crawlo_cfg(cfg_file)
-
-                if settings_module_path:
-                    if path not in _sys.path:
-                        _sys.path.insert(0, path)
-
-                    settings_module = _importlib.import_module(settings_module_path)
-                    project_config = ConfigUtils.merge_config_sources([settings_module])
-
-                    return project_config
-
-                parent = _os.path.dirname(path)
-                if parent == path:
-                    break
-                path = parent
+            settings_module_path = loader.settings_module_from_env()
+            path = _os.getcwd()
+            if not settings_module_path:
+                root = loader.search_upward(path)
+                if root:
+                    path = root
+                    settings_module_path = loader.read_crawlo_cfg(
+                        _os.path.join(root, loader.CFG_FILENAME)
+                    )
+            if settings_module_path:
+                if path not in _sys.path:
+                    _sys.path.insert(0, path)
+                settings_module = _importlib.import_module(settings_module_path)
+                return ConfigUtils.merge_config_sources([settings_module])
 
             return {}
 

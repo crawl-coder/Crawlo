@@ -45,6 +45,7 @@
 - `CurlParser` 实现迁至 `crawlo.http.curl`；`crawlo.utils.parsing.CurlParser` 旧路径继续可用。
 - 预发布版本（a/b/rc）可从 `develop` 打 tag 发布。
 - 事件开销（CORE-03）：新增 `Subscriber.emit_nowait()` / `has_subscribers()`；无订阅者的事件不再创建任务，单订阅者直接 await；本地 50 页基准中每请求创建的任务数 12.4 → 11.4。
+- 项目定位（BOOT-01）：统一由 `crawlo.settings.loader` 实现，只向上查找 `crawlo.cfg`（此前先遍历当前目录整棵子树，大目录下很慢，并可能误用子目录中示例项目的配置）；新增 `CRAWLO_SETTINGS_MODULE`；`CRAWLO_LEGACY_PROJECT_ROOT_SEARCH=1` 恢复旧行为。
 - 统计收尾（STAT-04）：速率只在一处计算；被状态码过滤的忽略请求在源头写结构化键 `request_ignore_count/status_code/<码>`（`IgnoreRequestError` 新增可选 `status`），收尾聚合不再从原因文本中解析状态码，`request_ignore_count/reason/*` 原样保留在输出中。
 - `filter/duplicate_rps` 改由 LogIntervalExtension 每个日志周期写入（取两次 tick 间的增量），HealthCheckExtension 不再运行每秒一次的采样循环（EXT-04）。
 - `Response.encoding` 惰性计算，非文本类型不按内容猜测编码（HTTP-01）。

@@ -158,11 +158,16 @@ def _get_settings_module_from_cfg():
         settings 模块路径，如果未找到则返回 None
     """
     import os
-    from crawlo.project import read_crawlo_cfg
 
-    current_dir = os.getcwd()
-    cfg_path = os.path.join(current_dir, 'crawlo.cfg')
-    settings_path = read_crawlo_cfg(cfg_path)
+    from crawlo.settings import loader
+
+    settings_path = loader.settings_module_from_env()
+    if not settings_path:
+        root = loader.find_project_root()
+        if root:
+            settings_path = loader.read_crawlo_cfg(
+                os.path.join(root, loader.CFG_FILENAME)
+            )
 
     if settings_path:
         logger.debug(

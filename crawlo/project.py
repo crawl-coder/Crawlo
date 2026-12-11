@@ -1,4 +1,3 @@
-import configparser
 import os
 import sys
 import warnings
@@ -76,34 +75,8 @@ def merge_settings(spider, settings):
         _logger.debug(f"Spider '{spider_name}' has no custom_settings, skipping merge")
 
 
-def read_crawlo_cfg(cfg_path: str) -> Optional[str]:
-    """
-    读取 crawlo.cfg 配置文件，返回 settings 模块路径
-
-    框架统一配置文件读取入口，所有需要解析 crawlo.cfg 的地方应使用此函数。
-
-    Args:
-        cfg_path: crawlo.cfg 文件的绝对路径
-
-    Returns:
-        str: settings 模块路径（如 'myproject.settings'），
-        None: 文件不存在或格式无效时返回 None
-    """
-    if not os.path.exists(cfg_path):
-        return None
-
-    try:
-        config = configparser.ConfigParser()
-        config.read(cfg_path, encoding='utf-8')
-
-        if config.has_section('settings') and config.has_option('settings', 'default'):
-            module_path = config.get('settings', 'default').strip()
-            if module_path:
-                return module_path
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
-
-    return None
+# read_crawlo_cfg 实现迁至 crawlo.settings.loader（BOOT-01），此处保留导入路径
+from crawlo.settings.loader import read_crawlo_cfg  # noqa: E402,F401
 
 
 def _get_settings_module_from_cfg(cfg_path: str) -> str:
@@ -170,6 +143,22 @@ def _search_project_in_path(
 
 
 def _find_project_root(start_path: str = ".") -> Optional[str]:
+    """查找项目根目录（BOOT-01：默认只向上查找，见 crawlo.settings.loader）。
+
+    设置环境变量 CRAWLO_LEGACY_PROJECT_ROOT_SEARCH=1 时使用下面的旧实现
+    （先 os.walk 遍历起点下整棵子树），计划 2.0 删除。
+    """
+    from crawlo.settings import loader
+
+    if not loader.legacy_root_search_enabled():
+        found = loader.find_project_root(start_path)
+        if not found:
+            _logger.debug("Crawlo project root not found (searched upward only)")
+        return found
+    return _legacy_find_project_root(start_path)
+
+
+def _legacy_find_project_root(start_path: str = ".") -> Optional[str]:
     """
     从指定路径向上查找项目根目录
 
@@ -372,16 +361,21 @@ def _load_project_settings(custom_settings: Optional[dict] = None) -> SettingMan
     """
     _logger.debug("Loading Crawlo project configuration...")
 
-    # 1. Find project root
-    project_root = _find_project_root()
+    from crawlo.settings import loader
+
+    # 1. CRAWLO_SETTINGS_MODULE 显式指定时不查找项目（BOOT-01）
+    env_module = loader.settings_module_from_env()
+    project_root = os.getcwd() if env_module else _find_project_root()
     if not project_root:
         raise RuntimeError("Crawlo project not found, please check project structure")
 
     # 2. Determine settings module
-    settings_module_path = None
+    settings_module_path = env_module
     cfg_file = os.path.join(project_root, "crawlo.cfg")
 
-    if os.path.isfile(cfg_file):
+    if settings_module_path:
+        pass
+    elif os.path.isfile(cfg_file):
         settings_module_path = _get_settings_module_from_cfg(cfg_file)
     else:
         # Infer: project_name.settings
