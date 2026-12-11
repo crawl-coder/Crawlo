@@ -275,9 +275,9 @@ class AioRedisFilter(BaseFilter):
             try:
                 self.stats.inc_value(f'{self}/dedup_bypassed_count')
             except Exception as e:  # 统计失败不影响放行
-                self.logger.debug(f"Failed to record dedup bypass stat: {e}")
+                self.logger.debug("Failed to record dedup bypass stat: %s", e)
         if self.debug:
-            self.logger.debug(f"Dedup bypassed: {reason}")
+            self.logger.debug("Dedup bypassed: %s", reason)
 
     async def _add(self, fp: str) -> bool:
         """
@@ -296,9 +296,9 @@ class AioRedisFilter(BaseFilter):
             added = await self._sadd_once(redis_client, fp)
             if self.debug:
                 if added:
-                    self.logger.debug(f"Added new fingerprint: {fp[:20]}...")
+                    self.logger.debug("Added new fingerprint: %s...", fp[:20])
                 else:
-                    self.logger.debug(f"Found duplicate request: {fp}")
+                    self.logger.debug("Found duplicate request: %s", fp)
             return added
         except Exception as e:
             self.logger.warning(
@@ -340,7 +340,7 @@ class AioRedisFilter(BaseFilter):
             fp = str(fp)
             added = await self._sadd_once(redis_client, fp)
             if self.debug and added:
-                self.logger.debug(f"Added new fingerprint: {fp[:20]}...")
+                self.logger.debug("Added new fingerprint: %s...", fp[:20])
             return added
         except Exception as e:
             self.logger.error(f"Failed to add fingerprint: {str(fp)[:20]}... - {e}")

@@ -153,7 +153,7 @@ class CamoufoxDownloader(DownloaderBase):
             return crawlo_response
         except Exception as e:
             self.logger.debug(
-                f"Sync download error for {request.url}: {type(e).__name__}: {e}"
+                "Sync download error for %s: %s: %s", request.url, type(e).__name__, e
             )
             raise
 
@@ -179,7 +179,7 @@ class CamoufoxDownloader(DownloaderBase):
             return await asyncio.to_thread(self._sync_download, request)
         except Exception as e:
             self.logger.debug(
-                f"Download error for {request.url}: {type(e).__name__}: {e}"
+                "Download error for %s: %s: %s", request.url, type(e).__name__, e
             )
             raise
 

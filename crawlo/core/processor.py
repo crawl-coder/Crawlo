@@ -179,7 +179,7 @@ class Processor:
         await self._drain_queue()
 
         self._state = ProcessorState.STOPPED
-        self.logger.debug(f"Processor stopped. Processed: {self._processed_count}")
+        self.logger.debug("Processor stopped. Processed: %s", self._processed_count)
 
     async def _handle_result(self, result: Union[Request, Item]) -> None:
         """

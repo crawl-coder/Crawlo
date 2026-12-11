@@ -163,7 +163,7 @@ class Scheduler:
             self._log_open_summary(queue_type_setting)
         except Exception as e:
             self.logger.error(f"Scheduler initialization failed: {e}")
-            self.logger.debug(f"Detailed error:\n{traceback.format_exc()}")
+            self.logger.debug("Detailed error:\n%s", traceback.format_exc())
             raise
 
     def _set_spider_name_on_config(self):
@@ -276,7 +276,7 @@ class Scheduler:
             switched = True
 
         if switched:
-            self.logger.debug(f"Configuration updated -> {target_type.name} mode")
+            self.logger.debug("Configuration updated -> %s mode", target_type.name)
 
         return switched
 
@@ -302,7 +302,9 @@ class Scheduler:
         updated_filter = self._get_setting('FILTER_CLASS', _DEFAULT_FILTER_CLASS)
         self.logger.info(f"enabled filters: {updated_filter}")
         self.logger.debug(
-            f"Scheduler initialized [Queue type: {status['type']}, Status: {status['health']}]"
+            "Scheduler initialized [Queue type: %s, Status: %s]",
+            status['type'],
+            status['health'],
         )
 
     # ---- 向后兼容别名（废弃，内部使用） ----
@@ -408,7 +410,7 @@ class Scheduler:
             if is_duplicate:
                 self.dupe_filter.log_stats(request)
                 self._duplicate_filtered_count += 1
-                self.logger.debug(f"Filtered duplicate request: {request.url}")
+                self.logger.debug("Filtered duplicate request: %s", request.url)
                 return False
 
         if not self.queue_manager:

@@ -44,7 +44,8 @@ class MockLogger:
     def __init__(self):
         self.messages = []
 
-    def debug(self, message):
+    def debug(self, message, *args):
+        message = message % args if args else message
         self.messages.append(f"DEBUG: {message}")
 
 

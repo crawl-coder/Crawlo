@@ -87,6 +87,7 @@
 - 新增 `crawlo.downloader.standalone`（`StandaloneFetcher` / `create_session` / `StandaloneConfig`），供 `crawlo shell` 与 MCP `QuickFetcher` basic 模式共用（CLI-04）。
 - 模板端到端测试（TEST-03）：6 个项目模板各自 startproject → genspider → 检查 → 导入 → 对本地服务器运行，纳入 CI。
 - Redis 键名（CLU-02）：新增 `crawlo.cluster.keys.ClusterKeys`（实现位于 `crawlo.utils.redis.keys`）作为全部键名的唯一来源，队列、去重、集群组件、引擎种子锁与 `crawlo cluster` / `dead-letter` / `migrate-queue` 命令改用它，生成的键名与此前完全一致（快照测试）；`RedisKeyManager` 缓存已生成的键；修 `extract_spider_name_from_key('crawlo:P:dedup:request')` 返回 `'dedup'`、`get_key_info` 把 stream 键的爬虫名当成组件（[09 B15]）。
+- 热路径日志（LOG-03）：core / downloader / middleware / filters 的 debug 日志改为 `%s` 惰性格式化，日志级别高于 DEBUG 时不再预先拼接字符串。自定义替换了这些组件 `logger` 的代码需支持 `logger.debug(msg, *args)`。
 - 新增 `Request.fingerprint()`：默认去重指纹按 method / url / body 缓存，同一请求多次判重只计算一次；过滤器默认使用它（配置了 `DUPEFILTER_INCLUDE_HEADERS/META` 时仍现算）。
 
 ## [1.7.5] - 2026-11-28

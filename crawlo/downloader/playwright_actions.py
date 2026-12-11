@@ -106,7 +106,7 @@ class PageActionsMixin:
                             # 验证是否有新内容
                             if before_count:
                                 after_count = await page.evaluate(before_count)
-                                self.logger.debug(f"Page content count: {after_count}")
+                                self.logger.debug("Page content count: %s", after_count)
                             self.logger.info("    ✓ Click and wait completed")
                     elif action_type == "fill":
                         selector = PageActionHandler.extract_selector(action)

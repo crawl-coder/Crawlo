@@ -64,7 +64,7 @@ class CheckpointCoordinator:
                         await scheduler.enqueue_request(request)
                         restored_count += 1
                 except Exception as e:
-                    self._logger.debug(f"Failed to restore request: {e}")
+                    self._logger.debug("Failed to restore request: %s", e)
 
             # 恢复去重指纹
             fingerprints = checkpoint.get('fingerprints', set())
@@ -134,4 +134,4 @@ class CheckpointCoordinator:
                 await checkpoint_mgr.clear()
 
         except Exception as e:
-            self._logger.debug(f"Failed to clear checkpoint: {e}")
+            self._logger.debug("Failed to clear checkpoint: %s", e)

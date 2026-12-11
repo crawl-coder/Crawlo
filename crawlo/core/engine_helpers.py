@@ -385,7 +385,7 @@ async def resolve_start_requests(spider, logger) -> Tuple[Optional[Any], bool]:
             logger.debug("start_requests 类型: 协程→单个值")
             return iter([awaited]), False
         if isinstance(awaited, (list, tuple)):
-            logger.debug(f"start_requests 类型: 协程→列表({len(awaited)}个)")
+            logger.debug("start_requests 类型: 协程→列表(%s个)", len(awaited))
             return iter(awaited), False
         logger.warning(
             f"start_requests 协程返回了未知类型 {type(awaited).__name__}，已作为单元素包装"
@@ -397,7 +397,7 @@ async def resolve_start_requests(spider, logger) -> Tuple[Optional[Any], bool]:
         logger.debug("start_requests 类型: 同步生成器（流式）")
         return result, False
     if isinstance(result, (list, tuple)):
-        logger.debug(f"start_requests 类型: 同步列表({len(result)}个)")
+        logger.debug("start_requests 类型: 同步列表(%s个)", len(result))
         return iter(result), False
     if isinstance(result, (Request, Item)):
         logger.debug("start_requests 类型: 同步单值")

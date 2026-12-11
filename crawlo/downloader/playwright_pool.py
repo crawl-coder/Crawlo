@@ -79,7 +79,9 @@ class PagePoolMixin:
                 if self._page_semaphore:
                     self._page_semaphore.release()
                     self.logger.debug(
-                        f"Released semaphore, pool size: {len(self._page_pool)}, used: {len(self._used_pages)}"
+                        "Released semaphore, pool size: %s, used: %s",
+                        len(self._page_pool),
+                        len(self._used_pages),
                     )
 
                 # 标记需要在锁外导航到空白页
@@ -90,7 +92,7 @@ class PagePoolMixin:
                 try:
                     await page.close()
                 except Exception as e:
-                    self.logger.debug(f"Failed to close page: {e}")
+                    self.logger.debug("Failed to close page: %s", e)
 
         # 在锁外导航到空白页，减少锁持有时间，提高并发性能
         if should_navigate_to_blank:
@@ -99,4 +101,4 @@ class PagePoolMixin:
                     "about:blank", timeout=BROWSER_PAGE_GOTO_BLANK_TIMEOUT_MS
                 )
             except Exception as e:
-                self.logger.debug(f"Failed to navigate to blank page: {e}")
+                self.logger.debug("Failed to navigate to blank page: %s", e)

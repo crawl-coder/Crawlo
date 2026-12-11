@@ -168,7 +168,7 @@ class HybridDownloader(DownloaderBase):
             self.logger.error(f"No downloader available for type: {downloader_type}")
             return None
 
-        self.logger.debug(f"Using {downloader_type} downloader for {request.url}")
+        self.logger.debug("Using %s downloader for %s", downloader_type, request.url)
 
         # 执行下载（异常应该传播到 MiddlewareManager，由重试中间件处理）
         return await downloader.download(request)
@@ -200,14 +200,14 @@ class HybridDownloader(DownloaderBase):
             detection_reason = "request_meta:use_dynamic_loader"
             if self.verbose_logging:
                 self.logger.debug(
-                    f"[Hybrid] {url} -> dynamic (reason: {detection_reason})"
+                    "[Hybrid] %s -> dynamic (reason: %s)", url, detection_reason
                 )
             return "dynamic"
         elif request.meta.get("use_protocol_loader"):
             detection_reason = "request_meta:use_protocol_loader"
             if self.verbose_logging:
                 self.logger.debug(
-                    f"[Hybrid] {url} -> protocol (reason: {detection_reason})"
+                    "[Hybrid] %s -> protocol (reason: %s)", url, detection_reason
                 )
             return "protocol"
 
@@ -217,7 +217,7 @@ class HybridDownloader(DownloaderBase):
                 detection_reason = f"url_pattern:dynamic:{pattern.pattern}"
                 if self.verbose_logging:
                     self.logger.debug(
-                        f"[Hybrid] {url} -> dynamic (reason: {detection_reason})"
+                        "[Hybrid] %s -> dynamic (reason: %s)", url, detection_reason
                     )
                 return "dynamic"
 
@@ -226,7 +226,7 @@ class HybridDownloader(DownloaderBase):
                 detection_reason = f"url_pattern:protocol:{pattern.pattern}"
                 if self.verbose_logging:
                     self.logger.debug(
-                        f"[Hybrid] {url} -> protocol (reason: {detection_reason})"
+                        "[Hybrid] %s -> protocol (reason: %s)", url, detection_reason
                     )
                 return "protocol"
 
@@ -235,7 +235,7 @@ class HybridDownloader(DownloaderBase):
             detection_reason = f"domain_config:dynamic:{domain}"
             if self.verbose_logging:
                 self.logger.debug(
-                    f"[Hybrid] {url} -> dynamic (reason: {detection_reason})"
+                    "[Hybrid] %s -> dynamic (reason: %s)", url, detection_reason
                 )
             return "dynamic"
 
@@ -243,7 +243,7 @@ class HybridDownloader(DownloaderBase):
             detection_reason = f"domain_config:protocol:{domain}"
             if self.verbose_logging:
                 self.logger.debug(
-                    f"[Hybrid] {url} -> protocol (reason: {detection_reason})"
+                    "[Hybrid] %s -> protocol (reason: %s)", url, detection_reason
                 )
             return "protocol"
 
@@ -266,7 +266,7 @@ class HybridDownloader(DownloaderBase):
             detection_reason = "file_extension:static"
             if self.verbose_logging:
                 self.logger.debug(
-                    f"[Hybrid] {url} -> protocol (reason: {detection_reason})"
+                    "[Hybrid] %s -> protocol (reason: %s)", url, detection_reason
                 )
             return "protocol"
 
@@ -275,7 +275,7 @@ class HybridDownloader(DownloaderBase):
         detection_reason = "default:protocol"
         if self.verbose_logging:
             self.logger.debug(
-                f"[Hybrid] {url} -> protocol (reason: {detection_reason})"
+                "[Hybrid] %s -> protocol (reason: %s)", url, detection_reason
             )
         return "protocol"
 

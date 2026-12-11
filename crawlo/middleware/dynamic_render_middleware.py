@@ -122,10 +122,11 @@ class DynamicRenderMiddleware(BaseMiddleware):
         if not DynamicRenderMiddleware._logged_init:
             DynamicRenderMiddleware._logged_init = True
             instance.logger.debug(
-                f"DynamicRenderMiddleware initialized: enabled={instance.enabled}, "
-                f"default_dynamic={instance.default_dynamic}, "
-                f"dynamic_domains={list(instance.dynamic_domains)}, "
-                f"dynamic_patterns={instance.dynamic_url_patterns}"
+                "DynamicRenderMiddleware initialized: enabled=%s, default_dynamic=%s, dynamic_domains=%s, dynamic_patterns=%s",
+                instance.enabled,
+                instance.default_dynamic,
+                list(instance.dynamic_domains),
+                instance.dynamic_url_patterns,
             )
 
         return instance
@@ -188,23 +189,23 @@ class DynamicRenderMiddleware(BaseMiddleware):
         # 1. Check URL pattern (user configured)
         for pattern in self._dynamic_pattern_regex:
             if pattern.search(url):
-                self.logger.debug(f"URL pattern matched, using dynamic: {url}")
+                self.logger.debug("URL pattern matched, using dynamic: %s", url)
                 self._cache_domain(url, True)  # Cache result
                 return "dynamic"
 
         for pattern in self._static_pattern_regex:
             if pattern.search(url):
-                self.logger.debug(f"Static URL pattern matched, using protocol: {url}")
+                self.logger.debug("Static URL pattern matched, using protocol: %s", url)
                 self._cache_domain(url, False)  # Cache result
                 return "protocol"
 
         # 2. Check domain configuration (user configured)
         if domain in self.dynamic_domains:
-            self.logger.debug(f"Domain in dynamic list: {domain}")
+            self.logger.debug("Domain in dynamic list: %s", domain)
             self._cache_domain(url, True)  # Cache result
             return "dynamic"
         if domain in self.static_domains:
-            self.logger.debug(f"Domain in static list: {domain}")
+            self.logger.debug("Domain in static list: %s", domain)
             self._cache_domain(url, False)  # Cache result
             return "protocol"
 

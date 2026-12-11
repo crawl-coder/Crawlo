@@ -172,7 +172,7 @@ class BaseFilter(ABC):
 
     def _inc_filtered_stat(self, request) -> None:
         if self.debug:
-            self.logger.debug(f'Filtered duplicate request: {request}')
+            self.logger.debug("Filtered duplicate request: %s", request)
         if self.stats is not None:
             self.stats.inc_value(f'{self}/filtered_count')
 

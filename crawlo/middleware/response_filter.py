@@ -130,7 +130,7 @@ class ResponseFilterMiddleware:
 
         # 响应被过滤
         reason = self._get_filter_reason(response.status)
-        self.logger.debug(f"过滤响应: {response.status} {response.url} - {reason}")
+        self.logger.debug("过滤响应: %s %s - %s", response.status, response.url, reason)
 
         # 抛出异常以忽略该响应
         # 优化：只包含状态码和原因，避免每个URL产生独立统计项

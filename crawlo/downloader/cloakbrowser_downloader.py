@@ -296,7 +296,7 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
                     f"Cleaned up {killed} orphan Chromium process(es) after launch timeout"
                 )
         except Exception as e:
-            self.logger.debug(f"Failed to clean up orphan processes: {e}")
+            self.logger.debug("Failed to clean up orphan processes: %s", e)
 
     async def download(self, request) -> Optional[Response]:
         """下载动态内容"""
@@ -445,13 +445,13 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
 
             if start_time:
                 download_time = time.time() - start_time
-                self.logger.debug(f"Downloaded {request.url} in {download_time:.3f}s")
+                self.logger.debug("Downloaded %s in %.3fs", request.url, download_time)
 
             return crawlo_response
 
         except Exception as e:
             self.logger.debug(
-                f"Download error for {request.url}: {type(e).__name__}: {e}"
+                "Download error for %s: %s: %s", request.url, type(e).__name__, e
             )
             raise
         finally:
@@ -689,8 +689,9 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
                 if self._page_semaphore:
                     self._page_semaphore.release()
                     self.logger.debug(
-                        f"Released page, pool size: {len(self._page_pool)}, "
-                        f"used: {len(self._used_pages)}"
+                        "Released page, pool size: %s, used: %s",
+                        len(self._page_pool),
+                        len(self._used_pages),
                     )
                 # 标记需要导航到空白页（在锁外执行）
                 should_navigate_to_blank = True
@@ -830,12 +831,14 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
                 if new_height > current_height:
                     consecutive_no_content = 0
                     self.logger.debug(
-                        f"Scroll: {current_height} -> {new_height}px (new content loaded)"
+                        "Scroll: %s -> %spx (new content loaded)",
+                        current_height,
+                        new_height,
                     )
                 else:
                     consecutive_no_content += 1
                     self.logger.debug(
-                        f"No new content ({consecutive_no_content}/{max_no_content})"
+                        "No new content (%s/%s)", consecutive_no_content, max_no_content
                     )
                     if consecutive_no_content >= max_no_content:
                         self.logger.debug(

@@ -118,7 +118,7 @@ class MiddlewareManager:
             self.logger.debug("MiddlewareManager already initialized")
             return
 
-        self.logger.debug(f"Initializing {len(self.middlewares)} middlewares...")
+        self.logger.debug("Initializing %s middlewares...", len(self.middlewares))
 
         for middleware in self.middlewares:
             try:
@@ -133,7 +133,7 @@ class MiddlewareManager:
                             await result
 
                     self.logger.debug(
-                        f"Middleware {middleware.__class__.__name__} opened"
+                        "Middleware %s opened", middleware.__class__.__name__
                     )
             except Exception as e:
                 self.logger.error(
@@ -157,7 +157,7 @@ class MiddlewareManager:
             self.logger.debug("MiddlewareManager not initialized, skipping close")
             return
 
-        self.logger.debug(f"Closing {len(self.middlewares)} middlewares...")
+        self.logger.debug("Closing %s middlewares...", len(self.middlewares))
 
         # 反向关闭（与初始化顺序相反）
         for middleware in reversed(self.middlewares):
@@ -173,7 +173,7 @@ class MiddlewareManager:
                             await result
 
                     self.logger.debug(
-                        f"Middleware {middleware.__class__.__name__} closed"
+                        "Middleware %s closed", middleware.__class__.__name__
                     )
             except Exception as e:
                 self.logger.warning(
@@ -338,8 +338,10 @@ class MiddlewareManager:
             request.meta['retry_backoff'] = backoff_time
             if backoff_time > 0:
                 self.logger.debug(
-                    f"重试请求（退避 {backoff_time:.1f}s）: {request.url} "
-                    f"(retry_times={retry_times})"
+                    "重试请求（退避 %.1fs）: %s (retry_times=%s)",
+                    backoff_time,
+                    request.url,
+                    retry_times,
                 )
                 await asyncio.sleep(backoff_time)
             request.meta['_retry_depth'] = retry_depth + 1

@@ -68,8 +68,9 @@ class RequestGenerationMixin:
                         queue_size = await self.scheduler.async_size()
                         if queue_size >= backpressure_high:
                             self.logger.debug(
-                                f"背压暂停生成: 队列 {queue_size} >= {backpressure_high}，"
-                                f"等待下载器消费"
+                                "背压暂停生成: 队列 %s >= %s，等待下载器消费",
+                                queue_size,
+                                backpressure_high,
                             )
                             self._generation_stats.increment_backpressure()
                             # 等待队列降到低水位
@@ -79,7 +80,7 @@ class RequestGenerationMixin:
                             ):
                                 await asyncio.sleep(0.1)
                             queue_size = await self.scheduler.async_size()
-                            self.logger.debug(f"背压恢复生成: 队列降至 {queue_size}")
+                            self.logger.debug("背压恢复生成: 队列降至 %s", queue_size)
 
                     if self._start_requests_is_async:
                         start_request = await self._start_requests_source.__anext__()
@@ -90,7 +91,7 @@ class RequestGenerationMixin:
                     await self.enqueue_request(start_request)
                     processed_count += 1
                 except (StopIteration, StopAsyncIteration):
-                    self.logger.debug(f"所有起始请求处理完成，共 {processed_count} 个")
+                    self.logger.debug("所有起始请求处理完成，共 %s 个", processed_count)
                     break
                 except Exception as exp:
                     # 生成器抛错后即已结束，不会再产出种子：记录 error 并停止生成，
@@ -113,7 +114,7 @@ class RequestGenerationMixin:
                 except Exception as e:
                     self.logger.debug("Suppressed exception: %s", e)
             self._start_requests_source = None
-        self.logger.debug(f"流式请求生成完成，总共处理了 {processed_count} 个请求")
+        self.logger.debug("流式请求生成完成，总共处理了 %s 个请求", processed_count)
 
     async def _controlled_request_generation(self):
         """受控流式请求生成（支持 sync/async 生成器，背压控制生效）"""
@@ -165,7 +166,7 @@ class RequestGenerationMixin:
                 except Exception as e:
                     self.logger.debug("Suppressed exception: %s", e)
             self._start_requests_source = None
-            self.logger.debug(f"受控请求生成完成，总计: {total_generated}")
+            self.logger.debug("受控请求生成完成，总计: %s", total_generated)
 
     async def _process_generation_batch(self, batch) -> int:
         """
@@ -239,7 +240,7 @@ class RequestGenerationMixin:
             await self.enqueue_request(request)
             return True
         except Exception as e:
-            self.logger.debug(f"Failed to enqueue request {request.url}: {e}")
+            self.logger.debug("Failed to enqueue request %s: %s", request.url, e)
             return False
 
     async def _should_pause_generation(self) -> bool:

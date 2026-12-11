@@ -58,7 +58,9 @@ class OffsiteMiddleware:
         o._compile_domains()
 
         # Use middleware's own logger instead of crawler.logger
-        o.logger.debug(f"OffsiteMiddleware enabled, allowed domains: {allowed_domains}")
+        o.logger.debug(
+            "OffsiteMiddleware enabled, allowed domains: %s", allowed_domains
+        )
         return o
 
     def _compile_domains(self):
@@ -126,6 +128,6 @@ class OffsiteMiddleware:
         if isinstance(
             exception, IgnoreRequestError
         ) and "Offsite request filtered" in str(exception):
-            self.logger.debug(f"Filtered offsite request: {request.url}")
+            self.logger.debug("Filtered offsite request: %s", request.url)
             return None  # Exception has been handled
         return None

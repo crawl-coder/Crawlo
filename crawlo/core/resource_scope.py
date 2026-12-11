@@ -289,7 +289,9 @@ class ResourceScope:
         self._pool_baseline = capture_pool_snapshot()
         self._rss_baseline_mb = rss_mb()
         self.logger.debug(
-            f"acquire_all baseline pools={self._pool_baseline} rss={self._rss_baseline_mb:.1f}MB"
+            "acquire_all baseline pools=%s rss=%.1fMB",
+            self._pool_baseline,
+            self._rss_baseline_mb,
         )
 
     async def release_all(self, force_close_pools: bool = False) -> None:

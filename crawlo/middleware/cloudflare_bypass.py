@@ -133,9 +133,9 @@ class CloudflareBypassMiddleware:
             )
         else:
             self.logger.debug(
-                f"CloudflareBypassMiddleware initialized "
-                f"(chain={self._downloader_chain}, "
-                f"cookie_cache={'enabled' if self._cookie_cache_enabled else 'disabled'})"
+                "CloudflareBypassMiddleware initialized (chain=%s, cookie_cache=%s)",
+                self._downloader_chain,
+                'enabled' if self._cookie_cache_enabled else 'disabled',
             )
 
     @classmethod
@@ -152,7 +152,7 @@ class CloudflareBypassMiddleware:
         # If domain is known to need Cloudflare bypass, use stealth browser directly
         if self._is_known_cloudflare_domain(request.url):
             self.logger.debug(
-                f"Known Cloudflare domain, using stealth browser for {request.url}"
+                "Known Cloudflare domain, using stealth browser for %s", request.url
             )
             request.meta['use_dynamic_loader'] = True
             request.meta['dynamic_downloader_type'] = request.meta.get(
@@ -333,8 +333,10 @@ class CloudflareBypassMiddleware:
         retry_request.meta['dynamic_downloader_type'] = downloader
 
         self.logger.debug(
-            f"Created bypass request (attempt {bypass_count + 1}), "
-            f"downloader={downloader}, chain_index={chain_index}"
+            "Created bypass request (attempt %s), downloader=%s, chain_index=%s",
+            bypass_count + 1,
+            downloader,
+            chain_index,
         )
 
         return retry_request
@@ -373,7 +375,7 @@ class CloudflareBypassMiddleware:
                     f"Cached CF cookies for {domain}: {', '.join(cookies.keys())}"
                 )
         except Exception as e:
-            self.logger.debug(f"Failed to capture CF cookies: {e}")
+            self.logger.debug("Failed to capture CF cookies: %s", e)
 
     def _inject_cf_cookies(self, request: Request):
         """Inject cached CF cookies into request"""
@@ -397,7 +399,7 @@ class CloudflareBypassMiddleware:
 
             if existing_cookies != request.cookies:
                 request.cookies = existing_cookies
-                self.logger.debug(f"Injected CF cookies for {domain}")
+                self.logger.debug("Injected CF cookies for %s", domain)
         except Exception as e:
             self.logger.debug("Suppressed exception: %s", e)
 
@@ -416,6 +418,6 @@ class CloudflareBypassMiddleware:
         try:
             domain = urlparse(url).netloc.lower()
             self._cloudflare_domains.add(domain)
-            self.logger.debug(f"Marked {domain} as Cloudflare-protected domain")
+            self.logger.debug("Marked %s as Cloudflare-protected domain", domain)
         except Exception as e:
             self.logger.debug("Suppressed exception: %s", e)

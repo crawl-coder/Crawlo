@@ -129,7 +129,7 @@ class RequestDispatcher:
                 except asyncio.TimeoutError:
                     pass
 
-        self._logger.debug(f"主爬取循环结束，总共执行了 {loop_count} 次")
+        self._logger.debug("主爬取循环结束，总共执行了 %s 次", loop_count)
 
     # ------------------------------------------------------------------
     # 派发（对应旧 Engine._dispatch_requests）
@@ -142,7 +142,9 @@ class RequestDispatcher:
             while len(engine._background_tasks) >= max_inflight:
                 if not getattr(engine, '_fc_logged', False):
                     self._logger.debug(
-                        f"[流控] 在途={len(engine._background_tasks)}/{max_inflight}，等待释放后派发"
+                        "[流控] 在途=%s/%s，等待释放后派发",
+                        len(engine._background_tasks),
+                        max_inflight,
                     )
                     engine._fc_logged = True
                 # 先清事件再复核，避免任务完成通知落在检查与等待之间
@@ -218,9 +220,12 @@ class RequestDispatcher:
 
             if current_states != last_component_states:
                 self._logger.debug(
-                    f"组件状态变化 - Scheduler: {s}, "
-                    f"Downloader: {d}, TaskManager: {t}, "
-                    f"Processor: {p}, BackgroundTasks: {bg}"
+                    "组件状态变化 - Scheduler: %s, Downloader: %s, TaskManager: %s, Processor: %s, BackgroundTasks: %s",
+                    s,
+                    d,
+                    t,
+                    p,
+                    bg,
                 )
 
             if (

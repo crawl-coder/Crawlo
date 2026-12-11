@@ -162,7 +162,7 @@ class AioHttpDownloader(DownloaderBase):
         )
         self._semaphore = asyncio.Semaphore(self._concurrency)
         self.logger.debug(
-            f"Concurrency control initialized: CONCURRENCY={self._concurrency}"
+            "Concurrency control initialized: CONCURRENCY=%s", self._concurrency
         )
 
         # 实例化 RingBuffer（延迟到 open，避免 unpickle 时副作用）
@@ -285,7 +285,7 @@ class AioHttpDownloader(DownloaderBase):
             # 网络异常：重新抛出，交由 RetryMiddleware 处理
             # 使用 DEBUG 级别，不打印堆栈
             self.logger.debug(
-                f"Download error for {request.url}: {type(e).__name__}: {e}"
+                "Download error for %s: %s: %s", request.url, type(e).__name__, e
             )
             raise
         finally:
@@ -393,7 +393,7 @@ class AioHttpDownloader(DownloaderBase):
         response = self._structure_response(request, resp, body)
 
         # HTTP 级别下载结果（状态码 + 大小）
-        self.logger.debug(f"[HTTP] {request.url} {resp.status} ({len(body)}B)")
+        self.logger.debug("[HTTP] %s %s (%sB)", request.url, resp.status, len(body))
 
         return response
 
@@ -557,6 +557,8 @@ class AioHttpDownloader(DownloaderBase):
         is_idle = self._active_requests == 0
         if not is_idle:
             self.logger.debug(
-                f"下载器忙碌: active_requests={self._active_requests}/{self._concurrency}"
+                "下载器忙碌: active_requests=%s/%s",
+                self._active_requests,
+                self._concurrency,
             )
         return is_idle

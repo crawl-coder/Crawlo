@@ -51,7 +51,7 @@ class StealthMixin:
             if stealth_script:
                 await page.add_init_script(stealth_script)
                 self.logger.debug(
-                    f"Injected stealth scripts (level: {request_stealth_level})"
+                    "Injected stealth scripts (level: %s)", request_stealth_level
                 )
             else:
                 self.logger.debug("No stealth scripts to inject (level: none)")

@@ -89,7 +89,7 @@ class DrissionPageDownloader(DownloaderBase):
             kill_descendant_browsers()
         except Exception as e:
             get_logger(__name__).debug(
-                f"Cleanup orphan processes failed (silently ignored): {e}"
+                "Cleanup orphan processes failed (silently ignored): %s", e
             )
 
     def open(self):
@@ -211,7 +211,7 @@ class DrissionPageDownloader(DownloaderBase):
             # 记录统计
             if start_time and response:
                 download_time = time.time() - start_time
-                self.logger.debug(f"Downloaded {request.url} in {download_time:.3f}s")
+                self.logger.debug("Downloaded %s in %.3fs", request.url, download_time)
 
             return response
 
@@ -219,7 +219,7 @@ class DrissionPageDownloader(DownloaderBase):
             # 网络异常：重新抛出，交由 RetryMiddleware 处理
             # 使用 DEBUG 级别，不打印堆栈
             self.logger.debug(
-                f"Download error for {request.url}: {type(e).__name__}: {e}"
+                "Download error for %s: %s: %s", request.url, type(e).__name__, e
             )
             raise
 
@@ -300,7 +300,7 @@ class DrissionPageDownloader(DownloaderBase):
             if stealth_script:
                 self.page.run_js(stealth_script)
                 self.logger.debug(
-                    f"Injected stealth scripts (level: {request_stealth_level})"
+                    "Injected stealth scripts (level: %s)", request_stealth_level
                 )
             else:
                 self.logger.debug("No stealth scripts to inject (level: none)")
@@ -354,12 +354,14 @@ class DrissionPageDownloader(DownloaderBase):
                 if new_height > current_height:
                     consecutive_no_content = 0
                     self.logger.debug(
-                        f"Scroll: {current_height} -> {new_height}px (new content loaded)"
+                        "Scroll: %s -> %spx (new content loaded)",
+                        current_height,
+                        new_height,
                     )
                 else:
                     consecutive_no_content += 1
                     self.logger.debug(
-                        f"No new content ({consecutive_no_content}/{max_no_content})"
+                        "No new content (%s/%s)", consecutive_no_content, max_no_content
                     )
 
                     if consecutive_no_content >= max_no_content:
@@ -403,7 +405,7 @@ class DrissionPageDownloader(DownloaderBase):
                 current_height = self.page.run_js('return document.body.scrollHeight')
 
                 self.logger.debug(
-                    f"    [{scroll_count}] Current height: {current_height}px"
+                    "    [%s] Current height: %spx", scroll_count, current_height
                 )
 
                 self.page.scroll.to_bottom()
@@ -667,7 +669,7 @@ class DrissionPageDownloader(DownloaderBase):
             try:
                 await asyncio.to_thread(page.close)
             except Exception as e:
-                self.logger.debug(f"Error closing page: {e}")
+                self.logger.debug("Error closing page: %s", e)
 
         self._tabs.clear()
         self.page = None

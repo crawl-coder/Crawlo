@@ -158,7 +158,7 @@ class RetryMiddleware(BaseMiddleware):
         return response
 
     def process_exception(self, request, exc, spider):
-        self.logger.debug(f"dont_retry: {request.meta.get('dont_retry', False)}")
+        self.logger.debug("dont_retry: %s", request.meta.get('dont_retry', False))
         if isinstance(exc, self.retry_exceptions) and not request.meta.get(
             'dont_retry', False
         ):
@@ -169,7 +169,7 @@ class RetryMiddleware(BaseMiddleware):
     def _retry(self, request, reason, spider):
         # 检查爬虫是否正在关闭，如果是则不重试
         if getattr(spider, '_closing', False):
-            self.logger.debug(f"爬虫正在关闭，跳过重试: {request.url}")
+            self.logger.debug("爬虫正在关闭，跳过重试: %s", request.url)
             return None
 
         # Retry logic: create a new request copy with incremented retry count

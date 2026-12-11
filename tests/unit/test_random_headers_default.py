@@ -32,7 +32,8 @@ class MockLogger:
         self.level = level
         self.logs = []
 
-    def debug(self, msg):
+    def debug(self, msg, *args):
+        msg = msg % args if args else msg
         self.logs.append(('debug', msg))
 
     def info(self, msg):

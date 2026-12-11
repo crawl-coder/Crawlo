@@ -104,7 +104,7 @@ class MemoryFilter(BaseFilter):
         self.fingerprints.add(fp)
         self._unique_count += 1
         if self.debug:
-            self.logger.debug(f"Added fingerprint: {fp[:20]}...")
+            self.logger.debug("Added fingerprint: %s...", fp[:20])
         return True
 
     def _record_duplicate(self, request) -> None:
@@ -459,7 +459,7 @@ class MemoryFileFilter(BaseFilter):
         except Exception as e:  # 析构阶段不抛异常
             logger = getattr(self, 'logger', None)
             if logger is not None:
-                logger.debug(f"Error closing fingerprint file in __del__: {e}")
+                logger.debug("Error closing fingerprint file in __del__: %s", e)
 
     # 兼容异步接口
     async def closed(self):

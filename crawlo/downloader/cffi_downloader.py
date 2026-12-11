@@ -202,7 +202,7 @@ class CurlCffiDownloader(DownloaderBase):
             # 记录下载统计
             if start_time:
                 download_time = time.time() - start_time
-                self.logger.debug(f"Downloaded {request.url} in {download_time:.3f}s")
+                self.logger.debug("Downloaded %s in %.3fs", request.url, download_time)
 
             return response
 
@@ -210,7 +210,7 @@ class CurlCffiDownloader(DownloaderBase):
             # 网络异常：重新抛出，交由 RetryMiddleware 处理
             # 使用 DEBUG 级别，不打印堆栈
             self.logger.debug(
-                f"Download error for {request.url}: {type(e).__name__}: {e}"
+                "Download error for %s: %s: %s", request.url, type(e).__name__, e
             )
             raise
 

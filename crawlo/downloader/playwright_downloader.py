@@ -251,7 +251,7 @@ class PlaywrightDownloader(
             # 记录下载统计
             if start_time:
                 download_time = time.time() - start_time
-                self.logger.debug(f"Downloaded {request.url} in {download_time:.3f}s")
+                self.logger.debug("Downloaded %s in %.3fs", request.url, download_time)
 
             return crawlo_response
 
@@ -259,7 +259,7 @@ class PlaywrightDownloader(
             # 网络异常：重新抛出，交由 RetryMiddleware 处理
             # 使用 DEBUG 级别，不打印堆栈
             self.logger.debug(
-                f"Download error for {request.url}: {type(e).__name__}: {e}"
+                "Download error for %s: %s: %s", request.url, type(e).__name__, e
             )
             raise
         finally:
@@ -323,7 +323,9 @@ class PlaywrightDownloader(
             await self._apply_global_settings()
 
             self.logger.debug(
-                f"PlaywrightDownloader initialized with {self.browser_type} (stealth_level={self.stealth_level})"
+                "PlaywrightDownloader initialized with %s (stealth_level=%s)",
+                self.browser_type,
+                self.stealth_level,
             )
 
         except Exception as e:
@@ -348,7 +350,7 @@ class PlaywrightDownloader(
         try:
             # 关闭页面池中的所有页面
             if self._page_pool:
-                self.logger.debug(f"Closing {len(self._page_pool)} page(s) in pool...")
+                self.logger.debug("Closing %s page(s) in pool...", len(self._page_pool))
                 for page in self._page_pool:
                     try:
                         await page.close()

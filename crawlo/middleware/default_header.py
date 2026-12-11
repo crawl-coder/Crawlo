@@ -70,9 +70,11 @@ class DefaultHeaderMiddleware(BaseMiddleware):
             self.user_agents = get_user_agents(self.rotation_type)
 
         self.logger.debug(
-            f"DefaultHeaderMiddleware enabled [fixed_ua={'yes' if self.user_agent else 'no'}, "
-            f"rotation={'yes' if self.rotation_enabled else 'no'}, "
-            f"type={self.rotation_type}, headers={len(self.headers)}]"
+            "DefaultHeaderMiddleware enabled [fixed_ua=%s, rotation=%s, type=%s, headers=%s]",
+            'yes' if self.user_agent else 'no',
+            'yes' if self.rotation_enabled else 'no',
+            self.rotation_type,
+            len(self.headers),
         )
 
     @classmethod
@@ -114,7 +116,7 @@ class DefaultHeaderMiddleware(BaseMiddleware):
             if ua:
                 request.headers['User-Agent'] = ua
                 self.logger.debug(
-                    f"Set rotating User-Agent for {request.url}: {ua[:50]}..."
+                    "Set rotating User-Agent for %s: %s...", request.url, ua[:50]
                 )
 
         return None

@@ -329,7 +329,9 @@ class ProxyMiddleware:
             )
         else:
             self.logger.debug(
-                f"Proxy request successful: {mask_proxy(request.proxy)} | {request.url}"
+                "Proxy request successful: %s | %s",
+                mask_proxy(request.proxy),
+                request.url,
             )
             self._reset_failure(request.proxy)
         return response
@@ -344,8 +346,10 @@ class ProxyMiddleware:
         # B4：仅连接类异常归因于代理；目标站故障/业务异常不拉黑代理
         if not isinstance(exception, CONNECTION_EXCEPTIONS):
             self.logger.debug(
-                f"Non-connection exception {type(exception).__name__} via proxy "
-                f"{mask_proxy(request.proxy)}, not attributed to proxy: {request.url}"
+                "Non-connection exception %s via proxy %s, not attributed to proxy: %s",
+                type(exception).__name__,
+                mask_proxy(request.proxy),
+                request.url,
             )
             return None
 

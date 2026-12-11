@@ -105,7 +105,7 @@ class HttpXDownloader(DownloaderBase):
             self.crawler.settings, "CONCURRENCY", 12, int
         )
         self._semaphore = asyncio.Semaphore(self._concurrency)
-        self.logger.debug(f"Downloader concurrency: CONCURRENCY={self._concurrency}")
+        self.logger.debug("Downloader concurrency: CONCURRENCY=%s", self._concurrency)
 
         # 基于 DOWNLOAD_TIMEOUT 配置动态计算分层超时
         # 采用分层超时策略，平衡性能与兼容性
@@ -383,7 +383,7 @@ class HttpXDownloader(DownloaderBase):
 
             # HTTP 级别下载结果（状态码 + 大小）
             self.logger.debug(
-                f"[HTTP] {request.url} {httpx_response.status_code} ({len(body)}B)"
+                "[HTTP] %s %s (%sB)", request.url, httpx_response.status_code, len(body)
             )
 
             # 构造并返回 Response
@@ -405,7 +405,7 @@ class HttpXDownloader(DownloaderBase):
             # 网络异常（超时、连接错误等）：重新抛出，交由 RetryMiddleware 处理
             # 使用 DEBUG 级别，不打印堆栈，因为异常会被重试中间件统一处理
             self.logger.debug(
-                f"Download error for {request.url}: {type(e).__name__}: {e}"
+                "Download error for %s: %s: %s", request.url, type(e).__name__, e
             )
             raise  # 重新抛出异常
 
@@ -513,6 +513,8 @@ class HttpXDownloader(DownloaderBase):
         is_idle = self._active_requests == 0
         if not is_idle:
             self.logger.debug(
-                f"下载器忙碌: active_requests={self._active_requests}/{self._concurrency}"
+                "下载器忙碌: active_requests=%s/%s",
+                self._active_requests,
+                self._concurrency,
             )
         return is_idle

@@ -222,7 +222,9 @@ class Engine(RequestGenerationMixin, ClusterMixin):
 
                 downloader_cls = get_downloader_class(self.downloader_type)
                 self.logger.debug(
-                    f"使用下载器类型: {self.downloader_type} -> {downloader_cls.__name__}"
+                    "使用下载器类型: %s -> %s",
+                    self.downloader_type,
+                    downloader_cls.__name__,
                 )
                 return downloader_cls
             except (ImportError, ValueError) as e:
@@ -244,7 +246,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
 
     def engine_start(self):
         self.running = True
-        self.logger.debug(f"Crawlo框架已启动 {self.version}")
+        self.logger.debug("Crawlo框架已启动 %s", self.version)
 
     # ======================================================================
     # 生命周期：start_spider / crawl / close_spider
@@ -280,7 +282,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 name=f"downloader.{downloader_cls.__name__}",
             )
             self.logger.debug(
-                f"Downloader registered to resource manager: {downloader_cls.__name__}"
+                "Downloader registered to resource manager: %s", downloader_cls.__name__
             )
 
         self.processor = Processor(self.crawler)
@@ -388,7 +390,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
             except asyncio.CancelledError:
                 self.logger.debug("Generation task cancelled")
             except Exception as e:
-                self.logger.debug(f"Generation task completed with error: {e}")
+                self.logger.debug("Generation task completed with error: %s", e)
 
         reason = self._close_reason
         if reason != 'shutdown':
@@ -397,7 +399,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 try:
                     reason = 'shutdown' if process._shutdown_requested else reason
                 except Exception as e:
-                    self.logger.debug(f"Failed to read process shutdown flag: {e}")
+                    self.logger.debug("Failed to read process shutdown flag: %s", e)
 
         try:
             await self.close_spider(reason=reason)
@@ -484,7 +486,9 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                     self.task_manager.record_response_time(response_time)
                 depth = getattr(request, 'meta', {}).get('depth', 0)
                 page_type = '详情' if isinstance(depth, int) and depth > 1 else '列表'
-                self.logger.debug(f"[{page_type}] {request.url} ({response_time:.2f}s)")
+                self.logger.debug(
+                    "[%s] %s (%.2fs)", page_type, request.url, response_time
+                )
                 if outputs:
                     await self._handle_spider_output(outputs, request)
 
@@ -536,7 +540,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 # 中间件已产出新请求并重新入队（如 Cloudflare 绕过、重定向），
                 # 原请求视为正常完成：不走 errback、不 NACK，避免假失败与重复抓取
                 self.logger.debug(
-                    f"Request rescheduled by middleware, no response for {request.url}"
+                    "Request rescheduled by middleware, no response for %s", request.url
                 )
                 return None
             self.logger.warning(
@@ -646,7 +650,8 @@ class Engine(RequestGenerationMixin, ClusterMixin):
             # 以 'finished' 进入，此时仍可能有爬取任务在跑（CORE-B5）
             if self.task_manager is not None and self.task_manager.current_task:
                 self.logger.debug(
-                    f"Waiting for {len(self.task_manager.current_task)} active tasks to complete..."
+                    "Waiting for %s active tasks to complete...",
+                    len(self.task_manager.current_task),
                 )
                 try:
                     await asyncio.gather(
@@ -655,7 +660,9 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 except asyncio.CancelledError:
                     self.logger.debug("Task manager gather cancelled")
                 except Exception as e:
-                    self.logger.debug(f"Task manager gather completed with errors: {e}")
+                    self.logger.debug(
+                        "Task manager gather completed with errors: %s", e
+                    )
 
             if reason == 'shutdown':
                 await self._checkpoint.save_checkpoint(
@@ -705,7 +712,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 except asyncio.TimeoutError:
                     self.logger.warning("下载器关闭超时，强制清理资源")
                 except Exception as e:
-                    self.logger.debug(f"下载器关闭时发生错误: {e}")
+                    self.logger.debug("下载器关闭时发生错误: %s", e)
 
             await self._shutdown_cluster()
 
@@ -724,7 +731,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 except asyncio.TimeoutError:
                     self.logger.warning("调度器关闭超时")
                 except Exception as e:
-                    self.logger.debug(f"调度器关闭时发生错误: {e}")
+                    self.logger.debug("调度器关闭时发生错误: %s", e)
         except (Exception, asyncio.CancelledError):
             self._spider_closed = False
             try:
@@ -735,7 +742,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                         CrawlerEvent.SPIDER_CLOSED, reason='error'
                     )
             except Exception as e:
-                self.logger.debug(f"Failed to notify SPIDER_CLOSED: {e}")
+                self.logger.debug("Failed to notify SPIDER_CLOSED: %s", e)
             raise
 
     # ======================================================================

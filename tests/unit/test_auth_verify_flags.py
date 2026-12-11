@@ -65,7 +65,8 @@ def create_mock_engine():
         def warning(self, msg):
             self.warnings.append(str(msg))
 
-        def debug(self, msg):
+        def debug(self, msg, *args):
+            msg = msg % args if args else msg
             self.debugs.append(str(msg))
 
         def info(self, msg):

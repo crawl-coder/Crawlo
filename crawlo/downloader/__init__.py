@@ -157,8 +157,10 @@ class DownloaderBase(ABC):
 
         concurrency = safe_get_config(self.crawler.settings, "CONCURRENCY", 8, int)
         self.logger.debug(
-            f"{self.crawler.spider} <Downloader class: {downloader_class}> "
-            f"<Concurrency: {concurrency}>"
+            "%s <Downloader class: %s> <Concurrency: %s>",
+            self.crawler.spider,
+            downloader_class,
+            concurrency,
         )
 
         try:
@@ -168,7 +170,7 @@ class DownloaderBase(ABC):
             # 赋值的是实际处理请求的那个 manager）。
             if getattr(self.crawler, 'middleware_manager', None) is None:
                 self.crawler.middleware_manager = self.middleware
-            self.logger.debug(f"{self.__class__.__name__} middleware initialized")
+            self.logger.debug("%s middleware initialized", self.__class__.__name__)
         except Exception as e:
             self.logger.error(f"Middleware initialization failed: {e}")
             raise
@@ -205,7 +207,7 @@ class DownloaderBase(ABC):
                 return response
             except Exception as e:
                 self.logger.debug(
-                    f"Download failed for {request.url}: {type(e).__name__}: {e}"
+                    "Download failed for %s: %s: %s", request.url, type(e).__name__, e
                 )
                 raise
 
@@ -218,7 +220,7 @@ class DownloaderBase(ABC):
         """Close downloader and cleanup resources"""
         if not self._closed:
             self._closed = True
-            self.logger.debug(f"{self.__class__.__name__} closed")
+            self.logger.debug("%s closed", self.__class__.__name__)
 
     def idle(self) -> bool:
         """Check if idle (no active requests) — 替代 bool() 判断"""

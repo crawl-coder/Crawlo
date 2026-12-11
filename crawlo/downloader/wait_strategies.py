@@ -271,13 +271,15 @@ class SmartWaitMixin:
                     # 有新内容，重置计数器
                     consecutive_no_content = 0
                     self.logger.debug(
-                        f"Scroll: {current_height} -> {new_height}px (new content loaded)"
+                        "Scroll: %s -> %spx (new content loaded)",
+                        current_height,
+                        new_height,
                     )
                 else:
                     # 没有新内容
                     consecutive_no_content += 1
                     self.logger.debug(
-                        f"No new content ({consecutive_no_content}/{max_no_content})"
+                        "No new content (%s/%s)", consecutive_no_content, max_no_content
                     )
 
                     # 连续多次无新内容，说明到底部了

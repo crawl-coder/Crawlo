@@ -124,7 +124,7 @@ class DistributedCoordinator:
                 return False
         except Exception as e:
             # 检查代码出异常不应影响 run_mode != distributed 的路径
-            self._logger.debug(f"check_control_state error (harmless): {e}")
+            self._logger.debug("check_control_state error (harmless): %s", e)
         return True
 
     # ------------------------------------------------------------------
@@ -204,7 +204,7 @@ class DistributedCoordinator:
                 return
             stats.inc_value(key, count=count)
         except Exception as e:
-            self._logger.debug(f"_inc_stats_counter('{key}') failed: {e}")
+            self._logger.debug("_inc_stats_counter('%s') failed: %s", key, e)
 
     def _set_stats_gauge(self, key: str, value: float) -> None:
         try:
@@ -216,7 +216,7 @@ class DistributedCoordinator:
                 return
             stats.set_value(key, value)
         except Exception as e:
-            self._logger.debug(f"_set_stats_gauge('{key}') failed: {e}")
+            self._logger.debug("_set_stats_gauge('%s') failed: %s", key, e)
 
     # ------------------------------------------------------------------
     # XCLAIM 主动扫描（对应旧 _try_claim_stale_pending）
@@ -250,7 +250,7 @@ class DistributedCoordinator:
                 self._request_available_ref().set()
             return claimed
         except Exception as e:
-            self._logger.debug(f"Stale pending scan failed: {e}")
+            self._logger.debug("Stale pending scan failed: %s", e)
             return 0
 
 

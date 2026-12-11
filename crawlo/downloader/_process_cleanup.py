@@ -72,7 +72,7 @@ def find_descendant_processes(root_pid: int = None) -> List[Tuple[int, str]]:
     try:
         return _descendants_posix(root_pid)
     except (OSError, subprocess.SubprocessError, ValueError) as e:
-        _logger.debug(f"枚举子进程失败: {e}")
+        _logger.debug("枚举子进程失败: %s", e)
         return []
 
 
@@ -87,5 +87,5 @@ def kill_descendant_browsers(patterns: Iterable[str] = DEFAULT_BROWSER_PATTERNS)
             os.kill(pid, signal.SIGTERM)
             killed += 1
         except (ProcessLookupError, PermissionError, OSError) as e:
-            _logger.debug(f"终止进程 {pid} 失败: {e}")
+            _logger.debug("终止进程 %s 失败: %s", pid, e)
     return killed
