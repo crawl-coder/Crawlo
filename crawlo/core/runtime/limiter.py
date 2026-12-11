@@ -25,7 +25,8 @@ import time
 from collections import deque
 from random import uniform
 from typing import Callable, Deque, Dict, Mapping, Optional, Protocol, Tuple
-from urllib.parse import urlsplit
+
+from crawlo.utils.request.slot import request_slot
 
 
 class TokenSource(Protocol):
@@ -44,16 +45,8 @@ class Slot:
         self.released = False
 
 
-def request_domain(request) -> str:
-    """限流用的域名：``meta['download_slot']`` 优先，否则 URL 主机名"""
-    meta = getattr(request, "meta", None) or {}
-    slot = meta.get("download_slot")
-    if slot:
-        return str(slot)
-    try:
-        return (urlsplit(request.url).hostname or "").lower()
-    except (ValueError, AttributeError):
-        return ""
+#: 限流用的域名（与按域名出队共用同一定义，见 crawlo.utils.request.slot）
+request_domain = request_slot
 
 
 class DelayPolicy:
@@ -123,11 +116,12 @@ class DelayPolicy:
 
 
 class _DomainState:
-    __slots__ = ("active", "next_allowed")
+    __slots__ = ("active", "next_allowed", "waiting")
 
     def __init__(self):
         self.active = 0
         self.next_allowed = 0.0
+        self.waiting = 0  # 正在 acquire 中（等延迟或等槽）的请求数
 
 
 class Limiter:
@@ -178,7 +172,7 @@ class Limiter:
         for domain in [
             d
             for d, s in self._domains.items()
-            if s.active == 0 and s.next_allowed <= now
+            if s.active == 0 and s.waiting == 0 and s.next_allowed <= now
         ]:
             del self._domains[domain]
 
@@ -196,6 +190,8 @@ class Limiter:
         if self._token_source is not None:
             await self._token_source.acquire(domain)
         self.waiting += 1
+        domain_state = self._state(domain)
+        domain_state.waiting += 1
         woken = False  # 被 release 唤醒、尚未用掉这次机会
         try:
             while True:
@@ -237,6 +233,7 @@ class Limiter:
                             pass
         finally:
             self.waiting -= 1
+            domain_state.waiting -= 1
             if woken:  # 被唤醒后取消：机会不能丢
                 self._wake_next()
             self._changed()
@@ -265,6 +262,21 @@ class Limiter:
             state.active -= 1
         self._wake_next()
         self._changed()
+
+    def saturated_domains(self, pending: Optional[Mapping[str, int]] = None) -> set:
+        """等待数（含 ``pending``：已出队、尚未开始 acquire 的请求）已达 ``CONCURRENCY_PER_DOMAIN + 1`` 的域名
+
+        新运行时出队时把它们传给支持按域名出队的后端，跳过这些域名（CORE-11）
+        """
+        limit = self.per_domain + 1
+        counts: Dict[str, int] = {
+            d: s.waiting for d, s in self._domains.items() if s.waiting
+        }
+        if pending:
+            for d, n in pending.items():
+                if n:
+                    counts[d] = counts.get(d, 0) + n
+        return {d for d, n in counts.items() if n >= limit}
 
     def stats(self) -> Dict[str, int]:
         return {

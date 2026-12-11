@@ -13,7 +13,9 @@
   - :class:`SupportsRecovery`：回收崩溃 worker 的未确认消息（Redis Stream 的 XCLAIM）；
   - :class:`SupportsPendingInfo`：已取走未确认的消息数；
   - :class:`SupportsBacklog`：未被取走的消息数（Stream 的 ``size()`` 是历史总长，需用它）；
-  - :class:`SupportsBlockingGet`：阻塞出队。
+  - :class:`SupportsBlockingGet`：阻塞出队；
+  - :class:`SupportsDomainAwareGet`：按域名感知出队，``get(timeout, saturated=...)`` 跳过已饱和域名
+    （内存队列实现，QUE-16；Redis 后端无法跳读，是已知局限）。
 
 内置后端（``SpiderPriorityQueue`` / ``RedisPriorityQueue`` / ``RedisStreamQueue``）与经
 ``register_queue_backend`` 注册的用户后端都按能力适配，不需要继承任何基类。
@@ -94,6 +96,15 @@ class SupportsBlockingGet(Protocol):
     async def get_blocking(self, timeout: float = ...) -> Any: ...
 
 
+@runtime_checkable
+class SupportsDomainAwareGet(Protocol):
+    """``get(timeout, saturated)`` 跳过 ``saturated`` 中的域名；以类属性声明该能力"""
+
+    supports_domain_aware_get: bool
+
+    async def get(self, timeout: float = ..., saturated: Any = ...) -> Any: ...
+
+
 @dataclass(frozen=True)
 class QueueSnapshot:
     """``QueueManager.snapshot()`` 的返回值：一次读取的队列状态（供监控 / 日志使用）"""
@@ -130,6 +141,7 @@ class _BackendAdapter:
         "has_pending_info",
         "has_backlog",
         "has_blocking_get",
+        "has_domain_aware_get",
         "_size_kind",
     )
 
@@ -142,6 +154,9 @@ class _BackendAdapter:
         self.has_pending_info = _is_async(backend, "pending_info")
         self.has_backlog = _is_async(backend, "backlog")
         self.has_blocking_get = hasattr(backend, "get_blocking")
+        self.has_domain_aware_get = (
+            getattr(backend, "supports_domain_aware_get", False) is True
+        )
         # 长度来源：Stream 用 backlog（size 为历史总长）；asyncio 队列用同步 qsize；其余用 size()
         self._size_kind: Optional[str]
         if self.has_backlog:
@@ -159,7 +174,9 @@ class _BackendAdapter:
         result = await self.backend.put(request, priority)
         return True if result is None else bool(result)
 
-    async def get(self, timeout: float) -> Any:
+    async def get(self, timeout: float, saturated: Any = None) -> Any:
+        if saturated and self.has_domain_aware_get:
+            return await self.backend.get(timeout=timeout, saturated=saturated)
         return await self.backend.get(timeout=timeout)
 
     async def get_blocking(self, timeout: float) -> Any:
@@ -248,6 +265,7 @@ __all__ = [
     "Receipt",
     "SupportsBacklog",
     "SupportsBlockingGet",
+    "SupportsDomainAwareGet",
     "SupportsPendingInfo",
     "SupportsReceipt",
     "SupportsRecovery",

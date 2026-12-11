@@ -73,6 +73,7 @@ class RuntimeDispatcher(RequestDispatcher):
         engine = self.engine
         limiter = engine.limiter
         slot = None
+        engine._request_entered_limiter(request)
         try:
             try:
                 slot = await limiter.acquire(request)

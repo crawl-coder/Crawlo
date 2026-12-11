@@ -437,15 +437,20 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
         async with self._queue_not_full:
             self._queue_not_full.notify_all()
 
-    async def get(self) -> Optional["Request"]:
-        """Unified dequeue interface"""
+    async def get(self, *, saturated=None) -> Optional["Request"]:
+        """Unified dequeue interface
+
+        Args:
+            saturated: 可选的域名集合（QUE-16）：后端支持按域名感知出队时跳过这些域名的请求，
+                队列非空但全部属于这些域名时返回 None；后端不支持时忽略
+        """
         if not self._queue:
             raise RuntimeError("队列未初始化")
 
         try:
             # 修复：原 timeout = 0.01 if MEMORY else 0.01 两分支同值，简化为常量
             timeout = 0.01
-            result = await self._backend.get(timeout)
+            result = await self._backend.get(timeout, saturated)
 
             # 修复信号量泄漏：只要从队列取出元素（无论后续校验是否通过），
             # 都必须释放信号量。原实现只在 result 真值时 release，

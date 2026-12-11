@@ -343,12 +343,19 @@ class Scheduler:
     # 队列操作
     # ============================
 
-    async def next_request(self):
-        """Get next request from queue"""
+    async def next_request(self, *, saturated=None):
+        """Get next request from queue
+
+        ``saturated``：跳过这些域名的请求（新运行时传入，QUE-16 / CORE-11；后端不支持时忽略）
+        """
         if not self.queue_manager:
             return None
         try:
-            request = await self.queue_manager.get()
+            request = await (
+                self.queue_manager.get(saturated=saturated)
+                if saturated
+                else self.queue_manager.get()
+            )
             # notify 逻辑已下沉到 QueueManager.get（_notify_space_available）
             return self._restore_request(request)
         except Exception as e:

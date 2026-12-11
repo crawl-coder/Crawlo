@@ -18,9 +18,12 @@ RuntimeEngine — 新运行时的引擎（CORE-13 骨架，CORE-04 接入 Limite
 尚未接入的部分（种子供给、输出处理、退出状态机、ClusterNode）沿用现有引擎的实现。
 """
 
+from collections import Counter
+
 from crawlo.core.engine import Engine
 from crawlo.core.runtime.dispatch import RuntimeDispatcher
 from crawlo.core.runtime.limiter import DelayPolicy, Limiter
+from crawlo.utils.request.slot import request_slot
 
 
 class RuntimeEngine(Engine):
@@ -48,6 +51,9 @@ class RuntimeEngine(Engine):
         concurrency = max(1, settings.get_int("CONCURRENCY", 8))
         per_domain = settings.get_int("CONCURRENCY_PER_DOMAIN", 0) or concurrency
         self._unslotted = 0  # 已派发、尚未拿到 Limiter 槽的请求数
+        # 已出队、尚未进入 Limiter.acquire 的请求数（按域名），计入饱和判断（CORE-11）
+        self._pending_by_domain: Counter = Counter()
+        self._saturated_skips = 0
         self._ready_window = 2 * concurrency
         self._max_waiting = max(
             self._ready_window, settings.get_int("LIMITER_MAX_WAITING", 1000)
@@ -74,6 +80,33 @@ class RuntimeEngine(Engine):
         notify = getattr(dispatcher, "_notify_slot_available", None)
         if notify is not None:
             notify()
+        # 饱和域名的等待请求减少后，主循环需要重新出队（否则会按空闲节奏等待）
+        if self._saturated_skips:
+            self._saturated_skips = 0
+            self._request_available.set()
+
+    async def _get_next_request(self):
+        """按域名感知地出队：跳过等待数已满的域名（CORE-11 / QUE-16）"""
+        if self.scheduler is None:
+            return None
+        saturated = self.limiter.saturated_domains(self._pending_by_domain)
+        if saturated:
+            request = await self.scheduler.next_request(saturated=saturated)
+            if request is None:
+                self._saturated_skips += 1
+        else:
+            request = await self.scheduler.next_request()
+        if request is not None:
+            self._pending_by_domain[request_slot(request)] += 1
+        return request
+
+    def _request_entered_limiter(self, request) -> None:
+        domain = request_slot(request)
+        remaining = self._pending_by_domain[domain] - 1
+        if remaining > 0:
+            self._pending_by_domain[domain] = remaining
+        else:
+            self._pending_by_domain.pop(domain, None)
 
 
 __all__ = ["RuntimeEngine"]

@@ -11,13 +11,15 @@
 """
 
 import asyncio
+import heapq
 import itertools
 import time
 import logging
 import warnings
-from typing import Optional, Any, Dict, List
+from typing import AbstractSet, Any, Dict, List, Optional
 
 from crawlo.queue.queue_types import QueueType
+from crawlo.utils.request.slot import request_slot
 from crawlo.queue.interfaces import _IQueue, _BackpressureableQueueMixin
 
 logger = logging.getLogger(__name__)
@@ -685,13 +687,90 @@ class _DomainAwareQueue(_MemoryQueue):
         }
 
 
+class _DomainHeap:
+    """按域名分组的优先级存储（QUE-16）：每域名一个 ``(priority, seq, item)`` 小顶堆，
+    再用一个"各域名队头"的堆取全局最小——不排除域名时出队顺序与单个堆完全相同
+    （先比优先级、同优先级按入队序号 FIFO）；排除域名时只跳过这些域名的队头。
+
+    队头堆采用惰性删除：域名队头变化时直接压入新条目，弹出时校验并丢弃过期条目。
+    """
+
+    __slots__ = ("_domains", "_heads", "_count")
+
+    def __init__(self):
+        self._domains: Dict[str, list] = {}
+        self._heads: list = []
+        self._count = 0
+
+    def __len__(self) -> int:
+        return self._count
+
+    def __bool__(self) -> bool:
+        return self._count > 0
+
+    def __repr__(self) -> str:
+        return f"<_DomainHeap size={self._count} domains={len(self._domains)}>"
+
+    def push(self, entry: tuple) -> None:
+        domain = request_slot(entry[2])
+        heap = self._domains.get(domain)
+        if heap is None:
+            heap = self._domains[domain] = []
+        heapq.heappush(heap, entry)
+        if heap[0] is entry:
+            heapq.heappush(self._heads, (entry[0], entry[1], domain))
+        self._count += 1
+
+    def pop(self, exclude: Optional[AbstractSet[str]] = None) -> Optional[tuple]:
+        """弹出全局最小的条目；``exclude`` 中的域名跳过。没有可取的条目时返回 None"""
+        skipped = []
+        found = None
+        heads = self._heads
+        while heads:
+            head = heapq.heappop(heads)
+            priority, seq, domain = head
+            heap = self._domains.get(domain)
+            if not heap or heap[0][0] != priority or heap[0][1] != seq:
+                continue  # 过期的队头条目
+            if exclude and domain in exclude:
+                skipped.append(head)
+                continue
+            found = heapq.heappop(heap)
+            if heap:
+                heapq.heappush(heads, (heap[0][0], heap[0][1], domain))
+            else:
+                del self._domains[domain]
+            self._count -= 1
+            break
+        for head in skipped:
+            heapq.heappush(heads, head)
+        return found
+
+
 class SpiderPriorityQueue(asyncio.PriorityQueue):
-    """带超时功能的异步优先级队列（MemoryQueue 的轻量级替代）"""
+    """带超时功能的异步优先级队列（MemoryQueue 的轻量级替代）
+
+    QUE-16：支持按域名感知出队——``get(timeout, saturated)`` 跳过 ``saturated`` 中的域名
+    （新运行时传入等待数已满的域名，避免同一域名成片排列时堵住预取窗口）。
+    """
+
+    #: 声明支持 ``get(timeout, saturated=...)``（见 crawlo.queue.protocol.SupportsDomainAwareGet）
+    supports_domain_aware_get = True
 
     def __init__(self, maxsize: int = 0) -> None:
         """初始化队列，maxsize为0表示无大小限制"""
         super().__init__(maxsize)
         self._seq = itertools.count()
+
+    # asyncio.Queue 的存储钩子：以 _DomainHeap 代替单个堆
+    def _init(self, maxsize):
+        self._queue = _DomainHeap()
+
+    def _put(self, item):
+        self._queue.push(item)
+
+    def _get(self):
+        return self._queue.pop()
 
     async def put(self, item: Any, priority: int = 0) -> None:
         """
@@ -714,16 +793,26 @@ class SpiderPriorityQueue(asyncio.PriorityQueue):
         # (priority, seq, item)：同优先级按入队顺序出队，也不再比较 item 本身（QUE-03，修 QUE-B5）
         await super().put((sort_key, next(self._seq), item))
 
-    async def get(self, timeout: float = 0.01) -> Optional[Any]:
+    async def get(
+        self, timeout: float = 0.01, saturated: Optional[AbstractSet[str]] = None
+    ) -> Optional[Any]:
         """
         异步获取队列元素，带超时功能
 
         Args:
             timeout: 超时时间（秒），默认0.01秒
+            saturated: 跳过这些域名的请求（QUE-16）。队列非空但全部属于这些域名时立即返回 None；
+                队列为空时与普通 get 相同地等待
 
         Returns:
             队列元素或None(超时)
         """
+        if saturated and self._queue:
+            entry = self._queue.pop(saturated)
+            if entry is None:
+                return None
+            self._wakeup_next(self._putters)  # type: ignore[attr-defined]
+            return entry[-1]
         try:
             if timeout > 0:
                 entry = await asyncio.wait_for(super().get(), timeout=timeout)

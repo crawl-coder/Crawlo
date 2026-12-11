@@ -123,3 +123,54 @@ def test_many_domains_with_delay_reach_throughput(site):
     for times in site.starts.values():
         times.sort()
         assert min(b - a for a, b in zip(times, times[1:])) >= 0.45
+
+
+def _block_rate(site, **settings):
+    """一个列表页的回调按域名成片产出 20 个域名 × 10 个子请求；返回服务端观测的子请求速率。
+
+    用回调产出（而不是 start_requests）：子请求直接入队；种子生成在 CORE-05 之前
+    仍沿用现有引擎的生成水位（队列只保持约 20 个），无法形成成片排列的队列。
+    """
+    work = [(s * 10 + i, f"s{s}") for s in range(20) for i in range(10)]
+
+    class BlockSpider(Spider):
+        name = "core11_block"
+
+        def start_requests(self):
+            yield Request(f"{site.base}/p/0?slot=seed", meta={"download_slot": "seed"})
+
+        def parse(self, response):
+            if "seed" in response.url:
+                for i, slot in work:
+                    yield Request(
+                        f"{site.base}/p/{i}?slot={slot}",
+                        meta={"download_slot": slot},
+                        dont_filter=True,
+                        callback=self.parse_leaf,
+                    )
+
+        def parse_leaf(self, response):
+            pass
+
+    base = {
+        "LEGACY_ENGINE": False,
+        "LOG_LEVEL": "ERROR",
+        "LOG_FILE": None,
+        "QUEUE_TYPE": "memory",
+        "FILTER_CLASS": "crawlo.filters.memory_filter.MemoryFilter",
+        "RANDOMNESS": False,
+        "CONCURRENCY": 8,
+        "DOWNLOAD_DELAY": 0.5,
+    }
+    base.update(settings)
+    asyncio.run(CrawlerProcess_crawl(BlockSpider, base))
+    starts = sorted(t for slot, v in site.starts.items() if slot != "seed" for t in v)
+    assert len(starts) == len(work)
+    return (len(starts) - 1) / (starts[-1] - starts[0])
+
+
+def test_block_ordered_domains_not_blocked_by_window(site):
+    """成片排列（CORE-11 / QUE-16）：同域名请求连在一起时，内存队列跳过已饱和的域名，
+    预取窗口不被一个域名占满。等待总量上限压到 40 以复现队头阻塞（不跳过时约 8 req/s）"""
+    rate = _block_rate(site, CONCURRENCY_PER_DOMAIN=1, LIMITER_MAX_WAITING=40)
+    assert rate >= 30, f"{rate:.1f} req/s"
