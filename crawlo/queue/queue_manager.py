@@ -483,17 +483,32 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
     async def get(self, *, saturated=None) -> Optional["Request"]:
         """Unified dequeue interface
 
+        队列为空时最多等待 10ms（现有引擎依赖这一等待作为空闲时的节奏）。
+
         Args:
             saturated: 可选的域名集合（QUE-16）：后端支持按域名感知出队时跳过这些域名的请求，
                 队列非空但全部属于这些域名时返回 None；后端不支持时忽略
         """
+        return await self._dequeue(saturated, nonblocking=False)
+
+    async def try_get(self, *, saturated=None) -> Optional["Request"]:
+        """不等待的出队（QUE-10）：队列为空时立即返回 None。
+
+        新运行时使用：派发循环在队列为空时自己等待唤醒事件（入队、请求结束等），出队本身
+        不应再等待。此前每次以 timeout=0.01 出队：内存队列空等 10ms、ZSET 每 1ms 一次
+        ZPOPMIN、Stream 以 BLOCK 10ms 读取。后端未实现 ``try_get`` 时退回 ``get(timeout=0.01)``。
+        """
+        return await self._dequeue(saturated, nonblocking=True)
+
+    async def _dequeue(self, saturated, *, nonblocking: bool) -> Optional["Request"]:
         if not self._queue:
             raise RuntimeError("队列未初始化")
 
         try:
-            # 修复：原 timeout = 0.01 if MEMORY else 0.01 两分支同值，简化为常量
-            timeout = 0.01
-            result = await self._backend.get(timeout, saturated)
+            if nonblocking:
+                result = await self._backend.try_get(saturated)
+            else:
+                result = await self._backend.get(0.01, saturated)
 
             # 修复信号量泄漏：只要从队列取出元素（无论后续校验是否通过），
             # 都必须释放信号量。原实现只在 result 真值时 release，

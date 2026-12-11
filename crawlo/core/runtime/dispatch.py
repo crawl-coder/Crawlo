@@ -111,6 +111,9 @@ class RuntimeDispatcher(RequestDispatcher):
                 pass
         self.state = STOPPED
 
+    def _wake_main_loop(self, _task=None) -> None:
+        self.engine._request_available.set()
+
     def _current_max_inflight(self) -> int:
         # 主循环把它作为参数传给 dispatch_requests；新运行时不使用在途上限
         return 0
@@ -142,6 +145,9 @@ class RuntimeDispatcher(RequestDispatcher):
             engine._background_tasks.add(task)
             task.add_done_callback(engine._background_tasks.discard)
             task.add_done_callback(self._notify_slot_available)
+            # 移出在途集合之后再唤醒主循环：run_one 的 finally 里唤醒时任务仍在集合中，
+            # 主循环若此时判定退出条件会看到"仍有在途"而进入等待（QUE-10 去掉出队空等后暴露）
+            task.add_done_callback(self._wake_main_loop)
 
     async def run_one(self, request):
         """单个请求：等 Limiter 占槽 → 下载 → 回调 → 释放槽"""

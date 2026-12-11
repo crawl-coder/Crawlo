@@ -61,6 +61,8 @@ class RuntimeBuilder:
 
         # 1. 调度器
         scheduler = Scheduler.create_instance(crawler)
+        # 出队不等待：派发循环在队列为空时等待唤醒事件（QUE-10）
+        scheduler.nonblocking_get = True
         engine.scheduler = scheduler
         await stack.enter(
             "scheduler", getattr(scheduler, "open", None), scheduler.close, timeout=5.0

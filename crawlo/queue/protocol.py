@@ -15,7 +15,9 @@
   - :class:`SupportsBacklog`：未被取走的消息数（Stream 的 ``size()`` 是历史总长，需用它）；
   - :class:`SupportsBlockingGet`：阻塞出队；
   - :class:`SupportsDomainAwareGet`：按域名感知出队，``get(timeout, saturated=...)`` 跳过已饱和域名
-    （内存队列实现，QUE-16；Redis 后端无法跳读，是已知局限）。
+    （内存队列实现，QUE-16；Redis 后端无法跳读，是已知局限）；
+  - :class:`SupportsTryGet`：不等待的出队 ``try_get()``（QUE-10）。引擎在队列为空时自己等待唤醒事件，
+    出队本身不应再等待；未实现的后端退回 ``get(timeout=0.01)``。
 
 内置后端（``SpiderPriorityQueue`` / ``RedisPriorityQueue`` / ``RedisStreamQueue``）与经
 ``register_queue_backend`` 注册的用户后端都按能力适配，不需要继承任何基类。
@@ -105,6 +107,13 @@ class SupportsDomainAwareGet(Protocol):
     async def get(self, timeout: float = ..., saturated: Any = ...) -> Any: ...
 
 
+@runtime_checkable
+class SupportsTryGet(Protocol):
+    """``try_get()``：立即返回一个元素或 None，不等待（QUE-10）"""
+
+    async def try_get(self) -> Any: ...
+
+
 @dataclass(frozen=True)
 class QueueSnapshot:
     """``QueueManager.snapshot()`` 的返回值：一次读取的队列状态（供监控 / 日志使用）"""
@@ -142,6 +151,7 @@ class _BackendAdapter:
         "has_backlog",
         "has_blocking_get",
         "has_domain_aware_get",
+        "has_try_get",
         "_size_kind",
     )
 
@@ -157,6 +167,7 @@ class _BackendAdapter:
         self.has_domain_aware_get = (
             getattr(backend, "supports_domain_aware_get", False) is True
         )
+        self.has_try_get = _is_async(backend, "try_get")
         # 长度来源：Stream 用 backlog（size 为历史总长）；asyncio 队列用同步 qsize；其余用 size()
         self._size_kind: Optional[str]
         if self.has_backlog:
@@ -178,6 +189,14 @@ class _BackendAdapter:
         if saturated and self.has_domain_aware_get:
             return await self.backend.get(timeout=timeout, saturated=saturated)
         return await self.backend.get(timeout=timeout)
+
+    async def try_get(self, saturated: Any = None) -> Any:
+        """不等待的出队（QUE-10）：后端不支持时退回 ``get(timeout=0.01)``（旧行为）"""
+        if saturated and self.has_domain_aware_get:
+            return await self.backend.get(timeout=0, saturated=saturated)
+        if self.has_try_get:
+            return await self.backend.try_get()
+        return await self.backend.get(timeout=0.01)
 
     async def get_blocking(self, timeout: float) -> Any:
         if self.has_blocking_get:
@@ -274,4 +293,5 @@ __all__ = [
     "SupportsPendingInfo",
     "SupportsReceipt",
     "SupportsRecovery",
+    "SupportsTryGet",
 ]

@@ -56,6 +56,10 @@ _MODE_CONFIG = {
 
 
 class Scheduler:
+    #: 出队不等待（QUE-10）：新运行时的组合根设为 True，走 ``QueueManager.try_get``；
+    #: 现有引擎保持 False（其主循环依赖出队时最多 10ms 的等待作为空闲节奏）
+    nonblocking_get: bool = False
+
     def __init__(self, crawler, dupe_filter, stats, priority):
         self.crawler = crawler
         self.queue_manager: Optional[QueueManager] = None
@@ -351,11 +355,14 @@ class Scheduler:
         if not self.queue_manager:
             return None
         try:
-            request = await (
-                self.queue_manager.get(saturated=saturated)
-                if saturated
-                else self.queue_manager.get()
-            )
+            if self.nonblocking_get:
+                request = await self.queue_manager.try_get(saturated=saturated)
+            else:
+                request = await (
+                    self.queue_manager.get(saturated=saturated)
+                    if saturated
+                    else self.queue_manager.get()
+                )
             # notify 逻辑已下沉到 QueueManager.get（_notify_space_available）
             return self._restore_request(request)
         except Exception as e:

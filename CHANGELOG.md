@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- 出队不再轮询（QUE-10）：新运行时出队改为不等待（`QueueManager.try_get()`，后端可选能力 `SupportsTryGet`，三个内置后端均已实现），队列为空时由派发循环等待唤醒事件；此前每次出队以 `timeout=0.01` 进行——内存队列空等 10ms、ZSET 每 1ms 一次 ZPOPMIN、Stream 以 BLOCK 10ms 读取。ZSET 的 `get(timeout)` 空队列时改为 5ms→50ms 退避（等待 0.3 秒的 Redis 往返从约 300 次降到不超过 12 次）。同时修复新运行时退出时的丢失唤醒：请求任务结束时在移出在途集合之前唤醒主循环，主循环可能因此多等 1 秒兜底间隔才退出（此前被出队的 10ms 等待掩盖）。现有引擎的 `QueueManager.get()` 行为不变。
 - 队列入队路径（QUE-04）：`QueueManager.put` 此前叠加三层容量控制——硬上限等待、内存队列 `Semaphore(max_queue_size)`、队列超过 `BACKPRESSURE_RATIO` 后每次入队 sleep 的背压延迟（[03 W5]）。后者让队列远未满时入队就被逐个拖慢（本地内存队列上限 2000、阈值 0.5 时入队 1500 个请求 10.1 秒，现在 0.003 秒）。现在只保留硬上限与种子水位；新增 `put(..., wait=False)`（`block=False` 的别名，供子请求使用）。`LEGACY_QUEUE_BACKPRESSURE=True` 恢复旧行为。
 - 分布式 / Redis ZSET 队列（QUE-07）：member 此前为 `hash(url) & 0x7FFFFFFF`——同 URL 不同 method/body 的请求被合并（后写入的覆盖前者载荷）、31 位哈希可能碰撞、各进程 `PYTHONHASHSEED` 不同使 `fail()` 的重试计数错乱（[03 B3]）。现在 member = 请求指纹 + 唯一后缀（去重仍由去重过滤器负责），读取兼容 1.7 写入的旧 member；`LEGACY_REDIS_PRIORITY_MEMBER_HASH=True` 时新写入仍用旧 member。出队的 ZPOPMIN + HGET + HDEL 合为一个 Lua（EVALSHA，一次往返，中途退出不再留下孤儿载荷），并去掉每次操作前的 PING。
 - 分布式 / Redis Stream 队列（QUE-05）：重试的 Lua 执行失败时此前退回 ACK、任务丢失，现在保持未确认、由 XCLAIM 回收（[03 B21]）；进死信时"摘除 + 写入死信流"此前分两步（中间崩溃即丢消息），非 Cluster 模式下现在在同一个 Lua 中完成；默认 `DEPTH_PRIORITY=1` 使所有请求都进高优流、双流形同虚设，现在按用户优先级 `>= STREAM_HIGH_PRIORITY_THRESHOLD`（新配置，默认 100 = `RequestPriority.HIGH`，与文档一致）分流（[03 B10]）；高优流为空时此前每次出队都阻塞 10ms，现在先不阻塞地查高优流、为空再两流合读阻塞等待（本地 20 次出队 ≥ 0.2 秒 → < 0.15 秒）。Lua 脚本改用 EVALSHA；经 QueueManager 取得的回执带流名，跨进程 / 重启后也能 ack 到正确的流（`RedisStreamQueue.get_with_receipt()` 默认仍返回纯消息 ID）。

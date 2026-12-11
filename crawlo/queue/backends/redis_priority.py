@@ -508,12 +508,54 @@ class RedisPriorityQueue:
             )
             return 0
 
+    async def try_get(self) -> Optional['Request']:
+        """不等待的出队（QUE-10）：队列为空时立即返回 None。
+
+        跳过脏数据 / 旧 pickle 数据 / 无法解析的数据，直到取到一个有效请求或队列为空。
+        """
+        try:
+            await self._ensure_connection()
+            if not self._redis:
+                return None
+            return await self._pop_valid()
+        except Exception as e:
+            ErrorHandler(__name__).handle_error(
+                e,
+                context=ErrorContext(
+                    context=f"获取队列任务失败 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name})"
+                ),
+                raise_error=False,
+            )
+            return None
+
+    async def _pop_valid(self) -> Optional['Request']:
+        queue_key = self._queue_key()
+        data_key = self._data_key()
+        while True:
+            # 弹出 member + 读出并删除载荷：一次 Lua 往返（QUE-07）
+            popped = await self._eval(_LUA_POP, [queue_key, data_key], [])
+            if not popped:
+                return None
+            key, score, serialized = popped
+            if not serialized:
+                # 脏数据：ZSET 中有 member 但 hash 中无载荷（已一并清除）
+                continue
+            request = await self._deserialize_request(
+                serialized, key, data_key, score=float(score), consumed=True
+            )
+            if request:
+                return request
+
     async def get(self, timeout: float = 5.0) -> Optional['Request']:
         """
         获取请求（带超时）
 
+        队列为空时按 5ms 起、翻倍至 50ms 的间隔重试，直到 ``timeout``（QUE-10：此前每 1ms
+        一次 ZPOPMIN，空队列等待 5 秒约 5000 次往返）。需要长时间等待时用 ``get_blocking()``
+        （BZPOPMIN，服务端阻塞）。
+
         Args:
-            timeout: 最大等待时间（秒），避免无限轮询
+            timeout: 最大等待时间（秒）；0 或负数时只尝试一次
 
         Returns:
             Optional[Request]: 请求对象或 None
@@ -522,37 +564,17 @@ class RedisPriorityQueue:
             await self._ensure_connection()
             if not self._redis:
                 return None
-
-            start_time = time.time()
-
-            queue_key = self._queue_key()
-            data_key = self._data_key()
+            deadline = time.monotonic() + max(0.0, timeout or 0.0)
+            backoff = 0.005
             while True:
-                # 弹出 member + 读出并删除载荷：一次 Lua 往返（QUE-07）
-                popped = await self._eval(_LUA_POP, [queue_key, data_key], [])
-                if popped:
-                    key, score, serialized = popped
-                    if not serialized:
-                        # 脏数据：ZSET 中有 member 但 hash 中无载荷（已一并清除）
-                        continue
-                    result = await self._deserialize_request(
-                        serialized,
-                        key,
-                        data_key,
-                        score=float(score),
-                        consumed=True,
-                    )
-                    if result:
-                        return result
-                    continue
-
-                # 检查是否超时
-                if time.time() - start_time > timeout:
+                request = await self._pop_valid()
+                if request is not None:
+                    return request
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
                     return None
-
-                # 短暂等待，避免空轮询，但减少等待时间以提高响应速度
-                await asyncio.sleep(0.001)  # 从0.01减少到0.001
-
+                await asyncio.sleep(min(backoff, remaining))
+                backoff = min(backoff * 2, 0.05)
         except Exception as e:
             error_context = ErrorContext(
                 context=f"获取队列任务失败 (Project: {self.key_manager.project_name}, Spider: {self.key_manager.spider_name})"

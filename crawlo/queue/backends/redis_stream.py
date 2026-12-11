@@ -671,6 +671,10 @@ class RedisStreamQueue:
             self.logger.debug(f"Stream get failed: {e}")
             return None
 
+    async def try_get(self) -> Optional[Any]:
+        """不阻塞出队（QUE-10）：此前 ``QueueManager.get`` 每次以 BLOCK 10ms 读取，空队列时白等"""
+        return await self.get(timeout=0)
+
     async def get_blocking(self, timeout: float = 30.0) -> Optional[Any]:
         """
         阻塞出队（分布式模式专用）。

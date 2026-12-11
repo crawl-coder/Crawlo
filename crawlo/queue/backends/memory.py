@@ -823,6 +823,14 @@ class SpiderPriorityQueue(asyncio.PriorityQueue):
         except asyncio.TimeoutError:
             return None
 
+    async def try_get(self) -> Optional[Any]:
+        """立即取出一个元素，队列为空时返回 None（QUE-10：不再每次空等 10ms）"""
+        try:
+            entry = self.get_nowait()
+        except asyncio.QueueEmpty:
+            return None
+        return entry[-1]
+
     async def size(self) -> int:
         """
         异步获取队列大小（与 MemoryQueue API 保持一致）
