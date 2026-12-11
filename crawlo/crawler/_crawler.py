@@ -464,9 +464,13 @@ class Crawler:
     def _close_logger_handlers(self) -> None:
         try:
             if self._logger:
+                from crawlo.logging.factory import is_shared_file_handler
+
                 for handler in self._logger.handlers[:]:
                     try:
-                        handler.close()
+                        # 共享文件 handler 还被其他 logger 使用，只摘下不关闭（LOG-02）
+                        if not is_shared_file_handler(handler):
+                            handler.close()
                         self._logger.removeHandler(handler)
                     except Exception as e:
                         get_logger(__name__).debug("Suppressed exception: %s", e)

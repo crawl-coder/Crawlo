@@ -119,44 +119,46 @@ class LogManager:
         Returns:
             bool: 是否成功更新
         """
-        from .factory import _create_file_handler, LoggerFactory
+        from .factory import LoggerFactory, shared_file_handler
 
         with self._config_lock:
             if not self._config or not self._config.file_enabled:
                 return False
             self._config.file_path = file_path
 
-        # 遍历已创建的 logger，替换文件 handler
-        file_level = self._config.get_file_level()
-        file_format = logging.Formatter(self._config.get_format())
+        # 新建一个共享文件 handler，替换到已创建的 logger 上（LOG-02）
+        try:
+            new_handler = shared_file_handler(self._config)
+        except (OSError, PermissionError) as exc:
+            logging.getLogger("crawlo.logging").warning("动态更新日志文件失败: %s", exc)
+            return False
+        old_handlers = set()
         replaced = 0
         for logger in logging.root.manager.loggerDict.values():
             if not isinstance(logger, logging.Logger):
                 continue
             had_file_handler = False
             for h in list(logger.handlers):
-                if isinstance(h, logging.handlers.TimedRotatingFileHandler):
-                    try:
-                        h.close()
-                    except Exception as exc:
-                        logging.getLogger("crawlo.logging").debug(
-                            "关闭旧日志 handler 失败: %s", exc
-                        )
+                if (
+                    isinstance(h, logging.handlers.TimedRotatingFileHandler)
+                    and h is not new_handler
+                ):
                     logger.removeHandler(h)
+                    old_handlers.add(h)
                     replaced += 1
                     had_file_handler = True
             # 只替换原本就有文件 handler 的 logger（即 crawlo 创建的 logger）；
             # 不给 asyncio/aiohttp 等第三方 logger 新增文件 handler
-            if not had_file_handler:
-                continue
-            try:
-                new_handler = _create_file_handler(self._config)
-                new_handler.setFormatter(file_format)
-                new_handler.setLevel(getattr(logging, file_level.upper(), logging.INFO))
+            if had_file_handler:
                 logger.addHandler(new_handler)
-            except (OSError, PermissionError) as exc:
-                logging.getLogger("crawlo.logging").warning(
-                    "动态更新日志文件失败: %s", exc
+
+        # 旧 handler 从所有 logger 摘下后统一关闭一次
+        for h in old_handlers:
+            try:
+                h.close()
+            except Exception as exc:
+                logging.getLogger("crawlo.logging").debug(
+                    "关闭旧日志 handler 失败: %s", exc
                 )
 
         # 清空缓存，后续 get_logger 使用新配置

@@ -45,6 +45,7 @@
 - `CurlParser` 实现迁至 `crawlo.http.curl`；`crawlo.utils.parsing.CurlParser` 旧路径继续可用。
 - 预发布版本（a/b/rc）可从 `develop` 打 tag 发布。
 - 事件开销（CORE-03）：新增 `Subscriber.emit_nowait()` / `has_subscribers()`；无订阅者的事件不再创建任务，单订阅者直接 await；本地 50 页基准中每请求创建的任务数 12.4 → 11.4。
+- 日志文件轮转（LOG-02）：此前每个 logger 各有一个指向同一文件的轮转 handler，轮转时其余 handler 继续写进已被重命名的备份并误报"重命名失败"，还可能删掉其他备份（[06 B11]）；现在全部 logger 共用一个文件 handler，logger 名称不变。
 - 每请求任务数（a1 退出标准）：aiohttp 下载的绝对超时在 Python 3.11+ 改用 `asyncio.timeout`，不再每请求多建一个任务；DynamicSemaphore 只在到期时才创建调整任务。本地 1000 页基准每请求任务数 4.0 → 2.0。副作用：Python 3.11+ 上 SIGINT 等关闭时被取消的在途请求不再被记为下载失败（CORE-B15）。
 - 下载器懒加载（DL-02）：`import crawlo.downloader` 不再导入全部实现与 HTTP 库；依赖缺失时访问类抛 `ImportError`（此前为 `None`）；新增 `available_downloaders()`；不再改写下载器类的 `__module__`。
 - 项目定位（BOOT-01）：统一由 `crawlo.settings.loader` 实现，只向上查找 `crawlo.cfg`（此前先遍历当前目录整棵子树，大目录下很慢，并可能误用子目录中示例项目的配置）；新增 `CRAWLO_SETTINGS_MODULE`；`CRAWLO_LEGACY_PROJECT_ROOT_SEARCH=1` 恢复旧行为。

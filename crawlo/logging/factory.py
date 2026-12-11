@@ -96,14 +96,8 @@ class LoggerFactory:
                 if log_dir and not os.path.exists(log_dir):
                     os.makedirs(log_dir, exist_ok=True)
 
-                file_handler = _create_file_handler(config)
-
-                file_handler.setFormatter(formatter)
-                # Use dedicated file level or module level
-                file_level = config.get_file_level()
-                level = getattr(logging, file_level.upper(), logging.INFO)
-                file_handler.setLevel(level)
-                logger.addHandler(file_handler)
+                # 全部 logger 共用一个文件 handler（LOG-02，修 [06 B11]）
+                logger.addHandler(shared_file_handler(config))
             except (OSError, PermissionError) as e:
                 # When file handler creation fails, ensure console output at least
                 console_handler = logging.StreamHandler()
@@ -164,6 +158,43 @@ def _resolve_logger_level(config: 'LogConfig', name: str) -> int:
     if config.file_enabled and config.file_path:
         levels.append(_level_no(config.get_file_level()))
     return min(levels)
+
+
+# ---- 共享文件 handler（LOG-02）----
+# 此前每个 logger 各建一个 TimedRotatingFileHandler 指向同一文件：轮转时只有第一个
+# handler 真正切换，其余继续写进已被重命名的备份、每次都误报"重命名失败"，
+# 并可能删掉别的 handler 的备份（[06 B11]）。现在按配置缓存唯一一个 handler。
+_shared_lock = threading.Lock()
+_shared_file: dict = {'key': None, 'handler': None}
+
+
+def _file_handler_key(config: 'LogConfig') -> tuple:
+    return (
+        os.path.abspath(config.file_path),
+        config.file_when,
+        config.file_backup_count,
+        config.file_utf8_backup,
+        config.encoding,
+        config.get_file_level(),
+        config.get_format(),
+    )
+
+
+def shared_file_handler(config: 'LogConfig') -> 'SafeTimedRotatingFileHandler':
+    """返回与当前配置对应的共享文件 handler（配置变化时新建，旧的由调用方替换后关闭）"""
+    key = _file_handler_key(config)
+    with _shared_lock:
+        if _shared_file['key'] != key or _shared_file['handler'] is None:
+            handler = _create_file_handler(config)
+            handler.setFormatter(logging.Formatter(config.get_format()))
+            handler.setLevel(_level_no(config.get_file_level()))
+            _shared_file['key'] = key
+            _shared_file['handler'] = handler
+        return _shared_file['handler']
+
+
+def is_shared_file_handler(handler: logging.Handler) -> bool:
+    return handler is not None and handler is _shared_file['handler']
 
 
 def _create_file_handler(config: 'LogConfig') -> 'SafeTimedRotatingFileHandler':
