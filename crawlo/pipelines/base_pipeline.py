@@ -432,6 +432,8 @@ class DedupPipeline(ResourceManagedPipeline):
         self.dropped_count = 0
         self.processed_count = 0
         self.debug_mode = self.settings.get_bool('DEDUP_DEBUG', False)
+        # 数据指纹：1.8 默认沿用旧算法；False 时嵌套结构稳定排序（UTIL-07）
+        self._legacy_item_fp = self.settings.get_bool('LEGACY_ITEM_FINGERPRINT', True)
 
     async def _initialize_resources(self):
         """初始化资源（子类实现）"""
@@ -509,7 +511,10 @@ class DedupPipeline(ResourceManagedPipeline):
         Returns:
             指纹字符串
         """
-        raw_fingerprint = FingerprintGenerator.item_fingerprint(item)
+        # 未经 __init__ 构造的实例（如测试或子类绕过初始化）沿用旧算法
+        raw_fingerprint = FingerprintGenerator.item_fingerprint(
+            item, legacy=getattr(self, '_legacy_item_fp', True)
+        )
         return f"v{self.FINGERPRINT_VERSION}:{raw_fingerprint}"
 
     @abstractmethod

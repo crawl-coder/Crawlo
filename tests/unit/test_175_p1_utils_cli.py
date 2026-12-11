@@ -220,6 +220,8 @@ def test_utila_b11_mysql_upsert_uses_values_not_excluded():
 # ---------------------------------------------------------------------------
 
 
+# 1.8（UTIL-05）：batch 已弃用，取用这些符号会发 DeprecationWarning
+@pytest.mark.filterwarnings('ignore::DeprecationWarning')
 @pytest.mark.parametrize(
     'name',
     ['BatchProcessor', 'RedisBatchProcessor', 'batch_process', 'process_in_batches'],
@@ -233,6 +235,7 @@ def test_utilb_a0_lazy_batch_exports(name):
     assert obj is getattr(batch_mod, name)
 
 
+@pytest.mark.filterwarnings('ignore::DeprecationWarning')
 def test_utilb_a0_from_import_batch_processor():
     from crawlo.utils import BatchProcessor
 

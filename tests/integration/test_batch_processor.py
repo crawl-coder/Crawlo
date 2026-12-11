@@ -19,12 +19,21 @@ import asyncio
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from crawlo.utils.batch import (
-    BatchProcessor,
-    RedisBatchProcessor,
-    batch_process,
-    process_in_batches,
-)
+import warnings
+
+import pytest
+
+# 1.8（UTIL-05）：crawlo.utils.batch 已弃用，导入/使用会发 DeprecationWarning
+pytestmark = pytest.mark.filterwarnings('ignore::DeprecationWarning')
+
+with warnings.catch_warnings():
+    warnings.simplefilter('ignore', DeprecationWarning)
+    from crawlo.utils.batch import (
+        BatchProcessor,
+        RedisBatchProcessor,
+        batch_process,
+        process_in_batches,
+    )
 
 
 class TestBatchProcessor(unittest.TestCase):

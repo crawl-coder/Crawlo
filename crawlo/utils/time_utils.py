@@ -6,25 +6,73 @@
 # @Desc    : 智能时间工具库（专为爬虫场景设计）
 """
 
+import calendar
 import logging
-import pytz
-
-try:
-    import dateparser
-except ImportError:  # dateparser 属于 dates extra，缺失时回退到内置格式解析
-    dateparser = None  # type: ignore[assignment]
 from typing import Optional, Union, Literal, List
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 from datetime import timezone as dt_timezone
-from dateutil.relativedelta import relativedelta
-from pytz import timezone as pytz_timezone
+from zoneinfo import ZoneInfo
+
+# 1.8（UTIL-09，[10 UB-8]）：
+# - pytz → 标准库 zoneinfo（仍接受调用方传入的 pytz 时区对象）；
+# - dateutil.relativedelta → 手写月份加法（月末 clamp，语义与 relativedelta 一致）；
+# - dateparser 改为首次 parse() 时懒导入（import 本模块不再加载 dateparser）。
 
 # 支持的单位类型
 TimeUnit = Literal["seconds", "minutes", "hours", "days"]
 # 时间输入类型
 TimeType = Union[str, datetime]
-# Timezone type
-TimezoneType = Union[str, dt_timezone, pytz_timezone]
+# Timezone type（str 为 IANA 时区名；任意 tzinfo，含 zoneinfo / pytz 对象）
+TimezoneType = Union[str, dt_timezone, tzinfo]
+
+# to_local 的“本地”时区（历史行为：固定 Asia/Shanghai，非系统时区）
+_LOCAL_TZ_NAME = "Asia/Shanghai"
+
+# dateparser 懒导入缓存：_UNSET = 尚未尝试；None = 未安装
+_UNSET = object()
+_dateparser = _UNSET
+
+
+def _get_dateparser():
+    """懒导入 dateparser（dates extra）；未安装时返回 None"""
+    global _dateparser
+    if _dateparser is _UNSET:
+        try:
+            import dateparser as _dp
+        except ImportError:  # dateparser 属于 dates extra，缺失时回退到内置格式解析
+            _dp = None
+        _dateparser = _dp
+    return _dateparser
+
+
+def _to_tzinfo(tz: TimezoneType) -> tzinfo:
+    """str → ZoneInfo；tzinfo 对象原样返回"""
+    if isinstance(tz, str):
+        if tz.upper() == "UTC":
+            return dt_timezone.utc
+        return ZoneInfo(tz)
+    return tz
+
+
+def _add_months(dt: datetime, months: int) -> datetime:
+    """月份加减，日超出目标月天数时 clamp 到月末（1-31 + 1 月 → 2-28/29）"""
+    month_index = dt.month - 1 + months
+    year = dt.year + month_index // 12
+    month = month_index % 12 + 1
+    day = min(dt.day, calendar.monthrange(year, month)[1])
+    return dt.replace(year=year, month=month, day=day)
+
+
+def _align_awareness(a: datetime, b: datetime):
+    """aware 与 naive 混合时，把 naive 一方按本地系统时区解释（与 timestamp() 一致）"""
+    a_aware = a.tzinfo is not None and a.utcoffset() is not None
+    b_aware = b.tzinfo is not None and b.utcoffset() is not None
+    if a_aware and not b_aware:
+        b = b.astimezone()
+    elif b_aware and not a_aware:
+        a = a.astimezone()
+    return a, b
+
 
 # 常见时间格式列表
 COMMON_FORMATS = [
@@ -82,7 +130,8 @@ class TimeUtils:
         if not isinstance(time_input, str) or not time_input.strip():
             return default
 
-        # 1. 优先使用 dateparser（支持多语言和相对时间）
+        # 1. 优先使用 dateparser（支持多语言和相对时间；首次使用时懒导入）
+        dateparser = _get_dateparser()
         if dateparser is not None:
             try:
                 parsed = dateparser.parse(time_input.strip())
@@ -154,6 +203,8 @@ class TimeUtils:
         if not start_dt or not end_dt:
             return None
 
+        # 1.8（[10 A10]）：aware/naive 混合不再抛 TypeError
+        start_dt, end_dt = _align_awareness(start_dt, end_dt)
         delta = abs((end_dt - start_dt).total_seconds())
         return int(delta // cls._UNIT_DIVISOR.get(unit, 1))
 
@@ -173,7 +224,7 @@ class TimeUtils:
         if days:
             result += timedelta(days=days)
         if months:
-            result += relativedelta(months=months)
+            result = _add_months(result, months)
         return result
 
     @classmethod
@@ -205,33 +256,34 @@ class TimeUtils:
             return None
 
         try:
-            timezone_value = pytz_timezone(tz) if isinstance(tz, str) else tz
-            return parsed.astimezone(timezone_value)
+            return parsed.astimezone(_to_tzinfo(tz))
         except Exception:
             return None
 
     @classmethod
     def to_utc(cls, dt: TimeType) -> Optional[datetime]:
         """将时间转换为 UTC 时区"""
-        return cls.to_timezone(dt, pytz.UTC)
+        return cls.to_timezone(dt, dt_timezone.utc)
 
     @classmethod
     def to_local(cls, dt: TimeType) -> Optional[datetime]:
-        """将时间转换为本地时区"""
-        return cls.to_timezone(dt, pytz.timezone("Asia/Shanghai"))
+        """将时间转换为“本地”时区（固定为 Asia/Shanghai，非系统时区；历史行为）"""
+        return cls.to_timezone(dt, _LOCAL_TZ_NAME)
 
     @classmethod
     def from_timestamp_with_tz(
-        cls, ts: float, tz: TimezoneType = None
+        cls, ts: float, tz: Optional[TimezoneType] = None
     ) -> Optional[datetime]:
-        """从时间戳创建 datetime，并可选择指定时区"""
+        """从时间戳创建 datetime，并可选择指定时区。
+
+        未指定 tz 时返回本地 naive 时间（同 ``from_timestamp``）；指定 tz 时返回该时区下
+        表示同一时刻的 aware datetime。1.8 修复（[10 A9]）：旧实现先按本地时间构造再
+        ``replace(tzinfo=pytz 时区)``，得到 LMT 偏移（如 +08:06）且时刻错误。
+        """
         try:
-            dt = datetime.fromtimestamp(ts)
             if tz:
-                if isinstance(tz, str):
-                    tz = pytz_timezone(tz)
-                dt = dt.replace(tzinfo=tz)
-            return dt
+                return datetime.fromtimestamp(ts, tz=_to_tzinfo(tz))
+            return datetime.fromtimestamp(ts)
         except Exception:
             return None
 
@@ -272,8 +324,13 @@ class TimeUtils:
         parsed_dt = cls.parse(dt)
         if not parsed_dt:
             return False
-        delta = datetime.now() - parsed_dt
-        return delta.days < days
+        # 1.8（[10 A10]）：aware 输入不再抛 TypeError；未来时间不算“最近”
+        if parsed_dt.tzinfo is not None and parsed_dt.utcoffset() is not None:
+            current = datetime.now(dt_timezone.utc)
+        else:
+            current = datetime.now()
+        delta = current - parsed_dt
+        return timedelta(0) <= delta and delta.days < days
 
     @classmethod
     def truncate(cls, dt: TimeType, unit: str = "day") -> Optional[datetime]:
@@ -349,7 +406,9 @@ def to_local(dt: TimeType) -> Optional[datetime]:
     return TimeUtils.to_local(dt)
 
 
-def from_timestamp_with_tz(ts: float, tz: TimezoneType = None) -> Optional[datetime]:
+def from_timestamp_with_tz(
+    ts: float, tz: Optional[TimezoneType] = None
+) -> Optional[datetime]:
     """从时间戳创建 datetime，并可选择指定时区"""
     return TimeUtils.from_timestamp_with_tz(ts, tz)
 

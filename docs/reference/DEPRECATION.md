@@ -25,6 +25,7 @@
 | `crawlo.project.load_class` | `crawlo.utils.misc.load_object` | 1.8.0 | 2.0 | 调用时 DeprecationWarning |
 | `crawlo.core.factories` / `component_registry` / `component_utils` / `component_base` / `interfaces` | 无需替代（Crawler 直接构造组件） | 1.8.0 | 2.0 | 从框架外导入时 DeprecationWarning |
 | `Response.xpath()` / `css()` 的 `timeout` 参数 | 删除该参数（查询直接执行，已不再有超时） | 1.8.0 | 2.0 | 传入非默认值时 DeprecationWarning，参数被忽略 |
+| `crawlo.utils.batch.*` 与 `crawlo.utils` 顶层 batch 四个符号 | `asyncio.gather` + `asyncio.Semaphore`；Redis 批量用 redis-py `pipeline()` | 1.8.0 | 2.0 | 使用时 DeprecationWarning |
 | `crawlo release` 命令 | `python scripts/release_check.py [--dry-run]`（源码仓库） | 1.8.0 | 2.0 | 源码仓库内转调并提示，wheel 安装下退出 1 |
 | `crawlo.commands.registry.get_job_registry()` | `default_job_registry()` | 1.8.0 | 2.0 | 调用时 DeprecationWarning |
 | `crawlo.utils.errors.handle_exception` | 直接 try/except + logger | 1.8.0 | 2.0 | 使用时 DeprecationWarning |
@@ -64,6 +65,7 @@
 
 | 符号 | 移除版本 | 替代方案 | 备注 |
 |---|---|---|---|
+| `crawlo.utils.batch.batch_processor` | **1.8.0** | `crawlo.utils.batch` | 弃用转发副本，非公开、无引用 |
 | `crawlo/crawler.py` 扁平模块 | **1.8.0（提前）** | `crawlo.crawler` 子包（导入写法不变） | 文件被同名包遮蔽、从未能被导入，删除无可观察变化 |
 | `crawlo.bot`（含 channels/core/monitoring/templates/utils 子包） | **1.7.4（提前）**| `crawlo.extensions.notifications.*` | 项目决策：不再等待 v2.0，直接移除。属刻意 breaking change，所有旧路径导入将抛 ModuleNotFoundError |
 

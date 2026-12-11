@@ -50,8 +50,18 @@ def __getattr__(name):
         'batch_process',
         'process_in_batches',
     ):
-        from . import batch as _batch
+        # 1.8（UTIL-05）：batch 已弃用。`import crawlo.utils` 不告警，
+        # 只有真正取用这些符号时才告警（stacklevel 指向调用方）
+        import warnings
 
+        with warnings.catch_warnings():
+            # 子包导入时自身也会告警，这里屏蔽，避免重复且指向 importlib 内部
+            warnings.simplefilter('ignore', DeprecationWarning)
+            from . import batch as _batch
+
+        warnings.warn(
+            _batch.BATCH_DEPRECATION_MESSAGE, DeprecationWarning, stacklevel=2
+        )
         return getattr(_batch, name)
     raise AttributeError(f"module 'crawlo.utils' has no attribute '{name}'")
 

@@ -33,6 +33,7 @@
 - `crawlo.project.load_class`、`crawlo.project.merge_settings`（计划 2.0 删除）。
 - `crawlo.core.factories`、`component_registry`、`component_utils`、`component_base`、`interfaces`：组件注册表已移除，Crawler 直接构造组件（BOOT-04），计划 2.0 删除。
 - `Response.xpath()` / `css()` 的 `timeout` 参数（已被忽略，计划 2.0 删除）。
+- `crawlo.utils.batch` 子包及 `crawlo.utils` 顶层 `BatchProcessor` / `RedisBatchProcessor` / `batch_process` / `process_in_batches`：请改用 `asyncio.gather` + `asyncio.Semaphore`，Redis 批量操作用 redis-py `pipeline()`，计划 2.0 删除（UTIL-05）。
 - `crawlo release`：发布检查迁至仓库脚本 `python scripts/release_check.py [--dry-run]`，命令保留为弃用桩，wheel 安装下提示"仅源码仓库可用"，计划 2.0 删除（CLI-07）。
 - `crawlo.commands.registry.get_job_registry()`：改用 `default_job_registry()`；定时任务注册表不再存放在 ApplicationContext / DI 容器中（CLI-09）。
 - `crawlo.utils.errors.handle_exception`：请直接 try/except 并用 logger 记录，计划 2.0 删除；`pipeline_utils.ErrorClassifier` 更名为 `MySQLErrorClassifier`（旧名保留为别名）（UTIL-04）。
@@ -52,6 +53,7 @@
 - `crawlo cluster` / `dead-letter` / `migrate-queue` 等命令的 `--redis-url` 支持 `--redis-url=URL` 写法（UTIL-11）。
 - 反检测脚本（DL-08）：DrissionPage 与 Playwright 共用同一份 navigator 脚本；删除注入脚本中的 `console.log`（页面可借此识别注入）以及主动设置 ChromeDriver 特征变量 `window.cdc_*` 的代码。
 - 下载器死代码清理（DL-09）：删除未被调用的 `_handle_download_error`（aiohttp / curl_cffi）、`wait_strategies.ResourceType`、`constants.EXTRA_RESOURCES` 及 httpx 中无效的计时调用。
+- 工具模块（UTIL-05/07/09）：batch 模块不再导入已废弃的 `aioredis`，`BatchProcessor.process_batch` 失败项不再以 None 混入结果；新增数据指纹稳定模式（`LEGACY_ITEM_FINGERPRINT=False` 时嵌套结构递归排序，1.8 默认 True 保持旧算法）与 `FingerprintGenerator.request_fingerprint(include_headers=...)`；`time_utils` 改用标准库 zoneinfo（修 `from_timestamp_with_tz` 的 +08:06 LMT 偏移）、带 / 不带时区混用不再抛 TypeError、`is_recent` 对未来时间返回 False，dateparser 首次解析时才导入；LogStats 用 monotonic 计时。Windows 新增依赖 `tzdata`。
 - 配置值转换（SET-03）：`SettingManager.get_bool`、`safe_get_config`、`ConfigUtils`、环境变量读取与配置校验共用一套规则（`crawlo.settings.coerce`）；`get_bool` 现在接受 yes/no、on/off（此前校验认为合法、读取却报错）；`get_int` / `get_float` 遇到 None 回退默认值。旧输入的结果不变。
 - 命令行（CLI-03）：每个命令改用 argparse，`crawlo <命令> -h` / `crawlo help <命令>` 显示该命令自己的帮助；选项可写在任意位置（如 `crawlo stats --all`、`crawlo cluster --redis-url URL state p s`）；无法识别的参数打印警告后忽略（2.0 改为报错）；`crawlo startproject` 遇到未知模板时报错（此前静默改用 default）。`crawlo run` 的 `-s/--set`、`-a`、`-L`、`--mode` 真正生效。
 - 请求序列化（HTTP-04）：`Request.to_dict()` 统一为 v2 格式：二进制请求体以 base64 保存（此前按 UTF-8 有损解码）、`errback` 可在队列 / 检查点中恢复（此前丢失，MW-B19）、回调方法名不再写入用户 `meta`；`from_dict` 同时读取 v1 / v2。新增 `QUEUE_SERIALIZATION_COMPAT`（默认 `'v2'`，滚动升级期间设为 `'v1'`）。Stream 精简格式保留 priority，读取 1.7 数据时用消息字段回填（QUE-B30）。

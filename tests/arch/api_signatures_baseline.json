@@ -582,7 +582,7 @@
   },
   "crawlo.utils.request.fingerprint.FingerprintGenerator": {
     "data_fingerprint": "318cd1903564903aa365da99b130a1c87cb11491d33340e9811d4db6e17e56ff",
-    "item_fingerprint": "401c9e2a19d649afe4237753df4fc7f1678f7d79f6bdd33a2f6dc33e8dddfa4f",
-    "request_fingerprint": "820677078d1fecea2ee1a4964ef83f3e994d35616f2017cc304312a538d1f6fa"
+    "item_fingerprint": "649f71928a168cda74cf2c2d8fd4a387847b5829be04742e94e0976ac5971417",
+    "request_fingerprint": "06bab5677d7c35c3cc50c1e0c49fbb2889d79a559d6153866ea4f8be727904a2"
   }
 }

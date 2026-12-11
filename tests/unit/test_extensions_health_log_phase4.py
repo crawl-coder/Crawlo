@@ -191,16 +191,9 @@ class TestLogStatsAndIntervalPhase4:
         """
         crawler = _make_mock_crawler()
 
-        # now() 和 time_diff() 在 log_stats.__init__ / spider_closed 中调用，
-        # __init__ 时会设置 start_time → 所以需要 patch。
-        with (
-            patch('crawlo.extensions.log_stats.now') as mock_now,
-            patch('crawlo.extensions.log_stats.time_diff') as mock_td,
-        ):
-            mock_now.return_value = '2025-01-01 12:00:00'
-            mock_td.return_value = 100.0
-
-            ext = LogStats(crawler)
+        # 1.8（UTIL-09）：LogStats 不再依赖 time_utils.now/time_diff
+        # （改用 datetime.now + time.monotonic），构造无需 patch。
+        ext = LogStats(crawler)
 
         assert ext.crawler is crawler
         assert ext.logger is not None
