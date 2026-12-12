@@ -232,6 +232,19 @@ class ClusterNode:
         # 首次成功读取 control:state 之前为 False："清除上次残留的 shutdown"只允许在
         # 启动时的这一次检查里发生；运行中收到的 shutdown 必须生效（CLU-B20）
         self._startup_state_checked = False
+        # CLU-04：control:state 的兜底轮询间隔（暂停 / 恢复 / 停止由 pubsub 推送即时生效）；
+        # 0 = 每轮主循环都查询（旧行为）
+        try:
+            self._control_poll_interval = max(
+                0.0,
+                float(
+                    safe_get_config(settings, 'CLUSTER_CONTROL_POLL_INTERVAL', 5.0)
+                    or 0.0
+                ),
+            )
+        except (TypeError, ValueError):
+            self._control_poll_interval = 5.0
+        self._last_control_poll = 0.0
         # 经 Engine(distributed=...) / ENGINE_DISTRIBUTED_CLASS 注入的 1.x 协调器（弃用）：
         # 它若实现了 check_control_state / handle_distributed_idle / try_claim_stale_pending，
         # 优先调用它
@@ -1027,6 +1040,15 @@ class ClusterNode:
         try:
             if state.dynamic_config is None:
                 return True
+            now = time.monotonic()
+            if (
+                self._startup_state_checked
+                and self._control_poll_interval > 0
+                and now - self._last_control_poll < self._control_poll_interval
+            ):
+                # 未到兜底轮询时间：沿用 pubsub 维护的 paused（CLU-04，主循环不再每轮 GET）
+                return True
+            self._last_control_poll = now
             control_state = await state.dynamic_config.get_control_state()
             at_startup = not self._startup_state_checked
             self._startup_state_checked = True

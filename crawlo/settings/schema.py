@@ -532,6 +532,15 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         ineffective=True,
     ),
     Setting(
+        'CLUSTER_CONTROL_POLL_INTERVAL',
+        5.0,
+        '分布式主循环查询 control:state 的兜底间隔（秒）：暂停 / 恢复 / 停止由 pubsub 推送即时生效，'
+        '这里只防漏收消息；0 = 每轮主循环都查询（1.7 行为）',
+        min=0,
+        since='1.8.0',
+        group='behavior',
+    ),
+    Setting(
         'CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START',
         True,
         '启动时若检测到 control:state = shutdown 且 registry 为空（集群已停止），自动重置为 running，避免上次异常退出导致 Worker 启动即退出',

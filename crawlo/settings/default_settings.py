@@ -165,6 +165,8 @@ DISTRIBUTED_WORKER_IDLE_TIMEOUT = 120  # 连续空闲 N 秒后退出（0 = 永�
 DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED = True
 # 任务完成后是否清理 Redis 运行数据（control:state、leader、无 pending 的 stream；dedup、registry 保留）
 CLUSTER_CLEANUP_ON_SHUTDOWN = True
+# 分布式主循环查询 control:state 的兜底间隔（秒）：暂停 / 恢复 / 停止由 pubsub 推送即时生效，这里只防漏收消息；0 = 每轮主循环都查询（1.7 行为）
+CLUSTER_CONTROL_POLL_INTERVAL = 5.0
 # 启动时若检测到 control:state = shutdown 且 registry 为空（集群已停止），自动重置为 running，避免上次异常退出导致 Worker 启动即退出
 CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START = True
 

@@ -2,7 +2,7 @@
 
 <!-- 本文件由 scripts/gen_settings_doc.py 根据 crawlo/settings/schema.py 生成，请勿手工编辑 -->
 
-共 451 个配置项：382 个有默认值（即 `crawlo/settings/default_settings.py` 中的模块属性），69 个只登记名字（框架会读取，但没有默认值）。
+共 452 个配置项：383 个有默认值（即 `crawlo/settings/default_settings.py` 中的模块属性），69 个只登记名字（框架会读取，但没有默认值）。
 
 - **类型**：配置校验（`SETTINGS_VALIDATION`）期望的类型；默认值为 `None` 的配置不做类型校验。
   与框架读取方式一致的写法视为合法，例如整数写成 `"8"`、列表写成逗号分隔字符串、布尔写成 `"true"`。
@@ -124,6 +124,7 @@
 | `DISTRIBUTED_WORKER_IDLE_TIMEOUT` | `120` | int |  | 连续空闲 N 秒后退出（0 = 永不退出） 分布式 Worker 配置 |  |
 | `DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED` | `True` | bool |  | 是否启用 Leader 协调退出（在所有 Worker 空闲时自动广播 shutdown） |  |
 | `CLUSTER_CLEANUP_ON_SHUTDOWN` | `True` | bool |  | **不生效**（框架不读取）。 任务完成后是否清理 Redis 运行数据（control:state、leader、无 pending 的 stream；dedup、registry 保留） |  |
+| `CLUSTER_CONTROL_POLL_INTERVAL` | `5.0` | float | ≥ 0 | 分布式主循环查询 control:state 的兜底间隔（秒）：暂停 / 恢复 / 停止由 pubsub 推送即时生效，这里只防漏收消息；0 = 每轮主循环都查询（1.7 行为） | 1.8.0 |
 | `CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START` | `True` | bool |  | 启动时若检测到 control:state = shutdown 且 registry 为空（集群已停止），自动重置为 running，避免上次异常退出导致 Worker 启动即退出 |  |
 | `DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL` | `15` | int |  | 累计 idle 多少秒后触发一次扫描（秒） 分布式 idle 主动 XCLAIM 扫描配置（双层回收的主动层） 被动层：FailoverManager 心跳检测崩溃 Worker → 批量回收（30s+ 延迟） 主动层：idle Worker 累计 idle 时间达到阈值后扫描 stale pending → 重新入队 |  |
 | `DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE` | `120` | int |  | pending 消息 idle 超过多少秒视为 stale（秒） |  |

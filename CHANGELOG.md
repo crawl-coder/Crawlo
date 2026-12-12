@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- 分布式主循环每轮 GET control:state（CLU-04，[08 C8]）：暂停 / 恢复 / 停止本已由 pubsub 推送即时生效，主循环仍每一轮查询一次 Redis。现在启动时查询一次，之后按新配置 `CLUSTER_CONTROL_POLL_INTERVAL`（默认 5 秒）兜底轮询；设为 0 恢复每轮查询。
 - 自适应选择器（HTTP-06 收尾）：存储、匹配器与配置此前是 `Response` 的类属性（进程级全局），同一进程运行两个 crawler 时后启动的覆盖先启动的；每次命中都在事件循环中同步查询并写入 SQLite。现在每个 crawler 一份 `AdaptiveSelectorService`（`crawlo.http.adaptive_service`），经 ContextVar 绑定到该 crawler 的任务树；指纹保存在后台线程执行，同一键本次运行只提交一次；关闭时等待写入完成。未绑定服务时（crawler 之外构造 Response、`configure_adaptive()`）沿用类级配置。`ADAPTIVE_SQLITE_PATH` 默认改为留空，即 `~/.crawlo/adaptive/<PROJECT_NAME>.db`（此前写在当前工作目录；当前目录已有旧的 `adaptive_fingerprints.db` 时继续使用它）。
 
 ### Changed

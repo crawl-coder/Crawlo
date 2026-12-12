@@ -14,7 +14,11 @@ from tests.unit.test_engine_phase4 import _make_minimal_engine
 
 def _engine(states):
     engine = _make_minimal_engine(
-        settings={'CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START': True}
+        # 逐次检查语义：每次调用都实际查询（CLU-04 的节流间隔设为 0）
+        settings={
+            'CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START': True,
+            'CLUSTER_CONTROL_POLL_INTERVAL': 0,
+        }
     )
     engine.running = True
     engine._cluster_node.state.worker_id = 'w1'

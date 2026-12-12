@@ -137,6 +137,9 @@ def _settings(project, **overrides):
         **MODE_CONFIG_MAP["distributed"],
         "PROJECT_NAME": project,
         "REDIS_URL": REDIS_URL,
+        # 控制命令只写 control:state 键（不发 Pub/Sub）：主循环按兜底间隔轮询（CLU-04，
+        # 默认 5 秒）；测试中 30 页很快抓完，用 0.2 秒让 pause / shutdown 及时生效
+        "CLUSTER_CONTROL_POLL_INTERVAL": 0.2,
         "LOG_LEVEL": "ERROR",
         "LOG_FILE": None,
         "DOWNLOAD_DELAY": 0,
