@@ -95,6 +95,31 @@ def _redis_info(redis_url: str) -> Dict[str, Any]:
         return {"redis_used_memory_mb": -1, "redis_clients": -1}
 
 
+def _drop_old_namespaces(redis_url: str, window: int) -> int:
+    """删除两个时间窗之前的 stress 命名空间（``crawlo:stress_<窗口号>:*``）。
+
+    每个时间窗都会新建一组队列 / 去重键，不清理时 Redis 内存随运行时长线性累积，
+    掩盖框架自身是否泄漏。
+    """
+    try:
+        import redis
+
+        r = redis.Redis.from_url(redis_url, socket_connect_timeout=2)
+        current = int(time.time() // window)
+        removed = 0
+        for key in r.scan_iter(match="crawlo:stress_*", count=500):
+            name = key.decode() if isinstance(key, bytes) else key
+            try:
+                bucket = int(name.split(":", 2)[1].split("_", 1)[1])
+            except (IndexError, ValueError):
+                continue
+            if bucket < current - 1:
+                removed += r.delete(key)
+        return removed
+    except Exception:
+        return -1
+
+
 def _percentiles(values: List[float]) -> Dict[str, float]:
     if not values:
         return {"p50_ms": -1, "p95_ms": -1, "p99_ms": -1, "max_ms": -1}
@@ -346,7 +371,9 @@ async def run_distributed(args) -> dict:
     curve = []
     started = time.monotonic()
     while any(p.poll() is None for p, _, _ in procs):
+        removed = _drop_old_namespaces(args.redis_url, args.window)
         point = {
+            "dropped_keys": removed,
             "t_s": round(time.monotonic() - started, 1),
             **_redis_info(args.redis_url),
         }
