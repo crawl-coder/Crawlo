@@ -156,3 +156,23 @@ def test_utils_encoding_reexport():
 
     assert via_utils is via_package is EncodingDetector
     assert detect_encoding("中文".encode("utf-8")) == "utf-8"
+
+
+# 决策 3 的中文侧测量：短页面 / 少量汉字 / 中英混排 / 生僻字 / 繁体用 GBK 编码，新旧判定都必须正确
+ZH_SAMPLES = {
+    "title-only": "<html><head><title>北京新闻</title></head><body>hello world</body></html>",
+    "short-para": "<p>今天天气很好。</p>",
+    "mixed-en": "<html><body><h1>Product 产品介绍</h1><p>Price: 99 元，包邮。Free shipping.</p></body></html>",
+    "rare-chars": "<p>镕基、喆、昇、堃、赟、珺等人名用字。</p>" * 3,
+    "trad-in-gbk": "<p>中華民國與臺灣的歷史文化。</p>" * 3,
+}
+
+
+@pytest.mark.parametrize("legacy_valve", [False, True])
+@pytest.mark.parametrize("enc", ["gbk", "gb18030"])
+@pytest.mark.parametrize("name", sorted(ZH_SAMPLES))
+def test_chinese_pages_not_regressed(name, enc, legacy_valve, legacy):
+    legacy(legacy_valve)
+    html = ZH_SAMPLES[name]
+    body = html.encode(enc)
+    assert body.decode(EncodingDetector.detect(body)) == html
