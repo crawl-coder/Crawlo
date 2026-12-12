@@ -14,6 +14,7 @@ Crawlo 配置中心
 """
 
 import os
+import time
 from typing import Dict, Any, Optional, List, Tuple, Type
 
 from crawlo.logging import get_logger
@@ -93,6 +94,54 @@ def _make_distributed(
     return cls(settings)
 
 
+# auto 模式的 Redis 探测结果缓存：(host, port, db) -> (探测时刻, 是否可用)
+_REDIS_PROBE_CACHE: Dict[Tuple[str, int, int], Tuple[float, bool]] = {}
+_REDIS_PROBE_TTL = 30.0
+
+
+def _probe_redis(host: str, port: int, password: Optional[str], db: int) -> bool:
+    """同步探测 Redis 是否可用（auto 模式在加载配置时调用，此时可能已在事件循环中）。
+
+    - 关闭 redis-py 的连接重试：redis-py 6+ 默认对连接失败重试 3 次并退避，
+      Redis 不可用时单次探测阻塞约 4 秒（此前每次启动爬虫都阻塞事件循环这么久）；
+    - 结果按 (host, port, db) 缓存 30 秒：同一进程连续启动多个爬虫时不再重复探测。
+    """
+    key = (host, port, db)
+    now = time.monotonic()
+    cached = _REDIS_PROBE_CACHE.get(key)
+    if cached is not None and now - cached[0] < _REDIS_PROBE_TTL:
+        return cached[1]
+    ok = False
+    try:
+        import redis as _sync_redis
+
+        kwargs: Dict[str, Any] = {}
+        try:
+            from redis.backoff import NoBackoff
+            from redis.retry import Retry
+
+            kwargs['retry'] = Retry(NoBackoff(), 0)
+        except ImportError:  # pragma: no cover - 旧版 redis-py
+            pass
+        client = _sync_redis.Redis(
+            host=host,
+            port=port,
+            password=password,
+            db=db,
+            socket_connect_timeout=1.5,
+            socket_timeout=1.5,
+            **kwargs,
+        )
+        try:
+            ok = bool(client.ping())
+        finally:
+            client.close()
+    except Exception:
+        ok = False
+    _REDIS_PROBE_CACHE[key] = (now, ok)
+    return ok
+
+
 def _make_auto(
     cls: Type['CrawloConfig'], project_name: str = 'crawlo', **kwargs
 ) -> 'CrawloConfig':
@@ -118,21 +167,7 @@ def _make_auto(
     redis_port = settings.get('REDIS_PORT') or 6379
     redis_password = settings.get('REDIS_PASSWORD') or None
     redis_db = settings.get('REDIS_DB') or 0
-    try:
-        import redis as _sync_redis
-
-        _r = _sync_redis.Redis(
-            host=redis_host,
-            port=int(redis_port),
-            password=redis_password,
-            db=int(redis_db),
-            socket_connect_timeout=1.5,
-            socket_timeout=1.5,
-        )
-        _ok = _r.ping()
-        _r.close()
-    except Exception:
-        _ok = False
+    _ok = _probe_redis(redis_host, int(redis_port), redis_password, int(redis_db))
 
     if _ok:
         settings.update(
