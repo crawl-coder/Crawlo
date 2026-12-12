@@ -211,6 +211,9 @@ class Setting:
         secret: 密码 / 密钥类配置（生成 ``# nosec B105`` 标注，文档中不展示默认值以外的内容）
         comment: 生成到赋值语句上方的注释行
         item_docs / item_notes: 字典 / 列表默认值逐项的行尾注释 / 上方注释（键为字典键或列表元素）
+        group: 开关分类（TEST-11 开关矩阵）：``'legacy'`` 为 ``LEGACY_*`` 旧行为开关，
+            ``'behavior'`` 为带行为含义的新配置项；两类都须在 ``tests/legacy/test_<键名小写>.py``
+            中为两种取值各写行为用例（``tests/arch/test_switch_matrix.py`` 校验）
         section / subsection: 所属分组（由 ENTRIES 中的 :class:`Section` 顺序自动填充）
     """
 
@@ -229,6 +232,7 @@ class Setting:
     comment: Tuple[str, ...] = ()
     item_docs: Mapping[Any, str] = field(default_factory=dict)
     item_notes: Mapping[Any, Tuple[str, ...]] = field(default_factory=dict)
+    group: Optional[str] = None
     section: str = ''
     subsection: str = ''
 
@@ -461,6 +465,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             "从 1.7 滚动升级分布式集群时先设为 'v1'，全部 worker 升级后再改回 'v2'；读取两种格式都支持",
         ),
         since='1.8.0',
+        group='behavior',
     ),
     Setting(
         'STREAM_MAX_LENGTH',
@@ -597,6 +602,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             "没有可用实现时启动报错；单个请求可用 meta['http2']=True / False 覆盖。默认 aiohttp 只支持 HTTP/1.1",
         ),
         since='1.8.0',
+        group='behavior',
     ),
     Setting('HYBRID_HTTP2_DOWNLOADERS', ['httpx', 'curl_cffi'], since='1.8.0'),
     Setting('VERIFY_SSL', True, '是否验证 SSL 证书'),
@@ -624,6 +630,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             "现有引擎下告警并按 inline 执行）。2.0 默认 'requeue'",
         ),
         since='1.8.0',
+        group='behavior',
     ),
     Setting(
         'RETRY_PRIORITY',
@@ -1018,6 +1025,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             "'always'（每条指纹 fsync，1.7 行为）| 'close'（只在关闭时 fsync）",
         ),
         since='1.8.0',
+        group='behavior',
     ),
     Setting(
         'LEGACY_MEMORY_FILTER_EVICT',
@@ -1027,6 +1035,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             'True 恢复 1.7 的随机淘汰（QUE-09，计划 2.0 删除）',
         ),
         since='1.8.0',
+        group='legacy',
     ),
     Setting('BLOOM_FILTER_CAPACITY', 1000000, 'Bloom 过滤器容量'),
     Setting('BLOOM_FILTER_ERROR_RATE', 0.001, 'Bloom 过滤器错误率'),
@@ -1208,6 +1217,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             "依赖旧键名（如 'crawlo:item_successful_count'）的监控脚本可设为 True 恢复，计划 2.0 删除",
         ),
         since='1.7.5',
+        group='legacy',
     ),
     Setting(
         'LEGACY_EVENT_COUNTERS',
@@ -1217,6 +1227,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             '逐请求事件（每请求少建任务）。设为 True 恢复旧的"经事件计数"方式，计划 2.0 删除（PIPE-10、EXT-04）',
         ),
         since='1.8.0',
+        group='legacy',
     ),
     Setting(
         'LEGACY_QUEUE_PRIORITY_CALCULATOR',
@@ -1226,6 +1237,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             '使"降低优先级"实为提高、同优先级不按入队顺序）。设为 True 恢复，计划 2.0 删除（QUE-03）',
         ),
         since='1.8.0',
+        group='legacy',
     ),
     Setting(
         'LEGACY_QUEUE_BACKPRESSURE',
@@ -1235,6 +1247,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             'True 时恢复内存队列 Semaphore 与"队列超过 BACKPRESSURE_RATIO 后每次入队 sleep"的背压延迟',
         ),
         since='1.8.0',
+        group='legacy',
     ),
     Setting(
         'LEGACY_ENCODING_GB18030_VALVE',
@@ -1244,6 +1257,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             '逐个尝试东亚编码，无声明的繁中 / 日 / 韩 / 德 / 西语页面会被判成 gb18030（[09 B5]）',
         ),
         since='1.8.0',
+        group='legacy',
     ),
     Setting(
         'LEGACY_ITEM_FINGERPRINT',
@@ -1254,6 +1268,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             '改为 False 后含嵌套字段的数据项指纹会变化，已持久化的去重记录不再命中（UTIL-07）',
         ),
         since='1.8.0',
+        group='legacy',
     ),
     Setting(
         'LEGACY_RESPONSE_PASSTHROUGH',
@@ -1265,6 +1280,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             "在 Spider 上设置 handle_httpstatus_list，或 meta['handle_httpstatus_list'] / meta['handle_httpstatus_all']（MW-03）",
         ),
         since='1.8.0',
+        group='legacy',
     ),
     Setting(
         'LEGACY_STREAM_TRIM_UNACKED',
@@ -1275,6 +1291,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             'REDIS_SCHEDULER_MAX_QUEUE_SIZE 与种子水位控制（QUE-06），计划 2.0 删除',
         ),
         since='1.8.0',
+        group='legacy',
     ),
     Setting(
         'STREAM_HIGH_PRIORITY_THRESHOLD',
@@ -1284,6 +1301,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             '此前只要内部优先级 < 0 就进高优流，默认 DEPTH_PRIORITY=1 会使所有请求都进高优流',
         ),
         since='1.8.0',
+        group='behavior',
     ),
     Setting(
         'LEGACY_REDIS_PRIORITY_MEMBER_HASH',
@@ -1293,6 +1311,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             'hash(url) & 0x7FFFFFFF（同 URL 不同 method/body 合并、31 位碰撞，[03 B3]）。读取两种都兼容',
         ),
         since='1.8.0',
+        group='legacy',
     ),
     Setting(
         'LEGACY_ENGINE',
@@ -1303,6 +1322,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             '1.8.0b1 起默认 False，2.0 删除旧引擎与本开关',
         ),
         since='1.8.0',
+        group='legacy',
     ),
     Setting(
         'CONCURRENCY_PER_DOMAIN',
@@ -1312,6 +1332,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             '0 / None = 与 CONCURRENCY 相同（不额外限制）；现有引擎不读取本项',
         ),
         since='1.8.0',
+        group='behavior',
     ),
     Setting(
         'LIMITER_MAX_WAITING',
@@ -1320,6 +1341,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             '新运行时：已出队、尚未开始下载的请求数上限（防止把整个队列拉进内存）',
         ),
         since='1.8.0',
+        group='behavior',
     ),
     Setting(
         'SEED_QUEUE_WATERMARK',
@@ -1338,6 +1360,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             '超时只记录、不影响其他组件关闭',
         ),
         since='1.8.0',
+        group='behavior',
     ),
     Setting('STATS_PREFIX', 'crawlo', '统计键前缀'),
     Setting(
@@ -1554,6 +1577,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             '断点续爬时把检查点中的计数类统计累加回本次统计（CKPT-02；默认关闭，统计只反映本次运行）',
         ),
         since='1.8.0',
+        group='behavior',
     ),
     # #########################################################################
     # 仅登记的配置：框架会读取、但没有默认值（不生成到 default_settings.py）
