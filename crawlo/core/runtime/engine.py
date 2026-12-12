@@ -125,6 +125,13 @@ class RuntimeEngine(Engine):
 
         self.engine_start()
         await self._cluster_node.start()
+        # 分布式全局限速（DISTRIBUTED_RATE_LIMIT_ENABLED=True 时集群节点创建限流器）：
+        # 接入 Limiter，占槽之前先取令牌（CLU-07，修 [08 B19]：此前限流器创建后从未被调用）
+        rate_limiter = self._cluster_node.state.rate_limiter
+        if rate_limiter is not None:
+            from crawlo.cluster.rate_limiter import DistributedTokenSource
+
+            self.limiter.set_token_source(DistributedTokenSource(rate_limiter))
         # 集群组件在下载器之后、调度器之前关闭（与现有引擎相同）
         self.lifecycle.push("cluster", self._cluster_node.stop, after="scheduler")
         await self._prepare_seeds(spider, resume)

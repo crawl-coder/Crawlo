@@ -195,7 +195,8 @@ DISTRIBUTED_LOCK_RETRY_DELAY = 0.5  # 获取锁重试间隔（秒）
 PROGRESS_REPORT_INTERVAL = 10  # 进度上报间隔（秒）
 
 # 分布式限流
-DISTRIBUTED_RATE_LIMIT_ENABLED = False  # 是否启用分布式限流
+# 是否启用分布式全局限速（Redis 令牌桶，所有 worker 共享域名配额；需新运行时，CLU-07）
+DISTRIBUTED_RATE_LIMIT_ENABLED = False
 DISTRIBUTED_RATE_LIMIT_DEFAULT_RATE = 0  # 默认速率（0=不限，单位：req/s）
 DISTRIBUTED_RATE_LIMIT_CAPACITY = 10  # 令牌桶容量（允许突发）
 

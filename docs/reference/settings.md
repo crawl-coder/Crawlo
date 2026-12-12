@@ -139,7 +139,7 @@
 | `DISTRIBUTED_LOCK_RETRY_COUNT` | `3` | int |  | 获取锁失败重试次数 |  |
 | `DISTRIBUTED_LOCK_RETRY_DELAY` | `0.5` | float |  | 获取锁重试间隔（秒） |  |
 | `PROGRESS_REPORT_INTERVAL` | `10` | int |  | 进度上报间隔（秒） 进度聚合 |  |
-| `DISTRIBUTED_RATE_LIMIT_ENABLED` | `False` | bool |  | 是否启用分布式限流 分布式限流 |  |
+| `DISTRIBUTED_RATE_LIMIT_ENABLED` | `False` | bool |  | 是否启用分布式全局限速（Redis 令牌桶，所有 worker 共享域名配额；需新运行时，CLU-07） 分布式限流 |  |
 | `DISTRIBUTED_RATE_LIMIT_DEFAULT_RATE` | `0` | int |  | 默认速率（0=不限，单位：req/s） |  |
 | `DISTRIBUTED_RATE_LIMIT_CAPACITY` | `10` | int |  | 令牌桶容量（允许突发） |  |
 | `DYNAMIC_CONFIG_ENABLED` | `False` | bool |  | 是否启用动态配置 动态配置 |  |

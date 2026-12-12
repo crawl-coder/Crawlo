@@ -115,6 +115,10 @@ class Limiter:
         if self._on_change is not None:
             self._on_change()
 
+    def set_token_source(self, token_source: Optional[TokenSource]) -> None:
+        """设置全局限速的令牌来源（分布式模式在集群节点启动后接入，CLU-07）"""
+        self._token_source = token_source
+
     async def acquire(self, request) -> Slot:
         """等到可以开始下载为止并占槽；可取消（取消时不占槽）"""
         domain = request_domain(request)
