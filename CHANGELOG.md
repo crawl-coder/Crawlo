@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **默认引擎改为新运行时**（1.8.0b1）：`LEGACY_ENGINE` 默认值由 True 改为 False，新运行时（`crawlo.core.runtime`）成为默认引擎；设 `LEGACY_ENGINE = True` 回到现有引擎（2.0 删除）。CI 另以 `CRAWLO_TEST_LEGACY_ENGINE=1` 在旧引擎上跑一遍 unit / 集成测试；基准脚本显式指定引擎，`ci_bench.py` 与基线的比较改用默认引擎。
+
 ## [1.8.0a2] - 2026-12-12
 
 1.8 的第二个预发布版本（不发布到 PyPI，从 Git tag `v1.8.0a2` 安装）：新运行时全部组件就位（`LEGACY_ENGINE=False` 启用，a2 默认仍为现有引擎），队列可靠性、下载器、配置 schema、扩展与管道生命周期等支线完成。升级说明见 [docs/migration/1.7-to-1.8.md](docs/migration/1.7-to-1.8.md)，发布说明见 [docs/releases/v1.8.0a2.md](docs/releases/v1.8.0a2.md)。

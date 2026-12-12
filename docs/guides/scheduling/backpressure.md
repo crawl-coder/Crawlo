@@ -49,7 +49,7 @@ REDIS_SCHEDULER_MAX_QUEUE_SIZE = 100000   # Redis 队列（分布式）
 
   `BACKPRESSURE_STRATEGY`、`ENABLE_CONTROLLED_REQUEST_GENERATION`、`REQUEST_GENERATION_BATCH_SIZE`、`REQUEST_GENERATION_INTERVAL` 在新运行时下不生效（设置了会给出 DeprecationWarning）。
 
-- **现有引擎**（`LEGACY_ENGINE = True`，1.8 预发布期间的默认）：内存队列长度达到 `队列上限 × BACKPRESSURE_RATIO` 时暂停生成，`BACKPRESSURE_ENABLED = False` 可关闭这一暂停。
+- **现有引擎**（`LEGACY_ENGINE = True`）：内存队列长度达到 `队列上限 × BACKPRESSURE_RATIO` 时暂停生成，`BACKPRESSURE_ENABLED = False` 可关闭这一暂停。
 
   ```python
   BACKPRESSURE_ENABLED = True   # 默认 True

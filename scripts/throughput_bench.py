@@ -76,8 +76,8 @@ def run_once(
         "RUN_MODE": "standalone",
         "QUEUE_TYPE": "memory",
     }
-    if engine == "runtime":
-        settings["LEGACY_ENGINE"] = False
+    # 显式指定引擎（1.8.0b1 起默认是新运行时）
+    settings["LEGACY_ENGINE"] = engine != "runtime"
     if downloader != "default":
         settings["DOWNLOADER_TYPE"] = downloader
 

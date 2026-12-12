@@ -5,6 +5,8 @@ CORE-13：LEGACY_ENGINE 选择现有引擎或新运行时；新运行时对外�
 import asyncio
 import threading
 
+import os
+
 import pytest
 from aiohttp import web
 
@@ -14,12 +16,18 @@ from crawlo.core.runtime import RuntimeEngine, build_engine, use_legacy_engine
 from crawlo.settings.setting_manager import SettingManager
 
 
-def test_default_is_legacy_engine():
-    assert SettingManager().get_bool("LEGACY_ENGINE") is True
-    assert use_legacy_engine(SettingManager()) is True
-    assert use_legacy_engine(None) is True
+@pytest.mark.skipif(
+    os.environ.get("CRAWLO_TEST_LEGACY_ENGINE", "").lower() in ("1", "true", "yes"),
+    reason="旧引擎测试轮（CRAWLO_TEST_LEGACY_ENGINE=1）改写了默认值",
+)
+def test_default_is_runtime_engine():
+    """1.8.0b1 起默认运行新运行时"""
+    assert SettingManager().get_bool("LEGACY_ENGINE") is False
+    assert use_legacy_engine(SettingManager()) is False
+    assert use_legacy_engine(None) is False
+    assert use_legacy_engine({"LEGACY_ENGINE": "true"}) is True
     assert use_legacy_engine({"LEGACY_ENGINE": "false"}) is False
-    assert use_legacy_engine({"LEGACY_ENGINE": "garbage"}) is True
+    assert use_legacy_engine({"LEGACY_ENGINE": "garbage"}) is False
 
 
 class _Crawler:

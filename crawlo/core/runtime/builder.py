@@ -8,17 +8,16 @@ Engine 只在这里构造：``Crawler`` 与（已弃用的）``crawlo.core.facto
 
 
 def use_legacy_engine(settings) -> bool:
-    """``LEGACY_ENGINE`` 的取值（缺省 True：a2 期间默认运行现有引擎）"""
+    """``LEGACY_ENGINE`` 的取值（缺省 False：1.8.0b1 起默认运行新运行时）"""
     if settings is None:
-        return True
+        return False
     getter = getattr(settings, "get_bool", None)
     if getter is not None:
-        return bool(getter("LEGACY_ENGINE", True))
+        return bool(getter("LEGACY_ENGINE", False))
     from crawlo.utils.coerce import parse_bool
 
-    value = settings.get("LEGACY_ENGINE", True) if hasattr(settings, "get") else True
-    parsed = parse_bool(value)
-    return True if parsed is None else parsed
+    value = settings.get("LEGACY_ENGINE", False) if hasattr(settings, "get") else False
+    return bool(parse_bool(value))
 
 
 def build_engine(crawler):

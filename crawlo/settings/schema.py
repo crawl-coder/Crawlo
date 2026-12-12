@@ -1315,11 +1315,10 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     ),
     Setting(
         'LEGACY_ENGINE',
-        True,
+        False,
         comment=(
-            '引擎选择（CORE-13，方案 3.15）：True 运行现有引擎；False 运行 1.8 新运行时（crawlo.core.runtime），',
-            '对外接口相同、无需修改用户代码。1.8.0a2 期间默认 True（新运行时逐步补齐），',
-            '1.8.0b1 起默认 False，2.0 删除旧引擎与本开关',
+            '引擎选择（CORE-13，方案 3.15）：False 运行 1.8 新运行时（crawlo.core.runtime，1.8.0b1 起默认）；',
+            'True 运行现有引擎（1.7 起的实现）。对外接口相同、无需修改用户代码；2.0 删除旧引擎与本开关',
         ),
         since='1.8.0',
         group='legacy',

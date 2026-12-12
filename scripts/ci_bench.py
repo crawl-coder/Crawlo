@@ -86,8 +86,8 @@ def main():
         None,
         ["--ceiling", "--count-tasks"],
     )
-    rows = [("当前", _version(sys.executable, None), current)]
-    # 1.8 新运行时（LEGACY_ENGINE=False，CORE-13）
+    rows = [("当前·现有引擎", _version(sys.executable, None), current)]
+    # 1.8 新运行时（LEGACY_ENGINE=False，1.8.0b1 起默认）
     runtime = measure(
         sys.executable,
         args.n,
@@ -97,7 +97,7 @@ def main():
         None,
         ["--count-tasks", "--engine", "runtime"],
     )
-    rows.append(("当前·新运行时", _version(sys.executable, None), runtime))
+    rows.append(("当前·新运行时（默认）", _version(sys.executable, None), runtime))
     baseline = None
     if args.baseline_python:
         with tempfile.TemporaryDirectory() as tmp:
@@ -125,9 +125,10 @@ def main():
             f"{r.get('tasks_per_request', '-')} | {r.get('peak_rss_mb', '-'):.0f} |"
         )
     if baseline:
-        change = current["pages_per_s"] / baseline["pages_per_s"] - 1
+        # 与默认引擎比较（1.8.0b1 起为新运行时）
+        change = runtime["pages_per_s"] / baseline["pages_per_s"] - 1
         flag = "⚠️ 低于基线 95%" if change < -0.05 else "✅"
-        lines += ["", f"吞吐相对基线：{change:+.1%} {flag}"]
+        lines += ["", f"吞吐相对基线（默认引擎）：{change:+.1%} {flag}"]
     lines += [
         "",
         "未覆盖（随新运行时补齐）：每请求 Redis 命令数、事件循环延迟 P99、多域名延迟槽利用率。",

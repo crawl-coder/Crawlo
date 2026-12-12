@@ -755,10 +755,9 @@ STREAM_HIGH_PRIORITY_THRESHOLD = 100
 # hash(url) & 0x7FFFFFFF（同 URL 不同 method/body 合并、31 位碰撞，[03 B3]）。读取两种都兼容
 LEGACY_REDIS_PRIORITY_MEMBER_HASH = False
 
-# 引擎选择（CORE-13，方案 3.15）：True 运行现有引擎；False 运行 1.8 新运行时（crawlo.core.runtime），
-# 对外接口相同、无需修改用户代码。1.8.0a2 期间默认 True（新运行时逐步补齐），
-# 1.8.0b1 起默认 False，2.0 删除旧引擎与本开关
-LEGACY_ENGINE = True
+# 引擎选择（CORE-13，方案 3.15）：False 运行 1.8 新运行时（crawlo.core.runtime，1.8.0b1 起默认）；
+# True 运行现有引擎（1.7 起的实现）。对外接口相同、无需修改用户代码；2.0 删除旧引擎与本开关
+LEGACY_ENGINE = False
 
 # 新运行时（LEGACY_ENGINE=False）的限流（CORE-04）：每个域名同时在途的请求数上限，
 # 0 / None = 与 CONCURRENCY 相同（不额外限制）；现有引擎不读取本项
