@@ -1,21 +1,19 @@
 """
-Phase 8 Step 8.3 验收：注册表组 + 通知组件迁移（DI 容器优先模式 + ctx fallback 等价）
+Phase 8 Step 8.3 验收：注册表组 + 通知组件存于默认上下文的子上下文
 =====================================================================
 
-断言：
-1. 默认「懒初始化」路径：不依赖 get_global_context 前置 set_global_context 即可工作
-   （所有 fallback 路径自动新构造并 rebind）
-2. 容器优先路径：若 ctx 已创建（Phase 8.2 绑定了三大 Context + 常用 channel），模块级
-   getter 返回的实例与 default_container.resolve(...) 返回同一引用
+BOOT-03 起框架内部不再读写 DI 容器 ``default_container``，各模块级 getter 直接读写
+``Application.default()`` 兼容上下文（``get_global_context()``）的子上下文：
+
+1. 懒初始化：getter 首次调用时构造实例并存进对应子上下文字段，之后返回同一引用；
+2. 子上下文预填：ApplicationContext 已持有实例时，getter 直接返回它、不重复创建；
 3. 子上下文属性：factories 的 components_registered 写入 RegistryContext；notifier /
    deduplicator reset 写入 NotificationContext 对应字段；config_loader 的
-   config_loaded 写入 NotificationContext。
-4. 首次 getter 触发 rebind 后，后续 @inject 自动装配能拿到同一引用。
+   bot_config_loaded 写入 NotificationContext；
+4. getter 不再向全局容器注册任何实例。
 """
 
 from __future__ import annotations
-
-from typing import Dict
 
 import pytest
 
@@ -25,43 +23,48 @@ pytestmark = pytest.mark.filterwarnings(
 
 
 @pytest.fixture(autouse=True)
-def _clean_default_container_and_global_ctx():
-    from crawlo.core.application import default_container
+def _fresh_global_ctx():
     from crawlo.core import application as app_mod
 
-    # Before
     app_mod.reset_global_context()
-    default_container.clear()
     yield
-    # After
-    default_container.clear()
     app_mod.reset_global_context()
 
 
-# ---------- 组 A：注册表三件套（ComponentRegistry / InitializerRegistry / JobRegistry） ----------
+def _assert_container_untouched():
+    from crawlo.core import application as app_mod
+
+    if not app_mod._legacy_container_used:
+        assert app_mod._default_container.registered_types() == []
 
 
-def test_component_registry_lazy_path_rebinds_to_container():
-    """factories.get_component_registry() 在无全局 ctx 时懒创建并 rebind。"""
-    from crawlo.core.application import default_container
+# ---------- 组 A：注册表（ComponentRegistry / InitializerRegistry / JobRegistry） ----------
+
+
+def test_component_registry_lazy_path_stores_in_registry_context():
+    """get_component_registry() 懒创建并存进默认上下文的 RegistryContext。"""
+    from crawlo.core.application import get_global_context
     from crawlo.core.component_registry import ComponentRegistry, get_component_registry
 
-    assert not default_container.is_registered(ComponentRegistry)
     reg = get_component_registry()
     assert isinstance(reg, ComponentRegistry)
-    # fallback 路径会在 lazy 构造后 rebind，故现在容器里有注册
-    assert default_container.is_registered(ComponentRegistry)
-    assert default_container.resolve(ComponentRegistry) is reg
+    assert get_global_context().registries.component_registry is reg
+    assert get_component_registry() is reg
+    _assert_container_untouched()
 
 
-def test_initializer_registry_lazy_path_rebinds_to_container():
-    """initialization.get_global_registry() lazy 创建 + rebind。"""
-    from crawlo.core.application import default_container
-    from crawlo.core.application import InitializerRegistry, get_global_registry
+def test_initializer_registry_lazy_path_stores_in_registry_context():
+    """initialization.get_global_registry() 懒创建并存进 RegistryContext。"""
+    from crawlo.core.application import (
+        InitializerRegistry,
+        get_global_context,
+        get_global_registry,
+    )
 
     reg = get_global_registry()
     assert isinstance(reg, InitializerRegistry)
-    assert default_container.resolve(InitializerRegistry) is reg
+    assert get_global_context().registries.initializer_registry is reg
+    assert get_global_registry() is reg
 
 
 def test_job_registry_is_module_level_and_getter_deprecated():
@@ -79,9 +82,9 @@ def test_job_registry_is_module_level_and_getter_deprecated():
         assert get_job_registry() is reg
 
 
-def test_context_created_registry_served_from_container():
-    """ApplicationContext 已提前构造并预填注册表后，getter 直接从容器解析、不再重复创建。"""
-    from crawlo.core.application import default_container
+def test_context_prefilled_registry_is_served_directly():
+    """默认上下文已预填注册表时，getter 直接返回它、不再重复创建。"""
+    from crawlo.core import application as app_mod
     from crawlo.core.application import ApplicationContext
     from crawlo.core.component_registry import ComponentRegistry, get_component_registry
     from crawlo.core.application import InitializerRegistry, get_global_registry
@@ -89,39 +92,20 @@ def test_context_created_registry_served_from_container():
     ctx = ApplicationContext()
     ctx.registries.component_registry = ComponentRegistry()
     ctx.registries.initializer_registry = InitializerRegistry()
-    # 模拟 Phase 8.2 执行：rebind（job_registry 自 CLI-09 起不再经容器）
-    default_container.register_instance(
-        ComponentRegistry, ctx.registries.component_registry
-    )
-    default_container.register_instance(
-        InitializerRegistry, ctx.registries.initializer_registry
-    )
+    app_mod.set_global_context(ctx)
 
     assert get_component_registry() is ctx.registries.component_registry
     assert get_global_registry() is ctx.registries.initializer_registry
-    # 且与容器 resolve 完全一致（即 DI 装配生效）
-    assert (
-        default_container.resolve(ComponentRegistry)
-        is ctx.registries.component_registry
-    )
-    assert (
-        default_container.resolve(InitializerRegistry)
-        is ctx.registries.initializer_registry
-    )
 
 
 def test_factories_ensure_components_registered_writes_to_registry_context():
-    """factories._ensure_components_registered 改走容器的 RegistryContext 写入。
-
-    这里只断言：RegistryContext.components_registered 先 False → 调用后 True。
-    """
-    from crawlo.core.application import default_container
+    """factories._ensure_components_registered 写默认上下文的 RegistryContext。"""
+    from crawlo.core import application as app_mod
     from crawlo.core.application import ApplicationContext
     from crawlo.core.factories import _ensure_components_registered
 
     ctx = ApplicationContext()
-    # Phase 8.2 已在 __post_init__ 把 ctx.registries 注册进 default_container
-    assert default_container.is_registered(type(ctx.registries))
+    app_mod.set_global_context(ctx)
     assert ctx.registries.components_registered is False
 
     _ensure_components_registered()
@@ -132,9 +116,9 @@ def test_factories_ensure_components_registered_writes_to_registry_context():
 # ---------- 组 B：bot 通知子系统 getter（5 channels + 2 managers + 1 handler + 1 deduplicator + 1 notifier） ----------
 
 
-def test_all_five_channels_lazy_rebind_and_container_prefers():
-    """5 个通知渠道 getter 都走「懒创建→rebind」；ApplicationContext 建后仍从容器拿同一引用。"""
-    from crawlo.core.application import default_container
+def test_all_five_channels_lazy_singletons_in_notification_context():
+    """5 个通知渠道 getter 懒创建并存进 NotificationContext，再调用返回同一引用。"""
+    from crawlo.core.application import get_global_context
     from crawlo.extensions.notifications.channels.dingtalk import (
         DingTalkChannel,
         get_dingtalk_channel,
@@ -153,21 +137,25 @@ def test_all_five_channels_lazy_rebind_and_container_prefers():
         get_wecom_channel,
     )
 
+    nctx = get_global_context().notifications
     chs = [
-        (DingTalkChannel, get_dingtalk_channel()),
-        (EmailChannel, get_email_channel()),
-        (FeishuChannel, get_feishu_channel()),
-        (SmsChannel, get_sms_channel()),
-        (WeComChannel, get_wecom_channel()),
+        (DingTalkChannel, get_dingtalk_channel, 'dingtalk_channel'),
+        (EmailChannel, get_email_channel, 'email_channel'),
+        (FeishuChannel, get_feishu_channel, 'feishu_channel'),
+        (SmsChannel, get_sms_channel, 'sms_channel'),
+        (WeComChannel, get_wecom_channel, 'wecom_channel'),
     ]
-    for cls, inst in chs:
+    for cls, getter, field_name in chs:
+        inst = getter()
         assert isinstance(inst, cls)
-        assert default_container.resolve(cls) is inst
+        assert getattr(nctx, field_name) is inst
+        assert getter() is inst
+    _assert_container_untouched()
 
 
-def test_template_manager_and_resource_monitor_lazy_rebind():
+def test_template_manager_and_resource_monitor_lazy_singletons():
     """templates.manager.get_template_manager + monitoring.templates.get_resource_monitor_manager。"""
-    from crawlo.core.application import default_container
+    from crawlo.core.application import get_global_context
     from crawlo.extensions.notifications.templates.manager import (
         MessageTemplateManager,
         get_template_manager,
@@ -177,18 +165,20 @@ def test_template_manager_and_resource_monitor_lazy_rebind():
         get_resource_monitor_manager,
     )
 
+    nctx = get_global_context().notifications
     m1 = get_template_manager(custom_templates={"a": 1})
     assert isinstance(m1, MessageTemplateManager)
-    assert default_container.resolve(MessageTemplateManager) is m1
+    assert nctx.template_manager is m1
 
     m2 = get_resource_monitor_manager()
     assert isinstance(m2, ResourceMonitorTemplateManager)
-    assert default_container.resolve(ResourceMonitorTemplateManager) is m2
+    assert nctx.resource_monitor_manager is m2
+    assert get_resource_monitor_manager() is m2
 
 
-def test_notification_handler_and_deduplicator_lazy_dcl_and_rebind():
-    """handlers.get_notification_handler + deduplicator.get_deduplicator 懒创建 + rebind。"""
-    from crawlo.core.application import default_container
+def test_notification_handler_and_deduplicator_lazy_singletons():
+    """handlers.get_notification_handler + deduplicator.get_deduplicator 懒创建（DCL）。"""
+    from crawlo.core.application import get_global_context
     from crawlo.extensions.notifications.core.handlers import (
         CrawlerNotificationHandler,
         get_notification_handler,
@@ -198,18 +188,20 @@ def test_notification_handler_and_deduplicator_lazy_dcl_and_rebind():
         get_deduplicator,
     )
 
+    nctx = get_global_context().notifications
     h = get_notification_handler()
     assert isinstance(h, CrawlerNotificationHandler)
-    assert default_container.resolve(CrawlerNotificationHandler) is h
+    assert nctx.notification_handler is h
+    assert get_notification_handler() is h
 
     d = get_deduplicator(time_window=10)
     assert isinstance(d, MessageDeduplicator)
-    assert default_container.resolve(MessageDeduplicator) is d
+    assert nctx.deduplicator is d
 
 
-def test_notifier_built_lazy_dcl_registers_five_channels_and_rebinds():
-    """notifier 懒构造时：注册 5 个 channels；自身 rebind 进容器。"""
-    from crawlo.core.application import default_container
+def test_notifier_built_lazy_registers_five_channels():
+    """notifier 懒构造时注册 5 个 channels，并存进 NotificationContext。"""
+    from crawlo.core.application import get_global_context
     from crawlo.extensions.notifications.core.notifier import (
         NotificationDispatcher,
         get_notifier,
@@ -224,7 +216,7 @@ def test_notifier_built_lazy_dcl_registers_five_channels_and_rebinds():
 
     dispatcher = get_notifier()
     assert isinstance(dispatcher, NotificationDispatcher)
-    assert default_container.resolve(NotificationDispatcher) is dispatcher
+    assert get_global_context().notifications.notifier is dispatcher
     # NotificationDispatcher 通过 _channels: Dict[str, Channel] 存储；values() 即实例集
     expected = {
         get_dingtalk_channel(),
@@ -235,14 +227,11 @@ def test_notifier_built_lazy_dcl_registers_five_channels_and_rebinds():
     }
     actual = set(getattr(dispatcher, "_channels", {}).values())
     assert expected.issubset(actual)
+    _assert_container_untouched()
 
 
 def test_reset_notifier_and_deduplicator_via_notification_context():
-    """reset_notifier / reset_deduplicator 通过 NotificationContext 属性写位。
-
-    关键：必须把测试用 ctx ``set_global_context(ctx)``，否则 getter 的 fallback 分支
-    会在 _Sentinel 里再造一个 ctx，导致「我写的」和「测试断言的」不是同一个对象。
-    """
+    """reset_notifier / reset_deduplicator 通过 NotificationContext 属性写位。"""
     from crawlo.core import application as app_mod
     from crawlo.core.application import ApplicationContext
     from crawlo.extensions.notifications.core.notifier import (
@@ -264,46 +253,19 @@ def test_reset_notifier_and_deduplicator_via_notification_context():
 
     reset_notifier()
     reset_deduplicator()
-    # 写位通过容器 NotificationContext，等价于 ctx.notifications.xxx
     assert ctx.notifications.notifier is None
     assert ctx.notifications.deduplicator is None
 
 
 def test_config_loader_bot_config_loaded_writes_to_notification_context():
     """config_loader.ensure_config_loaded 通过 NotificationContext 读写 bot_config_loaded。"""
+    from crawlo.core import application as app_mod
     from crawlo.core.application import ApplicationContext
     from crawlo.extensions.notifications.utils.config_loader import ensure_config_loaded
 
     ctx = ApplicationContext()
+    app_mod.set_global_context(ctx)
     assert ctx.notifications.bot_config_loaded is False
     ensure_config_loaded()
     # bot_config_loaded 默认是 True（要么 dingtalk webhook 有设置早返回，要么 apply_settings_config 跑完）
     assert ctx.notifications.bot_config_loaded is True
-
-
-# ---------- 组 C：@inject 前向兼容：容器里的注册表被 resolve 成功 ----------
-#
-# 注意：@inject 需要对顶层模块函数装饰才能解析 forward ref（嵌套 closure 里的局部 symbol
-# 不在 func.__globals__，get_type_hints 会退化成 str）——容器的相关行为在
-# tests/unit/test_container.py 已覆盖，这里只验证「三个 registry rebind 完成后，
-# default_container.resolve() 拿到的与 getter 返回的是同一引用」，等价于 @inject
-# 的实际效果。
-
-
-def test_registry_resolve_after_lazy_getter_returns_same_reference():
-    """get_*_registry() 触发 rebind 后，容器解析值与 getter 单例完全一致（等价 @inject）。"""
-    from crawlo.core.application import default_container
-    from crawlo.core.component_registry import ComponentRegistry, get_component_registry
-    from crawlo.core.application import InitializerRegistry, get_global_registry
-
-    reg1 = get_component_registry()
-    reg2 = get_global_registry()
-
-    r1 = default_container.resolve(ComponentRegistry)
-    r2 = default_container.resolve(InitializerRegistry)
-    assert r1 is reg1
-    assert r2 is reg2
-
-    # 连续多次 resolve 仍一致（SINGLETON 语义：register_instance 行为）
-    assert default_container.resolve(ComponentRegistry) is reg1
-    assert default_container.resolve(InitializerRegistry) is reg2

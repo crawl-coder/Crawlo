@@ -221,21 +221,10 @@ def register_crawler_components():
 
 
 def _ensure_components_registered():
-    """确保 Crawler 相关组件已注册（容器优先 + RegistryContext 兜底）。"""
-    reg_ctx = None
-    try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import RegistryContext
+    """确保 Crawler 相关组件已注册（登记标记存于 RegistryContext）。"""
+    from crawlo.core.application import get_global_context
 
-        if default_container.is_registered(RegistryContext):
-            reg_ctx = default_container.resolve(RegistryContext)
-    except Exception:  # noqa: S110
-        reg_ctx = None
-
-    if reg_ctx is None:
-        from crawlo.core.application import get_global_context
-
-        reg_ctx = get_global_context().registries
+    reg_ctx = get_global_context().registries
 
     if not reg_ctx.components_registered:
         register_crawler_components()

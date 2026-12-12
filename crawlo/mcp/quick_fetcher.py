@@ -727,15 +727,7 @@ class QuickFetcher:
 
 
 def _resolve_runtime_context():
-    """优先从容器拿 RuntimeContext，否则 fallback ctx.runtime。"""
-    try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import RuntimeContext
-
-        if default_container.is_registered(RuntimeContext):
-            return default_container.resolve(RuntimeContext)
-    except Exception as _exc:  # nosec B110
-        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
+    """取 Application.default() 兼容上下文中的 RuntimeContext（BOOT-03 起不再经 DI 容器）。"""
     from crawlo.core.application import get_global_context
 
     return get_global_context().runtime
@@ -763,24 +755,11 @@ atexit.register(_cleanup_fetcher)
 
 
 async def get_fetcher(custom_settings: Optional[Dict[str, Any]] = None) -> QuickFetcher:
-    """获取全局 QuickFetcher 实例（DI 容器优先 + RuntimeContext fallback）。"""
-    try:
-        from crawlo.core.application import default_container
-
-        if default_container.is_registered(QuickFetcher):
-            return default_container.resolve(QuickFetcher)
-    except Exception as _exc:  # nosec B110
-        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
+    """获取全局 QuickFetcher 实例（实例存于 RuntimeContext）。"""
     rctx = _resolve_runtime_context()
     if rctx.quick_fetcher is None:
         inst = QuickFetcher(custom_settings)
         rctx.quick_fetcher = inst
-        try:
-            from crawlo.core.application import default_container as _c
-
-            _c.register_instance(QuickFetcher, inst)
-        except Exception as _exc:  # nosec B110
-            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     return rctx.quick_fetcher
 
 

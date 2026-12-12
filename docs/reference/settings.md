@@ -2,7 +2,7 @@
 
 <!-- 本文件由 scripts/gen_settings_doc.py 根据 crawlo/settings/schema.py 生成，请勿手工编辑 -->
 
-共 452 个配置项：383 个有默认值（即 `crawlo/settings/default_settings.py` 中的模块属性），69 个只登记名字（框架会读取，但没有默认值）。
+共 453 个配置项：384 个有默认值（即 `crawlo/settings/default_settings.py` 中的模块属性），69 个只登记名字（框架会读取，但没有默认值）。
 
 - **类型**：配置校验（`SETTINGS_VALIDATION`）期望的类型；默认值为 `None` 的配置不做类型校验。
   与框架读取方式一致的写法视为合法，例如整数写成 `"8"`、列表写成逗号分隔字符串、布尔写成 `"true"`。
@@ -575,6 +575,7 @@
 | `STREAM_HIGH_PRIORITY_THRESHOLD` | `100` | int |  | Redis Stream 双流：用户优先级 >= 本值的请求进高优流（默认 100 = RequestPriority.HIGH，QUE-05）。 此前只要内部优先级 < 0 就进高优流，默认 DEPTH_PRIORITY=1 会使所有请求都进高优流 | 1.8.0 |
 | `LEGACY_REDIS_PRIORITY_MEMBER_HASH` | `False` | bool |  | Redis ZSET 队列 member：默认 = 请求指纹 + 唯一后缀（QUE-07）；True 时新写入仍用旧的 hash(url) & 0x7FFFFFFF（同 URL 不同 method/body 合并、31 位碰撞，[03 B3]）。读取两种都兼容 | 1.8.0 |
 | `LEGACY_ENGINE` | `False` | bool |  | 引擎选择（CORE-13，方案 3.15）：False 运行 1.8 新运行时（crawlo.core.runtime，1.8.0b1 起默认）； True 运行现有引擎（1.7 起的实现）。对外接口相同、无需修改用户代码；2.0 删除旧引擎与本开关 | 1.8.0 |
+| `LEGACY_SHARED_SETTINGS` | `False` | bool |  | 配置隔离（BOOT-03）：False 时每个未显式传 settings 的 CrawlerProcess() 持有框架全局配置的独立副本， 互不影响；True 恢复 1.7 行为——所有无参 CrawlerProcess() 共享并可互相改写同一 SettingManager 对象 （[02 BUG-12]）。在项目 settings.py 中设置，计划 2.0 删除 | 1.8.0 |
 | `CONCURRENCY_PER_DOMAIN` | `0` | int |  | 新运行时（LEGACY_ENGINE=False）的限流（CORE-04）：每个域名同时在途的请求数上限， 0 / None = 与 CONCURRENCY 相同（不额外限制）；现有引擎不读取本项 | 1.8.0 |
 | `LIMITER_MAX_WAITING` | `1000` | int |  | 新运行时：已出队、尚未开始下载的请求数上限（防止把整个队列拉进内存） | 1.8.0 |
 | `SEED_QUEUE_WATERMARK` | `0.5` | float |  | 新运行时的种子水位（CORE-05）：队列长度 < 队列上限 × 本值时才从 start_requests 拉取下一个种子。 回调产出的子请求不受队列上限阻塞（超过 2 倍上限时 WARNING 一次） | 1.8.0 |

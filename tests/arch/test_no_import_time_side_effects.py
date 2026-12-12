@@ -18,7 +18,7 @@ SpiderMeta 在 import 期会触发注册（写 proxy）。proxy 必须在 ctx �
 3. Phase 5 的循环依赖治理会因 import 期副作用而难以收紧契约。
 
 本测试用子进程在干净 Python 解释器中执行 import 序列，检查
-``crawlo.core.application._global_context`` 是否仍为 None。
+``get_global_context(create_if_missing=False)`` 是否仍为 None。
 """
 
 import subprocess
@@ -71,7 +71,7 @@ class TestNoImportTimeSideEffects:
             from crawlo.core import application as app_mod
             import sys
 
-            ctx = app_mod._global_context
+            ctx = app_mod.get_global_context(create_if_missing=False)
             if ctx is not None:
                 print(f"FAIL: _global_context is not None: {ctx!r}", file=sys.stderr)
                 sys.exit(1)
@@ -102,7 +102,7 @@ class TestNoImportTimeSideEffects:
                 def parse(self, response):
                     pass
 
-            ctx = app_mod._global_context
+            ctx = app_mod.get_global_context(create_if_missing=False)
             if ctx is not None:
                 print(f"FAIL: SpiderMeta registration created ctx: {ctx!r}", file=sys.stderr)
                 sys.exit(1)
@@ -143,7 +143,7 @@ class TestNoImportTimeSideEffects:
                     pass
 
             # ctx 尚未创建，probe 在 fallback 中
-            assert app_mod._global_context is None, "ctx should not exist yet"
+            assert app_mod.get_global_context(create_if_missing=False) is None, "ctx should not exist yet"
 
             # 首次显式创建 ctx → 触发 fallback → ctx 同步
             ctx = app_mod.get_global_context()

@@ -7,15 +7,13 @@ Crawlo 组件注册表（从 factories.py 迁出）
 1. 管理 ComponentSpec 的注册（同步 + 异步锁安全双模式）
 2. 按 component_type 路由到合适的 ComponentFactory
 3. 创建组件实例（含 singleton 缓存复用）
-4. 解析"全局注册表实例"——优先 DI 容器 default_container，其次 fallback 到
-   RegistryContext.component_registry，确保与 Application 体系一致。
+4. 解析"全局注册表实例"——存于 RegistryContext.component_registry
+   （BOOT-03 起不再经 DI 容器 default_container）。
 """
 
 from __future__ import annotations
 from crawlo.core._module_deprecation import warn_module_deprecated
 
-
-import logging
 
 from typing import Any, Dict, List, Optional, Type
 
@@ -140,50 +138,22 @@ class ComponentRegistry:
 
 
 def _resolve_registry_context():
-    """优先从容器拿 RegistryContext，否则 fallback ctx.registries。"""
-    try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import RegistryContext
-
-        if default_container.is_registered(RegistryContext):
-            return default_container.resolve(RegistryContext)
-    except Exception as _exc:  # nosec B110
-        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
+    """取 Application.default() 兼容上下文中的 RegistryContext（BOOT-03 起不再经 DI 容器）。"""
     from crawlo.core.application import get_global_context
 
     return get_global_context().registries
 
 
 def get_component_registry() -> ComponentRegistry:
-    """Get the global component registry（DI 容器优先 + RegistryContext fallback）。
+    """Get the global component registry（实例存于 RegistryContext）。
 
-    迁移策略（与 InitializerRegistry / JobRegistry 保持三模块一致）：
-    1. 先从 ``default_container`` 解析（已在 ApplicationContext.__post_init__
-       把非 None 的注册表单例 register 进来）——@inject 类会走这条，依赖显式。
-    2. 若容器未注册则 fallback 到 ``RegistryContext.component_registry``：None 时就地构造
-       并 ``register_instance`` 补充注册，确保后续 resolve 也能拿到同一引用。
-
-    行为兼容：首次调用懒创建 → 存进子上下文 + 同步注册进容器；无行为变化。
+    首次调用懒创建并存进 ``RegistryContext.component_registry``；BOOT-03 起
+    不再读写 DI 容器 ``default_container``。
     """
-    try:
-        from crawlo.core.application import default_container
-
-        if default_container.is_registered(ComponentRegistry):
-            return default_container.resolve(ComponentRegistry)
-    except Exception as _exc:  # nosec B110
-        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
-
-    # Fallback：通过 RegistryContext 写位（ApplicationContext 顶层 property 会同步到子对象）
     rctx = _resolve_registry_context()
     if rctx.component_registry is None:
         inst = ComponentRegistry()
         rctx.component_registry = inst
-        try:
-            from crawlo.core.application import default_container as _c
-
-            _c.register_instance(ComponentRegistry, inst)
-        except Exception as _exc:  # nosec B110
-            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     return rctx.component_registry
 
 

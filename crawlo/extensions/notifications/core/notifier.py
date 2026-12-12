@@ -132,15 +132,7 @@ class NotificationDispatcher:
 
 
 def _resolve_notification_context():
-    """优先从容器拿 NotificationContext，否则 fallback ctx.notifications。"""
-    try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import NotificationContext
-
-        if default_container.is_registered(NotificationContext):
-            return default_container.resolve(NotificationContext)
-    except Exception as e:
-        logger.debug("Suppressed exception: %s", e)
+    """取 Application.default() 兼容上下文中的 NotificationContext（BOOT-03 起不再经 DI 容器）。"""
     from crawlo.core.application import get_global_context
 
     return get_global_context().notifications
@@ -148,15 +140,8 @@ def _resolve_notification_context():
 
 def get_notifier() -> NotificationDispatcher:
     """
-    获取全局通知器实例（DI 容器优先 + DCL NotificationContext fallback）。
+    获取全局通知器实例（DCL，实例存于 NotificationContext）。
     """
-    try:
-        from crawlo.core.application import default_container
-
-        if default_container.is_registered(NotificationDispatcher):
-            return default_container.resolve(NotificationDispatcher)
-    except Exception as e:
-        logger.debug("Suppressed exception: %s", e)
     nctx = _resolve_notification_context()
 
     if nctx.notifier is None:
@@ -178,12 +163,6 @@ def get_notifier() -> NotificationDispatcher:
                 inst.register_channel(get_email_channel())
                 inst.register_channel(get_sms_channel())
                 nctx.notifier = inst
-                try:
-                    from crawlo.core.application import default_container as _c
-
-                    _c.register_instance(NotificationDispatcher, inst)
-                except Exception as e:
-                    logger.debug("Suppressed exception: %s", e)
 
     return nctx.notifier
 

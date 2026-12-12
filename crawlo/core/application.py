@@ -1,21 +1,27 @@
 #!/usr/bin/python
 # -*- coding: UTF-8 -*-
 """
-ApplicationContext — 框架全局状态统一容器
-==========================================
+Application / ApplicationContext — 一次运行的上下文
+===================================================
 
-通过 get_global_context() 访问单例上下文，替代分散的模块级全局变量。
-reset_global_context() / set_global_context() 用于测试隔离和高级用例。
+``Application``（BOOT-03）：一次运行的上下文，持有 ``settings`` 与共享资源，``close()`` 统一释放。
+``CrawlerProcess`` 每实例创建并持有一个 Application，配置互不共享（修 [02 BUG-12]；
+``LEGACY_SHARED_SETTINGS=True`` 恢复所有无参 ``CrawlerProcess()`` 共享同一配置对象）。
 
-将原 36 字段大杂烩容器拆分为三个内聚子上下文（组合）：
+``Application.default()`` 是进程默认实例，旧入口通过兼容视图访问它：
+    - ``get_global_context()``   → ``Application.default().context``
+    - ``initialize_framework()`` → ``Application.default().settings`` 的来源（框架初始化得到的全局配置）
+    - ``reset_global_context()`` / ``set_global_context()`` 用于测试隔离和高级用例
+
+``ApplicationContext`` 由三个内聚子上下文组合而成（扩展 / 通知 / 监控 / Redis 池等私有状态，
+迁出见 BOOT-05）：
     - RegistryContext      核心注册表
     - NotificationContext  Bot 通知
     - RuntimeContext       框架管理器 + MCP/工具 + 通用
 
-所有旧字段名通过 @property 委托到子上下文，保持 100% 向后兼容。
-
-ApplicationCotnext.__post_init__ 把三个子上下文 + 已非 None 的常用
-单例注册进 crawlo.container.default_container，为后续 @inject 构造器注入做准备。
+DI 容器 ``default_container`` / ``Container`` / ``inject`` / ``Scope`` / ``create_context``
+1.8 起弃用（访问时发出 DeprecationWarning，2.0 删除），框架内部不再读写容器；
+构造 ``ApplicationContext()`` 也不再改写全局容器（修 [02 BUG-3/BUG-4/BUG-7]）。
 """
 
 from __future__ import annotations
@@ -27,6 +33,7 @@ import inspect
 import threading
 import traceback
 import uuid
+import warnings
 from dataclasses import dataclass, field
 from typing import (
     Any,
@@ -67,9 +74,12 @@ if TYPE_CHECKING:
     from crawlo.utils.errors.error_handler import ErrorHandler
     from crawlo.utils.redis.pool import GlobalRedisManager
     from crawlo.core.initialization.core import CoreInitializer
+    from crawlo.settings.setting_manager import SettingManager
 
 
+# 1.8 起弃用的 DI 容器符号不再列入 __all__（星号导入不应触发弃用警告）
 __all__ = [
+    "Application",
     "RegistryContext",
     "NotificationContext",
     "RuntimeContext",
@@ -78,12 +88,7 @@ __all__ = [
     "get_global_context",
     "reset_global_context",
     "set_global_context",
-    "create_context",
-    "Scope",
-    "Container",
     "ContainerResolutionError",
-    "default_container",
-    "inject",
 ]
 
 # 初始化系统已迁移至 crawlo.core.initialization 子包。
@@ -118,13 +123,32 @@ _INITIALIZATION_RE_EXPORTS = frozenset(
 )
 
 
+# 1.8 起弃用的 DI 容器符号（BOOT-03，[02 B-10]）：访问时发出 DeprecationWarning，2.0 删除
+_DEPRECATED_CONTAINER_NAMES = frozenset(
+    {"default_container", "Container", "inject", "Scope", "create_context"}
+)
+
+
 def __getattr__(name: str):
     """对已迁出到 crawlo.core.initialization 的符号，延迟导入并返回。
 
     避免模块加载期触发 initialization 子包的重量级 import 链，
     同时保持 ``from crawlo.core.application import initialize_framework``
     等 23 处外部引用 100% 向后兼容。
+
+    弃用的 DI 容器符号（``default_container`` 等）每次访问都发出 DeprecationWarning，
+    不缓存进模块 globals。
     """
+    if name in _DEPRECATED_CONTAINER_NAMES:
+        warnings.warn(
+            f"crawlo.core.application.{name} 已弃用（1.8，BOOT-03），2.0 删除；"
+            "框架内部不再使用 DI 容器，请改用 Application.default() / get_global_context()",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        if name == "default_container":
+            return _legacy_default_container()
+        return _DEPRECATED_CONTAINER_OBJECTS[name]
     if name in _INITIALIZATION_RE_EXPORTS:
         from crawlo.core import initialization as _init
 
@@ -200,31 +224,18 @@ class ApplicationContext:
     notifications: NotificationContext = field(default_factory=NotificationContext)
     runtime: RuntimeContext = field(default_factory=RuntimeContext)
 
-    def __post_init__(self) -> None:
-        """ApplicationContext 创建后，把子上下文挂进 DI 容器。
-
-        这是 ``default_container`` 唯一的业务注册入口：之后 35 处 ``get_global_context()``
-        调用点可逐步改造成构造器注入（``@inject`` + 类型注解）。
-        """
-        try:
-            self._bind_to_container()
-        except (
-            Exception
-        ) as exc:  # pragma: no cover - 防御式：绑定失败不应影响 ctx 本身正常工作
-            get_logger(__name__).warning(
-                f"ApplicationContext._bind_to_container failed (continuing): {exc}",
-                exc_info=True,
-            )
-
     def _bind_to_container(self) -> None:
-        """把三个子上下文实例 + 公共资源类型注册进 :data:`default_container`。
+        """把三个子上下文实例 + 已创建的常用单例注册进（已弃用的）DI 容器。
 
-        注册分三层：
+        BOOT-03 起构造 ``ApplicationContext()`` 不再自动调用本方法（此前任何构造都会改写全局
+        容器，[02 BUG-4]）；只在用户代码访问弃用的 ``default_container`` 时，由兼容层把
+        **默认上下文**同步进容器，保持旧的 ``default_container.resolve(RuntimeContext)`` 等用法可用。
+
+        注册分两层：
         1. 子上下文整体（RegistryContext / NotificationContext / RuntimeContext / ApplicationContext）
         2. 常用直接实例（非 None 的常用单例，如 notifications.notifier / runtime.redis_manager 等）
-        3. 间接引用：当某实例被延迟创建后，可用 ``rebind_to_container(instance, cls)`` 追加
         """
-        # 合并后 default_container / Scope 与 ApplicationContext 同模块
+        default_container = _default_container
 
         # 1. 子上下文整体（SINGLETON：进程内全局）
         default_container.register_instance(ApplicationContext, self)
@@ -307,6 +318,8 @@ class ApplicationContext:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
         if r.initializer is not None:
             try:
+                from crawlo.core.initialization.core import CoreInitializer  # noqa: WPS433
+
                 default_container.register_instance(CoreInitializer, r.initializer)
             except Exception as e:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
@@ -324,6 +337,10 @@ class ApplicationContext:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
         if regs.initializer_registry is not None:
             try:
+                from crawlo.core.initialization.registry import (  # noqa: WPS433
+                    InitializerRegistry,
+                )
+
                 default_container.register_instance(
                     InitializerRegistry, regs.initializer_registry
                 )
@@ -357,13 +374,13 @@ class ApplicationContext:
 
             mod = _il.import_module(mod_name)
             cls = getattr(mod, cls_name)
-            default_container.register_instance(cls, instance)
+            _default_container.register_instance(cls, instance)
         except Exception as e:
             get_logger(__name__).debug("Suppressed exception: %s", e)
 
     def _unbind_from_container(self) -> None:
         """ApplicationContext cleanup 后：从 default_container 移除以 self.id 为 scope_id 的 request bucket。"""
-        default_container.clear(scope_id=self.id)
+        _default_container.clear(scope_id=self.id)
 
     # === Spider 注册表方法 ===
 
@@ -439,9 +456,224 @@ class ApplicationContext:
             )
 
 
-# === 全局上下文访问（DCL 线程安全） ===
+# ===================================================================
+# Application —— 一次运行的上下文（BOOT-03）
+# ===================================================================
 
-_global_context: Optional[ApplicationContext] = None
+
+async def _close_resource(resource: Any) -> None:
+    """按 aclose / close / cleanup 的顺序找到释放方法并调用（同步、异步都支持）。"""
+    for attr in ('aclose', 'close', 'cleanup'):
+        method = getattr(resource, attr, None)
+        if method is None or not callable(method):
+            continue
+        result = method()
+        if inspect.isawaitable(result):
+            await result
+        return
+
+
+class Application:
+    """一次运行的上下文：持有 ``settings`` 与共享资源，``close()`` 统一释放。
+
+    两类实例：
+
+    - **进程默认实例** ``Application.default()``：``settings`` 即框架初始化得到的全局配置
+      （``initialize_framework()`` 的结果，项目 settings.py 只加载一次），``context`` 即
+      ``get_global_context()`` 返回的 ``ApplicationContext``。旧入口
+      （``get_global_context`` / ``initialize_framework`` / ``reset_global_context``）
+      都是它的兼容视图。
+    - **独立实例** ``Application(settings)``：``CrawlerProcess`` 每实例创建一个，配置互不共享
+      （修 [02 BUG-12]）。扩展 / 通知 / 监控 / Redis 池等私有状态迁出 ``ApplicationContext``
+      之前（BOOT-05），``context`` 仍指向默认上下文。
+
+    资源：``add_resource(obj)`` 登记的对象在 ``close()`` 时按登记的逆序释放
+    （``aclose`` / ``close`` / ``cleanup`` 任一，同步异步均可）；默认实例的 ``close()``
+    另外清理默认上下文并强制关闭进程级共享连接池（MySQL / Redis / Mongo，进程退出前调用）。
+    共享池由 ``PoolRegistry`` 统一持有并按租约释放见 UTIL-02。
+    """
+
+    def __init__(
+        self,
+        settings: Optional['SettingManager'] = None,
+        *,
+        context: Optional[ApplicationContext] = None,
+    ) -> None:
+        self._settings: Optional['SettingManager'] = settings
+        self._context: Optional[ApplicationContext] = context
+        self._resources: List[Any] = []
+        self._is_default = False
+        self._closed = False
+
+    # ------------------------------------------------------------------
+    # 构造入口
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def default(cls, create_if_missing: bool = True) -> Optional['Application']:
+        """进程默认 Application（DCL 线程安全，首次惰性创建）。
+
+        Args:
+            create_if_missing: 为 False 时，默认实例尚未创建则返回 None，不触发创建
+                （import 期探测用，避免 ``import crawlo`` 就创建上下文）。
+        """
+        global _default_application
+        app = _default_application
+        if app is None and create_if_missing:
+            created: Optional[ApplicationContext] = None
+            with _context_lock:
+                if _default_application is None:
+                    created = ApplicationContext()
+                    _default_application = cls._make_default(created)
+                app = _default_application
+            if created is not None:
+                # 锁外通知注册的回调：ctx 已就绪（如 _SpiderRegistryProxy 同步 fallback）
+                _sync_legacy_container(created, replace=False)
+                _notify_context_ready(created)
+        return app
+
+    @classmethod
+    def _make_default(cls, context: ApplicationContext) -> 'Application':
+        app = cls(context=context)
+        app._is_default = True
+        return app
+
+    @classmethod
+    def for_process(cls, settings: Optional['SettingManager'] = None) -> 'Application':
+        """为 ``CrawlerProcess`` 创建它持有的 Application。
+
+        - 显式传入 ``settings``：包装调用方的配置对象（不复制，调用方自行管理）；
+        - 未传入：以框架全局配置为基础创建**独立副本**，各 CrawlerProcess 互不影响；
+          全局配置中 ``LEGACY_SHARED_SETTINGS=True`` 时返回 ``Application.default()``，
+          恢复 1.7 的"所有无参 CrawlerProcess 共享同一配置对象"。
+        """
+        if settings:
+            return cls(settings)
+        default_app = cls.default()
+        if default_app is None:  # pragma: no cover - create_if_missing=True 时必然存在
+            raise RuntimeError("Application.default() 创建失败")
+        base = default_app.settings
+        if _legacy_shared_settings(base):
+            return default_app
+        from crawlo.settings.setting_manager import SettingManager  # noqa: WPS433
+
+        if isinstance(base, SettingManager):
+            return cls(base.copy())
+        own = SettingManager()
+        if base:
+            own.update_attributes(dict(base))
+        return cls(own)
+
+    # ------------------------------------------------------------------
+    # 属性
+    # ------------------------------------------------------------------
+
+    @property
+    def is_default(self) -> bool:
+        """是否为进程默认实例（``Application.default()``）。"""
+        return self._is_default
+
+    @property
+    def settings(self) -> 'SettingManager':
+        """本次运行的配置。
+
+        默认实例：即 ``initialize_framework()`` 的结果——框架已初始化时是缓存的全局配置
+        （同一对象）；未找到项目（脚本方式运行）时每次重新尝试初始化并返回兜底配置。
+        独立实例：构造时传入的配置；未传入时惰性创建一份默认配置。
+        """
+        if self._is_default:
+            from crawlo.core.initialization import initialize_framework  # noqa: WPS433
+
+            return initialize_framework()
+        if self._settings is None:
+            from crawlo.settings.setting_manager import SettingManager  # noqa: WPS433
+
+            self._settings = SettingManager()
+        return self._settings
+
+    @property
+    def context(self) -> ApplicationContext:
+        """兼容上下文：默认实例即全局 ``ApplicationContext``；独立实例在 BOOT-05 之前也指向它。"""
+        if self._context is not None:
+            return self._context
+        ctx = get_global_context()
+        if ctx is None:  # pragma: no cover - create_if_missing=True 时必然存在
+            raise RuntimeError("默认 ApplicationContext 创建失败")
+        return ctx
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    # ------------------------------------------------------------------
+    # 资源
+    # ------------------------------------------------------------------
+
+    def add_resource(self, resource: Any) -> Any:
+        """登记由本 Application 负责释放的资源，返回 resource 本身便于链式使用。"""
+        if resource is not None and resource not in self._resources:
+            self._resources.append(resource)
+        return resource
+
+    def remove_resource(self, resource: Any) -> bool:
+        if resource in self._resources:
+            self._resources.remove(resource)
+            return True
+        return False
+
+    async def close(self) -> None:
+        """释放本 Application 持有的资源（幂等）。
+
+        独立实例只释放 ``add_resource`` 登记的资源，不触碰进程级共享连接池
+        （其他 CrawlerProcess 可能仍在使用）；默认实例另外清理默认上下文并强制关闭
+        MySQL / Redis / Mongo 共享池（等价于进程退出前的收尾）。
+        """
+        if self._closed:
+            return
+        self._closed = True
+        logger = get_logger(__name__)
+        resources, self._resources = list(self._resources), []
+        for resource in reversed(resources):
+            try:
+                await _close_resource(resource)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                logger.error(
+                    f"Application 释放资源 {type(resource).__name__} 失败: {e}",
+                    exc_info=True,
+                )
+        if not self._is_default:
+            return
+        if self._context is not None:
+            await self._context.cleanup()
+        from crawlo.core.resource_scope import ResourceScope  # noqa: WPS433
+
+        await ResourceScope._force_close_all_pools()  # noqa: SLF001
+
+    def __repr__(self) -> str:
+        kind = 'default' if self._is_default else 'own'
+        return f'<Application {kind} closed={self._closed}>'
+
+
+def _legacy_shared_settings(settings: Any) -> bool:
+    """读取 LEGACY_SHARED_SETTINGS（SettingManager / dict 均可；无法读取时视为 False）。"""
+    if settings is None:
+        return False
+    get_bool = getattr(settings, 'get_bool', None)
+    if callable(get_bool):
+        try:
+            return bool(get_bool('LEGACY_SHARED_SETTINGS', False))
+        except (TypeError, ValueError):
+            return False
+    if isinstance(settings, dict):
+        return bool(settings.get('LEGACY_SHARED_SETTINGS', False))
+    return False
+
+
+# === 全局上下文访问（Application.default() 的兼容视图，DCL 线程安全） ===
+
+_default_application: Optional[Application] = None
 _context_lock = threading.Lock()
 
 # ctx 就绪回调列表：供需要在 ctx 创建时感知的模块（如 _SpiderRegistryProxy）
@@ -460,7 +692,7 @@ def register_context_ready_callback(
 
     若回调注册时 ctx 已存在，立即调用一次（避免错过注册窗口）。
     """
-    ctx = _global_context
+    ctx = get_global_context(create_if_missing=False)
     if ctx is not None:
         # ctx 已存在，立即触发
         try:
@@ -485,11 +717,7 @@ def _notify_context_ready(ctx: ApplicationContext) -> None:
 
 def get_global_context(create_if_missing: bool = True) -> Optional[ApplicationContext]:
     """
-    获取全局上下文（DCL 模式，线程安全，首次惰性创建）。
-
-    DCL (Double-Checked Locking) 保证多线程并发首次调用时只创建一个实例：
-    - 第一次检查（无锁）：99%+ 调用走此快速路径
-    - 第二次检查（持锁）：确保只有一个线程创建实例
+    获取全局上下文 —— ``Application.default().context`` 的兼容视图（线程安全，首次惰性创建）。
 
     Args:
         create_if_missing: 若为 False，则当上下文尚未创建时返回 None，
@@ -497,28 +725,25 @@ def get_global_context(create_if_missing: bool = True) -> Optional[ApplicationCo
             使用（如 `_SpiderRegistryProxy`），避免 import crawlo 触发
             ApplicationContext 自动创建。
     """
-    global _global_context
-    if _global_context is None and create_if_missing:
-        with _context_lock:
-            if _global_context is None:
-                ctx = ApplicationContext()
-                _global_context = ctx
-                # 通知注册的回调：ctx 已就绪（如 _SpiderRegistryProxy 同步 fallback）
-                _notify_context_ready(ctx)
-    return _global_context
+    app = _default_application
+    if app is None:
+        app = Application.default(create_if_missing=create_if_missing)
+        if app is None:
+            return None
+    return app._context  # noqa: SLF001
 
 
 def reset_global_context() -> None:
     """
-    重置全局上下文（线程安全，仅用于测试隔离）。
+    重置进程默认 Application 与全局上下文（线程安全，仅用于测试隔离）。
 
     生产环境不应调用。新 ctx 创建后会触发就绪回调，让 proxy 把 fallback
     同步到新 ctx（避免 reset 后丢失 import 期注册项）。
     """
-    global _global_context
+    global _default_application
     with _context_lock:
         ctx = ApplicationContext()
-        _global_context = ctx
+        _default_application = Application._make_default(ctx)  # noqa: SLF001
     # 同时重置初始化器单例，避免 settings 缓存跨测试/跨项目泄漏
     # （否则 reset 后 CrawlerProcess() 会拿到上一个项目的 SPIDER_MODULES 等配置）。
     try:
@@ -529,20 +754,22 @@ def reset_global_context() -> None:
         # 初始化器尚未就绪时无需重置
         get_logger(__name__).debug("CoreInitializer reset skipped: %s", exc)
     # 锁外触发回调，避免回调中再次获取锁导致死锁
+    _sync_legacy_container(ctx, replace=True)
     _notify_context_ready(ctx)
 
 
 def set_global_context(ctx: ApplicationContext) -> None:
-    """设置指定上下文（线程安全，高级用例）"""
-    global _global_context
+    """设置指定上下文（线程安全，高级用例）：默认 Application 换成包装该上下文的新实例"""
+    global _default_application
     with _context_lock:
-        _global_context = ctx
+        _default_application = Application._make_default(ctx)  # noqa: SLF001
     # 触发回调，让 proxy 同步 fallback 到新 ctx
+    _sync_legacy_container(ctx, replace=True)
     _notify_context_ready(ctx)
 
 
-async def create_context() -> ApplicationContext:
-    """创建新的隔离上下文"""
+async def _create_context() -> ApplicationContext:
+    """创建新的隔离上下文（已弃用，经模块 ``__getattr__`` 以 ``create_context`` 名称访问）"""
     ctx = ApplicationContext()
     set_global_context(ctx)
     return ctx
@@ -567,7 +794,7 @@ class Scope(str, enum.Enum):
 class _Registration:
     """容器内部的一条注册记录"""
 
-    scope: Scope
+    scope: _Scope
     # 实例提供方式三选一：
     instance: Optional[Any] = None  # SINGLETON 直接已构造实例
     factory: Optional[Callable[[], Any]] = (
@@ -629,7 +856,7 @@ class Container:
             )
         with self._lock:
             self._registrations[cls] = _Registration(
-                scope=Scope.SINGLETON, instance=instance
+                scope=_Scope.SINGLETON, instance=instance
             )
 
     def register_singleton(self, cls: Type[T], factory: Callable[[], T]) -> None:
@@ -640,7 +867,7 @@ class Container:
             )
         with self._lock:
             self._registrations[cls] = _Registration(
-                scope=Scope.SINGLETON, factory=factory
+                scope=_Scope.SINGLETON, factory=factory
             )
 
     def register_transient(self, cls: Type[T], factory: Callable[[], T]) -> None:
@@ -651,7 +878,7 @@ class Container:
             )
         with self._lock:
             self._registrations[cls] = _Registration(
-                scope=Scope.TRANSIENT, factory=factory
+                scope=_Scope.TRANSIENT, factory=factory
             )
 
     def register_request_factory(self, cls: Type[T], factory: Callable[[], T]) -> None:
@@ -665,7 +892,7 @@ class Container:
             )
         with self._lock:
             self._registrations[cls] = _Registration(
-                scope=Scope.REQUEST, factory=factory
+                scope=_Scope.REQUEST, factory=factory
             )
 
     # ============================================================
@@ -690,7 +917,7 @@ class Container:
                     cls, self._registrations.keys(), frame_cut=3
                 )
 
-            if reg.scope is Scope.SINGLETON:
+            if reg.scope is _Scope.SINGLETON:
                 if reg.instance is not None:
                     return reg.instance  # type: ignore[return-value]
                 if reg._cached_instance is None:
@@ -701,14 +928,14 @@ class Container:
                     reg._cached_instance = reg.factory()
                 return reg._cached_instance  # type: ignore[return-value]
 
-            if reg.scope is Scope.TRANSIENT:
+            if reg.scope is _Scope.TRANSIENT:
                 if reg.factory is None:
                     raise ContainerResolutionError(
                         cls, self._registrations.keys(), frame_cut=3
                     )
                 return reg.factory()  # type: ignore[return-value]
 
-            if reg.scope is Scope.REQUEST:
+            if reg.scope is _Scope.REQUEST:
                 if scope_id is None:
                     raise ContainerResolutionError(
                         cls,
@@ -777,10 +1004,12 @@ class Container:
 
 
 # -------------------------------------------------------------------
-# 模块级全局容器（替代 35 处 get_global_context()；它本身是纯 registry，
-# 不持有业务状态；ApplicationContext._bind_to_container 是唯一的批量注册入口）
+# 模块级全局容器（1.8 起弃用：框架内部不再读写；用户代码经模块 __getattr__ 访问
+# ``default_container`` 时发出 DeprecationWarning，并把默认上下文同步进容器以保持旧用法可用）
 # -------------------------------------------------------------------
-default_container: Container = Container()
+_Scope = Scope
+_Container = Container
+_default_container: _Container = _Container()
 
 
 # -------------------------------------------------------------------
@@ -832,13 +1061,64 @@ def inject(func: Callable[..., T]) -> Callable[..., T]:
             annotation = hints.get(name, _MISSING)
             if annotation is _MISSING or not isinstance(annotation, type):
                 continue
-            if not default_container.is_registered(annotation):
+            if not _default_container.is_registered(annotation):
                 # 未注册：留空，让原始 func 抛它自然的 TypeError（用户显式传参）
                 continue
-            kwargs[name] = default_container.resolve(annotation)
+            kwargs[name] = _default_container.resolve(annotation)
         return func(*args, **kwargs)
 
     return wrapper
+
+
+_inject = inject
+
+
+# 用户代码是否访问过弃用的 default_container；访问过才在默认上下文创建 / 替换时同步容器
+_legacy_container_used = False
+
+
+def _legacy_default_container() -> _Container:
+    """弃用的 ``default_container`` 兼容入口：把默认上下文同步进容器后返回。
+
+    BOOT-03 起框架内部不再写容器；为保持用户代码中
+    ``default_container.resolve(RuntimeContext)`` 等旧用法可用，在访问时（以及此后默认
+    上下文创建 / 重置时）注册**默认**上下文及其已创建的常用单例——不再是"构造任何
+    ``ApplicationContext()`` 都改写全局容器"（[02 BUG-4]）。访问本身不创建上下文。
+    """
+    global _legacy_container_used
+    _legacy_container_used = True
+    ctx = get_global_context(create_if_missing=False)
+    if ctx is not None:
+        _bind_quietly(ctx)
+    return _default_container
+
+
+def _sync_legacy_container(ctx: ApplicationContext, *, replace: bool) -> None:
+    """默认上下文创建 / 替换后，若用户用过弃用容器则同步；替换时先清空旧注册（[02 BUG-3]）。"""
+    if not _legacy_container_used:
+        return
+    if replace:
+        _default_container.clear()
+    _bind_quietly(ctx)
+
+
+def _bind_quietly(ctx: ApplicationContext) -> None:
+    try:
+        ctx._bind_to_container()  # noqa: SLF001
+    except Exception as exc:  # pragma: no cover - 防御式：绑定失败不影响容器本身
+        get_logger(__name__).debug("default_container 同步默认上下文失败: %s", exc)
+
+
+# 弃用名 → 对象（default_container 走 _legacy_default_container，不在此表）
+_DEPRECATED_CONTAINER_OBJECTS: Dict[str, Any] = {
+    "Container": _Container,
+    "Scope": _Scope,
+    "inject": _inject,
+    "create_context": _create_context,
+}
+
+# 弃用符号只经模块 __getattr__ 暴露（访问即警告），不留在模块命名空间
+del Scope, Container, inject
 
 
 # -------------------------------------------------------------------

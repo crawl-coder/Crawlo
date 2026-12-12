@@ -191,6 +191,6 @@ def test_remaining_get_global_context_stays_within_plan_budget():
             counted_files.append(py_file.relative_to(CRAWLO_ROOT))
     assert len(counted_files) <= 30, (
         "GUARDED_PACKAGES 内导入 get_global_context 的文件数超出预算，"
-        f"当前 {len(counted_files)} 个（预算 30 个）。新代码应优先从 default_container 解析，"
+        f"当前 {len(counted_files)} 个（预算 30 个）。新代码不得使用已弃用的 default_container（BOOT-03），状态应归属所属模块（BOOT-05），"
         f"或通过子上下文（registries/runtime/notifications）定位。新增文件清单：{counted_files}"
     )

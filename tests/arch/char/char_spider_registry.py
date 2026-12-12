@@ -146,8 +146,8 @@ class TestSpiderRegistryBaseline:
         import crawlo.core.application as app_mod
         from crawlo.core.application import get_global_context, reset_global_context
 
-        # 保存原始全局上下文，测试后恢复
-        saved_ctx = app_mod._global_context
+        # 保存原始默认 Application（含全局上下文），测试后恢复
+        saved_app = app_mod._default_application
         reset_global_context()
         try:
 
@@ -175,4 +175,4 @@ class TestSpiderRegistryBaseline:
             assert 'char_sync_name' in reg_copy
             assert reg_copy['char_sync_name'] is SyncSpider
         finally:
-            app_mod._global_context = saved_ctx
+            app_mod._default_application = saved_app

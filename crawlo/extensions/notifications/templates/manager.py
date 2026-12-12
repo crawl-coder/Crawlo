@@ -241,15 +241,7 @@ class MessageTemplateManager:
 
 
 def _resolve_notification_context():
-    """优先从容器拿 NotificationContext，否则 fallback ctx.notifications。"""
-    try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import NotificationContext
-
-        if default_container.is_registered(NotificationContext):
-            return default_container.resolve(NotificationContext)
-    except Exception as e:
-        logger.debug("Suppressed exception: %s", e)
+    """取 Application.default() 兼容上下文中的 NotificationContext（BOOT-03 起不再经 DI 容器）。"""
     from crawlo.core.application import get_global_context
 
     return get_global_context().notifications
@@ -259,25 +251,12 @@ def get_template_manager(
     custom_templates: Optional[Dict] = None,
 ) -> MessageTemplateManager:
     """
-    获取全局模板管理器实例（DI 容器优先 + NotificationContext fallback）。
+    获取全局模板管理器实例（实例存于 NotificationContext）。
     """
-    try:
-        from crawlo.core.application import default_container
-
-        if default_container.is_registered(MessageTemplateManager):
-            return default_container.resolve(MessageTemplateManager)
-    except Exception as e:
-        logger.debug("Suppressed exception: %s", e)
     nctx = _resolve_notification_context()
     if nctx.template_manager is None:
         inst = MessageTemplateManager(custom_templates)
         nctx.template_manager = inst
-        try:
-            from crawlo.core.application import default_container as _c
-
-            _c.register_instance(MessageTemplateManager, inst)
-        except Exception as e:
-            logger.debug("Suppressed exception: %s", e)
     return nctx.template_manager
 
 

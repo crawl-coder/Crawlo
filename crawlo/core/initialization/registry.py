@@ -5,10 +5,9 @@
 ==============
 - Initializer / BaseInitializer: 初始化器基类
 - InitializerRegistry: 管理注册与执行
-- get_global_registry: 全局注册表解析（DI 容器优先 + RegistryContext fallback）
+- get_global_registry: 全局注册表解析（实例存于 RegistryContext）
 """
 
-import logging
 import threading
 from typing import Any, Callable, Dict, List, Optional
 
@@ -116,39 +115,19 @@ class InitializerRegistry:
 
 
 def _resolve_registry_context():
-    """优先从容器拿 RegistryContext，否则 fallback ctx.registries。"""
-    try:
-        from crawlo.core.application import default_container, RegistryContext
-
-        if default_container.is_registered(RegistryContext):
-            return default_container.resolve(RegistryContext)
-    except Exception as _exc:  # nosec B110
-        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
+    """取 Application.default() 兼容上下文中的 RegistryContext（BOOT-03 起不再经 DI 容器）。"""
     from crawlo.core.application import get_global_context
 
     return get_global_context().registries
 
 
 def get_global_registry() -> InitializerRegistry:
-    """获取全局初始化器注册表（DI 容器优先 + RegistryContext fallback）。"""
-    try:
-        from crawlo.core.application import default_container
-
-        if default_container.is_registered(InitializerRegistry):
-            return default_container.resolve(InitializerRegistry)
-    except Exception as _exc:  # nosec B110
-        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
+    """获取全局初始化器注册表（实例存于 RegistryContext）。"""
 
     rctx = _resolve_registry_context()
     if rctx.initializer_registry is None:
         inst = InitializerRegistry()
         rctx.initializer_registry = inst
-        try:
-            from crawlo.core.application import default_container as _c
-
-            _c.register_instance(InitializerRegistry, inst)
-        except Exception as _exc:  # nosec B110
-            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     return rctx.initializer_registry
 
 

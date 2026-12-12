@@ -86,7 +86,9 @@ def test_container_identity():
     import crawlo.core.application as new_app
 
     assert old_container is new_app
-    assert old_container.default_container is new_app.default_container
+    # BOOT-03：default_container 本身也已弃用，访问即警告
+    with pytest.warns(DeprecationWarning, match="default_container"):
+        assert old_container.default_container is new_app._default_container
 
 
 def test_top_level_recommended_paths_clean():

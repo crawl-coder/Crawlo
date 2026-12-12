@@ -162,15 +162,7 @@ class MessageDeduplicator:
 
 
 def _resolve_notification_context():
-    """优先从容器拿 NotificationContext，否则 fallback ctx.notifications。"""
-    try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import NotificationContext
-
-        if default_container.is_registered(NotificationContext):
-            return default_container.resolve(NotificationContext)
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
+    """取 Application.default() 兼容上下文中的 NotificationContext（BOOT-03 起不再经 DI 容器）。"""
     from crawlo.core.application import get_global_context
 
     return get_global_context().notifications
@@ -178,15 +170,8 @@ def _resolve_notification_context():
 
 def get_deduplicator(time_window: int = 300) -> MessageDeduplicator:
     """
-    获取全局去重器实例（DI 容器优先 + DCL NotificationContext fallback）。
+    获取全局去重器实例（DCL，实例存于 NotificationContext）。
     """
-    try:
-        from crawlo.core.application import default_container
-
-        if default_container.is_registered(MessageDeduplicator):
-            return default_container.resolve(MessageDeduplicator)
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
     nctx = _resolve_notification_context()
 
     if nctx.deduplicator is None:
@@ -194,12 +179,6 @@ def get_deduplicator(time_window: int = 300) -> MessageDeduplicator:
             if nctx.deduplicator is None:
                 inst = MessageDeduplicator(time_window)
                 nctx.deduplicator = inst
-                try:
-                    from crawlo.core.application import default_container as _c
-
-                    _c.register_instance(MessageDeduplicator, inst)
-                except Exception as e:
-                    get_logger(__name__).debug("Suppressed exception: %s", e)
 
     return nctx.deduplicator
 

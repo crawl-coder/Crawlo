@@ -21,15 +21,7 @@ logger = get_logger(__name__)
 
 
 def _resolve_notification_context():
-    """优先从容器拿 NotificationContext，否则 fallback ctx.notifications。"""
-    try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import NotificationContext
-
-        if default_container.is_registered(NotificationContext):
-            return default_container.resolve(NotificationContext)
-    except Exception as e:
-        logger.debug("Suppressed exception: %s", e)
+    """取 Application.default() 兼容上下文中的 NotificationContext（BOOT-03 起不再经 DI 容器）。"""
     from crawlo.core.application import get_global_context
 
     return get_global_context().notifications

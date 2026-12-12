@@ -490,15 +490,7 @@ class ResourceManager:
 
 
 def _resolve_runtime_context():
-    """优先从 default_container 拿 RuntimeContext，否则 fallback ctx。"""
-    try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import RuntimeContext
-
-        if default_container.is_registered(RuntimeContext):
-            return default_container.resolve(RuntimeContext)
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
+    """取 Application.default() 兼容上下文中的 RuntimeContext（BOOT-03 起不再经 DI 容器）。"""
     from crawlo.core.application import get_global_context
 
     return get_global_context().runtime

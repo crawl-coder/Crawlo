@@ -69,6 +69,15 @@
 
 - `register_spider` / `get_spider` / `unregister_spider` / `add_resource` / `remove_resource` / `cleanup`
 
+`crawlo.core.application.Application`（experimental，1.8 BOOT-03）—— 一次运行的上下文：持有 `settings` 与需统一释放的资源。
+`CrawlerProcess` 每实例创建并持有一个（`process.app`），未显式传 settings 时使用全局配置的独立副本（`LEGACY_SHARED_SETTINGS=True` 恢复共享）。
+
+- `Application.default()`：进程默认实例；`get_global_context()` / `initialize_framework()` 是它的兼容视图（frozen，行为不变）
+- `Application.for_process(settings=None)` / `settings` / `context` / `is_default` / `closed` / `add_resource` / `remove_resource` / `async close()`
+
+`get_global_context` / `reset_global_context` / `set_global_context` / `register_context_ready_callback`：frozen。
+DI 容器 `default_container` / `Container` / `inject` / `Scope` / `create_context`：**deprecated**（1.8 起访问即 DeprecationWarning，框架内部不再使用，2.0 删除）。
+
 ### 3.3 Processor 处理器
 
 `crawlo.core.processor.Processor` —— 响应处理流水线。

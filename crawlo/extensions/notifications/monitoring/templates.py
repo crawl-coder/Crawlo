@@ -7,7 +7,6 @@
 提供 MySQL、Redis、MongoDB 资源监控和资源泄露检测的通知模板。
 """
 
-import logging
 import re
 
 from typing import Dict, Optional
@@ -146,39 +145,18 @@ class ResourceMonitorTemplateManager:
 
 
 def _resolve_notification_context():
-    """优先从容器拿 NotificationContext，否则 fallback ctx.notifications。"""
-    try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import NotificationContext
-
-        if default_container.is_registered(NotificationContext):
-            return default_container.resolve(NotificationContext)
-    except Exception as _exc:  # nosec B110
-        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
+    """取 Application.default() 兼容上下文中的 NotificationContext（BOOT-03 起不再经 DI 容器）。"""
     from crawlo.core.application import get_global_context
 
     return get_global_context().notifications
 
 
 def get_resource_monitor_manager() -> ResourceMonitorTemplateManager:
-    """获取全局资源监控模板管理器实例（DI 容器优先 + NotificationContext fallback）。"""
-    try:
-        from crawlo.core.application import default_container
-
-        if default_container.is_registered(ResourceMonitorTemplateManager):
-            return default_container.resolve(ResourceMonitorTemplateManager)
-    except Exception as _exc:  # nosec B110
-        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
+    """获取全局资源监控模板管理器实例（实例存于 NotificationContext）。"""
     nctx = _resolve_notification_context()
     if nctx.resource_monitor_manager is None:
         inst = ResourceMonitorTemplateManager()
         nctx.resource_monitor_manager = inst
-        try:
-            from crawlo.core.application import default_container as _c
-
-            _c.register_instance(ResourceMonitorTemplateManager, inst)
-        except Exception as _exc:  # nosec B110
-            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
     return nctx.resource_monitor_manager
 
 

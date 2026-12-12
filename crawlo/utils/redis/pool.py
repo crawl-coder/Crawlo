@@ -26,7 +26,6 @@ if TYPE_CHECKING:
     pass
 
 from crawlo.utils.redact import redact_url
-from crawlo.logging import get_logger
 from crawlo.utils.errors import ErrorHandler, ErrorContext
 
 
@@ -362,15 +361,7 @@ class RedisConnectionPool:
 
 
 def _resolve_runtime_context():
-    """优先从 default_container 拿 RuntimeContext，否则 fallback ctx。"""
-    try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import RuntimeContext
-
-        if default_container.is_registered(RuntimeContext):
-            return default_container.resolve(RuntimeContext)
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
+    """取 Application.default() 兼容上下文中的 RuntimeContext（BOOT-03 起不再经 DI 容器）。"""
     from crawlo.core.application import get_global_context
 
     return get_global_context().runtime
@@ -514,22 +505,9 @@ class GlobalRedisManager:
 
 
 def get_redis_manager() -> GlobalRedisManager:
-    """获取全局 Redis 管理器单例（DI 容器优先 + RuntimeContext fallback）。"""
-    try:
-        from crawlo.core.application import default_container
-
-        if default_container.is_registered(GlobalRedisManager):
-            return default_container.resolve(GlobalRedisManager)
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
+    """获取全局 Redis 管理器单例（实例存于 RuntimeContext）。"""
     rctx = _resolve_runtime_context()
     if rctx.redis_manager is None:
         inst = GlobalRedisManager()
         rctx.redis_manager = inst
-        try:
-            from crawlo.core.application import default_container as _c
-
-            _c.register_instance(GlobalRedisManager, inst)
-        except Exception as e:
-            get_logger(__name__).debug("Suppressed exception: %s", e)
     return rctx.redis_manager

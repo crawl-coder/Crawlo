@@ -4,6 +4,10 @@
 CrawlerProcess 进程管理器子模块（管理多个 Crawler）。
 
 管理信号处理 / Windows asyncio 修复 / 信号量并发 / 多爬虫并行。
+
+BOOT-03：每个 CrawlerProcess 创建并持有一个 ``Application``（``process.app``），
+未显式传入 settings 时使用框架全局配置的独立副本，多个 CrawlerProcess 的配置互不影响；
+``LEGACY_SHARED_SETTINGS=True`` 恢复共享 ``Application.default()`` 的配置对象。
 """
 
 from __future__ import annotations
@@ -14,7 +18,7 @@ import time
 import threading  # noqa: F401 (kept for backward-compat alias at runtime)
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Type, Union, cast
 
-from crawlo.core.application import initialize_framework
+from crawlo.core.application import Application
 from crawlo.logging import get_logger
 from crawlo.settings.setting_manager import SettingManager
 from crawlo.utils.concurrency import (
@@ -39,7 +43,8 @@ class CrawlerProcess:
         max_spiders: int = None,
         spider_modules: Optional[List[str]] = None,
     ) -> None:
-        self._settings: Optional['SettingManager'] = settings or initialize_framework()
+        self._app: Application = Application.for_process(settings)
+        self._settings: Optional['SettingManager'] = self._app.settings
 
         if max_spiders is not None:
             effective_max_spiders = max_spiders
@@ -71,6 +76,11 @@ class CrawlerProcess:
         self._end_time: Optional[float] = None
 
         self._signal_handler.set_crawlers(self._crawlers)
+
+    @property
+    def app(self) -> Application:
+        """本进程持有的 Application（settings 与共享资源；``await process.app.close()`` 释放）"""
+        return self._app
 
     def _request_runtime_stop(self) -> None:
         """关闭信号：新运行时（LEGACY_ENGINE=False）的引擎直接收到 request_stop('shutdown')，

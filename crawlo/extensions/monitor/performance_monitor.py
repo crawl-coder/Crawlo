@@ -270,39 +270,18 @@ def performance_monitor_decorator(name: str = None, log_level: str = "INFO"):
 
 
 def _resolve_runtime_context():
-    """优先从容器拿 RuntimeContext，否则 fallback ctx.runtime。"""
-    try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import RuntimeContext
-
-        if default_container.is_registered(RuntimeContext):
-            return default_container.resolve(RuntimeContext)
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
+    """取 Application.default() 兼容上下文中的 RuntimeContext（BOOT-03 起不再经 DI 容器）。"""
     from crawlo.core.application import get_global_context
 
     return get_global_context().runtime
 
 
 def _get_performance_monitor() -> PerformanceMonitor:
-    """获取全局 PerformanceMonitor 单例（DI 容器优先 + RuntimeContext fallback）。"""
-    try:
-        from crawlo.core.application import default_container
-
-        if default_container.is_registered(PerformanceMonitor):
-            return default_container.resolve(PerformanceMonitor)
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
+    """获取全局 PerformanceMonitor 单例（实例存于 RuntimeContext）。"""
     rctx = _resolve_runtime_context()
     if rctx.performance_monitor is None:
         inst = PerformanceMonitor()
         rctx.performance_monitor = inst
-        try:
-            from crawlo.core.application import default_container as _c
-
-            _c.register_instance(PerformanceMonitor, inst)
-        except Exception as e:
-            get_logger(__name__).debug("Suppressed exception: %s", e)
     return rctx.performance_monitor
 
 

@@ -1334,6 +1334,17 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         group='legacy',
     ),
     Setting(
+        'LEGACY_SHARED_SETTINGS',
+        False,
+        comment=(
+            '配置隔离（BOOT-03）：False 时每个未显式传 settings 的 CrawlerProcess() 持有框架全局配置的独立副本，',
+            '互不影响；True 恢复 1.7 行为——所有无参 CrawlerProcess() 共享并可互相改写同一 SettingManager 对象',
+            '（[02 BUG-12]）。在项目 settings.py 中设置，计划 2.0 删除',
+        ),
+        since='1.8.0',
+        group='legacy',
+    ),
+    Setting(
         'CONCURRENCY_PER_DOMAIN',
         0,
         comment=(

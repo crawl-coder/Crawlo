@@ -201,37 +201,16 @@ class DingTalkChannel(NotificationChannel):
 
 
 def _resolve_notification_context():
-    """优先从容器拿 NotificationContext，否则 fallback ctx.notifications。"""
-    try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import NotificationContext
-
-        if default_container.is_registered(NotificationContext):
-            return default_container.resolve(NotificationContext)
-    except Exception as e:
-        logger.debug("Suppressed exception: %s", e)
+    """取 Application.default() 兼容上下文中的 NotificationContext（BOOT-03 起不再经 DI 容器）。"""
     from crawlo.core.application import get_global_context
 
     return get_global_context().notifications
 
 
 def get_dingtalk_channel() -> DingTalkChannel:
-    """获取钉钉通知渠道实例（DI 容器优先 + NotificationContext fallback）。"""
-    try:
-        from crawlo.core.application import default_container
-
-        if default_container.is_registered(DingTalkChannel):
-            return default_container.resolve(DingTalkChannel)
-    except Exception as e:
-        logger.debug("Suppressed exception: %s", e)
+    """获取钉钉通知渠道实例（实例存于 NotificationContext）。"""
     nctx = _resolve_notification_context()
     if nctx.dingtalk_channel is None:
         inst = DingTalkChannel()
         nctx.dingtalk_channel = inst
-        try:
-            from crawlo.core.application import default_container
-
-            default_container.register_instance(DingTalkChannel, inst)
-        except Exception as e:
-            logger.debug("Suppressed exception: %s", e)
     return nctx.dingtalk_channel

@@ -174,38 +174,17 @@ _framework_lock = threading.Lock()
 
 def get_framework(settings=None, **kwargs) -> CrawloFramework:
     """获取全局框架实例（DCL 线程安全）"""
-    try:
-        from crawlo.core.application import default_container
-
-        if default_container.is_registered(CrawloFramework):
-            return default_container.resolve(CrawloFramework)
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
     reg_ctx = _resolve_registry_context()
     if reg_ctx.framework is None:
         with _framework_lock:
             if reg_ctx.framework is None:
                 inst = CrawloFramework(settings, **kwargs)
                 reg_ctx.framework = inst
-                try:
-                    from crawlo.core.application import default_container as _c
-
-                    _c.register_instance(CrawloFramework, inst)
-                except Exception as e:
-                    get_logger(__name__).debug("Suppressed exception: %s", e)
     return reg_ctx.framework
 
 
 def _resolve_registry_context():
-    """优先从容器拿 RegistryContext，否则 fallback ctx.registries。"""
-    try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import RegistryContext
-
-        if default_container.is_registered(RegistryContext):
-            return default_container.resolve(RegistryContext)
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
+    """取 Application.default() 兼容上下文中的 RegistryContext（BOOT-03 起不再经 DI 容器）。"""
     from crawlo.core.application import get_global_context
 
     return get_global_context().registries
@@ -215,12 +194,6 @@ def reset_framework():
     """重置全局框架实例"""
     reg_ctx = _resolve_registry_context()
     reg_ctx.framework = None
-    try:
-        from crawlo.core.application import default_container
-
-        default_container._registrations.pop(CrawloFramework, None)
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
     try:
         from crawlo.core.application import CoreInitializer
 
