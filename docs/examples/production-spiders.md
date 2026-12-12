@@ -199,13 +199,12 @@ class PriceMonitorSpider(Spider):
 
 ```python
 # settings.py
-# 定时运行
+# 断点续爬：中断（Ctrl+C / SIGTERM）时保存检查点，下次启动自动恢复
 CHECKPOINT_ENABLED = True
-CHECKPOINT_INTERVAL = 3600 # 每小时保存一次
+CHECKPOINT_SAVE_ON_SIGNAL = True
 
-# 通知配置
+# 通知配置（send_notification 中调用 async_send_crawler_alert 等函数发送）
 NOTIFICATION_ENABLED = True
-NOTIFICATION_ON_ERROR = True
 NOTIFICATION_CHANNELS = ['feishu']
 ```
 

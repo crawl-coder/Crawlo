@@ -8,10 +8,19 @@ Crawlo 通过 `CloudflareBypassMiddleware` 自动检测 Cloudflare 的 JS Challe
 
 ## 快速开启
 
+`CloudflareBypassMiddleware` 已在默认 `MIDDLEWARES` 中注册（优先级 355），无需额外开启，只需安装对应的隐身浏览器。如需调整绕过使用的浏览器：
+
 ```python
 # settings.py
-CLOUDFLARE_BYPASS_ENABLED = True
-CLOUDFLARE_BYPASS_DOWNLOADER = 'cloakbrowser' # 推荐
+CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['cloakbrowser'] # 默认
+```
+
+不需要该功能时，在 `MIDDLEWARES` 中将其设为 `None` 禁用：
+
+```python
+MIDDLEWARES = {
+ 'crawlo.middleware.CloudflareBypassMiddleware': None,
+}
 ```
 
 ## 原理
@@ -27,25 +36,26 @@ CloudflareBypassMiddleware 拦截
  ↓
 浏览器完成 JS Challenge / Turnstile 验证
  ↓
-获取 cookies，后续请求携带 cookies，回到普通下载器
+缓存 cf_clearance 等 cookies；该域名被记为 Cloudflare 域名，后续请求直接走隐身浏览器并注入缓存的 cookies
 ```
 
 ### 检测标识
 
 中间件通过以下特征识别 Cloudflare 挑战页面：
-- HTTP 状态码 403/503
-- 页面标题含 "Just a moment" 或 "Checking your browser"
-- HTML 包含 `cf-challenge` / `challenge-platform` / `turnstile` 特征串
+- HTTP 状态码 403 / 503 / 520–524
+- 页面含 "Just a moment" / "Checking your browser" 等文案
+- HTML 包含 `cf_chl_opt` / `challenge-platform` / `cf-ray` 等特征串
 
 ## 配置
 
 ```python
 # settings.py
-CLOUDFLARE_BYPASS_ENABLED = True
 CLOUDFLARE_BYPASS_MAX_RETRIES = 2 # 单 URL 最多绕过尝试次数
-CLOUDFLARE_BYPASS_DOWNLOADER = 'cloakbrowser' # 或: camoufox / playwright
-CLOUDFLARE_BYPASS_TIMEOUT = 60000 # 绕过等待超时（毫秒）
+CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['camoufox', 'cloakbrowser'] # 渐进式升级链：前一个失败自动换下一个
+CLOUDFLARE_BYPASS_COOKIE_CACHE_ENABLED = True # 缓存并复用 cf_clearance 等 cookies
 ```
+
+浏览器侧的等待时间由各下载器的超时配置控制（如 `BROWSER_TIMEOUT`、`BROWSER_LOAD_TIMEOUT`，单位毫秒）。
 
 ## 支持的隐身浏览器
 
@@ -59,32 +69,29 @@ CLOUDFLARE_BYPASS_TIMEOUT = 60000 # 绕过等待超时（毫秒）
 
 ### 全站自动绕过
 
+默认配置即生效：任意请求命中挑战页都会触发绕过，无需按域名配置。
+
+### 已知受保护域名直接用浏览器
+
+已知某些站点必定有 Cloudflare 防护时，可以跳过"先用普通下载器被拦截"这一步，直接让这些请求走动态下载器：
+
 ```python
 # settings.py
-CLOUDFLARE_BYPASS_ENABLED = True
-CLOUDFLARE_BYPASS_DOWNLOADER = 'cloakbrowser'
+DYNAMIC_RENDER_DOMAINS = ['cloudflare-protected-site.com']
 ```
 
-### 指定域名绕过
-
-```python
-CLOUDFLARE_BYPASS_DOMAIN_PATTERNS = [
- 'cloudflare-protected-site.com',
- '*.cdn.example.com',
-]
-# 仅匹配这些域名的请求启用绕过
-```
-
-### 手动触发绕过
+或在单个请求上指定：
 
 ```python
 # spider.py
 yield Request(
  url='https://protected-site.com',
- meta={'cloudflare_bypass': True}, # 强制绕过
+ meta={'use_dynamic_loader': True},
  callback=self.parse,
 )
 ```
+
+走动态通道的请求由 `HYBRID_DEFAULT_DYNAMIC_DOWNLOADER` 指定的浏览器下载器处理。
 
 ## 与 HybridDownloader 协同
 
@@ -92,13 +99,13 @@ yield Request(
 
 ```python
 DOWNLOADER = 'crawlo.downloader.HybridDownloader'
-CLOUDFLARE_BYPASS_DOWNLOADER = 'cloakbrowser'
+CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['cloakbrowser']
 
 # 流程：
 # 1. HybridDownloader 先用 AioHttp 发送请求
 # 2. 检测到 Cloudflare → 中间件拦截
 # 3. 自动切换到 CloakBrowser 完成验证
-# 4. 验证通过后，后续请求继续用 AioHttp（携带 cookies）
+# 4. 该域名的后续请求直接走 CloakBrowser，并携带缓存的 cookies
 ```
 
 ## 性能建议
@@ -117,6 +124,6 @@ CLOUDFLARE_BYPASS_MAX_RETRIES = 2 # 减少无效等待
 | 现象 | 可能原因 | 解决 |
 |------|---------|------|
 | 一直绕不过 | 下载器不可用或不兼容 | 安装 CloakBrowser 或 Camoufox |
-| 绕过耗时过长 | 网络慢或验证复杂 | 调大 `CLOUDFLARE_BYPASS_TIMEOUT` |
+| 绕过超时 | 网络慢或验证复杂 | 调大 `BROWSER_TIMEOUT` / `BROWSER_LOAD_TIMEOUT` |
 | 绕过失败返回 403 | IP 被标记 | 配合代理使用，切换 IP |
 | 浏览器内存溢出 | 实例过多 | 调小 `BROWSER_MAX_PAGES` |

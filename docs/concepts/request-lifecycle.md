@@ -153,15 +153,13 @@ def process_request(self, request, spider):
 ### 2.2 中间件优先级
 
 ```python
-# settings.py
-DOWNLOADER_MIDDLEWARES = {
- 'crawlo.middleware.ProxyMiddleware': 100, # 先执行
- 'crawlo.middleware.UserAgentMiddleware': 200,
- 'crawlo.middleware.RetryMiddleware': 300, # 后执行
+# settings.py（与默认 MIDDLEWARES 合并）
+MIDDLEWARES = {
+ 'crawlo.middleware.ProxyMiddleware': 500, # 请求阶段先于 OffsiteMiddleware(400) 执行
 }
 ```
 
-**数字越小，优先级越高**。
+**请求阶段数值越大越先执行，响应阶段数值越小越先执行**（洋葱模型，详见 [中间件链](middleware-chain.md)）。
 
 ---
 
@@ -173,10 +171,9 @@ DOWNLOADER_MIDDLEWARES = {
 
 ```python
 # 方式1: 自动选择（默认）
-# 根据 URL 模式配置
-DYNAMIC_LOADER_URL_PATTERNS = [
- r'.*\.example\.com/.*', # 使用浏览器
-]
+# 根据域名 / URL 模式配置
+DYNAMIC_RENDER_DOMAINS = ['www.example.com'] # 使用浏览器
+DYNAMIC_RENDER_URL_PATTERNS = [r'/spa/'] # 正则，search 匹配 URL
 
 # 方式2: 请求中指定
 yield Request(
@@ -439,8 +436,8 @@ yield Request(url, callback=self.parse) # 确保有 yield
 
 **解决方案**：
 ```python
-# 禁用去重（调试用）
-DUPEFILTER_CLASS = 'crawlo.dupefilters.BaseDupeFilter'
+# 单个请求跳过去重（调试用）
+yield Request(url, dont_filter=True)
 
 # 添加允许域名
 allowed_domains = ['example.com', 'api.example.com']

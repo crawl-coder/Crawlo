@@ -156,15 +156,16 @@ yield Request(
 
 ```python
 # settings.py
-DEFAULT_USE_DYNAMIC_LOADER = True
+DYNAMIC_RENDER_DEFAULT_DYNAMIC = True # 未命中任何路由规则的请求默认走浏览器
 ```
 
-### 方式3: 按域名配置
+### 方式3: 按域名 / URL 模式配置
 
 ```python
 # settings.py
-DYNAMIC_LOADER_URL_PATTERNS = [
- r'.*\.example\.com/.*', # example.com 使用浏览器
+DYNAMIC_RENDER_DOMAINS = ['www.example.com'] # 这些域名使用浏览器
+DYNAMIC_RENDER_URL_PATTERNS = [
+ r'/spa/', # 正则，search 匹配 URL
 ]
 ```
 
@@ -184,7 +185,7 @@ MYSQL_HOST = 'localhost'
 MYSQL_PORT = 3306
 MYSQL_USER = 'root'
 MYSQL_PASSWORD = 'password'
-MYSQL_DATABASE = 'mydb'
+MYSQL_DB = 'mydb'
 
 # 方式1：短路径（推荐，需 v1.6.0+）
 PIPELINES = {
@@ -234,10 +235,11 @@ LOG_FORMAT = '%(asctime)s - [%(name)s] - %(levelname)s: %(message)s'
 
 ```python
 # settings.py
-RETRY_ENABLED = True
-RETRY_TIMES = 3 # 最大重试次数
-RETRY_HTTP_CODES = [500, 502, 503, 504, 408]
+MAX_RETRY_TIMES = 3 # 最大重试次数
+RETRY_HTTP_CODES = [500, 502, 503, 504, 408, 429]
 ```
+
+重试由默认启用的 `RetryMiddleware` 完成；单个请求不重试用 `meta={'dont_retry': True}`，全局关闭则在 `MIDDLEWARES` 中把 `'crawlo.middleware.RetryMiddleware'` 设为 `None`。
 
 ## 如何配置去重？
 

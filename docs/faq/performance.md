@@ -32,9 +32,9 @@ DOWNLOADER = 'crawlo.downloader.HttpXDownloader' # httpx 比 aiohttp 快
 
 ```python
 # settings.py
-DOWNLOADER_MIDDLEWARES = {
- # 注释不需要的中间件
- # 'crawlo.middleware.ProxyMiddleware': 100,
+MIDDLEWARES = {
+ # 与默认 MIDDLEWARES 合并，值为 None 表示禁用
+ 'crawlo.middleware.DynamicRenderMiddleware': None,
 }
 ```
 
@@ -52,10 +52,12 @@ data = response.css('div.item::text').get()
 ```python
 # settings.py
 # MySQL 连接池
-MYSQL_POOL_SIZE = 20
+MYSQL_POOL_MIN = 2
+MYSQL_POOL_MAX = 30
 
-# Redis 连接池
-REDIS_POOL_SIZE = 20
+# HTTP 连接池
+CONNECTION_POOL_LIMIT = 100
+CONNECTION_POOL_LIMIT_PER_HOST = 20
 ```
 
 ## 内存占用过高怎么办？
@@ -76,13 +78,15 @@ REDIS_POOL_SIZE = 20
 MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 5000 # 限制队列大小
 ```
 
-#### 2. 启用背压系统
+#### 2. 降低种子水位
 
 ```python
 # settings.py
-BACKPRESSURE_ENABLED = True
-BACKPRESSURE_RATIO = 0.8 # 80% 使用率时触发
+SEED_QUEUE_WATERMARK = 0.3 # 新运行时：队列达到 上限 × 0.3 时暂停拉取种子
+BACKPRESSURE_RATIO = 0.5 # 现有引擎（LEGACY_ENGINE = True）的对应阈值
 ```
+
+详见 [背压系统](../guides/scheduling/backpressure.md)。
 
 #### 3. 使用高效的Pipeline
 
@@ -94,12 +98,14 @@ PIPELINES = {
 MYSQL_BATCH_SIZE = 100 # 每100条保存一次
 ```
 
-#### 4. 定期清理缓存
+#### 4. 关注去重指纹数量
 
 ```python
 # settings.py
-MEMORY_FILTER_MAX_SIZE = 100000 # 限制过滤器大小
+MEMORY_FILTER_MAX_CAPACITY = 1000000 # MemoryFilter 指纹容量上限（默认 100 万）
 ```
+
+达到上限时默认只告警、不删除指纹（删除会导致重复抓取）。URL 规模远超内存时改用 Redis 去重（分布式模式）。
 
 ## 如何优化并发？
 
@@ -108,22 +114,23 @@ MEMORY_FILTER_MAX_SIZE = 100000 # 限制过滤器大小
 ```python
 # settings.py
 CONCURRENCY = 32 # 请求并发数
-TCP_KEEPALIVE = True # 启用 TCP 保活
+CONNECTION_POOL_LIMIT_PER_HOST = 32 # 单主机连接数，不低于并发数（连接默认复用）
 ```
 
 ### 数据库并发
 
 ```python
 # settings.py
-MYSQL_POOL_SIZE = 20 # MySQL 连接池大小
-MYSQL_MAX_OVERFLOW = 10 # 最大溢出连接数
+MYSQL_POOL_MIN = 5 # MySQL 连接池最小连接数
+MYSQL_POOL_MAX = 30 # MySQL 连接池最大连接数
 ```
 
-### 文件 IO 并发
+### 文件 IO
 
 ```python
 # settings.py
-FILE_PIPELINE_THREADS = 10 # 文件写入线程数
+CSV_USE_BUFFER = True # CsvPipeline 批量缓冲写入
+CSV_BATCH_SIZE = 500 # 每 500 条写一次
 ```
 
 ## 爬虫运行很慢怎么办？
@@ -163,7 +170,7 @@ top -p $(pgrep -f crawlo)
 ```python
 # 在爬虫中打印队列状态
 async def parse(self, response):
- queue_size = await self.crawler.scheduler.queue.size()
+ queue_size = await self.crawler.engine.scheduler.async_size()
  self.logger.info(f"队列大小: {queue_size}")
 ```
 
@@ -183,8 +190,8 @@ async def parse(self, response):
 
 ```python
 # settings.py
-STATS_ENABLED = True
-STATS_INTERVAL = 60 # 每 60 秒打印一次
+INTERVAL = 60 # LogIntervalExtension 每 60 秒打印一次进度（默认 60）
+STATS_DUMP = True # 爬虫结束时输出完整统计（默认 True）
 ```
 
 ### 2. 查看统计信息
@@ -200,20 +207,20 @@ INFO: Average response time: 0.5s
 
 ```python
 # settings.py
-EXTENSIONS = {
- 'crawlo.extension.StatsExtension': 100,
- 'crawlo.extension.PerformanceExtension': 200,
-}
+EXTENSIONS = [
+ 'crawlo.extensions.LogIntervalExtension', # 定时进度日志（默认启用）
+ 'crawlo.extensions.MemoryMonitorExtension', # 需同时设置 MEMORY_MONITOR_ENABLED = True
+ 'crawlo.extensions.EventloopLagProbe', # 事件循环延迟探针（默认启用）
+]
 ```
 
 ## 如何提高成功率？
 
-### 1. 启用重试
+### 1. 调整重试
 
 ```python
 # settings.py
-RETRY_ENABLED = True
-RETRY_TIMES = 3
+MAX_RETRY_TIMES = 5 # 默认 3，RetryMiddleware 默认启用
 ```
 
 ### 2. 使用代理
@@ -231,7 +238,7 @@ PROXY_LIST = ['http://proxy1:8080', 'http://proxy2:8080']
 ```python
 # settings.py
 USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...'
-RANDOM_UA = True # 随机 UA
+USER_AGENT_ROTATION = True # 随机轮换 User-Agent
 ```
 
 ### 4. 添加随机延迟
@@ -246,7 +253,7 @@ RANDOMNESS = True
 
 ```python
 # settings.py
-DYNAMIC_LOADER_ENABLED = True
+DYNAMIC_RENDER_DOMAINS = ['www.example.com'] # 这些域名的请求走浏览器下载器
 ```
 
 ## 大规模爬取的最佳实践？
@@ -278,15 +285,16 @@ config = CrawloConfig.distributed(
 # settings.py
 NOTIFICATION_ENABLED = True
 NOTIFICATION_CHANNELS = ['feishu', 'email']
-NOTIFICATION_ON_ERROR = True
 ```
+
+通知需在代码中主动发送（如在 errback 中调用 `async_send_crawler_alert`），见 [通知指南](../guides/notification-guide.md)。
 
 ### 4. 断点续爬
 
 ```python
 # settings.py
 CHECKPOINT_ENABLED = True
-CHECKPOINT_INTERVAL = 300 # 每 5 分钟保存一次
+CHECKPOINT_SAVE_ON_SIGNAL = True # Ctrl+C / SIGTERM 关闭时保存，下次启动自动恢复
 ```
 
 ---

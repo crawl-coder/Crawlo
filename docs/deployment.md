@@ -169,7 +169,7 @@ SCHEDULER_JOBS = [
 ]
 
 # 可选项：MySQL 入库（需 pip install asyncmy）
-ITEM_PIPELINES = {
+PIPELINES = {
  'crawlo.pipelines.MySQLPipeline': 300,
 }
 MYSQL_HOST = '127.0.0.1'
@@ -449,7 +449,7 @@ CHECKPOINT_ENABLED = True
 # CHECKPOINT_DIR 默认存储在 .checkpoints/{project}/{spider}
 
 # MySQL 入库
-ITEM_PIPELINES = {
+PIPELINES = {
  'crawlo.pipelines.MySQLPipeline': 300,
 }
 MYSQL_HOST = '10.0.0.1'

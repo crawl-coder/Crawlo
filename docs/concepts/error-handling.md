@@ -93,10 +93,11 @@ CrawloException (crawlo.core.errors)
 
 ```python
 # settings.py
-RETRY_ENABLED = True
-RETRY_TIMES = 3 # 最大重试次数
-RETRY_HTTP_CODES = [500, 502, 503, 504, 408] # 触发重试的状态码
+MAX_RETRY_TIMES = 3 # 最大重试次数（默认 3）
+RETRY_HTTP_CODES = [500, 502, 503, 504, 408, 429] # 触发重试的状态码（默认值）
 ```
+
+重试由默认启用的 `RetryMiddleware` 完成。单个请求不重试用 `meta={'dont_retry': True}`；全局关闭重试则在 `MIDDLEWARES` 中把 `'crawlo.middleware.RetryMiddleware'` 设为 `None`。
 
 ### 1.2 重试中间件
 
@@ -107,7 +108,7 @@ def process_response(self, request, response, spider):
  if response.status in RETRY_HTTP_CODES:
  retry_times = request.meta.get('retry_times', 0)
  
- if retry_times < RETRY_TIMES:
+ if retry_times < MAX_RETRY_TIMES:
  # 创建重试请求
  retry_request = request.copy()
  retry_request.meta['retry_times'] = retry_times + 1
@@ -118,7 +119,7 @@ def process_response(self, request, response, spider):
  
  spider.logger.info(
  f"重试 {retry_request.url} "
- f"(第 {retry_times + 1}/{RETRY_TIMES} 次)"
+ f"(第 {retry_times + 1}/{MAX_RETRY_TIMES} 次)"
  )
  
  return retry_request
@@ -245,8 +246,8 @@ async def parse(self, response):
 
 ```python
 # settings.py
-STATS_ENABLED = True
-STATS_INTERVAL = 60 # 每 60 秒打印统计
+INTERVAL = 60 # LogIntervalExtension 每 60 秒输出一次进度（默认 60）
+STATS_DUMP = True # 爬虫结束时输出完整统计（默认 True）
 ```
 
 日志输出：
@@ -261,13 +262,29 @@ INFO: 统计信息:
 
 ### 4.2 错误告警
 
+通知系统不会按错误率自动告警，需要在代码中判断后主动发送：
+
 ```python
 # settings.py
 NOTIFICATION_ENABLED = True
-NOTIFICATION_ON_ERROR = True
-NOTIFICATION_ERROR_THRESHOLD = 0.1 # 错误率超过 10% 告警
 NOTIFICATION_CHANNELS = ['feishu', 'email']
 ```
+
+```python
+# spider.py
+from crawlo.extensions.notifications import ChannelType, async_send_crawler_alert
+
+async def errback(self, failure):
+    self.failed = getattr(self, "failed", 0) + 1  # 在 Request(errback=self.errback) 中指定
+    if self.failed == 100:
+        await async_send_crawler_alert(
+            title=f"{self.name} 失败请求过多",
+            content=f"已失败 {self.failed} 个请求",
+            channel=ChannelType.FEISHU,
+        )
+```
+
+渠道配置见 [通知指南](../guides/notification-guide.md)。
 
 ### 4.3 自定义错误处理
 
@@ -300,19 +317,10 @@ class ErrorTrackingMiddleware:
 ### 1. 区分可重试和不可重试错误
 
 ```python
-RETRYABLE_ERRORS = [
- 'timeout',
- 'connection reset',
- '502',
- '503',
- '504',
-]
-
-NON_RETRYABLE_ERRORS = [
- '404',
- '400',
- 'SSL Error', # SSL 错误通常不可重试
-]
+# settings.py
+RETRY_HTTP_CODES = [500, 502, 503, 504, 408, 429] # 需要重试的状态码
+IGNORE_HTTP_CODES = [400, 401, 403, 404, 410] # 不重试的状态码
+RETRY_EXCEPTIONS = ['httpx.ReadTimeout'] # 额外需要重试的异常类型（类路径或异常类）
 ```
 
 ### 2. 使用指数退避
@@ -394,8 +402,8 @@ yield Request(url, meta={'use_dynamic_loader': True})
 # 使用代理
 yield Request(url, meta={'proxy': 'http://proxy:8080'})
 
-# 启用 Cloudflare 绕过
-CLOUDFLARE_BYPASS_ENABLED = True
+# Cloudflare 绕过中间件默认启用，可调整绕过使用的浏览器链
+CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['camoufox', 'cloakbrowser']
 ```
 
 ### 错误 3: 选择器未匹配
@@ -426,11 +434,8 @@ MemoryError
 # 限制队列大小
 MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 5000
 
-# 启用背压
-BACKPRESSURE_ENABLED = True
-
-# 分批处理
-BATCH_SIZE = 1000
+# start_requests 分批产出（每批 1000 个，默认 0 = 不分批）
+SPIDER_BATCH_SIZE = 1000
 ```
 
 ---

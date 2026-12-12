@@ -154,7 +154,7 @@ MYSQL_HOST = 'localhost'
 MYSQL_PORT = 3306
 MYSQL_USER = 'root'
 MYSQL_PASSWORD = 'password'
-MYSQL_DATABASE = 'mydb'
+MYSQL_DB = 'mydb'
 ```
 
 2. 检查 Pipeline 是否启用
@@ -224,7 +224,7 @@ MYSQL_HOST = 'localhost'
 MYSQL_PORT = 3306
 MYSQL_USER = 'root'
 MYSQL_PASSWORD = 'password'
-MYSQL_DATABASE = 'mydb'
+MYSQL_DB = 'mydb'
 ```
 
 3. 创建数据库
@@ -284,10 +284,10 @@ PROXY_LIST = ['http://proxy1:8080']
 yield Request(url, meta={'use_dynamic_loader': True})
 ```
 
-4. 启用 Cloudflare 绕过
+4. Cloudflare 防护：`CloudflareBypassMiddleware` 默认启用，可调整绕过使用的浏览器链（见 [Cloudflare 绕过指南](../guides/cloudflare-bypass.md)）
 ```python
 # settings.py
-CLOUDFLARE_BYPASS_ENABLED = True
+CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['camoufox', 'cloakbrowser']
 ```
 
 ## 500 Internal Server Error
@@ -296,11 +296,10 @@ CLOUDFLARE_BYPASS_ENABLED = True
 
 **解决方案**：
 
-1. 启用重试
+1. 调整重试（`RetryMiddleware` 默认启用，500/502/503/504/408/429 会重试）
 ```python
 # settings.py
-RETRY_ENABLED = True
-RETRY_TIMES = 3
+MAX_RETRY_TIMES = 3
 ```
 
 2. 添加延迟
@@ -327,17 +326,17 @@ CONCURRENCY = 4
 MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 5000
 ```
 
-2. 启用背压
+2. 降低种子水位（`start_requests` 在队列达到 上限 × 水位 时暂停，见 [背压系统](../guides/scheduling/backpressure.md)）
 ```python
 # settings.py
-BACKPRESSURE_ENABLED = True
-BACKPRESSURE_RATIO = 0.8
+SEED_QUEUE_WATERMARK = 0.3 # 新运行时（LEGACY_ENGINE = False）
+BACKPRESSURE_RATIO = 0.5 # 现有引擎（LEGACY_ENGINE = True）
 ```
 
-3. 分批处理
+3. start_requests 分批产出
 ```python
 # settings.py
-BATCH_SIZE = 500
+SPIDER_BATCH_SIZE = 500
 ```
 
 ## 爬虫卡住不动
@@ -353,15 +352,14 @@ crawlo run myspider --log-level DEBUG
 ```python
 # 在爬虫中
 async def parse(self, response):
- queue_size = await self.crawler.scheduler.queue.size()
+ queue_size = await self.crawler.engine.scheduler.async_size()
  self.logger.info(f"队列: {queue_size}")
 ```
 
-3. 检查是否有请求在等待
+3. 缩短进度日志间隔，观察请求数是否还在变化
 ```python
 # settings.py
-STATS_ENABLED = True
-STATS_INTERVAL = 10
+INTERVAL = 10 # LogIntervalExtension 输出间隔（秒，默认 60）
 ```
 
 ### 常见原因
@@ -429,12 +427,13 @@ def some_middleware(request, spider):
 
 **解决方案**：
 
-确保使用正确的关闭方法：
+Crawlo 默认处理 SIGINT / SIGTERM，无需配置：
 
-```python
-# settings.py
-CLOSE_SPIDER_ON_SIGNAL = True
-```
+- 第 1 次 Ctrl+C：优雅关闭，等待在途请求与管道收尾（浏览器下载器关闭较慢，最长等待 `DOWNLOADER_CLOSE_TIMEOUT` 秒）
+- 第 2 次 Ctrl+C：`sys.exit(1)` 强制退出
+- 第 3 次及以上：立即终止进程，不做任何清理
+
+需要中断时保存进度，可开启 `CHECKPOINT_ENABLED = True` 与 `CHECKPOINT_SAVE_ON_SIGNAL = True`。
 
 查看 [爬虫生命周期](../concepts/spider-lifecycle.md) 了解关闭机制。
 
@@ -454,7 +453,7 @@ LOG_LEVEL = 'DEBUG' # 最详细
 ```python
 # settings.py
 LOG_FILE = 'spider.log' # 输出到文件
-LOG_TO_CONSOLE = True # 同时输出到控制台
+LOG_CONSOLE_ENABLED = True # 同时输出到控制台（默认 True）
 ```
 
 ---

@@ -234,8 +234,8 @@ RANDOMNESS = True # 随机抖动
 
 ```python
 # 启用代理中间件
-DOWNLOADER_MIDDLEWARES = {
- 'crawlo.middleware.proxy.ProxyMiddleware': 350,
+MIDDLEWARES = {
+ 'crawlo.middleware.ProxyMiddleware': 500,
 }
 
 # 配置代理列表

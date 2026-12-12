@@ -135,7 +135,7 @@ DOWNLOAD_DELAY_OVERRIDES = {
 | :--- | :--- | :--- |
 | `PLAYWRIGHT_HEADLESS` | `True` | 是否开启无头模式（不显示浏览器窗口）。 |
 | `PLAYWRIGHT_SINGLE_BROWSER_MODE` | `True` | 是否复用浏览器实例（大幅减少内存消耗，强烈建议开启）。 |
-| `PLAYWRIGHT_MAX_PAGES_PER_BROWSER` | `10` | 一个浏览器实例内最多开启的标签页数量。 |
+| `PLAYWRIGHT_MAX_PAGES` | `10` | 一个浏览器实例内最多开启的标签页数量。 |
 | `PLAYWRIGHT_BLOCK_RESOURCES` | `["image", "font", "media"]` | 屏蔽无关资源以加速加载。 |
 | `PLAYWRIGHT_STEALTH_LEVEL` | `"basic"` | 反检测级别：`none`, `basic`, `advanced`（全指纹伪造）。 |
 

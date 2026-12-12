@@ -42,7 +42,7 @@ class DynamicSpider(Spider):
 **配置**：
 ```python
 # settings.py
-DYNAMIC_LOADER_ENABLED = True
+DYNAMIC_RENDER_DOMAINS = ['www.example.com'] # 也可在请求上设置 meta={'use_dynamic_loader': True}
 ```
 
 ---

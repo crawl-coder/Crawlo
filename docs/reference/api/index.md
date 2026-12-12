@@ -424,7 +424,7 @@ stats.close_spider(spider, reason='finished')
 | 配置项 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
 | `STATS_DUMP` | bool | True | 是否在关闭时输出统计 |
-| `STATS_CLASS` | str | - | 统计后端类路径 |
+| `STATS_BACKEND` | str | memory | 统计后端：memory / redis / file / prometheus |
 
 ---
 

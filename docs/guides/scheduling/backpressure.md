@@ -1,14 +1,10 @@
 # 背压系统
 
-背压系统（Backpressure System）是 Crawlo 框架的核心特性之一，用于防止队列溢出和内存耗尽。
+背压（Backpressure）用于防止请求队列无限增长、耗尽内存：当消费（下载 + 解析）跟不上生产（`start_requests` 与回调产出的请求）时，让生产方停下来等。
 
 ---
 
 ## 什么是背压？
-
-**背压**是一种流量控制机制，当消费者处理速度慢于生产者速度时，通过降低生产者的速度来防止系统过载。
-
-### Crawlo 中的背压场景
 
 ```
 请求生成 (快) ──────> 队列 ──────> 请求处理 (慢)
@@ -17,405 +13,144 @@
  背压系统介入！
 ```
 
-**没有背压的后果**：
-- ❌ 内存耗尽（OOM）
-- ❌ 队列溢出
-- ❌ 系统崩溃
-- ❌ 数据丢失
+没有背压时，`start_requests` 可能一次性把几十万个请求塞进队列，内存持续上涨直至 OOM。
 
 ---
 
-## Crawlo 背压系统架构
+## 1.8 的背压模型
 
-Crawlo 实现的是**多维度自适应背压系统**，包含以下策略：
+1.8 起（QUE-04 / CORE-05）容量控制只保留两层，不再在"队列远未满"时逐个 sleep：
 
-### 1. QueueSizeStrategy（队列大小策略）
+| 层 | 作用对象 | 控制项 |
+|----|---------|--------|
+| **种子水位** | `start_requests` 产出的种子请求 | 队列长度达到 `队列上限 × 水位` 时暂停拉取下一个种子 |
+| **硬上限** | 入队（种子与 `enqueue_request`） | 队列长度达到上限时按 `ENQUEUE_FULL_POLICY` 等待 / 丢弃 / 抛错 |
 
-**原理**：基于队列使用率动态调整延迟
+回调中 `yield` 的子请求不受队列上限阻塞，直接入队（否则回调等队列、队列等回调会死锁）；队列长度超过上限 2 倍时打印一次 WARNING，此时应改用 Redis 队列或调小水位。
 
-```python
-使用率 = pending_count / max_queue_size
-```
-
-**延迟计算**：
-
-| 使用率 | 延迟时间 | 说明 |
-|--------|---------|------|
-| < 50% | 0.0s | 无背压 |
-| 50%-90% | 0.5s - 2.0s | 线性增长 |
-| 90%-95% | 2.0s - 5.0s | 指数增长 |
-| >= 95% | 5.0s | 最大延迟 |
-
-**配置**：
+### 1. 队列上限
 
 ```python
 # settings.py
-
-# 背压策略（推荐 queue_size）
-BACKPRESSURE_STRATEGY = 'queue_size'
-
-# 内存队列背压配置
-MEMORY_BACKPRESSURE_RATIO = 0.5 # 50% 使用率时触发背压
-MEMORY_BACKPRESSURE_DELAY_BASE = 0.5 # 基础延迟0.5秒
-MEMORY_BACKPRESSURE_DELAY_MAX = 5.0 # 最大延迟5秒
-MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 8000 # 队列容量
+SCHEDULER_MAX_QUEUE_SIZE = 50000          # 通用上限
+MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 50000   # 内存队列（单机），未设置时回退 SCHEDULER_MAX_QUEUE_SIZE
+REDIS_SCHEDULER_MAX_QUEUE_SIZE = 100000   # Redis 队列（分布式）
 ```
 
-**实际案例**：
+### 2. 种子水位
 
-优化前：
-- 队列容量：3000
-- pending：2955
-- 使用率：98.5%
-- 延迟：5.0s
-- 速率：11/min ❌
+种子生成的节奏由水位决定，实现取决于引擎：
 
-优化后：
-- 队列容量：8000
-- pending：2955
-- 使用率：36.9%
-- 延迟：0.0s ✅
-- 速率：53-69/min ✅
+- **新运行时**（`LEGACY_ENGINE = False`）：队列长度 < `队列上限 × SEED_QUEUE_WATERMARK` 时才从 `start_requests` 拉取下一个种子。
 
-**性能提升：482%**### 2. 智能背压（多维度自适应）
+  ```python
+  SEED_QUEUE_WATERMARK = 0.5  # 默认 0.5，取值 0~1
+  ```
 
-**原理**：基于队列、吞吐、性能三大维度综合评分
+  `BACKPRESSURE_STRATEGY`、`ENABLE_CONTROLLED_REQUEST_GENERATION`、`REQUEST_GENERATION_BATCH_SIZE`、`REQUEST_GENERATION_INTERVAL` 在新运行时下不生效（设置了会给出 DeprecationWarning）。
 
-**配置**：
+- **现有引擎**（`LEGACY_ENGINE = True`，1.8 预发布期间的默认）：内存队列长度达到 `队列上限 × BACKPRESSURE_RATIO` 时暂停生成，`BACKPRESSURE_ENABLED = False` 可关闭这一暂停。
+
+  ```python
+  BACKPRESSURE_ENABLED = True   # 默认 True
+  BACKPRESSURE_RATIO = 0.75     # 默认 0.75
+  ```
+
+### 3. 队列满时的入队策略
 
 ```python
 # settings.py
-INTELLIGENT_BACKPRESSURE_ENABLED = True # 启用智能背压
-
-INTELLIGENT_BACKPRESSURE_CONFIG = {
- 'window_size': 30, # 采样窗口（秒）
- 'collect_interval': 1, # 采集间隔（秒）
- 'queue_weights': (0.4, 0.3, 0.3), # 队列:吞吐:性能权重
- 'score_thresholds': (50, 70, 85), # 警告/危险/严重阈值
- 'base_delay': 0.5, # 基础延迟
- 'max_delay': 5.0, # 最大延迟
-}
+ENQUEUE_FULL_POLICY = 'drop_with_counter'  # block | drop_with_counter（默认）| raise
+ENQUEUE_DROP_TIMEOUT = 50.0                # drop_with_counter / raise 的最长等待（秒）
+ENQUEUE_BLOCK_TIMEOUT = None               # block 的最长等待（秒），None = 无限
+ENQUEUE_BLOCK_STALL_ALERT_SECONDS = 120    # block 模式下既无入队也无出队时的停滞告警阈值（秒）
 ```
 
-> **注意**：对于大多数场景，使用 `queue_size` 策略即可，智能背压适合复杂场景。 
-```python
-# settings.py
-BACKPRESSURE_CPU_THRESHOLD = 0.9 # 90% CPU 使用率触发
-BACKPRESSURE_CPU_MAX_DELAY = 2.0 # 最大延迟2秒
-```
+| 策略 | 队列满时的行为 |
+|------|---------------|
+| `block` | 等待直到有空位（受 `ENQUEUE_BLOCK_TIMEOUT` 约束，超时按丢弃处理） |
+| `drop_with_counter` | 等待至多 `ENQUEUE_DROP_TIMEOUT` 秒，仍满则丢弃该请求，记 ERROR 日志并递增统计 `scheduler/enqueue_dropped_count` |
+| `raise` | 等待至多 `ENQUEUE_DROP_TIMEOUT` 秒，仍满则抛 `QueueFullTimeout` 给调用方 |
 
-### 4. ErrorRateStrategy（错误率策略）
+不能接受丢请求的任务（如全量采集）建议使用 `block`。
 
-**原理**：基于请求错误率调整
+---
 
-```python
-错误率 = failed_requests / total_requests
-```
+## 旧版队列背压延迟（LEGACY_QUEUE_BACKPRESSURE）
 
-**配置**：
+1.8 之前，队列在使用率超过阈值后会对**每次入队**sleep 一段延迟，与硬上限叠加，使入队在远未满时就被拖慢。1.8 默认关闭，需要恢复旧行为时：
 
 ```python
 # settings.py
-BACKPRESSURE_ERROR_THRESHOLD = 0.3 # 30% 错误率触发
-BACKPRESSURE_ERROR_MAX_DELAY = 4.0 # 最大延迟4秒
+LEGACY_QUEUE_BACKPRESSURE = True  # 计划 2.0 删除
+```
+
+开启后以下配置才会参与入队延迟计算（未开启时它们不影响入队）：
+
+```python
+BACKPRESSURE_STRATEGY = 'queue_size'   # queue_size（默认）| adaptive（实验性）| composite
+BACKPRESSURE_CHECK_INTERVAL = 0.1      # 背压检查间隔（秒）
+
+# 内存队列
+MEMORY_BACKPRESSURE_RATIO = 0.5        # 使用率达到该值开始延迟
+MEMORY_BACKPRESSURE_DELAY_BASE = 0.5   # 基础延迟（秒）
+MEMORY_BACKPRESSURE_DELAY_MAX = 5.0    # 最大延迟（秒）
+MEMORY_BACKPRESSURE_WARNING_THRESHOLD = 0.4
+MEMORY_BACKPRESSURE_CRITICAL_THRESHOLD = 0.7
+
+# Redis 队列
+REDIS_BACKPRESSURE_RATIO = 0.6
+REDIS_BACKPRESSURE_DELAY_BASE = 0.5
+REDIS_BACKPRESSURE_DELAY_MAX = 5.0
+REDIS_BACKPRESSURE_WARNING_THRESHOLD = 0.5
+REDIS_BACKPRESSURE_CRITICAL_THRESHOLD = 0.8
+```
+
+队列类型专属键（`MEMORY_` / `REDIS_` 前缀）未设置时回退到无前缀的 `BACKPRESSURE_RATIO`、`BACKPRESSURE_DELAY_BASE`、`BACKPRESSURE_DELAY_MAX`、`BACKPRESSURE_WARNING_THRESHOLD`、`BACKPRESSURE_CRITICAL_THRESHOLD`。旧路径下背压首次激活时会打印一条 INFO 日志：
+
+```
+Backpressure activated: queue=2955/8000 (utilization: 37%, delay: 0.50s, level: ...)
 ```
 
 ---
 
-## 配置指南
+## 监控
 
-### 基础配置
+- 统计项 `scheduler/enqueue_dropped_count`：因队列满被丢弃的请求数，非 0 说明上限偏小或消费过慢。
+- 在爬虫中查看队列长度：
 
-```python
-# settings.py
+  ```python
+  class MySpider(Spider):
+      async def parse(self, response):
+          queue_size = await self.crawler.engine.scheduler.async_size()
+          self.logger.info(f"队列大小: {queue_size}")
+  ```
 
-# 启用背压系统
-BACKPRESSURE_ENABLED = True
-
-# 背压策略（多选）
-BACKPRESSURE_STRATEGIES = [
- 'queue_size', # 队列大小策略
- 'memory', # 内存策略
- 'cpu', # CPU策略
- 'error_rate', # 错误率策略
-]
-
-# 背压阈值
-BACKPRESSURE_RATIO = 0.5 # 队列使用率 50% 触发
-BACKPRESSURE_MEMORY_THRESHOLD = 0.8 # 内存 80% 触发
-BACKPRESSURE_CPU_THRESHOLD = 0.9 # CPU 90% 触发
-BACKPRESSURE_ERROR_THRESHOLD = 0.3 # 错误率 30% 触发
-
-# 最大延迟
-BACKPRESSURE_MAX_DELAY = 5.0 # 全局最大延迟（秒）
-
-# 队列容量
-MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 8000 # 内存队列
-REDIS_SCHEDULER_MAX_QUEUE_SIZE = 20000 # Redis 队列
-```
-
-### 高级配置
-
-```python
-# settings.py
-
-# 背压日志
-BACKPRESSURE_LOG_LEVEL = 'INFO' # DEBUG/INFO/WARNING
-BACKPRESSURE_LOG_INTERVAL = 60 # 每 60 秒打印一次背压状态
-
-# 动态调整
-BACKPRESSURE_ADAPTIVE = True # 启用自适应调整
-BACKPRESSURE_ADAPTIVE_INTERVAL = 300 # 每 5 分钟调整一次
-
-# 告警
-BACKPRESSURE_ALERT_ENABLED = True # 启用告警
-BACKPRESSURE_ALERT_THRESHOLD = 0.9 # 90% 使用率告警
-BACKPRESSURE_ALERT_CHANNELS = ['feishu', 'email'] # 告警渠道
-```
-
----
-
-## 监控背压状态
-
-### 1. 查看日志
-
-背压系统会定期打印状态：
-
-```
-2024-04-20 10:00:00 - INFO: 背压状态:
-  - 队列使用率: 36.9% (2955/8000)
-  - 内存使用率: 45.2%
-  - CPU 使用率: 32.1%
-  - 错误率: 2.3%
-  - 背压延迟: 0.0s
-  - 爬取速率: 53/min
-```
-
-### 2. 在爬虫中查看
-
-```python
-class MySpider(Spider):
- async def parse(self, response):
- # 查看队列大小
- queue_size = await self.crawler.scheduler.queue.size()
- self.logger.info(f"队列大小: {queue_size}")
- 
- # 查看背压延迟
- backpressure_delay = self.crawler.settings.get('BACKPRESSURE_CURRENT_DELAY', 0)
- self.logger.info(f"当前背压延迟: {backpressure_delay}s")
-```
-
-### 3. 使用扩展监控
-
-```python
-# settings.py
-EXTENSIONS = {
- 'crawlo.extension.BackpressureExtension': 100,
-}
-```
-
----
-
-## 最佳实践
-
-### 1. 始终启用背压
-
-```python
-# 推荐配置
-BACKPRESSURE_ENABLED = True
-BACKPRESSURE_RATIO = 0.5 # 50% 就触发，不要设太高
-```
-
-### 2. 合理设置队列容量
-
-**内存队列**：
-```python
-# 小项目（< 10万条）
-MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 5000
-
-# 中等项目（10-50万条）
-MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 10000
-
-# 大项目（> 50万条）
-MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 20000 # 或使用 Redis
-```
-
-**Redis 队列**：
-```python
-# 推荐使用较大的值
-REDIS_SCHEDULER_MAX_QUEUE_SIZE = 20000
-```
-
-### 3. 监控告警
-
-```python
-# 生产环境推荐
-BACKPRESSURE_ALERT_ENABLED = True
-BACKPRESSURE_ALERT_THRESHOLD = 0.9 # 90% 告警
-BACKPRESSURE_ALERT_CHANNELS = ['feishu'] # 飞书告警
-```
-
-### 4. 动态调整
-
-```python
-# 启用自适应调整
-BACKPRESSURE_ADAPTIVE = True
-
-# 系统会根据历史数据自动优化参数
-```
+- 默认启用的 `LogIntervalExtension` 每 `INTERVAL` 秒输出一次抓取速率，可据此判断消费是否跟得上。
 
 ---
 
 ## 故障排查
 
-### 问题 1: 背压延迟过高
+### 问题 1: 日志出现 "Queue full timeout ... dropping request"
 
-**现象**：爬取速率很慢，日志显示背压延迟 5.0s
-
-**原因**：队列使用率过高（> 95%）
+**原因**：队列长时间处于上限，`drop_with_counter` 策略在 `ENQUEUE_DROP_TIMEOUT` 后丢弃了请求。
 
 **解决方案**：
 
-1. 增大队列容量
-```python
-MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 15000 # 从 8000 增加到 15000
-```
+1. 增大队列上限（`MEMORY_SCHEDULER_MAX_QUEUE_SIZE` / `REDIS_SCHEDULER_MAX_QUEUE_SIZE`）
+2. 不允许丢请求时改用 `ENQUEUE_FULL_POLICY = 'block'`
+3. 检查消费速度：数据库写入、选择器、网络是否成为瓶颈
 
-2. 降低并发数
-```python
-CONCURRENCY = 8 # 从 16 降低到 8
-```
+### 问题 2: 队列长度超过上限 2 倍的 WARNING
 
-3. 检查消费速度
-```python
-# 是否数据库写入慢？
-# 是否选择器复杂？
-# 是否网络请求慢？
-```
+**原因**：回调产出的子请求不受上限阻塞，单个页面产出大量链接时队列会超过上限。
 
-### 问题 2: 背压不生效
+**解决方案**：调小 `SEED_QUEUE_WATERMARK`，让种子更晚进入队列；数据量大时改用 Redis 队列。
 
-**现象**：队列满了但没触发背压
+### 问题 3: 升级到 1.8 后入队行为变化
 
-**原因**：未启用背压或配置错误
-
-**解决方案**：
-
-```python
-# 确保启用
-BACKPRESSURE_ENABLED = True
-
-# 检查策略
-BACKPRESSURE_STRATEGIES = ['queue_size'] # 至少启用一个
-```
-
-### 问题 3: 背压频繁触发
-
-**现象**：背压频繁触发，爬取不稳定
-
-**原因**：背压阈值设置过低
-
-**解决方案**：
-
-```python
-# 提高阈值
-BACKPRESSURE_RATIO = 0.6 # 从 0.5 提高到 0.6
-```
-
----
-
-## 性能调优
-
-### 场景 1: 高速爬取（目标网站允许）
-
-```python
-# settings.py
-CONCURRENCY = 32
-DOWNLOAD_DELAY = 0
-BACKPRESSURE_ENABLED = True
-BACKPRESSURE_RATIO = 0.7 # 提高到 70%
-MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 20000
-```
-
-### 场景 2: 稳定爬取（推荐）
-
-```python
-# settings.py
-CONCURRENCY = 12
-DOWNLOAD_DELAY = 1.0
-BACKPRESSURE_ENABLED = True
-BACKPRESSURE_RATIO = 0.5 # 50%
-MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 10000
-```
-
-### 场景 3: 保守爬取（严格反爬）
-
-```python
-# settings.py
-CONCURRENCY = 4
-DOWNLOAD_DELAY = 2.0
-BACKPRESSURE_ENABLED = True
-BACKPRESSURE_RATIO = 0.4 # 降低到 40%
-MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 5000
-```
-
----
-
-## 工作原理
-
-### 背压计算流程
-
-```python
-# 伪代码
-async def calculate_backpressure():
- delays = []
- 
- # 1. 队列大小策略
- if 'queue_size' in strategies:
- usage = pending / max_size
- if usage >= BACKPRESSURE_RATIO:
- delay = calculate_queue_delay(usage)
- delays.append(delay)
- 
- # 2. 内存策略
- if 'memory' in strategies:
- mem_usage = get_memory_usage()
- if mem_usage >= BACKPRESSURE_MEMORY_THRESHOLD:
- delay = calculate_memory_delay(mem_usage)
- delays.append(delay)
- 
- # 3. CPU 策略
- if 'cpu' in strategies:
- cpu_usage = get_cpu_usage()
- if cpu_usage >= BACKPRESSURE_CPU_THRESHOLD:
- delay = calculate_cpu_delay(cpu_usage)
- delays.append(delay)
- 
- # 4. 错误率策略
- if 'error_rate' in strategies:
- error_rate = get_error_rate()
- if error_rate >= BACKPRESSURE_ERROR_THRESHOLD:
- delay = calculate_error_delay(error_rate)
- delays.append(delay)
- 
- # 取最大延迟
- return max(delays) if delays else 0.0
-```
-
-### 延迟应用
-
-```python
-# 在调度器中应用背压延迟
-async def schedule_next_request():
- delay = await calculate_backpressure()
- 
- if delay > 0:
- logger.info(f"背压触发，延迟 {delay}s")
- await asyncio.sleep(delay)
- 
- request = await queue.pop()
- await downloader.download(request)
-```
+1.8 默认不再有逐次入队延迟。依赖旧行为（例如用背压延迟间接限速）时，可临时设置 `LEGACY_QUEUE_BACKPRESSURE = True`；限速应改用 `DOWNLOAD_DELAY` / `CONCURRENCY`。
 
 ---
 

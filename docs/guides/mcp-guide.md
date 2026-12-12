@@ -98,11 +98,12 @@ asyncio.run(main())
 
 ## 配置项
 
-`crawlo-mcp` 复用 Crawlo 全局配置（`crawlo.cfg` 或环境变量）：
+`crawlo-mcp` 没有专用的配置项或环境变量，行为由命令行参数与每次工具调用的参数决定：
 
-- `CRAWLO_MCP_DEFAULT_MODE`：默认抓取模式（basic/stealth/max-stealth）
-- `CRAWLO_MCP_FETCH_TIMEOUT`：抓取超时（秒）
-- `CRAWLO_MCP_MAX_CONTENT`：单次返回内容上限（字符）
+- 命令行：`--transport`（stdio / sse / streamable-http，默认 stdio）、`--host`、`--port`（仅 HTTP 传输）
+- 抓取模式：每次调用通过 `mode` 参数指定（basic / stealth / max-stealth；`fetch` 默认 basic，`evaluate` / `screenshot` 默认 stealth）
+- 返回内容上限：`fetch` 的 `max_length` 参数（字符，0 = 不限制）
+- 抓取超时：内置为 30 秒，暂不可配置
 - 浏览器相关配置（`BROWSER_HEADLESS`、`CAMOUFOX_SOLVE_CLOUDFLARE` 等）沿用框架默认值
 
 ## 实现细节与注意事项
