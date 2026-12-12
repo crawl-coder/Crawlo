@@ -44,11 +44,7 @@ try:
         DistributedLock,
         FailoverManager,
     )
-    from crawlo.cluster import (
-        ProgressAggregator,
-        DistributedRateLimiter,
-        ClusterMonitor,
-    )
+    from crawlo.cluster import DistributedRateLimiter
     from crawlo.cluster import DynamicConfig, ClusterMessenger
     from crawlo.cluster.registry import worker_consumer_matcher
     from crawlo.queue.task_tracker import TaskTracker
@@ -60,9 +56,7 @@ except ImportError:  # pragma: no cover
     HeartbeatDaemon: Any = None  # type: ignore[no-redef]
     DistributedLock: Any = None  # type: ignore[no-redef]
     FailoverManager: Any = None  # type: ignore[no-redef]
-    ProgressAggregator: Any = None  # type: ignore[no-redef]
     DistributedRateLimiter: Any = None  # type: ignore[no-redef]
-    ClusterMonitor: Any = None  # type: ignore[no-redef]
     DynamicConfig: Any = None  # type: ignore[no-redef]
     ClusterMessenger: Any = None  # type: ignore[no-redef]
     TaskTracker: Any = None  # type: ignore[no-redef]
@@ -413,7 +407,10 @@ class ClusterNode:
                 interval=heartbeat_interval,
             )
             state.task_tracker = TaskTracker(state.worker_id)
-            state.heartbeat.set_stats_provider(state.task_tracker)
+            # 心跳上报真实在途数与暂停状态（CLU-06，修 [08 B8]：此前以 TaskTracker 为统计源，
+            # 其属性名与心跳读取的 tasks_processing 不一致且计数从未更新，恒为 0，
+            # leader 协调退出时"其他 worker 均空闲"的检查形同虚设）
+            state.heartbeat.set_stats_provider(self.heartbeat_stats)
 
             # 3. DistributedLock (failover)
             state.lock = DistributedLock(
@@ -440,38 +437,24 @@ class ClusterNode:
                 failover_interval=failover_interval,
             )
 
-            # 5. ProgressAggregator
-            state.progress = ProgressAggregator(
-                redis_client,
-                key_manager,
-                report_interval=safe_get_config(
-                    settings, 'PROGRESS_REPORT_INTERVAL', 10
-                ),
+            # 5-7. ProgressAggregator / ClusterMonitor 默认不创建（CLU-06，[08 C9]：框架不读取
+            # 它们的结果，由命令行或用户代码按需创建）；DistributedRateLimiter 只在
+            # DISTRIBUTED_RATE_LIMIT_ENABLED=True 时创建
+            rate_limit_enabled = bool(
+                safe_get_config(settings, 'DISTRIBUTED_RATE_LIMIT_ENABLED', False, bool)
             )
-
-            # 6. DistributedRateLimiter
-            rate_limit_enabled = safe_get_config(
-                settings, 'DISTRIBUTED_RATE_LIMIT_ENABLED', False
-            )
-            state.rate_limiter = DistributedRateLimiter(
-                redis_client,
-                cluster_keys.base,
-                enabled=rate_limit_enabled,
-                default_rate=safe_get_config(
-                    settings, 'DISTRIBUTED_RATE_LIMIT_DEFAULT_RATE', 0
-                ),
-                default_capacity=safe_get_config(
-                    settings, 'DISTRIBUTED_RATE_LIMIT_CAPACITY', 10
-                ),
-            )
-
-            # 7. ClusterMonitor
-            state.monitor = ClusterMonitor(
-                state.registry,
-                state.progress,
-                stream_queue=queue,
-                failover_manager=state.failover,
-            )
+            if rate_limit_enabled:
+                state.rate_limiter = DistributedRateLimiter(
+                    redis_client,
+                    cluster_keys.base,
+                    enabled=True,
+                    default_rate=safe_get_config(
+                        settings, 'DISTRIBUTED_RATE_LIMIT_DEFAULT_RATE', 0
+                    ),
+                    default_capacity=safe_get_config(
+                        settings, 'DISTRIBUTED_RATE_LIMIT_CAPACITY', 10
+                    ),
+                )
 
             # 8. ClusterMessenger
             state.messenger = ClusterMessenger(redis_client, cluster_keys.base)
@@ -857,6 +840,14 @@ class ClusterNode:
     # ------------------------------------------------------------------
     # 控制 / 配置消息与故障检测
     # ------------------------------------------------------------------
+    def heartbeat_stats(self) -> dict:
+        """心跳附带的统计：真实在途请求数（leader 协调退出据此判断各 worker 是否空闲）与暂停状态"""
+        try:
+            processing = int(self.hooks.inflight_count())
+        except Exception:
+            processing = 0
+        return {'tasks_processing': processing, 'paused': bool(self.state.paused)}
+
     async def on_control_message(self, message: dict) -> None:
         """处理控制消息（暂停/恢复/停止）"""
         action = message.get("action", "")
