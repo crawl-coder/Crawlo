@@ -937,7 +937,8 @@ SCHEDULER_MAX_RESOURCE_AGE = 7200  # 资源最大存活时间（秒）
 # 使用方式：items = response.css('.product', adaptive=True)
 
 ADAPTIVE_STORAGE_BACKEND = 'sqlite'  # 存储后端：sqlite（单机）| redis（分布式）
-ADAPTIVE_SQLITE_PATH = 'adaptive_fingerprints.db'  # SQLite 数据库路径
+# SQLite 数据库路径；留空时为 ~/.crawlo/adaptive/<PROJECT_NAME>.db（当前目录已有 1.8 之前的 adaptive_fingerprints.db 时继续使用它）
+ADAPTIVE_SQLITE_PATH = ''
 ADAPTIVE_SIMILARITY_THRESHOLD = 30.0  # 最低相似度阈值（0-100），低于此值的匹配将被丢弃
 ADAPTIVE_MAX_FINGERPRINT_ELEMENTS = 10  # 每个选择器最多保存的元素指纹数
 

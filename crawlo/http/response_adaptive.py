@@ -18,6 +18,7 @@ from typing import Any, Optional
 from lxml.html import HtmlElement
 from parsel import Selector, SelectorList
 
+from crawlo.http.adaptive_service import current_adaptive_service, resolve_sqlite_path
 from crawlo.logging import get_logger
 
 
@@ -69,7 +70,7 @@ class ResponseAdaptiveMixin:
             return settings.get(key, default) if isinstance(settings, dict) else default
 
         backend = _get('ADAPTIVE_STORAGE_BACKEND', 'sqlite')
-        sqlite_path = _get('ADAPTIVE_SQLITE_PATH', 'adaptive_fingerprints.db')
+        sqlite_path = resolve_sqlite_path(settings)
         threshold = float(_get('ADAPTIVE_SIMILARITY_THRESHOLD', 30.0))
         max_elements = int(_get('ADAPTIVE_MAX_FINGERPRINT_ELEMENTS', 10))
         redis_host = _get('REDIS_HOST', '127.0.0.1')
@@ -189,6 +190,19 @@ class ResponseAdaptiveMixin:
     # 指纹保存 / 检索 / 重定位
     # ========================================================================
 
+    def _adaptive_available(self) -> bool:
+        """本 crawler 绑定了服务时看服务（HTTP-06），否则沿用类级配置"""
+        service = current_adaptive_service.get()
+        if service is not None:
+            return service.enabled
+        return self._is_adaptive_enabled()
+
+    def _adaptive_max_elements(self) -> int:
+        service = current_adaptive_service.get()
+        if service is not None:
+            return service.max_elements
+        return self.__class__._adaptive_max_fingerprint_elements
+
     def _save_element_fingerprint(self, selector_item, identifier: str) -> None:
         """保存元素的指纹到存储（仅首次保存，已有指纹不覆盖）
 
@@ -200,6 +214,17 @@ class ResponseAdaptiveMixin:
             selector_item: parsel Selector 对象
             identifier: 指纹标识符
         """
+        service = current_adaptive_service.get()
+        if service is not None:
+            root = (
+                selector_item.root if hasattr(selector_item, 'root') else selector_item
+            )
+            if isinstance(root, HtmlElement):
+                try:
+                    service.save_fingerprint(self.url, identifier, root)
+                except Exception as e:
+                    get_logger('Response').debug(f"Failed to save fingerprint: {e}")
+            return
         if self.__class__._adaptive_storage is None:
             return
 
@@ -228,6 +253,9 @@ class ResponseAdaptiveMixin:
         Returns:
             指纹字典或 None
         """
+        service = current_adaptive_service.get()
+        if service is not None:
+            return service.retrieve(self.url, identifier)
         if self.__class__._adaptive_storage is None:
             return None
 
@@ -246,7 +274,11 @@ class ResponseAdaptiveMixin:
         Returns:
             List[lxml.html.HtmlElement]: 匹配的元素列表
         """
-        if self.__class__._adaptive_matcher is None:
+        service = current_adaptive_service.get()
+        matcher = (
+            service.matcher if service is not None else self.__class__._adaptive_matcher
+        )
+        if matcher is None:
             return []
 
         try:
@@ -257,9 +289,7 @@ class ResponseAdaptiveMixin:
             if not isinstance(root, HtmlElement):
                 return []
 
-            return self.__class__._adaptive_matcher.find_best_matches(
-                target_fp, root, percentage=percentage
-            )
+            return matcher.find_best_matches(target_fp, root, percentage=percentage)
         except Exception as e:
             get_logger('Response').debug(f"Adaptive relocate failed: {e}")
             return []
@@ -289,16 +319,16 @@ class ResponseAdaptiveMixin:
             SelectorList: 处理后的结果
         """
         if result:
-            if adaptive and self._is_adaptive_enabled():
-                max_elems = self.__class__._adaptive_max_fingerprint_elements
+            if adaptive and self._adaptive_available():
+                max_elems = self._adaptive_max_elements()
                 base_id = identifier or query
                 for i, elem in enumerate(result[:max_elems]):
                     idx_id = f'{base_id}_{i}' if len(result) > 1 else base_id
                     self._save_element_fingerprint(elem, idx_id)
             return result
 
-        if adaptive and self._is_adaptive_enabled():
-            max_elems = self.__class__._adaptive_max_fingerprint_elements
+        if adaptive and self._adaptive_available():
+            max_elems = self._adaptive_max_elements()
             base_id = identifier or query
             saved_elements = []
             for i in range(max_elems):
@@ -358,7 +388,13 @@ class ResponseAdaptiveMixin:
         Returns:
             SelectorList of similar elements (excluding the reference element itself)
         """
-        if not self._is_adaptive_enabled() or self.__class__._adaptive_storage is None:
+        service = current_adaptive_service.get()
+        if service is not None:
+            if not service.enabled:
+                return SelectorList([])
+        elif (
+            not self._is_adaptive_enabled() or self.__class__._adaptive_storage is None
+        ):
             return SelectorList([])
 
         # 多结果命中时指纹保存为 identifier_0..n，以第一个作为参照

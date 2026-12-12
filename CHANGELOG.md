@@ -7,8 +7,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 自适应选择器（HTTP-06 收尾）：存储、匹配器与配置此前是 `Response` 的类属性（进程级全局），同一进程运行两个 crawler 时后启动的覆盖先启动的；每次命中都在事件循环中同步查询并写入 SQLite。现在每个 crawler 一份 `AdaptiveSelectorService`（`crawlo.http.adaptive_service`），经 ContextVar 绑定到该 crawler 的任务树；指纹保存在后台线程执行，同一键本次运行只提交一次；关闭时等待写入完成。未绑定服务时（crawler 之外构造 Response、`configure_adaptive()`）沿用类级配置。`ADAPTIVE_SQLITE_PATH` 默认改为留空，即 `~/.crawlo/adaptive/<PROJECT_NAME>.db`（此前写在当前工作目录；当前目录已有旧的 `adaptive_fingerprints.db` 时继续使用它）。
+
 ### Changed
 
+- **分布式协调改为 ClusterNode**（CLU-03）：`ClusterMixin` 的 4 个子 Mixin（seed / lifecycle / leader / messaging）、`DistributedCoordinator` 与引擎内联的种子锁代码合并为 `crawlo.core.cluster_node.ClusterNode`，Engine / RuntimeEngine 以组合方式持有（`engine._cluster_node`），双方只经 `EngineHooks` 交互，Engine 不再继承 `ClusterMixin`。兼容（2.0 删除）：`ClusterMixin` / `ClusterState` / `_ack_message` 仍可从原路径导入，`ClusterMixin` 的方法委托 `self._cluster_node` 并发 DeprecationWarning；Engine 上旧的集群下划线方法与属性（`_init_cluster`、`_shutdown_cluster`、`_check_control_state`、`_handle_distributed_idle`、`_cluster_state`、`_seed_lock_key`、`_idle_since` 等，完整映射见 `crawlo.cluster.coordinator.LEGACY_METHODS` / `LEGACY_ATTRS`）经 `__getattr__` 转发到 ClusterNode 并发 DeprecationWarning（只读：给这些名字赋值不再影响集群行为）；`DistributedCoordinator` 构造时发 DeprecationWarning，经 `Engine(distributed=...)` / `ENGINE_DISTRIBUTED_CLASS` 注入的协调器若实现了旧方法，ClusterNode 仍优先调用。集群层不再导入 queue / extensions，清除 4 条越层导入例外（44 → 40）。
+- 分布式空闲判断与关闭 drain（CLU-03，[01 B4]）：leader 协调退出时"本 Worker 无在途"与关闭前 drain 此前看 `engine._background_tasks`（派发包装任务 + 事件通知任务）加 `task_manager.current_task`；现在只看真实在途请求——已登记的请求任务加上已派发、正在等并发槽 / 派发窗口的请求（`hooks.inflight_count()`）。尚未完成的事件通知任务不再推迟 leader 的协调退出；drain 只等待请求任务。
 - **默认引擎改为新运行时**（1.8.0b1）：`LEGACY_ENGINE` 默认值由 True 改为 False，新运行时（`crawlo.core.runtime`）成为默认引擎；设 `LEGACY_ENGINE = True` 回到现有引擎（2.0 删除）。CI 另以 `CRAWLO_TEST_LEGACY_ENGINE=1` 在旧引擎上跑一遍 unit / 集成测试；基准脚本显式指定引擎，`ci_bench.py` 与基线的比较改用默认引擎。
 
 ## [1.8.0a2] - 2026-12-12

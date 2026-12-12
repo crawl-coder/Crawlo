@@ -706,7 +706,7 @@
 | 配置项 | 默认值 | 类型 | 约束 | 说明 | 引入版本 |
 |---|---|---|---|---|---|
 | `ADAPTIVE_STORAGE_BACKEND` | `'sqlite'` | str |  | 存储后端：sqlite（单机）\| redis（分布式） |  |
-| `ADAPTIVE_SQLITE_PATH` | `'adaptive_fingerprints.db'` | str |  | SQLite 数据库路径 |  |
+| `ADAPTIVE_SQLITE_PATH` | `''` | str |  | SQLite 数据库路径；留空时为 ~/.crawlo/adaptive/<PROJECT_NAME>.db（当前目录已有 1.8 之前的 adaptive_fingerprints.db 时继续使用它） |  |
 | `ADAPTIVE_SIMILARITY_THRESHOLD` | `30.0` | float | 0 – 100 | 最低相似度阈值（0-100），低于此值的匹配将被丢弃 |  |
 | `ADAPTIVE_MAX_FINGERPRINT_ELEMENTS` | `10` | int |  | 每个选择器最多保存的元素指纹数 |  |
 

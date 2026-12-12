@@ -1534,7 +1534,12 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         'sqlite',
         '存储后端：sqlite（单机）| redis（分布式）',
     ),
-    Setting('ADAPTIVE_SQLITE_PATH', 'adaptive_fingerprints.db', 'SQLite 数据库路径'),
+    Setting(
+        'ADAPTIVE_SQLITE_PATH',
+        '',
+        'SQLite 数据库路径；留空时为 ~/.crawlo/adaptive/<PROJECT_NAME>.db'
+        '（当前目录已有 1.8 之前的 adaptive_fingerprints.db 时继续使用它）',
+    ),
     Setting(
         'ADAPTIVE_SIMILARITY_THRESHOLD',
         30.0,

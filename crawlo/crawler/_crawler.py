@@ -263,8 +263,17 @@ class Crawler:
 
             self._subscriber = Subscriber()
             self._spider = self._create_spider()
-            # adaptive 选择器读取本 crawler 的 ADAPTIVE_* 设置（MW-B6b）
+            # adaptive 选择器读取本 crawler 的 ADAPTIVE_* 设置（MW-B6b）；类级配置只作为
+            # 未绑定服务时（crawler 之外构造 Response）的回退
             ResponseAdaptiveMixin._adaptive_settings = self._settings
+            # 每个 crawler 一份自适应选择器服务，绑定到本 crawler 的任务树（HTTP-06）
+            from crawlo.http.adaptive_service import (
+                AdaptiveSelectorService,
+                current_adaptive_service,
+            )
+
+            self._adaptive_service = AdaptiveSelectorService(self._settings)
+            current_adaptive_service.set(self._adaptive_service)
             # 编码检测的 GB18030 安全阀判定（HTTP-02）
             from crawlo.http._encoding import EncodingDetector
 
@@ -354,6 +363,15 @@ class Crawler:
             )
 
             await self._cleanup_stats(reason)
+
+            # 自适应选择器：等待后台写入完成并关闭存储（HTTP-06）
+            adaptive = getattr(self, '_adaptive_service', None)
+            if adaptive is not None:
+                self._adaptive_service = None
+                try:
+                    await asyncio.to_thread(adaptive.close)
+                except Exception as e:
+                    self._logger.debug(f"Adaptive selector close failed: {e}")
 
             if self.subscriber:
                 await self.subscriber.notify(CrawlerEvent.SPIDER_CLOSED, reason=reason)
