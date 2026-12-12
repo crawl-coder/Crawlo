@@ -17,7 +17,6 @@ from contextvars import ContextVar
 from inspect import isasyncgen, isawaitable
 from typing import TYPE_CHECKING
 
-from crawlo.cluster.coordinator import _ack_message
 from crawlo.core.runtime.outputs import iter_outputs
 from crawlo.errors import ErrorClassifier, Failure
 from crawlo.middleware.middleware_manager import pop_rescheduled_flag
@@ -101,10 +100,10 @@ class RequestRunner:
             if outputs:
                 await engine._handle_spider_output(outputs, request)
 
-            await _ack_message(request, engine, success=True)
+            await engine._cluster_node.ack(request, success=True)
 
         except asyncio.CancelledError:
-            await _ack_message(request, engine, success=False)
+            await engine._cluster_node.ack(request, success=False)
             raise
         except Exception as e:
             if e is not handled_error:

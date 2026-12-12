@@ -15,7 +15,7 @@ RuntimeEngine — 新运行时的引擎（CORE-13 骨架，CORE-04 接入 Limite
   每请求一个任务；TaskManager 只做在途登记（不再有自适应并发）；
   ``DownloadDelayMiddleware`` 检测到 Limiter 后直接放行。
 
-尚未接入的部分（种子供给、输出处理、退出状态机、ClusterNode）沿用现有引擎的实现。
+分布式协调由 ``ClusterNode``（``self._cluster_node``，CLU-03）承担，与现有引擎共用。
 """
 
 import asyncio
@@ -35,13 +35,11 @@ from crawlo.core.runtime.runner import RequestRunner
 from crawlo.core.runtime.seeds import SeedFeeder
 from crawlo.core.runtime.sink import RuntimeRequestSink
 from crawlo.core.engine_helpers import resolve_start_requests
-from crawlo.cluster.coordinator import _ack_message
 from crawlo.errors import Failure
 from crawlo.event import CrawlerEvent
 from crawlo.http.exceptions import HttpError, IgnoreRequestError
 from crawlo.utils.aio import common_call
 from crawlo.utils.misc import safe_get_config
-from crawlo.utils.redis.keys import ClusterKeys
 from crawlo.utils.request.slot import request_slot
 
 
@@ -126,9 +124,9 @@ class RuntimeEngine(Engine):
             raise
 
         self.engine_start()
-        await self._init_cluster()
+        await self._cluster_node.start()
         # 集群组件在下载器之后、调度器之前关闭（与现有引擎相同）
-        self.lifecycle.push("cluster", self._shutdown_cluster, after="scheduler")
+        self.lifecycle.push("cluster", self._cluster_node.stop, after="scheduler")
         await self._prepare_seeds(spider, resume)
         await self._open_spider()
 
@@ -139,33 +137,15 @@ class RuntimeEngine(Engine):
         ):
             self._start_requests_source = None
             return
-        run_mode = safe_get_config(self.settings, "RUN_MODE", "standalone")
-        if run_mode == "distributed" and self._cluster_state.redis:
-            project = safe_get_config(self.settings, "PROJECT_NAME", "crawlo")
-            spider_name = safe_get_config(self.settings, "SPIDER_NAME", "default")
-            seed_lock_key = ClusterKeys(project, spider_name).seed_generator_lock
-            if not await self._try_acquire_seed_lock_atomic(
-                seed_lock_key, project, spider_name
-            ):
-                self._start_requests_source = None
-                self.logger.info(
-                    f"Worker {self._cluster_state.worker_id}: another Worker is generating "
-                    f"seed URLs, skipping start_requests"
-                )
-                return
-            self._seed_lock_key = seed_lock_key
-            self._seed_renewal_task = asyncio.create_task(self._renew_seed_lock())
+        # 分布式下抢种子锁（抢到后 ClusterNode 自行续期）；非分布式恒为 True
+        if not await self._cluster_node.acquire_seed_role():
+            self._start_requests_source = None
+            return
         try:
             source, is_async = await resolve_start_requests(spider, self.logger)
         except Exception as e:
             self.logger.error(f"解析 start_requests 失败: {e}", exc_info=True)
-            if self._seed_renewal_task and not self._seed_renewal_task.done():
-                self._seed_renewal_task.cancel()
-                try:
-                    await self._seed_renewal_task
-                except asyncio.CancelledError:
-                    pass
-            self._seed_renewal_task = None
+            await self._cluster_node.cancel_seed_renewal()
             self._close_reason = "shutdown"
             raise
         self._start_requests_source = source
@@ -175,16 +155,15 @@ class RuntimeEngine(Engine):
         """crawl() 退出后的清理；关闭原因只来自 request_stop / 运行结果，
         不再读取 CrawlerProcess 的私有信号标志（信号处理器直接调用 request_stop('shutdown')）"""
         self.running = False
-        for task in (self._seed_renewal_task, generation_task):
-            if task and not task.done():
-                task.cancel()
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    pass
-                except Exception as e:
-                    self.logger.debug("Background task completed with error: %s", e)
-        self._seed_renewal_task = None
+        await self._cluster_node.cancel_seed_renewal()
+        if generation_task and not generation_task.done():
+            generation_task.cancel()
+            try:
+                await generation_task
+            except asyncio.CancelledError:
+                pass
+            except Exception as e:
+                self.logger.debug("Background task completed with error: %s", e)
         try:
             await self.close_spider(reason=self._close_reason)
         except asyncio.CancelledError:
@@ -256,7 +235,12 @@ class RuntimeEngine(Engine):
 
     async def _crawl(self, request):
         """单个请求经 Limiter 派发（分布式空闲回收等路径直接调用；CORE-07）"""
-        await self._dispatcher.dispatch_requests([request], 0)
+        # 等待派发窗口期间计入集群在途（[01 B4]）
+        self._crawl_pending += 1
+        try:
+            await self._dispatcher.dispatch_requests([request], 0)
+        finally:
+            self._crawl_pending -= 1
 
     async def retry_backoff(self, request, delay: float) -> None:
         """inline 重试的退避（MW-04）：先释放并发槽再等待，到点后按 ``_not_before`` 重新占槽，
@@ -320,7 +304,7 @@ class RuntimeEngine(Engine):
                 self.logger.error(
                     f"errback 执行失败 [{url}]: {type(errback_error).__name__}: {errback_error}"
                 )
-        await _ack_message(request, self, success=False, error=error)
+        await self._cluster_node.ack(request, success=False, error=error)
 
     async def _handle_spider_output(self, outputs, parent_request=None):
         await self.output_handler.handle(outputs, parent_request)

@@ -343,8 +343,11 @@
 | `ClusterMonitor` | frozen | 集群监控 |
 | `DynamicConfig` | frozen | 动态配置 |
 | `ClusterMessenger` | frozen | 消息通道 |
-| `ClusterMixin` / `ClusterState` | frozen | Engine 分布式 Mixin 与状态 |
+| `ClusterMixin` / `ClusterState` | frozen | `ClusterState`：集群组件状态容器（ClusterNode.state）；`ClusterMixin`：1.8 起为弃用 shim（Engine 不再继承，方法委托 `self._cluster_node` 并发 DeprecationWarning，2.0 删除） |
 | `_ack_message` | internal | 内部函数 |
+| `crawlo.cluster.coordinator`：`ack_stream_message` / `LEGACY_METHODS` / `LEGACY_ATTRS` | internal | Stream ACK/NACK 原语；1.x 集群下划线名 → ClusterNode 新名的映射（CLU-03） |
+| `crawlo.core.cluster_node`：`ClusterNode` / `EngineHooks` / `EngineClusterHooks` | internal | 本 Worker 的集群协调（CLU-03）：Engine 组合持有（`engine._cluster_node`），只经 `EngineHooks` 与引擎交互 |
+| `crawlo.core.engine_distributed.DistributedCoordinator` | internal | 已并入 ClusterNode；构造时发 DeprecationWarning，2.0 删除 |
 
 ## 13. 检查点（`crawlo.checkpoint`）
 

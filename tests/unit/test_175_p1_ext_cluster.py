@@ -189,20 +189,18 @@ def _make_registry(redis, timeout=90):
 
 
 def _make_node(redis, registry, worker_id):
-    from crawlo.cluster.coordinator import ClusterMixin, ClusterState
+    """ClusterNode（CLU-03，取代 ClusterMixin）+ 不依赖 Engine 的假 hooks"""
+    from crawlo.core.cluster_node import ClusterNode
+    from tests.fixtures.cluster_node import FakeHooks
 
-    class _Node(ClusterMixin):
-        pass
-
-    node = _Node()
-    node._cluster_state = ClusterState(
-        redis=redis, registry=registry, worker_id=worker_id
+    node = ClusterNode(
+        {"CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT": 1},
+        FakeHooks(running=True),
+        logger=get_logger("test_seed"),
     )
-    node.logger = get_logger("test_seed")
-    node.running = True
-    node._seed_lock_key = None
-    node.settings = {"CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT": 1}
-    node._background_tasks = set()
+    node.state.redis = redis
+    node.state.registry = registry
+    node.state.worker_id = worker_id
     return node
 
 
@@ -218,7 +216,7 @@ async def test_clu_b1_restart_within_ttl_still_generates_seeds():
     new_id = await registry.register({})
     node = _make_node(redis, registry, new_id)
     started = time.monotonic()
-    acquired = await node._try_acquire_seed_lock_atomic(SEED_KEY, "p", "s")
+    acquired = await node.try_acquire_seed_lock_atomic(SEED_KEY, "p", "s")
     assert acquired is True
     assert (await redis.get(SEED_KEY)).decode() == new_id
     assert time.monotonic() - started < 2.0
@@ -231,7 +229,7 @@ async def test_clu_b1_lock_held_by_live_worker_is_respected():
     await redis.set(SEED_KEY, holder, ex=120)
     me = await registry.register({})
     node = _make_node(redis, registry, me)
-    assert await node._try_acquire_seed_lock_atomic(SEED_KEY, "p", "s") is False
+    assert await node.try_acquire_seed_lock_atomic(SEED_KEY, "p", "s") is False
     assert (await redis.get(SEED_KEY)).decode() == holder
 
 
@@ -240,10 +238,10 @@ async def test_clu_b1_seed_lock_released_on_cluster_shutdown():
     registry = _make_registry(redis)
     me = await registry.register({})
     node = _make_node(redis, registry, me)
-    assert await node._try_acquire_seed_lock_atomic(SEED_KEY, "p", "s") is True
-    node._seed_lock_key = SEED_KEY
+    assert await node.try_acquire_seed_lock_atomic(SEED_KEY, "p", "s") is True
+    node.seed_lock_key = SEED_KEY
 
-    await node._shutdown_cluster()
+    await node.stop()
     assert await redis.get(SEED_KEY) is None
 
 
@@ -252,8 +250,8 @@ async def test_clu_b1_release_does_not_delete_foreign_lock():
     registry = _make_registry(redis)
     node = _make_node(redis, registry, "me")
     await redis.set(SEED_KEY, "someone-else")
-    node._seed_lock_key = SEED_KEY
-    await node._release_seed_lock()
+    node.seed_lock_key = SEED_KEY
+    await node.release_seed_role()
     assert (await redis.get(SEED_KEY)).decode() == "someone-else"
 
 

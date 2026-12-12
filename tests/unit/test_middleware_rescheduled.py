@@ -144,10 +144,10 @@ class TestEngineRescheduledResponse:
         engine.downloader = Mock()
         engine.downloader.fetch = AsyncMock(side_effect=fetch)
 
-        with patch('crawlo.core.engine._ack_message', new_callable=AsyncMock) as ack:
+        with patch.object(engine._cluster_node, 'ack', new_callable=AsyncMock) as ack:
             await engine._crawl(request)
 
         errback.assert_not_awaited()
         engine._handle_spider_output.assert_not_awaited()
-        ack.assert_awaited_once_with(request, engine, success=True)
+        ack.assert_awaited_once_with(request, success=True)
         engine.crawler.stats.inc_value.assert_not_called()

@@ -28,7 +28,7 @@ from unittest.mock import Mock, MagicMock, patch, AsyncMock, PropertyMock
 
 import pytest
 
-from crawlo.cluster import ClusterState
+from crawlo.core.cluster_node import ClusterNode, EngineClusterHooks
 
 
 # ============================================================
@@ -241,7 +241,9 @@ class TestOptimization_5_1_CloseSpiderIdempotency:
         engine._background_tasks = set()
         engine._request_available = asyncio.Event()
         engine.logger = get_test_logger()
-        engine._cluster_state = ClusterState()
+        engine._cluster_node = ClusterNode(
+            engine.settings, EngineClusterHooks(engine), logger=engine.logger
+        )
         engine._init_configs()
         engine.task_manager = None
 
@@ -285,10 +287,12 @@ class TestOptimization_5_1_CloseSpiderIdempotency:
         engine._background_tasks = set()
         engine._request_available = asyncio.Event()
         engine.logger = get_test_logger()
-        engine._cluster_state = ClusterState()
+        engine._cluster_node = ClusterNode(
+            engine.settings, EngineClusterHooks(engine), logger=engine.logger
+        )
         engine._init_configs()
         engine.task_manager = None
-        # Phase 3：_shutdown_cluster 依赖 _cluster_state.worker_id（ClusterState 默认 None）
+        # ClusterNode.stop 依赖 state.worker_id（ClusterState 默认 None，非分布式直接返回）
 
         # 第一次调用
         await engine.close_spider()
@@ -340,7 +344,9 @@ class TestOptimization_5_7_BackgroundTaskTracking:
         engine._background_tasks = set()
         engine._request_available = asyncio.Event()
         engine.logger = get_test_logger()
-        engine._cluster_state = ClusterState()
+        engine._cluster_node = ClusterNode(
+            engine.settings, EngineClusterHooks(engine), logger=engine.logger
+        )
         engine._init_configs()
         engine.task_manager = None
 
@@ -379,7 +385,9 @@ class TestOptimization_5_7_BackgroundTaskTracking:
         engine._background_tasks = set()
         engine._request_available = asyncio.Event()
         engine.logger = get_test_logger()
-        engine._cluster_state = ClusterState()
+        engine._cluster_node = ClusterNode(
+            engine.settings, EngineClusterHooks(engine), logger=engine.logger
+        )
         engine._init_configs()
         engine.task_manager = None
 
@@ -418,7 +426,9 @@ class TestOptimization_5_7_BackgroundTaskTracking:
         engine._background_tasks = set()
         engine._request_available = asyncio.Event()
         engine.logger = get_test_logger()
-        engine._cluster_state = ClusterState()
+        engine._cluster_node = ClusterNode(
+            engine.settings, EngineClusterHooks(engine), logger=engine.logger
+        )
         engine._init_configs()
         engine.task_manager = None
 
@@ -855,7 +865,9 @@ class TestOptimization_2_1_EngineEventDriven:
         engine._background_tasks = set()
         engine._request_available = asyncio.Event()
         engine.logger = get_test_logger()
-        engine._cluster_state = ClusterState()
+        engine._cluster_node = ClusterNode(
+            engine.settings, EngineClusterHooks(engine), logger=engine.logger
+        )
         engine._init_configs()
         engine.task_manager = None
 
@@ -898,7 +910,9 @@ class TestOptimization_2_1_EngineEventDriven:
         engine._background_tasks = set()
         engine._request_available = asyncio.Event()
         engine.logger = get_test_logger()
-        engine._cluster_state = ClusterState()
+        engine._cluster_node = ClusterNode(
+            engine.settings, EngineClusterHooks(engine), logger=engine.logger
+        )
         engine._init_configs()
         engine.task_manager = None
 

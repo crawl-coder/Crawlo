@@ -143,8 +143,8 @@ MEMORY_MONITOR_INTERVAL = 60
 
 **Counter（累计型，`inc_value` 写入）：**| Prometheus 指标名 | 框架统计 key | 说明 | 写入位置 |
 |-------------------|-------------|------|---------|
-| `crawlo_queue_xclaim_recovered_total` | `queue/xclaim/recovered_total` | XCLAIM 主动回收的 stale pending 消息累计数 | `RedisStreamQueue.claim_stale_pending()` + `DistributedCoordinator.try_claim_stale_pending()` |
-| `crawlo_queue_xclaim_scan_runs_total` | `queue/xclaim/scan_runs` | XCLAIM 主动扫描触发次数 | `DistributedCoordinator.handle_distributed_idle()` |
+| `crawlo_queue_xclaim_recovered_total` | `queue/xclaim/recovered_total` | XCLAIM 主动回收的 stale pending 消息累计数 | `RedisStreamQueue.claim_stale_pending()` + `ClusterNode.claim_stale_pending()` |
+| `crawlo_queue_xclaim_scan_runs_total` | `queue/xclaim/scan_runs` | XCLAIM 主动扫描触发次数 | `ClusterNode.on_idle()` |
 | `crawlo_cluster_worker_heartbeat_lost_total` | `cluster/worker/heartbeat_lost` | 心跳过期被移除的 Worker 累计数 | `FailoverManager.check_and_recover()` |
 
 **Gauge（瞬时值，`set_value` 写入）：**| Prometheus 指标名 | 框架统计 key | 说明 | 写入位置 |

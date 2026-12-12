@@ -6,20 +6,16 @@ P0: 分布式 Worker 主动 XCLAIM 扫描 — 单元测试
 覆盖：
 1. RedisStreamQueue._reenqueue_claimed_message（Lua 脚本重新入队 / 死信 / 异常）
 2. RedisStreamQueue.claim_stale_pending（双 Stream 扫描 + 重新入队）
-3. Engine._try_claim_stale_pending（非 Stream 队列 / 正常回收 / 异常兜底）
-4. Engine._handle_distributed_idle（扫描触发 + idle 计时器重置）
+3. ClusterNode.claim_stale_pending（非 Stream 队列 / 正常回收 / 异常兜底）
+4. ClusterNode.on_idle（扫描触发 + idle 计时器重置）
 5. LogIntervalExtension._get_pending_count + 日志 pending 字段
 6. default_settings 配置项存在性
 """
 
-import asyncio
 import pytest
 from unittest.mock import Mock, AsyncMock, MagicMock, patch
 
 from crawlo.queue.backends.redis_stream import RedisStreamQueue
-from crawlo.core.engine import Engine
-from crawlo.core.engine_distributed import DistributedCoordinator
-from crawlo.cluster.coordinator import ClusterState
 
 
 # ========================================================================
@@ -73,36 +69,15 @@ def _make_minimal_stream_queue(priority_enabled=True):
 
 
 def _make_minimal_engine(settings=None):
-    """构造最小化 Engine（参考 test_engine_phase4 风格）"""
-    engine = Engine.__new__(Engine)
-    engine.running = False
-    engine.normal = True
-    engine.crawler = None
-    engine.settings = settings if settings is not None else {}
-    engine.spider = None
-    engine.downloader = None
-    engine.scheduler = None
-    engine.processor = None
-    engine.task_manager = None
-    engine._start_requests_source = None
-    engine._start_requests_is_async = False
-    engine._seed_lock_key = None
-    engine._seed_renewal_task = None
-    engine._close_reason = 'finished'
-    engine._spider_closed = False
-    engine._background_tasks = set()
-    engine._request_available = asyncio.Event()
-    engine._idle_since = None
-    engine._idle_scan_counter = 0.0
-    engine._cluster_state = ClusterState()
-    engine.logger = Mock()
-    engine._worker_idle_timeout = 120
-    engine._distributed_idle_xclaim_scan_interval = 15
-    engine._distributed_idle_xclaim_min_idle = 120
-    engine._distributed_idle_xclaim_batch = 200
-    # P4 Week1 A2：组合组件字段。Engine 的薄代理（_try_claim_stale_pending 等）
-    # 都会访问 self._distributed；此处挂真 DistributedCoordinator，以便按真实逻辑测试 XCLAIM。
-    engine._distributed = DistributedCoordinator(engine)
+    """构造最小化 Engine（复用 test_engine_phase4，集群协调为真实 ClusterNode）"""
+    from tests.unit.test_engine_phase4 import _make_minimal_engine as _base
+
+    engine = _base(settings)
+    node = engine._cluster_node
+    node.idle_timeout = 120
+    node.xclaim_scan_interval = 15
+    node.xclaim_min_idle = 120
+    node.xclaim_batch = 200
     engine._dispatcher = MagicMock()
     return engine
 
@@ -242,12 +217,12 @@ class TestClaimStalePending:
 
 
 # ========================================================================
-# 3. Engine._try_claim_stale_pending
+# 3. ClusterNode.claim_stale_pending
 # ========================================================================
 
 
 class TestTryClaimStalePending:
-    """Engine._try_claim_stale_pending 测试"""
+    """ClusterNode.claim_stale_pending 测试（engine._cluster_node）"""
 
     @pytest.mark.asyncio
     async def test_no_queue_manager(self):
@@ -256,7 +231,7 @@ class TestTryClaimStalePending:
         engine.scheduler = Mock()
         engine.scheduler.queue_manager = None
 
-        result = await engine._try_claim_stale_pending()
+        result = await engine._cluster_node.claim_stale_pending()
         assert result == 0
 
     @pytest.mark.asyncio
@@ -267,7 +242,7 @@ class TestTryClaimStalePending:
         engine.scheduler.queue_manager = Mock()
         engine.scheduler.queue_manager = _qm_with(None)
 
-        result = await engine._try_claim_stale_pending()
+        result = await engine._cluster_node.claim_stale_pending()
         assert result == 0
 
     @pytest.mark.asyncio
@@ -278,7 +253,7 @@ class TestTryClaimStalePending:
         engine.scheduler.queue_manager = Mock()
         engine.scheduler.queue_manager = _qm_with(Mock(spec=[]))  # 无任何方法
 
-        result = await engine._try_claim_stale_pending()
+        result = await engine._cluster_node.claim_stale_pending()
         assert result == 0
 
     @pytest.mark.asyncio
@@ -291,7 +266,7 @@ class TestTryClaimStalePending:
         engine.scheduler.queue_manager = Mock()
         engine.scheduler.queue_manager = _qm_with(inner_queue)
 
-        result = await engine._try_claim_stale_pending()
+        result = await engine._cluster_node.claim_stale_pending()
         assert result == 5
         inner_queue.claim_stale_pending.assert_called_once_with(
             min_idle_sec=120, count=200
@@ -311,7 +286,7 @@ class TestTryClaimStalePending:
         engine.scheduler.queue_manager = Mock()
         engine.scheduler.queue_manager = _qm_with(inner_queue)
 
-        result = await engine._try_claim_stale_pending()
+        result = await engine._cluster_node.claim_stale_pending()
         assert result == 0
         engine.logger.info.assert_not_called()
 
@@ -325,134 +300,131 @@ class TestTryClaimStalePending:
         engine.scheduler.queue_manager = Mock()
         engine.scheduler.queue_manager = _qm_with(inner_queue)
 
-        result = await engine._try_claim_stale_pending()
+        result = await engine._cluster_node.claim_stale_pending()
         assert result == 0
         engine.logger.debug.assert_called_once()
 
 
 # ========================================================================
-# 4. Engine._handle_distributed_idle 扫描触发
+# 4. ClusterNode.on_idle 扫描触发
 # ========================================================================
 
 
 class TestHandleDistributedIdleScan:
-    """_handle_distributed_idle 主动扫描触发测试"""
+    """ClusterNode.on_idle 主动扫描触发测试"""
 
     @pytest.mark.asyncio
     async def test_idle_counter_accumulates(self):
         """idle 累计未达阈值 → 不触发扫描"""
         engine = _make_minimal_engine()
-        engine._distributed_idle_xclaim_scan_interval = 15
-        engine._idle_scan_counter = 0.0
-        engine._worker_idle_timeout = 120
+        engine._cluster_node.xclaim_scan_interval = 15
+        engine._cluster_node.idle_scan_counter = 0.0
+        engine._cluster_node.idle_timeout = 120
         engine.scheduler = Mock()
         engine.scheduler.next_request_blocking = AsyncMock(return_value=None)
-        # P4 Week1 A2：真 DistributedCoordinator 内部调用 self.try_claim_stale_pending()，需 mock 组合组件方法
-        engine._distributed.try_claim_stale_pending = AsyncMock(return_value=0)
-        engine._try_claim_stale_pending = (
-            engine._distributed.try_claim_stale_pending
-        )  # 兼容旧断言
+        # ClusterNode.on_idle 内部调用 self.claim_stale_pending()，mock 掉以断言是否触发扫描
+        engine._cluster_node.claim_stale_pending = AsyncMock(return_value=0)
 
         # 模拟 10s 等待（小于 15s 阈值）
-        with patch("crawlo.core.engine.time.monotonic", side_effect=[0, 10, 10, 10]):
-            result = await engine._handle_distributed_idle(idle_count=1)
+        with patch(
+            "crawlo.core.cluster_node.time.monotonic", side_effect=[0, 10, 10, 10]
+        ):
+            result = await engine._cluster_node.on_idle(idle_count=1)
 
         assert result is False
-        engine._try_claim_stale_pending.assert_not_called()
-        assert engine._idle_scan_counter == 10.0
+        engine._cluster_node.claim_stale_pending.assert_not_called()
+        assert engine._cluster_node.idle_scan_counter == 10.0
 
     @pytest.mark.asyncio
     async def test_scan_triggered_at_threshold(self):
         """idle 累计达阈值 → 触发扫描，无回收 → 不重置 idle_since"""
         engine = _make_minimal_engine()
-        engine._distributed_idle_xclaim_scan_interval = 15
-        engine._idle_scan_counter = 14.0  # 接近阈值
-        engine._worker_idle_timeout = 120
-        engine._idle_since = None
+        engine._cluster_node.xclaim_scan_interval = 15
+        engine._cluster_node.idle_scan_counter = 14.0  # 接近阈值
+        engine._cluster_node.idle_timeout = 120
+        engine._cluster_node.idle_since = None
         engine.scheduler = Mock()
         engine.scheduler.next_request_blocking = AsyncMock(return_value=None)
-        engine._distributed.try_claim_stale_pending = AsyncMock(return_value=0)
-        engine._try_claim_stale_pending = engine._distributed.try_claim_stale_pending
+        engine._cluster_node.claim_stale_pending = AsyncMock(return_value=0)
 
         # 等待 2s（14 + 2 = 16 >= 15）
         with patch(
-            "crawlo.core.engine.time.monotonic",
+            "crawlo.core.cluster_node.time.monotonic",
             side_effect=[100, 102, 102, 102],
         ):
-            result = await engine._handle_distributed_idle(idle_count=1)
+            result = await engine._cluster_node.on_idle(idle_count=1)
 
         assert result is False
-        engine._try_claim_stale_pending.assert_called_once()
+        engine._cluster_node.claim_stale_pending.assert_called_once()
         # 无回收 → idle_since 应被设置
-        assert engine._idle_since is not None
+        assert engine._cluster_node.idle_since is not None
         # 计数器应被重置
-        assert engine._idle_scan_counter == 0.0
+        assert engine._cluster_node.idle_scan_counter == 0.0
 
     @pytest.mark.asyncio
     async def test_scan_reset_idle_on_claim(self):
         """扫描回收到消息 → 重置 idle_since，重置计数器"""
         engine = _make_minimal_engine()
-        engine._distributed_idle_xclaim_scan_interval = 15
-        engine._idle_scan_counter = 20.0  # 已超阈值
-        engine._worker_idle_timeout = 120
-        engine._idle_since = 100.0
+        engine._cluster_node.xclaim_scan_interval = 15
+        engine._cluster_node.idle_scan_counter = 20.0  # 已超阈值
+        engine._cluster_node.idle_timeout = 120
+        engine._cluster_node.idle_since = 100.0
         engine.scheduler = Mock()
         engine.scheduler.next_request_blocking = AsyncMock(return_value=None)
-        engine._distributed.try_claim_stale_pending = AsyncMock(return_value=3)
-        engine._try_claim_stale_pending = engine._distributed.try_claim_stale_pending
+        engine._cluster_node.claim_stale_pending = AsyncMock(return_value=3)
 
         with patch(
-            "crawlo.core.engine.time.monotonic",
+            "crawlo.core.cluster_node.time.monotonic",
             side_effect=[100, 100, 102, 102],
         ):
-            result = await engine._handle_distributed_idle(idle_count=1)
+            result = await engine._cluster_node.on_idle(idle_count=1)
 
         assert result is False
-        engine._try_claim_stale_pending.assert_called_once()
+        engine._cluster_node.claim_stale_pending.assert_called_once()
         # 有回收 → idle_since 重置为 None
-        assert engine._idle_since is None
-        assert engine._idle_scan_counter == 0.0
+        assert engine._cluster_node.idle_since is None
+        assert engine._cluster_node.idle_scan_counter == 0.0
 
     @pytest.mark.asyncio
     async def test_request_resets_counter(self):
         """获取到请求 → 重置 idle_scan_counter 和 idle_since"""
         engine = _make_minimal_engine()
-        engine._idle_scan_counter = 10.0
-        engine._idle_since = 100.0
-        engine._worker_idle_timeout = 120
+        engine._cluster_node.idle_scan_counter = 10.0
+        engine._cluster_node.idle_since = 100.0
+        engine._cluster_node.idle_timeout = 120
         engine.scheduler = Mock()
         mock_request = Mock()
         engine.scheduler.next_request_blocking = AsyncMock(return_value=mock_request)
-        engine._distributed.try_claim_stale_pending = AsyncMock(return_value=0)
-        engine._try_claim_stale_pending = engine._distributed.try_claim_stale_pending
+        engine._cluster_node.claim_stale_pending = AsyncMock(return_value=0)
         # 关闭协程避免 "coroutine never awaited" warning，同时保留 assert 能力
         engine._create_background_task = Mock(side_effect=lambda coro: coro.close())
 
-        with patch("crawlo.core.engine.time.monotonic", side_effect=[100, 100, 101]):
-            result = await engine._handle_distributed_idle(idle_count=1)
+        with patch(
+            "crawlo.core.cluster_node.time.monotonic", side_effect=[100, 100, 101]
+        ):
+            result = await engine._cluster_node.on_idle(idle_count=1)
 
         assert result is False
-        engine._try_claim_stale_pending.assert_not_called()
-        assert engine._idle_scan_counter == 0.0
-        assert engine._idle_since is None
+        engine._cluster_node.claim_stale_pending.assert_not_called()
+        assert engine._cluster_node.idle_scan_counter == 0.0
+        assert engine._cluster_node.idle_since is None
         engine._create_background_task.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_idle_timeout_exit(self):
         """idle 超时 → 返回 True 退出"""
         engine = _make_minimal_engine()
-        engine._worker_idle_timeout = 5
-        engine._idle_scan_counter = 0.0
-        engine._idle_since = 100.0
-        engine._distributed_idle_xclaim_scan_interval = 999  # 不触发扫描
+        engine._cluster_node.idle_timeout = 5
+        engine._cluster_node.idle_scan_counter = 0.0
+        engine._cluster_node.idle_since = 100.0
+        engine._cluster_node.xclaim_scan_interval = 999  # 不触发扫描
         engine.scheduler = Mock()
         engine.scheduler.next_request_blocking = AsyncMock(return_value=None)
-        engine._distributed.try_claim_stale_pending = AsyncMock(return_value=0)
-        engine._try_claim_stale_pending = engine._distributed.try_claim_stale_pending
+        engine._cluster_node.claim_stale_pending = AsyncMock(return_value=0)
 
         # remaining = 5 - (106 - 100) = -1 <= 0 → 退出
-        with patch("crawlo.core.engine.time.monotonic", side_effect=[106]):
-            result = await engine._handle_distributed_idle(idle_count=1)
+        with patch("crawlo.core.cluster_node.time.monotonic", side_effect=[106]):
+            result = await engine._cluster_node.on_idle(idle_count=1)
 
         assert result is True
 

@@ -36,7 +36,8 @@ class RequestDispatcher:
         self.engine = engine
         self._logger = engine.logger
         self._settings = engine.settings
-        self._cluster_state = engine._cluster_state
+        self._cluster_node = engine._cluster_node
+        self._cluster_state = self._cluster_node.state
         # 运行态属性（Engine 主骨架的属性，保持单点存储，Dispatcher 只是代理）
         self._running = lambda: engine.running
         self._start_requests_source = lambda: engine._start_requests_source
@@ -67,14 +68,15 @@ class RequestDispatcher:
         batch_size = max(engine.task_manager._concurrency_limit, 10)
         idle_count = 0
         exit_check_interval, min_ci, max_ci = 10, 5, 20
+        node = self._cluster_node
 
         while self._running():
             loop_count += 1
 
-            if self._cluster_state.messenger and self._cluster_state.dynamic_config:
-                if not await engine._check_control_state():
+            if node.control_enabled:
+                if not await node.check_control_state():
                     break
-                if self._cluster_state.paused:
+                if node.paused:
                     await asyncio.sleep(0.5)
                     continue
 
@@ -94,7 +96,7 @@ class RequestDispatcher:
                 idle_count += 1
                 run_mode = safe_get_config(self._settings, 'RUN_MODE', 'standalone')
                 if run_mode == 'distributed' and self._start_requests_source() is None:
-                    if await engine._handle_distributed_idle(idle_count):
+                    if await node.on_idle(idle_count):
                         break
                     continue
 

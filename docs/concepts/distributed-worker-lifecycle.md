@@ -15,14 +15,14 @@ run.py
  ├─ 3. Processor.create()
  ├─ 4. ExtensionManager
  ├─ 5. Engine.engine_start()
- ├─ 6. _init_cluster() ←── 初始化 9 个集群组件
+ ├─ 6. ClusterNode.start() ←── 初始化 9 个集群组件（1.7 为 _init_cluster）
  ├─ 7. Checkpoint resume (if enabled)
  ├─ 8. start_requests (spider 种子 URL 生成)
  ├─ 各 Worker SETNX 竞选种子生成器 (只有一个生成 start_requests)
  └─ 9. _open_spider() → crawl()
 ```
 
-### 4.2 `_init_cluster()` 初始化顺序
+### 4.2 `ClusterNode.start()` 初始化顺序
 
 ```
 _step 0_: 获取/创建 RedisStreamQueue + Redis 客户端

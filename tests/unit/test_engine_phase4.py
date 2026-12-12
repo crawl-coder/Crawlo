@@ -18,9 +18,8 @@ import pytest
 from unittest.mock import Mock, AsyncMock, MagicMock, patch, PropertyMock
 
 from crawlo.core.engine import Engine, has_pending_enqueues, safe_queue_size
-from crawlo.core.engine_distributed import DistributedCoordinator
+from crawlo.core.cluster_node import ClusterNode, EngineClusterHooks
 from crawlo.core.engine_dispatch import RequestDispatcher
-from crawlo.cluster.coordinator import ClusterState
 from crawlo.core.errors import Failure
 
 
@@ -48,14 +47,10 @@ def _make_minimal_engine(settings=None):
     engine.task_manager = None
     engine._start_requests_source = None
     engine._start_requests_is_async = False
-    engine._seed_lock_key = None
-    engine._seed_renewal_task = None
     engine._close_reason = 'finished'
     engine._spider_closed = False
     engine._background_tasks = set()
     engine._request_available = asyncio.Event()
-    engine._idle_since = None
-    engine._cluster_state = ClusterState()
     engine.logger = Mock()
     engine.days = 1
     engine.max_queue_size = 10000
@@ -66,16 +61,18 @@ def _make_minimal_engine(settings=None):
     engine.enable_controlled_generation = False
     engine.version = "test"
     engine.checkpoint_save_on_signal = True
-    engine._worker_idle_timeout = 300
     # CheckpointCoordinator mock
     engine._checkpoint = Mock()
     engine._checkpoint.save_checkpoint = AsyncMock()
     engine._checkpoint.clear_checkpoint = AsyncMock()
 
-    # P4 Week1 A2+A3：组合组件字段。Engine 薄代理 _exit/_should_exit/_check_components_idle
-    # 都会访问 self._dispatcher；_check_control_state/_handle_distributed_idle 会访问 self._distributed。
-    # 挂真实的 RequestDispatcher / DistributedCoordinator 实例，用真实断言逻辑（属性已 mock）。
-    engine._distributed = DistributedCoordinator(engine)
+    # 组合组件：集群协调由 ClusterNode 承担（CLU-03）；Engine 薄代理
+    # _exit/_should_exit/_check_components_idle 访问 self._dispatcher。
+    # 挂真实的 ClusterNode / RequestDispatcher 实例，用真实断言逻辑（属性已 mock）。
+    engine._cluster_node = ClusterNode(
+        engine.settings, EngineClusterHooks(engine), logger=engine.logger
+    )
+    engine._cluster_node.idle_timeout = 300
     engine._dispatcher = RequestDispatcher(engine)
 
     return engine

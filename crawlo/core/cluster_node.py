@@ -1,0 +1,1190 @@
+#!/usr/bin/python
+# -*- coding:UTF-8 -*-
+"""
+ClusterNode — 分布式模式下本 Worker 的集群协调（CLU-03，方案 3.8）
+==================================================================
+
+合并了 1.x 的 ``ClusterMixin`` 4 个子 Mixin（seed / lifecycle / leader / messaging）、
+``core/engine_distributed.py::DistributedCoordinator`` 与 Engine 内联的种子锁代码。
+Engine 以组合方式持有（``engine._cluster_node``），双方只经 :class:`EngineHooks` 交互：
+
+- 生命周期：:meth:`ClusterNode.start` / :meth:`start_background_tasks` / :meth:`stop` / :meth:`drain`；
+- 种子角色：:meth:`acquire_seed_role` / :meth:`release_seed_role` / :meth:`renew_seed_role`；
+- leader 协调退出、control / config 消息、failover 循环；
+- 主循环钩子：:meth:`check_control_state`、:meth:`on_idle`（idle 超时 + 主动 XCLAIM）；
+- 分布式 ACK/NACK：:meth:`ack`。
+
+"本 Worker 是否空闲"与关闭前的 drain 都以 :meth:`EngineHooks.inflight_count`（真实在途请求数）
+为准，不再看 ``engine._background_tasks``（修 [01 B4]）。
+
+位置在 core 而不在 cluster：它同时用到 queue 层（RedisStreamQueue / TaskTracker）与 cluster 原语，
+二者是互相独立的同层兄弟。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import TYPE_CHECKING, Any, List, Optional, Protocol
+
+from crawlo.cluster.coordinator import ClusterState, ack_stream_message
+from crawlo.cluster.coordinator_seed import SEED_LOCK_LUA, SEED_UNLOCK_LUA
+from crawlo.logging import get_logger
+from crawlo.logging.manager import worker_log_path
+from crawlo.utils.misc import safe_get_config
+from crawlo.utils.redis.keys import ClusterKeys
+
+if TYPE_CHECKING:  # pragma: no cover
+    from crawlo.core.engine import Engine
+
+try:
+    from crawlo.cluster import (
+        WorkerRegistry,
+        HeartbeatDaemon,
+        DistributedLock,
+        FailoverManager,
+    )
+    from crawlo.cluster import (
+        ProgressAggregator,
+        DistributedRateLimiter,
+        ClusterMonitor,
+    )
+    from crawlo.cluster import DynamicConfig, ClusterMessenger
+    from crawlo.queue.task_tracker import TaskTracker
+
+    CLUSTER_AVAILABLE = True
+except ImportError:  # pragma: no cover
+    CLUSTER_AVAILABLE = False
+    WorkerRegistry: Any = None  # type: ignore[no-redef]
+    HeartbeatDaemon: Any = None  # type: ignore[no-redef]
+    DistributedLock: Any = None  # type: ignore[no-redef]
+    FailoverManager: Any = None  # type: ignore[no-redef]
+    ProgressAggregator: Any = None  # type: ignore[no-redef]
+    DistributedRateLimiter: Any = None  # type: ignore[no-redef]
+    ClusterMonitor: Any = None  # type: ignore[no-redef]
+    DynamicConfig: Any = None  # type: ignore[no-redef]
+    ClusterMessenger: Any = None  # type: ignore[no-redef]
+    TaskTracker: Any = None  # type: ignore[no-redef]
+
+try:
+    from crawlo.extensions.notifications import async_send_crawler_alert, ChannelType
+
+    _NOTIFY_AVAILABLE = True
+except ImportError:  # pragma: no cover
+    async_send_crawler_alert: Any = None  # type: ignore[no-redef]
+    ChannelType: Any = None  # type: ignore[no-redef]
+    _NOTIFY_AVAILABLE = False
+
+
+class EngineHooks(Protocol):
+    """ClusterNode 对引擎的全部依赖（引擎侧实现见 :class:`EngineClusterHooks`）"""
+
+    def is_running(self) -> bool:
+        """主循环是否仍在运行（后台循环据此退出）"""
+        ...
+
+    def seeds_exhausted(self) -> bool:
+        """本 Worker 的种子是否已生成完毕（或不负责生成种子）"""
+        ...
+
+    def inflight_count(self) -> int:
+        """真实在途请求数（已出队、尚未结束），不含事件通知等后台任务"""
+        ...
+
+    def inflight_tasks(self) -> List[asyncio.Task]:
+        """在途请求任务（drain 时等待它们结束）"""
+        ...
+
+    def is_locally_idle(self) -> bool:
+        """种子已耗尽且在途为 0"""
+        ...
+
+    def dispatch(self, request) -> None:
+        """把一个已出队的请求交给引擎执行（不等待其完成）"""
+        ...
+
+    async def enqueue(self, request) -> None:
+        """把新请求放入调度队列"""
+        ...
+
+    def request_stop(self, reason: Optional[str] = None) -> None:
+        """结束主循环；``reason`` 为 None 时不改变关闭原因"""
+        ...
+
+    def wake(self) -> None:
+        """唤醒等待新请求的主循环"""
+        ...
+
+    def get_scheduler(self) -> Any:
+        """当前调度器（启动前为 None）"""
+        ...
+
+    def get_stats(self) -> Any:
+        """StatsCollector（可能为 None）"""
+        ...
+
+    def concurrency(self) -> int:
+        """本 Worker 的并发上限（注册信息用）"""
+        ...
+
+
+class EngineClusterHooks:
+    """:class:`EngineHooks` 的引擎实现（Engine / RuntimeEngine 共用）"""
+
+    __slots__ = ('_engine',)
+
+    def __init__(self, engine: 'Engine'):
+        self._engine = engine
+
+    def is_running(self) -> bool:
+        return bool(self._engine.running)
+
+    def seeds_exhausted(self) -> bool:
+        return self._engine._start_requests_source is None
+
+    def inflight_tasks(self) -> List[asyncio.Task]:
+        task_manager = getattr(self._engine, 'task_manager', None)
+        if task_manager is None:
+            return []
+        return [t for t in list(task_manager.current_task) if not t.done()]
+
+    def inflight_count(self) -> int:
+        # 请求任务登记在 task_manager.current_task；已派发、尚未登记的请求（等待并发槽 /
+        # 派发窗口）由 Engine._crawl 计入 _crawl_pending。不看 _background_tasks：
+        # 那里只有派发包装任务与事件通知任务（[01 B4]）
+        return len(self.inflight_tasks()) + int(
+            getattr(self._engine, '_crawl_pending', 0) or 0
+        )
+
+    def is_locally_idle(self) -> bool:
+        return self.seeds_exhausted() and self.inflight_count() == 0
+
+    def dispatch(self, request) -> None:
+        engine = self._engine
+        engine._create_background_task(engine._crawl(request))
+
+    async def enqueue(self, request) -> None:
+        scheduler = self._engine.scheduler
+        if scheduler is not None:
+            await scheduler.enqueue_request(request)
+
+    def request_stop(self, reason: Optional[str] = None) -> None:
+        if reason is None:
+            self._engine.running = False
+        else:
+            self._engine.request_stop(reason)
+
+    def wake(self) -> None:
+        self._engine._request_available.set()
+
+    def get_scheduler(self) -> Any:
+        return self._engine.scheduler
+
+    def get_stats(self) -> Any:
+        crawler = getattr(self._engine, 'crawler', None)
+        return getattr(crawler, 'stats', None) if crawler is not None else None
+
+    def concurrency(self) -> int:
+        task_manager = getattr(self._engine, 'task_manager', None)
+        return task_manager._concurrency_limit if task_manager else 0
+
+
+class ClusterNode:
+    """本 Worker 在集群中的角色：注册 / 心跳 / failover / leader 协调退出 / 种子锁 / 控制消息。
+
+    非分布式模式（``RUN_MODE != 'distributed'``）下 :meth:`start` 什么都不做，``worker_id``
+    保持 None，其余方法均为空操作。
+    """
+
+    SEED_LOCK_LUA = SEED_LOCK_LUA
+    SEED_UNLOCK_LUA = SEED_UNLOCK_LUA
+    #: 种子锁 TTL（秒）与续期间隔（秒）
+    SEED_LOCK_TTL = 120
+    SEED_RENEW_INTERVAL = 60
+
+    def __init__(self, settings, hooks: EngineHooks, *, logger=None):
+        self.settings = settings
+        self.hooks = hooks
+        self.logger = logger if logger is not None else get_logger('ClusterNode')
+        self.state = ClusterState()
+        self.state.coordinated_shutdown_enabled = safe_get_config(
+            settings, 'DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED', True, bool
+        )
+        # idle 超时与主动 XCLAIM 配置
+        self.idle_timeout = safe_get_config(
+            settings, 'DISTRIBUTED_WORKER_IDLE_TIMEOUT', 120, int
+        )
+        self.xclaim_scan_interval = safe_get_config(
+            settings, 'DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL', 15, int
+        )
+        self.xclaim_min_idle = safe_get_config(
+            settings, 'DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE', 120, int
+        )
+        self.xclaim_batch = safe_get_config(
+            settings, 'DISTRIBUTED_IDLE_XCLAIM_BATCH', 200, int
+        )
+        # idle 状态机
+        self.idle_since: Optional[float] = None
+        self.idle_scan_counter: float = 0.0
+        # 种子角色
+        self.seed_lock_key: Optional[str] = None
+        self.seed_renewal_task: Optional[asyncio.Task] = None
+        # 首次成功读取 control:state 之前为 False："清除上次残留的 shutdown"只允许在
+        # 启动时的这一次检查里发生；运行中收到的 shutdown 必须生效（CLU-B20）
+        self._startup_state_checked = False
+        # 经 Engine(distributed=...) / ENGINE_DISTRIBUTED_CLASS 注入的 1.x 协调器（弃用）：
+        # 它若实现了 check_control_state / handle_distributed_idle / try_claim_stale_pending，
+        # 优先调用它
+        self.legacy_coordinator: Any = None
+
+    # ------------------------------------------------------------------
+    # 基本属性
+    # ------------------------------------------------------------------
+    @property
+    def worker_id(self) -> Optional[str]:
+        return self.state.worker_id
+
+    @property
+    def paused(self) -> bool:
+        return self.state.paused
+
+    @property
+    def control_enabled(self) -> bool:
+        """是否需要在主循环中检查 control:state（messenger 与 dynamic_config 均已初始化）"""
+        return bool(self.state.messenger and self.state.dynamic_config)
+
+    def _legacy(self, name: str):
+        coordinator = self.legacy_coordinator
+        if coordinator is None:
+            return None
+        method = getattr(coordinator, name, None)
+        return method if callable(method) else None
+
+    # ------------------------------------------------------------------
+    # 生命周期：初始化集群组件
+    # ------------------------------------------------------------------
+    async def start(self) -> Optional[str]:
+        """初始化集群组件（distributed 模式），返回 worker_id（未启用分布式时为 None）。
+
+        - WorkerRegistry: 注册到 Redis
+        - HeartbeatDaemon: 周期性心跳
+        - FailoverManager: 故障检测与任务回收
+        - DistributedLock: 故障检测互斥锁 / leader 锁
+        - TaskTracker: 任务生命周期追踪
+        """
+        settings = self.settings
+        state = self.state
+        run_mode = safe_get_config(settings, 'RUN_MODE', 'standalone')
+        queue_type = safe_get_config(settings, 'QUEUE_TYPE', 'auto')
+
+        # distributed 模式下，_determine_queue_type 会将 QUEUE_TYPE=redis 升级为 redis_stream
+        # 此处需同步判断：只要 run_mode=distributed 且配置的 queue_type 属于 Redis 系列，就应初始化集群组件
+        if run_mode != 'distributed':
+            return None
+        if queue_type not in ('redis_stream', 'redis'):
+            return None
+        if not CLUSTER_AVAILABLE:
+            self.logger.warning(
+                "Cluster module not available, distributed features disabled"
+            )
+            return None
+
+        try:
+            redis_client = None
+            from crawlo.queue.backends.redis_stream import RedisStreamQueue
+
+            # 优先复用 scheduler.queue_manager 中的队列
+            scheduler = self.hooks.get_scheduler()
+            if scheduler and scheduler.queue_manager:
+                q = scheduler.queue_manager.backend
+                if isinstance(q, RedisStreamQueue):
+                    queue = q
+                    redis_client = queue._redis
+                else:
+                    self.logger.debug(
+                        f"scheduler.queue_manager.backend is {type(q).__name__} (not RedisStreamQueue), "
+                        f"creating a fresh stream queue for cluster components"
+                    )
+
+            if not redis_client:
+                redis_url = safe_get_config(settings, 'REDIS_URL', None)
+                if not redis_url:
+                    self.logger.error("REDIS_URL not configured, cluster init failed")
+                    return None
+
+                project = safe_get_config(settings, 'PROJECT_NAME', 'crawlo')
+                spider_name = safe_get_config(settings, 'SPIDER_NAME', 'default')
+                queue = RedisStreamQueue(
+                    redis_url=redis_url,
+                    project_name=project,
+                    spider_name=spider_name,
+                    serialization_format=safe_get_config(
+                        settings, 'STREAM_SERIALIZATION_FORMAT', 'json'
+                    ),
+                    stream_compact=safe_get_config(
+                        settings, 'STREAM_COMPACT', True, bool
+                    ),
+                    priority_enabled=safe_get_config(
+                        settings, 'STREAM_PRIORITY_ENABLED', True, bool
+                    ),
+                    sentinel_urls=safe_get_config(settings, 'REDIS_SENTINEL_URLS', []),
+                    sentinel_service=safe_get_config(
+                        settings, 'REDIS_SENTINEL_SERVICE', 'mymaster'
+                    ),
+                    cluster_enabled=safe_get_config(
+                        settings, 'REDIS_CLUSTER_ENABLED', False, bool
+                    ),
+                    cluster_nodes=safe_get_config(settings, 'REDIS_CLUSTER_NODES', []),
+                )
+                await queue.connect()
+                redis_client = queue._redis
+                self.logger.info("Created dedicated RedisStreamQueue for cluster init")
+
+            from crawlo.utils.redis.keys import RedisKeyManager
+
+            project = safe_get_config(settings, 'PROJECT_NAME', 'crawlo')
+            spider_name = safe_get_config(settings, 'SPIDER_NAME', 'default')
+            key_manager = RedisKeyManager(project, spider_name)
+            cluster_keys = key_manager.keys
+
+            state.redis = redis_client
+            leader_lock_ttl = (
+                safe_get_config(settings, 'CLUSTER_HEARTBEAT_INTERVAL', 15, int) * 2
+            )
+            state.leader_lock = DistributedLock(
+                redis_client,
+                cluster_keys.lock_name("leader"),
+                default_timeout=leader_lock_ttl,
+                retry_count=1,
+                retry_delay=0.5,
+            )
+
+            worker_timeout = safe_get_config(settings, 'CLUSTER_WORKER_TIMEOUT', 90)
+            heartbeat_interval = safe_get_config(
+                settings, 'CLUSTER_HEARTBEAT_INTERVAL', 15
+            )
+            failover_interval = safe_get_config(
+                settings, 'CLUSTER_FAILOVER_CHECK_INTERVAL', 15
+            )
+
+            # 1. WorkerRegistry
+            state.registry = WorkerRegistry(
+                redis_client,
+                key_manager,
+                worker_timeout=worker_timeout,
+            )
+            worker_info = {
+                'host': safe_get_config(settings, 'HOST', 'localhost'),
+                'pid': __import__('os').getpid(),
+                'concurrency': self.hooks.concurrency(),
+            }
+            state.worker_id = await state.registry.register(worker_info)
+
+            self.apply_worker_id_to_log_file()
+
+            # 2. HeartbeatDaemon
+            state.heartbeat = HeartbeatDaemon(
+                state.registry,
+                state.worker_id,
+                interval=heartbeat_interval,
+            )
+            state.task_tracker = TaskTracker(state.worker_id)
+            state.heartbeat.set_stats_provider(state.task_tracker)
+
+            # 3. DistributedLock (failover)
+            state.lock = DistributedLock(
+                redis_client,
+                cluster_keys.lock_name("failover"),
+                default_timeout=safe_get_config(
+                    settings, 'CLUSTER_FAILOVER_LOCK_TIMEOUT', 30
+                ),
+                retry_count=safe_get_config(
+                    settings, 'DISTRIBUTED_LOCK_RETRY_COUNT', 3
+                ),
+                retry_delay=safe_get_config(
+                    settings, 'DISTRIBUTED_LOCK_RETRY_DELAY', 0.5
+                ),
+            )
+
+            # 4. FailoverManager
+            state.failover = FailoverManager(
+                state.registry,
+                queue,
+                state.lock,
+                redis_client,
+                suspect_timeout=30,
+                failover_interval=failover_interval,
+            )
+
+            # 5. ProgressAggregator
+            state.progress = ProgressAggregator(
+                redis_client,
+                key_manager,
+                report_interval=safe_get_config(
+                    settings, 'PROGRESS_REPORT_INTERVAL', 10
+                ),
+            )
+
+            # 6. DistributedRateLimiter
+            rate_limit_enabled = safe_get_config(
+                settings, 'DISTRIBUTED_RATE_LIMIT_ENABLED', False
+            )
+            state.rate_limiter = DistributedRateLimiter(
+                redis_client,
+                cluster_keys.base,
+                enabled=rate_limit_enabled,
+                default_rate=safe_get_config(
+                    settings, 'DISTRIBUTED_RATE_LIMIT_DEFAULT_RATE', 0
+                ),
+                default_capacity=safe_get_config(
+                    settings, 'DISTRIBUTED_RATE_LIMIT_CAPACITY', 10
+                ),
+            )
+
+            # 7. ClusterMonitor
+            state.monitor = ClusterMonitor(
+                state.registry,
+                state.progress,
+                stream_queue=queue,
+                failover_manager=state.failover,
+            )
+
+            # 8. ClusterMessenger
+            state.messenger = ClusterMessenger(redis_client, cluster_keys.base)
+
+            # 9. DynamicConfig
+            dynamic_config_enabled = safe_get_config(
+                settings, 'DYNAMIC_CONFIG_ENABLED', False
+            )
+            state.dynamic_config = DynamicConfig(
+                redis_client,
+                messenger=state.messenger,
+                namespace=cluster_keys.base,
+                rate_limiter=state.rate_limiter,
+                enabled=dynamic_config_enabled,
+            )
+
+            self.logger.info(
+                f"Cluster initialized: worker={state.worker_id}, "
+                f"heartbeat={heartbeat_interval}s, failover={failover_interval}s, "
+                f"rate_limit={'on' if rate_limit_enabled else 'off'}, "
+                f"dynamic_config={'on' if dynamic_config_enabled else 'off'}"
+            )
+            return state.worker_id
+
+        except Exception as e:
+            self.logger.error(f"Cluster initialization failed: {e}")
+            import traceback
+
+            self.logger.debug(traceback.format_exc())
+            # 清理已初始化的部分资源
+            if state.redis:
+                try:
+                    await state.redis.aclose()
+                except Exception as e:
+                    self.logger.debug("Suppressed exception: %s", e)
+                state.redis = None
+            return None
+
+    def apply_worker_id_to_log_file(self) -> None:
+        """分布式进集群后，把 worker_id 追加进日志文件名。
+
+        使多机/多进程分布式场景下各 Worker 日志可区分
+        （settings 阶段拿不到运行期 worker_id，故在注册后动态更新）。
+        默认跟随模式开启；显式设 LOG_FILE_WORKER_ID=False 可关闭。
+        """
+        try:
+            if not safe_get_config(self.settings, 'LOG_FILE_WORKER_ID', True):
+                return
+            from crawlo.logging.manager import LogManager
+
+            log_config = LogManager().config
+            if not (log_config and log_config.file_path and log_config.file_enabled):
+                return
+            worker_id = self.state.worker_id
+            if not worker_id:
+                return
+            new_path = worker_log_path(log_config.file_path, str(worker_id))
+            if new_path != log_config.file_path:
+                LogManager().set_file_path(new_path)
+        except Exception as exc:
+            self.logger.debug("LOG_FILE_WORKER_ID 动态更新跳过（不影响运行）: %s", exc)
+
+    # ------------------------------------------------------------------
+    # 生命周期：后台任务 / 关闭
+    # ------------------------------------------------------------------
+    async def start_background_tasks(self) -> None:
+        """启动集群后台任务（心跳 + 故障检测 + 消息监听 + leader 协调退出）"""
+        state = self.state
+        if not state.worker_id:
+            return
+
+        if state.heartbeat:
+            state.heartbeat_task = await state.heartbeat.start()
+
+        if state.messenger:
+            await state.messenger.start()
+            await state.messenger.subscribe("control", self.on_control_message)
+            await state.messenger.subscribe("config", self.on_config_message)
+
+        if state.failover:
+            state.failover_task = asyncio.create_task(self.failover_loop())
+
+        if state.coordinated_shutdown_enabled and state.dynamic_config:
+            state.leader_shutdown_task = asyncio.create_task(
+                self.leader_shutdown_loop()
+            )
+
+        self.logger.debug("Cluster background tasks started")
+
+    async def stop(self) -> None:
+        """
+        优雅关闭集群组件。
+
+        1. 标记 Worker 为 stopping（防止 failover 误回收）
+        2. 停止 Pub/Sub 消息监听
+        3. 停止心跳、故障检测、leader 协调退出
+        4. 释放 leader 锁与种子锁
+        5. 等待在途请求 drain（超时保护）
+        6. 注销 Worker
+        """
+        state = self.state
+        if not state.worker_id:
+            return
+
+        try:
+            if state.registry:
+                await state.registry.update_status(
+                    state.worker_id, state.registry.STATUS_STOPPING
+                )
+                self.logger.debug(f"Worker {state.worker_id} marked as stopping")
+
+            if state.messenger:
+                await state.messenger.stop()
+
+            if state.heartbeat:
+                await state.heartbeat.stop()
+            cancelled_tasks = []
+            for task in (
+                state.heartbeat_task,
+                state.failover_task,
+                state.leader_shutdown_task,
+            ):
+                if task and not task.done():
+                    task.cancel()
+                    cancelled_tasks.append(task)
+
+            if cancelled_tasks:
+                await asyncio.gather(*cancelled_tasks, return_exceptions=True)
+            await self.release_leader_lock()
+            await self.release_seed_role()
+
+            await self.drain()
+
+            if state.registry:
+                await state.registry.deregister(state.worker_id)
+
+            self.logger.info(f"Cluster shutdown complete: {state.worker_id}")
+
+        except Exception as e:
+            self.logger.debug(f"Cluster shutdown error: {e}")
+
+    async def drain(self) -> None:
+        """等待在途请求结束后再注销 Worker；超时后取消残留请求（由 failover 回收）。
+
+        在途以 ``hooks.inflight_tasks()`` 为准（真正的请求任务），不看引擎的
+        ``_background_tasks``——那里只有派发包装任务与事件任务（[01 B4]）。
+        """
+        drain_timeout = safe_get_config(
+            self.settings, 'CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT', 30, int
+        )
+        inflight = self.hooks.inflight_tasks()
+        if not inflight:
+            return
+
+        self.logger.info(
+            f"Draining {len(inflight)} inflight tasks (timeout={drain_timeout}s)..."
+        )
+
+        try:
+            done, pending = await asyncio.wait(inflight, timeout=drain_timeout)
+            if pending:
+                self.logger.warning(
+                    f"Drain timeout: {len(pending)}/{len(inflight)} tasks still pending, "
+                    f"forcing shutdown (tasks will be recovered by failover)"
+                )
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
+            else:
+                self.logger.info(f"All {len(done)} inflight tasks drained successfully")
+        except Exception as e:
+            self.logger.warning(f"Drain error: {e}")
+
+    # ------------------------------------------------------------------
+    # leader：协调退出
+    # ------------------------------------------------------------------
+    async def leader_shutdown_loop(self) -> None:
+        """Leader Worker 协调退出后台循环"""
+        state = self.state
+        if not state.dynamic_config or not state.leader_lock:
+            return
+
+        leader_lock_ttl = (
+            safe_get_config(self.settings, 'CLUSTER_HEARTBEAT_INTERVAL', 15, int) * 2
+        )
+        check_interval = 10
+
+        while self.hooks.is_running():
+            try:
+                if not await self.try_acquire_leader_lock(leader_lock_ttl):
+                    await asyncio.sleep(check_interval)
+                    continue
+
+                # 已由其他 Leader 触发退出，直接停止
+                control_state = await state.dynamic_config.get_control_state()
+                if control_state == "shutdown":
+                    self.hooks.request_stop(None)
+                    break
+
+                if not await self.check_leader_shutdown_conditions():
+                    await asyncio.sleep(check_interval)
+                    continue
+
+                # Fencing 校验：确认我们仍是 Leader（防陈旧 Leader 写入）
+                if not await state.leader_lock.is_holder():
+                    self.logger.debug(
+                        "Coordinated shutdown: leader lock lost (fenced), aborting shutdown"
+                    )
+                    self.hooks.request_stop(None)
+                    break
+
+                self.logger.warning(
+                    "Coordinated shutdown: all tasks complete, all workers idle, "
+                    "broadcasting shutdown signal"
+                )
+                await state.dynamic_config.shutdown_cluster(cleanup=False)
+                self.hooks.request_stop(None)
+                break
+
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                self.logger.debug(f"Leader shutdown loop error: {e}")
+                await asyncio.sleep(5)
+
+    async def try_acquire_leader_lock(self, ttl: int) -> bool:
+        """
+        尝试获取或续期 Leader 锁。
+
+        - acquire() → SET NX PX（原子获取 + 自动过期）
+        - extend()  → Lua 脚本检查持有者身份后 PEXPIRE（原子续期，防误续他人锁）
+        """
+        leader_lock = self.state.leader_lock
+        if not leader_lock:
+            return False
+        try:
+            if leader_lock.acquired and leader_lock.holder_id:
+                if await leader_lock.extend(ttl):
+                    return True
+            result = await leader_lock.acquire(timeout=ttl, retry=1)
+            return result is not None
+        except Exception:
+            return False
+
+    async def release_leader_lock(self) -> None:
+        """释放 Leader 锁（Lua 脚本原子释放，防误删他人持有的锁）"""
+        if not self.state.leader_lock:
+            return
+        try:
+            await self.state.leader_lock.release()
+        except Exception as e:
+            self.logger.debug("Suppressed exception: %s", e)
+
+    async def check_leader_shutdown_conditions(self) -> bool:
+        """
+        检查协调退出的前置条件：
+
+        1. 本 Worker 的种子已生成完毕
+        2. 队列为空（无待处理请求）
+        3. 本 Worker 无在途请求（``hooks.inflight_count()``，[01 B4]）
+        4. 短暂等待后重检队列（防止瞬态误判）
+        5. 所有已注册 Worker 均空闲（tasks_processing == 0）
+        """
+        if not self.hooks.seeds_exhausted():
+            return False
+
+        scheduler = self.hooks.get_scheduler()
+        if scheduler and scheduler.queue_manager:
+            if not await scheduler.async_idle():
+                return False
+
+        if self.hooks.inflight_count() > 0:
+            return False
+
+        await asyncio.sleep(2)
+
+        scheduler = self.hooks.get_scheduler()
+        if scheduler and scheduler.queue_manager:
+            if not await scheduler.async_idle():
+                self.logger.debug(
+                    "Coordinated shutdown re-check: queue not empty, postponing"
+                )
+                return False
+
+        registry = self.state.registry
+        if registry:
+            try:
+                active_workers = await registry.get_active_workers()
+                for worker in active_workers:
+                    wid = worker.get("id", "")
+                    if wid == self.state.worker_id:
+                        continue
+                    processing = worker.get("tasks_processing", 1)
+                    if processing > 0:
+                        self.logger.debug(
+                            f"Coordinated shutdown: worker {wid} still processing "
+                            f"{processing} tasks"
+                        )
+                        return False
+            except Exception as e:
+                self.logger.debug(f"Coordinated shutdown worker check error: {e}")
+                return False
+
+        return True
+
+    # ------------------------------------------------------------------
+    # 控制 / 配置消息与故障检测
+    # ------------------------------------------------------------------
+    async def on_control_message(self, message: dict) -> None:
+        """处理控制消息（暂停/恢复/停止）"""
+        action = message.get("action", "")
+        if action == "pause":
+            self.state.paused = True
+            self.logger.info("Cluster control: PAUSED")
+        elif action == "resume":
+            self.state.paused = False
+            self.logger.info("Cluster control: RESUMED")
+        elif action == "shutdown":
+            self.logger.warning("Cluster control: SHUTDOWN received")
+            self.hooks.request_stop(None)
+
+    async def on_config_message(self, message: dict) -> None:
+        """处理配置变更消息"""
+        action = message.get("action", "")
+        if action == "rate_limit" and self.state.rate_limiter:
+            domain = message.get("domain", "")
+            rate = message.get("rate", 0)
+            await self.state.rate_limiter.set_rate(domain, rate)
+        elif action == "seed_urls" and self.state.dynamic_config:
+            urls = await self.state.dynamic_config.pop_seed_urls(count=100)
+            for url in urls:
+                from crawlo.http.request import Request
+
+                await self.hooks.enqueue(Request(url=url))
+
+    async def failover_loop(self) -> None:
+        """故障检测后台循环"""
+        failover = self.state.failover
+        if failover is None:
+            return
+        while self.hooks.is_running():
+            try:
+                stats = await failover.check_and_recover()
+                dead_n = (
+                    int(stats.get("dead_workers", 0)) if isinstance(stats, dict) else 0
+                )
+                if dead_n > 0:
+                    self.inc_stats_counter("cluster/worker/heartbeat_lost", dead_n)
+                    # 告警规则 #3：HeartbeatLost — Worker 心跳丢失触发故障转移
+                    if _NOTIFY_AVAILABLE:
+                        try:
+                            await async_send_crawler_alert(
+                                title="Worker 心跳丢失告警",
+                                content=(
+                                    f"检测到 {dead_n} 个 Worker 心跳丢失，已触发故障转移。"
+                                    f"请检查 Worker 是否崩溃或网络分区。"
+                                ),
+                                channel=ChannelType.DINGTALK,
+                            )
+                        except Exception as e:
+                            self.logger.debug(
+                                f"Failed to send heartbeat lost alert: {e}"
+                            )
+                await asyncio.sleep(failover.failover_interval)
+            except asyncio.CancelledError:
+                break
+            except Exception:
+                await asyncio.sleep(5)
+
+    def inc_stats_counter(self, key: str, count: int = 1) -> None:
+        """向 StatsCollector 写入 Counter（fail-safe：stats 缺失或异常直接忽略）"""
+        try:
+            if count <= 0:
+                return
+            stats = self.hooks.get_stats()
+            if stats is None:
+                return
+            stats.inc_value(key, count=count)
+        except Exception as e:
+            self.logger.debug("inc_stats_counter('%s') failed: %s", key, e)
+
+    # ------------------------------------------------------------------
+    # 种子角色（种子 URL 生成互斥）
+    # ------------------------------------------------------------------
+    async def acquire_seed_role(self) -> bool:
+        """决定本 Worker 是否负责生成种子。
+
+        非分布式或集群未就绪时恒为 True；分布式下抢种子锁，抢到后启动续期任务。
+        """
+        run_mode = safe_get_config(self.settings, 'RUN_MODE', 'standalone')
+        if run_mode != 'distributed' or not self.state.redis:
+            return True
+        project = safe_get_config(self.settings, 'PROJECT_NAME', 'crawlo')
+        spider_name = safe_get_config(self.settings, 'SPIDER_NAME', 'default')
+        seed_lock_key = ClusterKeys(project, spider_name).seed_generator_lock
+        if not await self.try_acquire_seed_lock_atomic(
+            seed_lock_key, project, spider_name
+        ):
+            self.logger.info(
+                f"Worker {self.state.worker_id}: another Worker is generating "
+                f"seed URLs, skipping start_requests"
+            )
+            return False
+        self.seed_lock_key = seed_lock_key
+        self.seed_renewal_task = asyncio.create_task(self.renew_seed_role())
+        return True
+
+    async def cancel_seed_renewal(self) -> None:
+        """停止种子锁续期任务（不释放锁；释放在 :meth:`stop` 中）"""
+        task = self.seed_renewal_task
+        if task and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            except Exception as e:
+                self.logger.debug("Seed renewal task completed with error: %s", e)
+        self.seed_renewal_task = None
+
+    async def list_active_worker_ids(self, registry: Any, redis: Any) -> list:
+        """
+        读取心跳未超时的 worker id 列表（只读，不清理心跳）。
+
+        不用 registry.get_active_workers()：它带 ZREMRANGEBYSCORE 副作用，
+        会删掉死节点心跳，使 failover 无法检测并回收其任务。
+        """
+        deadline = time.time() - registry.worker_timeout
+        entries = await redis.zrangebyscore(registry.heartbeats_key, deadline, "+inf")
+        ids = []
+        for entry in entries or []:
+            s = entry.decode("utf-8") if isinstance(entry, bytes) else str(entry)
+            ids.append(s[len("worker:") :] if s.startswith("worker:") else s)
+        return ids
+
+    async def release_seed_role(self) -> None:
+        """释放本 Worker 持有的种子锁（关闭时调用，避免重启后在 TTL 内无人生成种子）"""
+        key = self.seed_lock_key
+        redis = self.state.redis
+        if not key or redis is None:
+            return
+        self.seed_lock_key = None
+        try:
+            await redis.eval(self.SEED_UNLOCK_LUA, 1, key, self.state.worker_id)
+        except Exception as e:
+            self.logger.debug("Failed to release seed lock: %s", e)
+
+    async def renew_seed_role(self) -> None:
+        """种子锁续期任务：每 60 秒延长锁 TTL，防止长时种子生成期间锁过期"""
+        try:
+            while self.hooks.is_running() and self.seed_lock_key:
+                await asyncio.sleep(self.SEED_RENEW_INTERVAL)
+                if self.state.redis and self.seed_lock_key:
+                    await self.state.redis.expire(
+                        self.seed_lock_key, self.SEED_LOCK_TTL
+                    )
+        except asyncio.CancelledError:
+            pass
+
+    async def try_acquire_seed_lock_atomic(
+        self, seed_lock_key: str, project: str, spider_name: str
+    ) -> bool:
+        """
+        原子地获取种子锁（含死锁清理 + 启动期协调）。
+
+        - 抢锁前确认自己已写入 registry（避免 registry 读取空列表导致误判死锁）
+        - 抢锁前短 sleep，让其他 worker 完成注册写入
+        - Lua 已保证 active_count=0 时不清死锁；此处对 "暂无法判定" 的结果做重试
+        """
+        my_id = self.state.worker_id
+        registry = self.state.registry
+        redis = self.state.redis
+        if redis is None:
+            return False
+
+        # 1. 等待自身注册可见（保证活跃列表至少能看到自己，避免 active=[]）
+        if registry is not None:
+            for _ in range(20):  # 最多 2.0s
+                try:
+                    ids = await self.list_active_worker_ids(registry, redis)
+                except Exception:
+                    ids = []
+                if my_id in ids:
+                    break
+                await asyncio.sleep(0.1)
+            # 额外等待 0.3s，给其他刚启动的 worker 一个写入窗口
+            await asyncio.sleep(0.3)
+
+        # 2. 带重试的抢锁：最多 5 次，每次间隔递增，覆盖活跃列表还没同步的情况
+        max_attempts = 5
+        for attempt in range(1, max_attempts + 1):
+            try:
+                active_workers = []
+                if registry is not None:
+                    try:
+                        active_workers = await self.list_active_worker_ids(
+                            registry, redis
+                        )
+                        active_workers = [w for w in active_workers if w]
+                    except Exception as e:
+                        self.logger.debug(
+                            f"Failed to list active workers for seed lock: {e}"
+                        )
+
+                args = [my_id, self.SEED_LOCK_TTL, len(active_workers)] + active_workers
+                result = await redis.eval(self.SEED_LOCK_LUA, 1, seed_lock_key, *args)
+                result_int = int(result) if result is not None else 0
+
+                if result_int == 1:
+                    self.logger.debug(
+                        f"Acquired seed lock (fresh, attempt={attempt}): {seed_lock_key}"
+                    )
+                    return True
+                if result_int == 2:
+                    self.logger.info(
+                        f"Cleared stale seed lock and acquired (attempt={attempt}): {seed_lock_key}"
+                    )
+                    return True
+                # result_int == 0：锁被活跃 worker 持有（正常情况），或 active_count=0 时
+                # Lua 拒绝清死锁（注册信息还没完整同步）。锁 holder 在活跃列表里 → 放弃；否则重试
+                if registry is not None and active_workers:
+                    try:
+                        holder = await redis.get(seed_lock_key)
+                        if isinstance(holder, bytes):
+                            holder = holder.decode('utf-8', 'replace')
+                        if holder and holder in active_workers and holder != my_id:
+                            self.logger.debug(
+                                f"Seed lock held by active worker {holder}, skipping"
+                            )
+                            return False
+                    except Exception as e:
+                        self.logger.debug("Suppressed exception: %s", e)
+                if attempt < max_attempts:
+                    await asyncio.sleep(0.25 * attempt)
+                    continue
+                return False
+            except Exception as e:
+                self.logger.warning(
+                    f"Atomic seed lock acquisition (attempt={attempt}/{max_attempts}) "
+                    f"failed: {e}"
+                )
+                if attempt < max_attempts:
+                    await asyncio.sleep(0.25 * attempt)
+                    continue
+                # 最后一轮失败时使用 SETNX 保底
+                try:
+                    acquired = await redis.set(
+                        seed_lock_key, my_id, nx=True, ex=self.SEED_LOCK_TTL
+                    )
+                    return bool(acquired)
+                except Exception as fallback_err:
+                    self.logger.error(
+                        f"Seed lock fallback SETNX failed: {fallback_err}"
+                    )
+                    return False
+        return False
+
+    # ------------------------------------------------------------------
+    # 主循环钩子：control state
+    # ------------------------------------------------------------------
+    async def check_control_state(self) -> bool:
+        """检查集群控制状态，返回 True 继续运行。"""
+        legacy = self._legacy('check_control_state')
+        if legacy is not None:
+            return await legacy()
+        return await self._check_control_state()
+
+    async def _check_control_state(self) -> bool:
+        """
+        包含 P3-B-02 的自动修复：
+        - 若 settings.CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START=True（默认）
+        - 且 control:state == shutdown 持久化残留
+        - 且 registry 中没有其他活跃 Worker（即上次运行异常退出）
+        → 自动把 control:state 重置为 running，避免本次启动即退出。
+        """
+        state = self.state
+        try:
+            if state.dynamic_config is None:
+                return True
+            control_state = await state.dynamic_config.get_control_state()
+            at_startup = not self._startup_state_checked
+            self._startup_state_checked = True
+            if control_state == "paused":
+                state.paused = True
+            elif control_state == "running":
+                state.paused = False
+            elif control_state == "shutdown":
+                auto_clear = safe_get_config(
+                    self.settings, 'CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START', True, bool
+                )
+                registry = state.registry
+                if at_startup and auto_clear and registry is not None:
+                    active_workers = await registry.get_active_workers()
+                    others_alive = [
+                        w for w in active_workers if w.get('id') != state.worker_id
+                    ]
+                    if not others_alive:
+                        self.logger.warning(
+                            "[AutoFix P3-B-02] 检测到 control:state = shutdown 残留，"
+                            f"但 registry 中只有 {len(active_workers)} 个活跃 Worker（本 Worker 自己）。"
+                            " 已自动重置 control:state → running，"
+                            "避免上次异常退出导致本次启动即退出。"
+                        )
+                        await state.dynamic_config.resume_spider()
+                        state.paused = False
+                        return True
+
+                self.logger.warning("Persistent shutdown state detected, exiting")
+                # 关闭原因记为 shutdown（CLU-B21）
+                self.hooks.request_stop('shutdown')
+                return False
+        except Exception as e:
+            # 检查代码出异常不应影响主流程
+            self.logger.debug("check_control_state error (harmless): %s", e)
+        return True
+
+    # ------------------------------------------------------------------
+    # 主循环钩子：空闲处理（idle 超时 + 主动 XCLAIM）
+    # ------------------------------------------------------------------
+    async def on_idle(self, idle_count: int) -> bool:
+        """主循环取不到请求时调用，返回 True 表示本 Worker 应退出。"""
+        legacy = self._legacy('handle_distributed_idle')
+        if legacy is not None:
+            return await legacy(idle_count)
+        return await self._on_idle(idle_count)
+
+    async def _on_idle(self, idle_count: int) -> bool:
+        """集成主动 XCLAIM 扫描（双层回收的主动层）：
+
+        - 累计 idle 时间达到阈值后，扫描 stale pending 消息并重新入队
+        - 回收到消息时重置 idle 计时器，避免在新任务消费前超时退出
+        """
+        idle_timeout = self.idle_timeout
+        if idle_timeout > 0:
+            if self.idle_since is not None:
+                remaining = idle_timeout - (time.monotonic() - self.idle_since)
+            else:
+                remaining = idle_timeout
+            if remaining <= 0:
+                self.logger.info(f"Worker idle for {idle_timeout}s, exiting")
+                return True
+        else:
+            remaining = 30.0
+
+        wait_timeout = min(30.0, max(1.0, remaining))
+        scan_start = time.monotonic()
+        scheduler = self.hooks.get_scheduler()
+        request = (
+            await scheduler.next_request_blocking(timeout=wait_timeout)
+            if scheduler
+            else None
+        )
+        actual_wait = time.monotonic() - scan_start
+
+        if request:
+            self.idle_since = None
+            self.idle_scan_counter = 0.0
+            self.hooks.dispatch(request)
+        else:
+            if self.idle_since is None:
+                self.idle_since = time.monotonic()
+
+            self.idle_scan_counter += actual_wait
+            if self.idle_scan_counter >= self.xclaim_scan_interval:
+                self.idle_scan_counter = 0.0
+                self.inc_stats_counter('queue/xclaim/scan_runs', 1)
+                claimed = await self.claim_stale_pending()
+                if claimed > 0:
+                    self.inc_stats_counter('queue/xclaim/recovered_total', claimed)
+                    self.idle_since = None
+
+            if idle_timeout > 0 and self.idle_since is not None:
+                if time.monotonic() - self.idle_since >= idle_timeout:
+                    self.logger.info(
+                        f"Distributed worker idle for {idle_timeout}s, exiting"
+                    )
+                    return True
+        return False
+
+    async def claim_stale_pending(self) -> int:
+        """主动扫描并回收 stale pending 消息，返回重新入队的消息数。"""
+        legacy = self._legacy('try_claim_stale_pending')
+        if legacy is not None:
+            return await legacy()
+        return await self._claim_stale_pending()
+
+    async def _claim_stale_pending(self) -> int:
+        """经 ``QueueManager.recover_stale``（QUE-02）回收；后端不支持回收（非 Stream 队列）时返回 0。"""
+        try:
+            scheduler = self.hooks.get_scheduler()
+            queue_manager = getattr(scheduler, 'queue_manager', None)
+            if queue_manager is None:
+                return 0
+            claimed = await queue_manager.recover_stale(
+                min_idle_sec=self.xclaim_min_idle,
+                count=self.xclaim_batch,
+            )
+            if claimed > 0:
+                self.logger.info(
+                    f"Actively claimed {claimed} stale pending tasks during idle, "
+                    f"re-enqueued for processing"
+                )
+                self.hooks.wake()
+            return claimed
+        except Exception as e:
+            self.logger.debug("Stale pending scan failed: %s", e)
+            return 0
+
+    # ------------------------------------------------------------------
+    # 分布式 ACK / 错误分类
+    # ------------------------------------------------------------------
+    async def ack(
+        self, request, success: bool, error: Optional[Exception] = None
+    ) -> None:
+        """请求结束时确认 Stream 消息：成功 XACK，失败按错误分类 NACK（非分布式为空操作）"""
+        state = self.state
+        if not state.worker_id:
+            return
+        await ack_stream_message(
+            request,
+            worker_id=state.worker_id,
+            scheduler=self.hooks.get_scheduler(),
+            success=success,
+            error=error,
+            task_tracker=state.task_tracker,
+            logger=self.logger,
+            stats=self.hooks.get_stats(),
+        )
+
+    def classify_error(self, exc: Exception):
+        """按 TaskTracker 规则对异常分类（未启用分布式时为 RETRY）"""
+        tracker = self.state.task_tracker
+        if tracker is not None:
+            return tracker.classify_error(exc)
+        from crawlo.queue.task_tracker import TaskResult
+
+        return TaskResult.RETRY
+
+
+__all__ = ['ClusterNode', 'EngineHooks', 'EngineClusterHooks', 'CLUSTER_AVAILABLE']

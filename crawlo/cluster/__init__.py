@@ -5,9 +5,9 @@
 
 提供 Worker 注册、心跳检测、故障转移、进度聚合等分布式协调功能。
 
-注意：ClusterMixin / ClusterState 从原 crawlo.core.engine_cluster 迁入，
-作为 Engine 的分布式 Mixin 和状态容器存在，属于集群协调层面，
-因此与其他 cluster 组件一起统一导出。
+注意：ClusterMixin / ClusterState 从原 crawlo.core.engine_cluster 迁入并统一导出。
+1.8 起（CLU-03）集群协调由 crawlo.core.cluster_node.ClusterNode 实现，Engine 组合持有；
+ClusterState 是 ClusterNode 的状态容器，ClusterMixin 仅为弃用 shim（2.0 删除）。
 """
 
 from crawlo.cluster.registry import WorkerRegistry

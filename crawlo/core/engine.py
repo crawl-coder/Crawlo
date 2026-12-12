@@ -6,16 +6,15 @@ Engine 模块 — 爬虫引擎核心（拆分后主骨架）
 拆分历史：
 - 辅助组件拆分到 engine_helpers.py（GenerationStats / EngineBackpressureAdapter / …）
 - RequestGenerationMixin 拆分到 engine_generation.py
-- 分布式协调拆出 engine_distributed.py（DistributedCoordinator，组合持有）
+- 分布式协调（集群注册 / 心跳 / leader / 种子锁 / idle / control state）由
+  cluster_node.py::ClusterNode 实现，组合持有为 self._cluster_node（CLU-03）
 - 请求派发 / 主循环 / 退出判断 拆出 engine_dispatch.py（RequestDispatcher，组合持有）
 
 本模块只保留 Engine 主类（骨架），负责：
-  1. __init__ / _init_configs：初始化所有组件并组合持有 _distributed / _dispatcher
-  2. start_spider / crawl：生命周期骨架，调用 generation / dispatch / distributed
+  1. __init__ / _init_configs：初始化所有组件并组合持有 _cluster_node / _dispatcher
+  2. start_spider / crawl：生命周期骨架，调用 generation / dispatch / cluster node
   3. close_spider：清理 & 检查点保存
-  4. 对外薄代理方法：_check_control_state / _handle_distributed_idle / _try_claim_stale_pending
-                      → 转给 self._distributed
-     _run_main_loop / _dispatch_requests / _check_components_idle / _exit /
+  4. 对外薄代理方法：_run_main_loop / _dispatch_requests / _check_components_idle / _exit /
      _should_exit / _check_all_idle                           → 转给 self._dispatcher
   5. _crawl / _fetch：请求级处理（与 Engine 生命周期深度耦合，不拆）
 """
@@ -30,7 +29,6 @@ from crawlo.event import CrawlerEvent
 from crawlo.utils.aio import common_call
 from crawlo.errors import Failure, ErrorClassifier
 from crawlo.logging import get_logger
-from crawlo.utils.redis.keys import ClusterKeys
 from crawlo.core.scheduling.task_manager import TaskManager
 from crawlo.downloader import DownloaderBase
 from crawlo.middleware.middleware_manager import pop_rescheduled_flag
@@ -39,7 +37,12 @@ from crawlo.core.scheduling.task_scheduler import Scheduler
 from crawlo.core.checkpoint_coordinator import CheckpointCoordinator
 from crawlo.utils.misc import load_object, safe_get_config
 from crawlo.__version__ import __version__
-from crawlo.cluster.coordinator import ClusterMixin, ClusterState, _ack_message
+from crawlo.cluster.coordinator import (
+    LEGACY_ATTRS,
+    LEGACY_METHODS,
+    warn_legacy_cluster_name,
+)
+from crawlo.core.cluster_node import ClusterNode, EngineClusterHooks
 
 # P1：Mixin + 辅助组件
 from crawlo.core.engine_generation import RequestGenerationMixin
@@ -52,7 +55,7 @@ from crawlo.core.engine_helpers import (
     process_callback_output,
 )
 
-# 组合模式的 Coordinator / Dispatcher
+# 组合模式的 Dispatcher；DistributedCoordinator 已并入 ClusterNode，仅为兼容保留导出
 from crawlo.core.engine_distributed import DistributedCoordinator
 from crawlo.core.engine_dispatch import RequestDispatcher
 
@@ -70,8 +73,10 @@ __all__ = [
 ]
 
 
-class Engine(RequestGenerationMixin, ClusterMixin):
+class Engine(RequestGenerationMixin):
     CRITICAL_EXCEPTIONS = ErrorClassifier.CRITICAL_EXCEPTIONS
+    #: 已派发、尚未登记为请求任务的请求数（等并发槽 / 派发窗口），计入集群在途（[01 B4]）
+    _crawl_pending: int = 0
 
     def __init__(
         self,
@@ -93,15 +98,10 @@ class Engine(RequestGenerationMixin, ClusterMixin):
         self.processor: Optional[Processor] = None
         self._start_requests_source = None
         self._start_requests_is_async = False
-        self._seed_lock_key = None
-        self._seed_renewal_task = None
         self._close_reason: str = 'finished'
         self._spider_closed: bool = False
         self._background_tasks: set = set()
         self._request_available = asyncio.Event()
-        self._idle_since: Optional[float] = None
-        self._idle_scan_counter: float = 0.0
-        self._cluster_state = ClusterState()
 
         # 初始化配置
         self._init_configs()
@@ -115,22 +115,49 @@ class Engine(RequestGenerationMixin, ClusterMixin):
             enabled=safe_get_config(self.settings, 'BACKPRESSURE_ENABLED', True, bool),
         )
 
-        # Logger 必须先初始化，P4 组合对象（DistributedCoordinator / RequestDispatcher）
-        # __init__ 里会立即读取 self.logger
+        # Logger 必须先初始化，组合对象（ClusterNode / RequestDispatcher）__init__ 里会读取
         self.logger = get_logger(name=self.__class__.__name__)
 
+        # 集群协调（CLU-03）：Engine 与 ClusterNode 只经 EngineHooks 交互
+        self._cluster_node = ClusterNode(
+            self.settings, EngineClusterHooks(self), logger=self.logger
+        )
+        # 1.x 的分布式协调器注入（distributed / distributed_cls / ENGINE_DISTRIBUTED_CLASS）：
+        # 已并入 ClusterNode；注入的对象若实现了旧方法，ClusterNode 仍优先调用（弃用，2.0 删除）
+        if distributed is None:
+            if distributed_cls is None:
+                distributed_cls = self._resolve_engine_component(
+                    'ENGINE_DISTRIBUTED_CLASS', None
+                )
+            if distributed_cls is not None:
+                distributed = distributed_cls(self)
+        if distributed is not None:
+            self._distributed = distributed
+            self._cluster_node.legacy_coordinator = distributed
+
         # P4 组合组件（P3-4 可配置化）：支持注入实例、注入类，或通过
-        # ENGINE_DISPATCHER_CLASS / ENGINE_DISTRIBUTED_CLASS 配置类路径。
+        # ENGINE_DISPATCHER_CLASS 配置类路径。
         if dispatcher_cls is None:
             dispatcher_cls = self._resolve_engine_component(
                 'ENGINE_DISPATCHER_CLASS', RequestDispatcher
             )
-        if distributed_cls is None:
-            distributed_cls = self._resolve_engine_component(
-                'ENGINE_DISTRIBUTED_CLASS', DistributedCoordinator
-            )
-        self._distributed = distributed or distributed_cls(self)
         self._dispatcher = dispatcher or dispatcher_cls(self)
+
+    def __getattr__(self, name: str):
+        """1.x 的集群下划线方法 / 属性（ClusterMixin、DistributedCoordinator 薄代理）转发到
+        ClusterNode 并发 DeprecationWarning，2.0 删除（CLU-03）。"""
+        target = (
+            LEGACY_METHODS.get(name)
+            or LEGACY_ATTRS.get(name)
+            or ('self' if name == '_distributed' else '')
+        )
+        node = self.__dict__.get('_cluster_node') if target else None
+        if node is None:
+            raise AttributeError(
+                f"'{type(self).__name__}' object has no attribute '{name}'"
+            )
+        warn_legacy_cluster_name(type(self).__name__, name, target)
+        return node if target == 'self' else getattr(node, target)
 
     def _resolve_engine_component(self, settings_key: str, default_cls):
         """从 settings 解析组合组件类（完整类路径），失败回退默认。"""
@@ -144,7 +171,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
         except Exception as e:
             self.logger.warning(
                 f"Failed to load engine component '{settings_key}={path}': {e}, "
-                f"falling back to {default_cls.__name__}"
+                f"falling back to {getattr(default_cls, '__name__', default_cls)}"
             )
             return default_cls
 
@@ -190,24 +217,6 @@ class Engine(RequestGenerationMixin, ClusterMixin):
 
         self.checkpoint_save_on_signal = safe_get_config(
             self.settings, 'CHECKPOINT_SAVE_ON_SIGNAL', False, bool
-        )
-
-        self._worker_idle_timeout = safe_get_config(
-            self.settings, 'DISTRIBUTED_WORKER_IDLE_TIMEOUT', 120, int
-        )
-
-        self._distributed_idle_xclaim_scan_interval = safe_get_config(
-            self.settings, 'DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL', 15, int
-        )
-        self._distributed_idle_xclaim_min_idle = safe_get_config(
-            self.settings, 'DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE', 120, int
-        )
-        self._distributed_idle_xclaim_batch = safe_get_config(
-            self.settings, 'DISTRIBUTED_IDLE_XCLAIM_BATCH', 200, int
-        )
-
-        self._cluster_state.coordinated_shutdown_enabled = safe_get_config(
-            self.settings, 'DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED', True, bool
         )
 
         self.downloader_type = safe_get_config(self.settings, 'DOWNLOADER_TYPE')
@@ -297,7 +306,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
             self.crawler.extension = self.crawler._create_extension()
 
         self.engine_start()
-        await self._init_cluster()
+        await self._cluster_node.start()
 
         checkpoint_resumed = False
         if resume:
@@ -308,29 +317,10 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 self._start_requests_source = None
 
         if not checkpoint_resumed:
-            is_seed_generator = True
-            run_mode = safe_get_config(self.settings, 'RUN_MODE', 'standalone')
-            if run_mode == 'distributed' and self._cluster_state.redis:
-                project = safe_get_config(self.settings, 'PROJECT_NAME', 'crawlo')
-                spider_name = safe_get_config(self.settings, 'SPIDER_NAME', 'default')
-                seed_lock_key = ClusterKeys(project, spider_name).seed_generator_lock
-
-                acquired = await self._try_acquire_seed_lock_atomic(
-                    seed_lock_key, project, spider_name
-                )
-
-                if not acquired:
-                    is_seed_generator = False
-                    self._start_requests_source = None
-                    self.logger.info(
-                        f"Worker {self._cluster_state.worker_id}: another Worker is generating "
-                        f"seed URLs, skipping start_requests"
-                    )
-                else:
-                    self._seed_lock_key = seed_lock_key
-                    self._seed_renewal_task = asyncio.create_task(
-                        self._renew_seed_lock()
-                    )
+            # 分布式下抢种子锁（抢到后 ClusterNode 自行续期）；非分布式恒为 True
+            is_seed_generator = await self._cluster_node.acquire_seed_role()
+            if not is_seed_generator:
+                self._start_requests_source = None
 
             if is_seed_generator:
                 try:
@@ -343,13 +333,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                     import traceback
 
                     self.logger.error(traceback.format_exc())
-                    if self._seed_renewal_task and not self._seed_renewal_task.done():
-                        self._seed_renewal_task.cancel()
-                        try:
-                            await self._seed_renewal_task
-                        except asyncio.CancelledError:
-                            pass
-                    self._seed_renewal_task = None
+                    await self._cluster_node.cancel_seed_renewal()
                     self._close_reason = 'shutdown'
                     raise
 
@@ -358,7 +342,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
     async def crawl(self):
         """智能请求生成 + 背压控制的主爬取流程"""
         generation_task = self._setup_generation()
-        await self._start_cluster_tasks()
+        await self._cluster_node.start_background_tasks()
         self._request_available.set()
 
         try:
@@ -380,13 +364,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
         """crawl() 退出后的清理工作"""
         self.running = False
 
-        if self._seed_renewal_task and not self._seed_renewal_task.done():
-            self._seed_renewal_task.cancel()
-            try:
-                await self._seed_renewal_task
-            except asyncio.CancelledError:
-                pass
-        self._seed_renewal_task = None
+        await self._cluster_node.cancel_seed_renewal()
 
         if generation_task and not generation_task.done():
             generation_task.cancel()
@@ -468,14 +446,22 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                     f"{type(errback_error).__name__}: {errback_error}"
                 )
 
-        await _ack_message(request, self, success=False, error=error)
+        await self._cluster_node.ack(request, success=False, error=error)
 
     async def _crawl(self, request):
+        # 等待并发槽期间计入集群在途（ClusterNode 判断本 Worker 空闲 / drain 用，[01 B4]）
+        self._crawl_pending += 1
+        try:
+            await self._crawl_inner(request)
+        finally:
+            self._crawl_pending -= 1
+
+    async def _crawl_inner(self, request):
         async def crawl_task():
             if not self.running and self._spider_closed:
                 # 引擎已在关闭：派发时排队等槽的请求不再下载（下载器可能已关闭），
                 # 与被取消的在途请求同样处理，不计为下载失败
-                await _ack_message(request, self, success=False)
+                await self._cluster_node.ack(request, success=False)
                 return None
             start_time = time.time()
             handled_error = None
@@ -502,10 +488,10 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 if outputs:
                     await self._handle_spider_output(outputs, request)
 
-                await _ack_message(request, self, success=True)
+                await self._cluster_node.ack(request, success=True)
 
             except asyncio.CancelledError:
-                await _ack_message(request, self, success=False)
+                await self._cluster_node.ack(request, success=False)
                 raise
             except Exception as e:
                 if e is not handled_error:
@@ -593,18 +579,6 @@ class Engine(RequestGenerationMixin, ClusterMixin):
         if self.scheduler is not None:
             return await self.scheduler.next_request()
         return None
-
-    # ======================================================================
-    # 薄代理：DistributedCoordinator
-    # ======================================================================
-    async def _check_control_state(self) -> bool:
-        return await self._distributed.check_control_state()
-
-    async def _handle_distributed_idle(self, idle_count: int) -> bool:
-        return await self._distributed.handle_distributed_idle(idle_count)
-
-    async def _try_claim_stale_pending(self) -> int:
-        return await self._distributed.try_claim_stale_pending()
 
     # ======================================================================
     # 薄代理：RequestDispatcher
@@ -736,7 +710,7 @@ class Engine(RequestGenerationMixin, ClusterMixin):
                 except Exception as e:
                     self.logger.debug("下载器关闭时发生错误: %s", e)
 
-            await self._shutdown_cluster()
+            await self._cluster_node.stop()
 
             if self.scheduler is not None:
                 try:

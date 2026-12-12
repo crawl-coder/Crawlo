@@ -104,10 +104,6 @@ layers = [
 ignore_imports = [
     "crawlo -> crawlo.core",
     "crawlo -> crawlo.core.application",
-    "crawlo.cluster.coordinator -> crawlo.queue.task_tracker",
-    "crawlo.cluster.coordinator_lifecycle -> crawlo.queue.backends.redis_stream",
-    "crawlo.cluster.coordinator_lifecycle -> crawlo.queue.task_tracker",
-    "crawlo.cluster.coordinator_messaging -> crawlo.extensions.notifications",
     "crawlo.core.application -> crawlo.crawler._framework",
     "crawlo.core.application -> crawlo.mcp.quick_fetcher",
     "crawlo.core.interfaces -> crawlo.crawler",

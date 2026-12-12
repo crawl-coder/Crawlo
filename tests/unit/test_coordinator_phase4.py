@@ -4,7 +4,7 @@
 Phase 4: ClusterMixin 覆盖率补全测试
 
 覆盖点：
-1. ClusterMixin._renew_seed_lock：非协调者直接返回 False（不用真锁）
+1. ClusterNode.renew_seed_role（原 ClusterMixin._renew_seed_lock）：非协调者直接退出（不用真锁）
 2. ClusterMixin._is_seed_lock_owner：_cluster_state.seed_lock_owner=None / 'me' 两场景
 3. ClusterMixin.register_worker：standalone 模式（run_mode != distributed）直接返回 None
 4. module-level _ack_message：msg_id=None 直接返回；有 msg_id 但 scheduler=None 不抛异常
@@ -20,6 +20,7 @@ from crawlo.cluster.coordinator import (
     ClusterState,
     _ack_message,
 )
+from tests.fixtures.cluster_node import make_node
 
 
 # ========================================================================
@@ -62,43 +63,39 @@ def _make_minimal_mixin(settings=None):
 
 
 # ========================================================================
-# 1. _renew_seed_lock 测试
+# 1. renew_seed_role 测试（原 ClusterMixin._renew_seed_lock，CLU-03 迁到 ClusterNode）
 # ========================================================================
 
 
 class TestRenewSeedLock:
-    """ClusterMixin._renew_seed_lock 非协调者 / 无锁场景测试"""
+    """ClusterNode.renew_seed_role 非协调者 / 无锁场景测试"""
 
     @pytest.mark.asyncio
     async def test_renew_seed_lock_no_redis_returns_false(self):
         """
         非协调者（无 redis 连接）：
-        _renew_seed_lock running=False 立即退出循环，不抛异常
+        renew_seed_role 在引擎未运行时立即退出循环，不抛异常
         """
-        mixin = _make_minimal_mixin()
-        mixin.running = False  # 循环条件不满足
-        mixin._seed_lock_key = "some-key"  # 即使有 key，running=False 也不进入
-        mixin._cluster_state.redis = None  # 非协调者
+        node = make_node(running=False)  # 循环条件不满足
+        node.seed_lock_key = "some-key"  # 即使有 key，未运行也不进入
+        node.state.redis = None  # 非协调者
 
-        # _renew_seed_lock 是 async generator，不需要真正等待即可结束
-        # 因为 while running 立即不满足
-        task = asyncio.create_task(mixin._renew_seed_lock())
+        task = asyncio.create_task(node.renew_seed_role())
         # 让事件循环跑一轮
         await asyncio.sleep(0)
-        # 任务应立即完成（running=False）
-        assert task.done(), "running=False 时 _renew_seed_lock 应立即退出不阻塞"
+        # 任务应立即完成（未运行）
+        assert task.done(), "未运行时 renew_seed_role 应立即退出不阻塞"
         # 不应有异常
         assert task.exception() is None
 
     @pytest.mark.asyncio
     async def test_renew_seed_lock_no_seed_key(self):
-        """_seed_lock_key=None → 立即退出，返回完成"""
-        mixin = _make_minimal_mixin()
-        mixin.running = True  # 循环条件之一 True
-        mixin._seed_lock_key = None  # 另一个条件 False → 不进入 while
-        mixin._cluster_state.redis = Mock()  # 即使有 redis 也不用
+        """seed_lock_key=None → 立即退出，返回完成"""
+        node = make_node(running=True)  # 循环条件之一 True
+        node.seed_lock_key = None  # 另一个条件 False → 不进入 while
+        node.state.redis = Mock()  # 即使有 redis 也不用
 
-        task = asyncio.create_task(mixin._renew_seed_lock())
+        task = asyncio.create_task(node.renew_seed_role())
         await asyncio.sleep(0)
         assert task.done()
         assert task.exception() is None
@@ -106,12 +103,11 @@ class TestRenewSeedLock:
     @pytest.mark.asyncio
     async def test_renew_seed_lock_cancelled(self):
         """CancelledError 被捕获：不向上抛"""
-        mixin = _make_minimal_mixin()
-        mixin.running = True
-        mixin._seed_lock_key = "test-key"
-        mixin._cluster_state.redis = Mock()
+        node = make_node(running=True)
+        node.seed_lock_key = "test-key"
+        node.state.redis = Mock()
 
-        task = asyncio.create_task(mixin._renew_seed_lock())
+        task = asyncio.create_task(node.renew_seed_role())
         # 不等待 sleep，直接取消
         task.cancel()
         # 即使 CancelledError 向上传递（取决于取消时机）也不 fail 测试
@@ -121,6 +117,19 @@ class TestRenewSeedLock:
             # 某些情况下任务在 try 块进入前就被取消
             pass
         # 不应有其他异常
+
+    @pytest.mark.asyncio
+    async def test_cancel_seed_renewal_stops_task(self):
+        """cancel_seed_renewal 取消续期任务并清空句柄"""
+        node = make_node(running=True)
+        node.seed_lock_key = "test-key"
+        node.state.redis = Mock()
+        node.seed_renewal_task = asyncio.create_task(node.renew_seed_role())
+        await asyncio.sleep(0)
+
+        await node.cancel_seed_renewal()
+
+        assert node.seed_renewal_task is None
 
 
 # ========================================================================

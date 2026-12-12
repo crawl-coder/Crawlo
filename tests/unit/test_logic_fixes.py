@@ -131,8 +131,6 @@ class TestEngineSpiderClosed(unittest.TestCase):
         import asyncio
 
         # 构造 engine 实例，mock 掉所有前置方法
-        from crawlo.cluster import ClusterState
-
         engine = Engine.__new__(Engine)
         engine._spider_closed = False
         engine._close_reason = 'finished'
@@ -140,12 +138,6 @@ class TestEngineSpiderClosed(unittest.TestCase):
         engine.processor = None
         engine.scheduler = None
         engine.spider = None
-        engine._cluster_state = ClusterState(
-            registry=None,
-            failover=None,
-            heartbeat=None,
-            coordinated_shutdown_enabled=False,
-        )
         engine.days = 1
         engine.checkpoint_save_on_signal = False
 
@@ -155,7 +147,9 @@ class TestEngineSpiderClosed(unittest.TestCase):
         engine._checkpoint = AsyncMock()
 
         # 关闭集群时抛出未预期异常（无独立 try-except，触发外层 except）
-        engine._shutdown_cluster = AsyncMock(side_effect=RuntimeError("集群关闭失败"))
+        engine._cluster_node = MagicMock(
+            stop=AsyncMock(side_effect=RuntimeError("集群关闭失败"))
+        )
 
         # 跳过其他清理方法（Phase 3 前已删除，保留的 fixture 仅用于兼容测试）
         engine._cleanup_old_logs = AsyncMock(return_value=None)

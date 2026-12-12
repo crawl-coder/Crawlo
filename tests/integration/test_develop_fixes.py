@@ -222,15 +222,15 @@ async def test_semaphore_released_on_invalid_dequeue():
 
 
 def test_seed_lock_lua_script_exists():
-    """Engine 应有种子锁的 Lua 脚本和原子获取方法"""
-    from crawlo.core.engine import Engine
+    """ClusterNode 应有种子锁的 Lua 脚本和原子获取方法（CLU-03 由 Engine 迁入）"""
+    from crawlo.core.cluster_node import ClusterNode
 
-    assert hasattr(Engine, '_SEED_LOCK_LUA'), "Engine 缺少 _SEED_LOCK_LUA 脚本"
-    assert hasattr(Engine, '_try_acquire_seed_lock_atomic'), (
-        "Engine 缺少 _try_acquire_seed_lock_atomic 方法"
+    assert hasattr(ClusterNode, 'SEED_LOCK_LUA'), "ClusterNode 缺少 SEED_LOCK_LUA 脚本"
+    assert hasattr(ClusterNode, 'try_acquire_seed_lock_atomic'), (
+        "ClusterNode 缺少 try_acquire_seed_lock_atomic 方法"
     )
 
-    lua_script = Engine._SEED_LOCK_LUA
+    lua_script = ClusterNode.SEED_LOCK_LUA
     assert 'redis.call' in lua_script, "Lua 脚本应包含 redis.call"
     assert 'DEL' in lua_script, "Lua 脚本应包含死锁清理 DEL"
     assert 'SET' in lua_script, "Lua 脚本应包含 SET 抢占"

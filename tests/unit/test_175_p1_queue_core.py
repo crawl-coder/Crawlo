@@ -21,7 +21,7 @@ import pytest
 fakeredis = pytest.importorskip("fakeredis")
 
 from crawlo import Request  # noqa: E402
-from crawlo.cluster.coordinator import ClusterMixin, ClusterState  # noqa: E402
+from crawlo.core.cluster_node import ClusterNode, EngineClusterHooks  # noqa: E402
 from crawlo.core.engine import Engine  # noqa: E402
 from crawlo.core.scheduling.task_manager import TaskManager  # noqa: E402
 from crawlo.filters.aioredis_filter import AioRedisFilter  # noqa: E402
@@ -170,34 +170,33 @@ async def test_redis_filter_recovers_after_connection_failure(redis):
 # ---------------------------------------------------------------------------
 
 
-def _cluster_mixin():
-    mixin = ClusterMixin.__new__(ClusterMixin)
-    mixin.settings = {}
-    mixin.running = True
-    mixin.scheduler = None
-    mixin._background_tasks = set()
-    mixin._start_requests_source = None
-    mixin.logger = Mock()
-    mixin._logger = Mock()
-    mixin._cluster_state = ClusterState()
-    mixin.task_manager = TaskManager(4)
-    return mixin
+def _cluster_node():
+    """ClusterNode + 真实 EngineClusterHooks（在途取自 engine.task_manager.current_task）"""
+    engine = Mock()
+    engine.running = True
+    engine.scheduler = None
+    engine._background_tasks = set()
+    engine._start_requests_source = None
+    engine._crawl_pending = 0
+    engine.task_manager = TaskManager(4)
+    node = ClusterNode({}, EngineClusterHooks(engine), logger=Mock())
+    return node, engine
 
 
 @pytest.mark.asyncio
 async def test_leader_not_idle_while_task_manager_has_inflight_crawl():
-    mixin = _cluster_mixin()
+    node, engine = _cluster_node()
     task = asyncio.ensure_future(asyncio.sleep(10))
-    mixin.task_manager.current_task.add(task)
+    engine.task_manager.current_task.add(task)
     try:
-        assert await mixin._check_leader_shutdown_conditions() is False
+        assert await node.check_leader_shutdown_conditions() is False
     finally:
         task.cancel()
 
 
 @pytest.mark.asyncio
 async def test_drain_waits_for_task_manager_inflight_crawl():
-    mixin = _cluster_mixin()
+    node, engine = _cluster_node()
     finished = []
 
     async def crawl():
@@ -205,11 +204,21 @@ async def test_drain_waits_for_task_manager_inflight_crawl():
         finished.append(True)
 
     task = asyncio.ensure_future(crawl())
-    mixin.task_manager.current_task.add(task)
+    engine.task_manager.current_task.add(task)
 
-    await mixin._drain_inflight_tasks()
+    await node.drain()
 
     assert finished == [True]
+
+
+@pytest.mark.asyncio
+async def test_leader_not_idle_while_request_waits_for_slot():
+    """[01 B4]：已派发、仍在等并发槽的请求（_crawl_pending）同样算在途"""
+    node, engine = _cluster_node()
+    engine._crawl_pending = 1
+    assert node.hooks.inflight_count() == 1
+    assert node.hooks.is_locally_idle() is False
+    assert await node.check_leader_shutdown_conditions() is False
 
 
 # ---------------------------------------------------------------------------
@@ -229,7 +238,7 @@ async def test_close_spider_finished_waits_for_inflight_before_closing_pipelines
     engine.scheduler = None
     engine.days = 0
     engine._checkpoint = Mock(clear_checkpoint=AsyncMock(), save_checkpoint=AsyncMock())
-    engine._shutdown_cluster = AsyncMock()
+    engine._cluster_node = Mock(stop=AsyncMock())
     engine.task_manager = TaskManager(4)
 
     events = []

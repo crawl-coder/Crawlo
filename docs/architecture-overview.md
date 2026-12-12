@@ -198,7 +198,7 @@ REDIS_PORT = 6379
 └─────────┘ └─────────┘ └─────────┘
 ```
 
-> 每个 Worker 内嵌一组集群组件（WorkerRegistry、HeartbeatDaemon、FailoverManager、DistributedLock、ClusterMessenger、DynamicConfig），通过 Engine 的 ClusterMixin 组合使用，而非单一 Coordinator 类。
+> 每个 Worker 内嵌一组集群组件（WorkerRegistry、HeartbeatDaemon、FailoverManager、DistributedLock、ClusterMessenger、DynamicConfig），由 `crawlo.core.cluster_node.ClusterNode` 统一持有与驱动（Engine 组合持有 `engine._cluster_node`，1.8 CLU-03 起取代 ClusterMixin）。
 
 ### 核心设计
 

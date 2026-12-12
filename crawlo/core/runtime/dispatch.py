@@ -18,8 +18,8 @@
 **退出状态机**（CORE-07，方案 3.2）：``RUNNING → DRAINING → STOPPED``。主循环没有请求可取时
 等待唤醒事件（入队成功、请求任务结束、种子耗尽、``request_stop()``、Limiter 状态变化都会唤醒），
 不再轮询；单机模式的结束条件只有一条：``种子已耗尽 and 在途 == 0 and 调度器空闲``，
-取代现有引擎的"5 个组件空闲 + 二次确认 + 0.1s/0.5s 轮询"。分布式模式的空闲 / 退出仍沿用
-现有的协调逻辑（b1 由 ClusterNode 接管）。
+取代现有引擎的"5 个组件空闲 + 二次确认 + 0.1s/0.5s 轮询"。分布式模式的空闲 / 退出由
+``ClusterNode``（``engine._cluster_node``，CLU-03）处理。
 """
 
 from __future__ import annotations
@@ -28,7 +28,6 @@ import asyncio
 from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
-from crawlo.cluster.coordinator import _ack_message
 from crawlo.core.engine_dispatch import RequestDispatcher
 from crawlo.utils.misc import safe_get_config
 
@@ -76,12 +75,13 @@ class RuntimeDispatcher(RequestDispatcher):
             safe_get_config(self._settings, "RUN_MODE", "standalone") == "distributed"
         )
         idle_count = 0
+        node = engine._cluster_node
         self.state = RUNNING
         while self._running():
-            if self._cluster_state.messenger and self._cluster_state.dynamic_config:
-                if not await engine._check_control_state():
+            if node.control_enabled:
+                if not await node.check_control_state():
                     break
-                if self._cluster_state.paused:
+                if node.paused:
                     await asyncio.sleep(0.5)
                     continue
 
@@ -99,7 +99,7 @@ class RuntimeDispatcher(RequestDispatcher):
 
             idle_count += 1
             if distributed and engine._start_requests_source is None:
-                if await engine._handle_distributed_idle(idle_count):
+                if await node.on_idle(idle_count):
                     break
                 continue
             if not distributed and await self._standalone_done():
@@ -165,7 +165,7 @@ class RuntimeDispatcher(RequestDispatcher):
         except asyncio.CancelledError:
             if slot is None:
                 # 尚未开始下载即被取消：与现有引擎一致地交回队列语义（Stream 不 ACK）
-                await _ack_message(request, engine, success=False)
+                await engine._cluster_node.ack(request, success=False)
             raise
         finally:
             # 重试退避期间槽可能被换过（见 RuntimeEngine.retry_backoff），释放当前持有的那个

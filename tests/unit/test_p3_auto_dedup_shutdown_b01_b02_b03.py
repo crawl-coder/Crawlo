@@ -13,8 +13,6 @@ AioRedisFilter + RedisDedupPipeline（此前误用 MemoryFilter 导致跨运行�
 - test_factories_redis_unavailable 用 Mock 强制 Redis ping 失败 → 验证 fallback 到 MemoryFilter
 """
 
-import asyncio
-
 import pytest
 from unittest.mock import patch, MagicMock
 
@@ -89,7 +87,7 @@ class TestP3B01AutoModeDedup:
 
 
 class TestP3B02AutoClearShutdownFlag:
-    """engine._check_control_state 新增的 auto-clear 分支（空集群下自动清 shutdown）。"""
+    """ClusterNode.check_control_state 的 auto-clear 分支（空集群下自动清 shutdown）。"""
 
     @pytest.mark.asyncio
     async def test_auto_clear_fires_when_only_self_registered(self):
@@ -97,37 +95,32 @@ class TestP3B02AutoClearShutdownFlag:
         registry 里只有本 Worker，control:state == shutdown
         → 必须走 AutoFix：调用 resume_spider() 清状态并返回 True（不退出）。
         """
-        import asyncio
         from unittest.mock import AsyncMock as UAsyncMock
-        from crawlo.core.engine import Engine
-        from crawlo.core.engine_distributed import DistributedCoordinator
+        from tests.unit.test_engine_phase4 import _make_minimal_engine
 
-        # —— 构造最小 Engine（参考 test_stale_pending_xclaim.py） ——
-        engine = Engine.__new__(Engine)
+        # —— 构造最小 Engine（集群协调为真实 ClusterNode） ——
+        engine = _make_minimal_engine(
+            settings={"CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START": True}
+        )
         engine.running = True
-        engine.crawler = None
-        engine.settings = {"CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START": True}
         engine.logger = MagicMock()
-        engine._cluster_state = MagicMock()
-        engine._cluster_state.worker_id = "W-only-self"
-        engine._cluster_state.paused = False
-        engine._cluster_state.dynamic_config = MagicMock()
-        engine._cluster_state.dynamic_config.get_control_state = UAsyncMock(
+        engine._cluster_node.logger = engine.logger
+        engine._cluster_node.state.worker_id = "W-only-self"
+        engine._cluster_node.state.paused = False
+        engine._cluster_node.state.dynamic_config = MagicMock()
+        engine._cluster_node.state.dynamic_config.get_control_state = UAsyncMock(
             return_value="shutdown"
         )
-        engine._cluster_state.dynamic_config.resume_spider = UAsyncMock()
-        engine._cluster_state.registry = MagicMock()
+        engine._cluster_node.state.dynamic_config.resume_spider = UAsyncMock()
+        engine._cluster_node.state.registry = MagicMock()
         # 只有自己一个活跃
-        engine._cluster_state.registry.get_active_workers = UAsyncMock(
+        engine._cluster_node.state.registry.get_active_workers = UAsyncMock(
             return_value=[
                 {"id": "W-only-self", "status": "running"},
             ]
         )
-        # P4 Week1 A2：薄代理依赖组合组件
-        engine._distributed = DistributedCoordinator(engine)
-        engine._dispatcher = MagicMock()
 
-        should_continue = await engine._check_control_state()
+        should_continue = await engine._cluster_node.check_control_state()
 
         assert should_continue is True, (
             "registry 空集群 + shutdown 残留应自动 recover 后继续运行，而不是退出"
@@ -136,7 +129,7 @@ class TestP3B02AutoClearShutdownFlag:
             "engine.running 必须仍是 True（没触发 self.running=False 分支）"
         )
         (
-            engine._cluster_state.dynamic_config.resume_spider.assert_awaited_once(),
+            engine._cluster_node.state.dynamic_config.resume_spider.assert_awaited_once(),
             ("必须调用 dynamic_config.resume_spider() 重置 control:state→running"),
         )
         # 日志里必须出现 P3-B-02 标记（告警信息/通知渠道用）
@@ -153,42 +146,35 @@ class TestP3B02AutoClearShutdownFlag:
         有其他 Worker 活跃的情况下遇到 shutdown，必须正常退出（避免破坏人工的 shutdown）。
         """
         from unittest.mock import AsyncMock as UAsyncMock
-        from crawlo.core.engine import Engine
-        from crawlo.core.engine_distributed import DistributedCoordinator
+        from tests.unit.test_engine_phase4 import _make_minimal_engine
 
-        engine = Engine.__new__(Engine)
+        engine = _make_minimal_engine(
+            settings={"CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START": True}
+        )
         engine.running = True
-        engine.settings = {"CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START": True}
-        engine.logger = MagicMock()
-        engine._cluster_state = MagicMock()
-        engine._cluster_state.worker_id = "W-newbie"
-        engine._cluster_state.paused = False
-        engine._close_reason = "finished"
-        engine._request_available = asyncio.Event()
-        engine._cluster_state.dynamic_config = MagicMock()
-        engine._cluster_state.dynamic_config.get_control_state = UAsyncMock(
+        engine._cluster_node.state.worker_id = "W-newbie"
+        engine._cluster_node.state.paused = False
+        engine._cluster_node.state.dynamic_config = MagicMock()
+        engine._cluster_node.state.dynamic_config.get_control_state = UAsyncMock(
             return_value="shutdown"
         )
-        engine._cluster_state.dynamic_config.resume_spider = UAsyncMock()
-        engine._cluster_state.registry = MagicMock()
+        engine._cluster_node.state.dynamic_config.resume_spider = UAsyncMock()
+        engine._cluster_node.state.registry = MagicMock()
         # 另一个 Worker（W-veteran）还在活跃
-        engine._cluster_state.registry.get_active_workers = UAsyncMock(
+        engine._cluster_node.state.registry.get_active_workers = UAsyncMock(
             return_value=[
                 {"id": "W-veteran"},
                 {"id": "W-newbie"},
             ]
         )
-        # P4 Week1 A2：薄代理依赖组合组件
-        engine._distributed = DistributedCoordinator(engine)
-        engine._dispatcher = MagicMock()
 
-        should_continue = await engine._check_control_state()
+        should_continue = await engine._cluster_node.check_control_state()
 
         assert should_continue is False, (
             "其他 Worker 还在，必须执行原本的 shutdown 退出逻辑"
         )
         assert engine.running is False
-        engine._cluster_state.dynamic_config.resume_spider.assert_not_awaited()
+        engine._cluster_node.state.dynamic_config.resume_spider.assert_not_awaited()
 
 
 class TestP3B03Defaults:

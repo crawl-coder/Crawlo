@@ -15,7 +15,7 @@ LOG_FILE_WORKER_ID 动态更新测试
 - 动态更新保留配置的文件级别（不硬编码 INFO）
 - 旧日志文件不被删除（无数据丢失）
 - worker_log_path 对无扩展名/多扩展名/特殊字符的处理
-- ClusterLifecycleMixin._apply_worker_id_to_log_file 的开启/关闭/无文件/无 worker_id
+- ClusterNode.apply_worker_id_to_log_file 的开启/关闭/无文件/无 worker_id
 """
 
 import logging
@@ -26,10 +26,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from crawlo.cluster.coordinator_lifecycle import ClusterLifecycleMixin
 from crawlo.logging.config import LogConfig
 from crawlo.logging.factory import LoggerFactory
 from crawlo.logging.manager import LogManager, worker_log_path
+from tests.fixtures.cluster_node import make_node
 
 
 @pytest.fixture(autouse=True)
@@ -224,11 +224,9 @@ def test_old_file_preserved_after_set_file_path(tmp_path):
 
 
 def _make_mixin_stub(settings_data, worker_id="w-1-abc", logger=None):
-    """构造 ClusterLifecycleMixin 桩：settings / _cluster_state / logger。"""
-    stub = object.__new__(ClusterLifecycleMixin)
-    stub.settings = _FakeSettings(settings_data)
-    stub._cluster_state = MagicMock()
-    stub._cluster_state.worker_id = worker_id
+    """构造 ClusterNode 桩：settings / state.worker_id / logger。"""
+    stub = make_node(_FakeSettings(settings_data))
+    stub.state.worker_id = worker_id
     stub.logger = logger or MagicMock()
     return stub
 
@@ -246,7 +244,7 @@ def test_apply_worker_id_updates_file_path(tmp_path):
         )
     )
     stub = _make_mixin_stub({}, worker_id="host-123-abc12345")
-    stub._apply_worker_id_to_log_file()
+    stub.apply_worker_id_to_log_file()
 
     config = LogManager().config
     assert config.file_path == str(tmp_path / "app.host-123-abc12345.log")
@@ -265,7 +263,7 @@ def test_apply_worker_id_disabled_noop(tmp_path):
         )
     )
     stub = _make_mixin_stub({'LOG_FILE_WORKER_ID': False}, worker_id="w-1")
-    stub._apply_worker_id_to_log_file()
+    stub.apply_worker_id_to_log_file()
     assert LogManager().config.file_path == str(tmp_path / "app.log")
 
 
@@ -273,7 +271,7 @@ def test_apply_worker_id_no_file_configured_noop():
     """日志系统未配置 / 无文件日志时静默跳过，不抛异常。"""
     LogManager().reset()
     stub = _make_mixin_stub({}, worker_id="w-1")
-    stub._apply_worker_id_to_log_file()  # 不应抛异常
+    stub.apply_worker_id_to_log_file()  # 不应抛异常
 
 
 def test_apply_worker_id_no_worker_id_noop(tmp_path):
@@ -289,7 +287,7 @@ def test_apply_worker_id_no_worker_id_noop(tmp_path):
         )
     )
     stub = _make_mixin_stub({}, worker_id=None)
-    stub._apply_worker_id_to_log_file()
+    stub.apply_worker_id_to_log_file()
     assert LogManager().config.file_path == str(tmp_path / "app.log")
 
 
@@ -306,7 +304,7 @@ def test_apply_worker_id_special_chars(tmp_path):
         )
     )
     stub = _make_mixin_stub({}, worker_id="host name-123-abc.def")
-    stub._apply_worker_id_to_log_file()
+    stub.apply_worker_id_to_log_file()
     assert LogManager().config.file_path == str(
         tmp_path / "app.host name-123-abc.def.log"
     )

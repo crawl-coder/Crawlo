@@ -28,11 +28,11 @@ PKG = ROOT / "crawlo"
 EXEMPT_DIRS = ("crawlo/core/", "crawlo/crawler/")
 
 # TEST-09 基线：pyproject.toml [tool.importlinter] 全部 ignore_imports 条数
-IGNORE_IMPORTS_BASELINE = 44
+IGNORE_IMPORTS_BASELINE = 40
 
 # TEST-16 允许名单：(文件, 访问名) -> AST 出现次数
 ALLOWED = {
-    ("crawlo/cluster/coordinator.py", "engine._cluster_state"): 3,
+    ("crawlo/cluster/coordinator.py", "engine._cluster_state"): 1,
     ("crawlo/extensions/log_interval.py", "crawler._engine"): 1,
     ("crawlo/extensions/log_interval.py", "crawler.engine"): 7,
     ("crawlo/extensions/log_interval.py", "engine._processor"): 1,

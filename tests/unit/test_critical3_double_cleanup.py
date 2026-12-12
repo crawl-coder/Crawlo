@@ -47,7 +47,7 @@ class TestEngineCloseSpiderIdempotent:
             eng._checkpoint = (
                 AsyncMock()
             )  # Phase 3 组合对象（clear_checkpoint / save_checkpoint）
-            eng._shutdown_cluster = AsyncMock(return_value=None)
+            eng._cluster_node = MagicMock(stop=AsyncMock(return_value=None))
             return eng
 
     @pytest.mark.asyncio
