@@ -114,6 +114,30 @@ def test_ignore_imports_only_decrease():
     )
 
 
+# 已清零、不允许再出现例外的包（CLU-08：cluster 只保留 Redis 原语，协调逻辑在 core/cluster_node.py）
+ZERO_EXCEPTION_PACKAGES = ("crawlo.cluster",)
+
+
+def test_zero_exception_packages_stay_clean():
+    with open(ROOT / "pyproject.toml", "rb") as f:
+        data = tomllib.load(f)
+    entries = [
+        entry
+        for contract in data["tool"]["importlinter"]["contracts"]
+        for entry in contract.get("ignore_imports", [])
+    ]
+    offenders = [
+        entry
+        for entry in entries
+        for package in ZERO_EXCEPTION_PACKAGES
+        if entry.split("->", 1)[0].strip().startswith(package)
+    ]
+    assert not offenders, (
+        "以下包的越层导入例外已清零，不允许再添加（按分层修正依赖）：\n"
+        + "\n".join(offenders)
+    )
+
+
 def test_runtime_coupling_only_decrease():
     hits = _collect()
     added = {k: n for k, n in hits.items() if n > ALLOWED.get(k, 0)}
