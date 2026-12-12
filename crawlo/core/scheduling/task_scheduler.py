@@ -413,8 +413,10 @@ class Scheduler:
 
         ``block=False``（新运行时的子请求，CORE-05）：不受队列上限阻塞、不经满时策略，直接入队。
 
-        背压双层合并后，等待策略下沉到 ``QueueManager.put``。
-        本方法只负责：去重 → 转发 put → 按 ``ENQUEUE_FULL_POLICY`` 处理 ``QueueFullTimeout``。
+        准入策略在这里（QUE-04：容量判断从 ``QueueManager.put`` 移到 Scheduler）：
+        去重 → 按 ``ENQUEUE_FULL_POLICY`` 等待队列低于上限（``QueueManager.wait_for_capacity``）
+        → ``put(..., wait=False)`` 入队；等待超时按策略处理 ``QueueFullTimeout``。
+        ``LEGACY_QUEUE_BACKPRESSURE=True`` 时仍由 ``put`` 做等待与背压延迟（旧路径）。
 
         策略说明（见 ``default_settings.py``）：
             - ``block``            : 无限等待（受 ``ENQUEUE_BLOCK_TIMEOUT`` 上限约束），超时按 drop 处理
@@ -444,11 +446,19 @@ class Scheduler:
         put_timeout = self._resolve_put_timeout(policy)
 
         try:
-            if block:
+            legacy_put = getattr(
+                self.queue_manager, 'legacy_backpressure', False
+            ) or not hasattr(self.queue_manager, 'wait_for_capacity')
+            if block and legacy_put:
                 success = await self.queue_manager.put(
                     request,
                     priority=getattr(request, 'priority', 0),
                     timeout=put_timeout,
+                )
+            elif block:
+                await self.queue_manager.wait_for_capacity(put_timeout)
+                success = await self.queue_manager.put(
+                    request, priority=getattr(request, 'priority', 0), wait=False
                 )
             else:
                 success = await self.queue_manager.put(

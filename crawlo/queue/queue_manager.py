@@ -337,24 +337,11 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             # ===== 硬限制改为阻塞等待（替代原 return False）=====
             # 队列满时用 Condition 等待消费者腾出空间，超时抛 QueueFullTimeout
             elif current_queue_size >= max_size:
-                if not self._backpressure_controller.active:
-                    self.logger.info(
-                        f"Queue full ({current_queue_size}/{max_size}), "
-                        f"blocking enqueue (timeout={timeout}): {request.url}"
-                    )
-                # 标记有 put 在阻塞等待，防止 Engine 误判 idle 提前退出
-                self._pending_enqueue_count += 1
-                try:
-                    waited = await self._wait_for_space(max_size, timeout)
-                finally:
-                    self._pending_enqueue_count -= 1
-                if not waited:
-                    raise QueueFullTimeout(
-                        queue_name=self.config.queue_name,
-                        waited_seconds=timeout if timeout is not None else 0.0,
-                        queue_size=await self.size(),
-                        max_size=max_size,
-                    )
+                self.logger.debug(
+                    f"Queue full ({current_queue_size}/{max_size}), "
+                    f"blocking enqueue (timeout={timeout}): {request.url}"
+                )
+                await self.wait_for_capacity(timeout, current_size=current_queue_size)
                 # 重新获取队列大小（腾出空间后）
                 current_queue_size = await self.size()
 
@@ -439,6 +426,36 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                 except ValueError:
                     pass
             return False
+
+    async def wait_for_capacity(
+        self, timeout: Optional[float] = None, *, current_size: Optional[int] = None
+    ) -> None:
+        """等到队列低于硬上限（``max_queue_size``）；超时抛 ``QueueFullTimeout``。
+
+        QUE-04：容量判断由 Scheduler 负责——它先调用本方法按 ``ENQUEUE_FULL_POLICY`` 等待 /
+        丢弃，再以 ``put(..., wait=False)`` 入队。等待期间计入 ``pending_enqueue_count``，
+        防止引擎误判空闲提前退出。
+
+        Args:
+            timeout: 最长等待秒数；None 表示无限等待
+            current_size: 调用方已取得的队列长度（省一次查询）
+        """
+        max_size = self.config.max_queue_size
+        size = current_size if current_size is not None else await self.size()
+        if size < max_size:
+            return
+        self._pending_enqueue_count += 1
+        try:
+            waited = await self._wait_for_space(max_size, timeout)
+        finally:
+            self._pending_enqueue_count -= 1
+        if not waited:
+            raise QueueFullTimeout(
+                queue_name=self.config.queue_name,
+                waited_seconds=timeout if timeout is not None else 0.0,
+                queue_size=await self.size(),
+                max_size=max_size,
+            )
 
     async def _wait_for_space(self, max_size: int, timeout: Optional[float]) -> bool:
         """等待队列腾出空间。

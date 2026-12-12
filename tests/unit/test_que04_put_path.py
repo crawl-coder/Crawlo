@@ -90,3 +90,58 @@ async def test_legacy_switch_restores_semaphore_and_delay():
         assert time.monotonic() - started >= 0.05  # 超过阈值后入队被延迟
     finally:
         await qm.close()
+
+
+@pytest.mark.asyncio
+async def test_wait_for_capacity_raises_after_timeout_and_counts_pending():
+    from crawlo.queue.exceptions import QueueFullTimeout
+
+    qm = await _memory_qm(2)
+    try:
+        await qm.put(Request("http://a.com/1"))
+        await qm.wait_for_capacity(0.01)  # 未满：立即返回
+        await qm.put(Request("http://a.com/2"))
+        waiter = asyncio.create_task(qm.wait_for_capacity(1))
+        await asyncio.sleep(0.01)
+        assert qm.pending_enqueue_count == 1  # 等待期间计入，引擎不会判定空闲
+        await qm.get()
+        await asyncio.wait_for(waiter, 1)
+        assert qm.pending_enqueue_count == 0
+        await qm.put(Request("http://a.com/3"))
+        with pytest.raises(QueueFullTimeout):
+            await qm.wait_for_capacity(0.02)
+    finally:
+        await qm.close()
+
+
+@pytest.mark.asyncio
+async def test_scheduler_owns_capacity_decision():
+    """QUE-04：Scheduler 先按满时策略等待容量，再以 wait=False 入队"""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from crawlo.core.scheduling.task_scheduler import Scheduler
+    from crawlo.queue.exceptions import QueueFullTimeout
+
+    scheduler = Scheduler(MagicMock(), MagicMock(), MagicMock(), 0)
+    scheduler.dupe_filter = None
+    qm = MagicMock(legacy_backpressure=False, use_priority_calculator=False)
+    qm.config = MagicMock(
+        enqueue_full_policy="drop_with_counter", enqueue_drop_timeout=0.01
+    )
+    qm.put = AsyncMock(return_value=True)
+    qm.wait_for_capacity = AsyncMock(return_value=None)
+    scheduler.queue_manager = qm
+
+    request = Request("http://a.com/x", dont_filter=True)
+    assert await scheduler.enqueue_request(request) is True
+    qm.wait_for_capacity.assert_awaited_once_with(0.01)
+    assert qm.put.await_args.kwargs["wait"] is False
+
+    qm.wait_for_capacity = AsyncMock(
+        side_effect=QueueFullTimeout(
+            queue_name="q", waited_seconds=0.01, queue_size=3, max_size=3
+        )
+    )
+    qm.put.reset_mock()
+    assert await scheduler.enqueue_request(request) is False  # 按策略丢弃
+    qm.put.assert_not_awaited()
