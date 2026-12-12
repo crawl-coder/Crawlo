@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+## [1.8.0a2] - 2026-12-12
+
+1.8 的第二个预发布版本（不发布到 PyPI，从 Git tag `v1.8.0a2` 安装）：新运行时全部组件就位（`LEGACY_ENGINE=False` 启用，a2 默认仍为现有引擎），队列可靠性、下载器、配置 schema、扩展与管道生命周期等支线完成。升级说明见 [docs/migration/1.7-to-1.8.md](docs/migration/1.7-to-1.8.md)，发布说明见 [docs/releases/v1.8.0a2.md](docs/releases/v1.8.0a2.md)。
+
 ### Fixed
 
 - auto 模式启动阻塞（TEST-15 长跑发现）：`CrawloConfig.auto` 加载配置时同步探测 Redis 是否可用，redis-py 6+ 默认对连接失败重试 3 次并退避，Redis 不可用时每次启动爬虫都阻塞事件循环约 4 秒（长跑中事件循环延迟 P99 因此达到 3.5 秒）。现在探测关闭连接重试（不可用时立即返回），结果按 (host, port, db) 缓存 30 秒。
@@ -44,7 +48,7 @@
 - 按域名感知出队（QUE-16、CORE-11）：内存队列 `SpiderPriorityQueue` 改为"每域名子堆 + 全局队头堆"，新增 `get(timeout, saturated=...)` 跳过指定域名（不传时出队顺序与此前完全相同）；新运行时出队时把等待数已达 `CONCURRENCY_PER_DOMAIN + 1` 的域名传入，同一域名的请求成片排列时不再堵住预取窗口（本地 20 域名 × 10 个子请求成片排列、`CONCURRENCY_PER_DOMAIN=1`：43 req/s，不跳过时 15 req/s）。Redis ZSET / Stream 无法跳读，是已知局限。`QueueManager.get` 与 `Scheduler.next_request` 新增仅限关键字参数 `saturated`。
 - 队列后端协议（QUE-02）：新增 `crawlo.queue.protocol`（`QueueBackend` 与可选能力协议，后端无需继承基类），`QueueManager` 按能力适配后端、不再按后端类名分支；新增公开方法 `get_with_receipt` / `ack` / `nack` / `recover_stale` / `pending_count` / `snapshot` / `size_nowait` 与只读属性 `backend`。调度器、分布式协调、集群初始化与 LogInterval 改用这些方法，不再访问 `QueueManager._queue`（`_queue` 保留）。经 `register_queue_backend` 注册的后端只需实现 put / get / size / close。
 
-- 新增 `LEGACY_ENGINE`（默认 True）与新运行时入口 `crawlo.core.runtime`（CORE-13）：1.8 的引擎重写放在新运行时中，与现有引擎并存、由开关选择，对外接口相同、切换不需要修改用户代码。a2 期间新运行时逐个组件补齐（当前行为与现有引擎相同），1.8.0b1 起默认 False，2.0 删除旧引擎与开关。退出 / 关闭行为基线在两种取值下各跑一遍。
+- 新增 `LEGACY_ENGINE`（默认 True）与新运行时入口 `crawlo.core.runtime`（CORE-13）：1.8 的引擎重写放在新运行时中，与现有引擎并存、由开关选择，对外接口相同、切换不需要修改用户代码。1.8.0a2 中新运行时全部组件就位（限流、派发、输出、种子、退出状态机、组合根，见本版其他条目），1.8.0b1 起默认 False，2.0 删除旧引擎与开关。退出 / 关闭行为基线在两种取值下各跑一遍。
 
 ### Changed
 

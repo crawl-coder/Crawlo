@@ -43,6 +43,9 @@
 | `crawlo.queue.backpressure.BackpressureMetricsCollector` / `QueueMetrics` / `IntelligentBackpressureCalculator` / `BackpressureMonitor` | `BackpressureController` + `QueueSizeStrategy` / `AdaptiveStrategy` | 1.8.0 | 2.0 | 包级访问时 DeprecationWarning |
 | `crawlo.filters.interfaces.IFilter` | 继承 `crawlo.filters.BaseFilter` | 1.8.0 | 2.0 | 访问时 DeprecationWarning |
 | `BACKPRESSURE_STRATEGY` / `ENABLE_CONTROLLED_REQUEST_GENERATION` / `REQUEST_GENERATION_BATCH_SIZE` / `REQUEST_GENERATION_INTERVAL` | `SEED_QUEUE_WATERMARK`（种子单一水位） | 1.8.0 | 2.0 | 现有引擎照常生效；新运行时（`LEGACY_ENGINE=False`）下不生效，设置了非默认值时 DeprecationWarning |
+| `crawlo.extensions.monitor.monitor_manager.MonitorManager` / `get_monitor_manager()` | 无需替代：监控扩展每个 crawler 一个实例（`crawlo.extensions.base.PeriodicExtension`） | 1.8.0 | 2.0 | `get_monitor_manager()` 调用时 DeprecationWarning；框架不再使用 |
+| `ResourceManagedPipeline._on_spider_closed()` | 无需调用：`PipelineManager.close()` 统一关闭（内部调用 `_close_pipeline()`） | 1.8.0 | 2.0 | 调用时 DeprecationWarning，行为不变 |
+| `HYBRID_DYNAMIC_URL_PATTERNS` / `HYBRID_PROTOCOL_URL_PATTERNS` / `HYBRID_DYNAMIC_DOMAINS` / `HYBRID_PROTOCOL_DOMAINS` | `DYNAMIC_RENDER_URL_PATTERNS` / `DYNAMIC_RENDER_STATIC_PATTERNS` / `DYNAMIC_RENDER_DOMAINS` / `DYNAMIC_RENDER_STATIC_DOMAINS` | 1.8.0 | 2.0 | 作为别名合并生效，设置时 DeprecationWarning |
 | `RETRY_PRIORITY` 配置语义（对内部值加法） | 1.7.4 起作用于**用户优先级标度**；1.8.0 引入 `RETRY_QUEUE_MODE=requeue` 后该值被队列真实消费 | 1.7.4 | —（语义修正非移除） | 已修符号 + 注释如实声明"重试默认内存递归不重新入队"，见 `docs/reference/DEPRECATION.md` 本行与 `crawlo/middleware/retry.py` |
 
 > **2026-08-24 RETRY_PRIORITY 说明**：历史实现对已取反的内部优先级做加法，
