@@ -46,6 +46,7 @@
 
 ### Changed
 
+- Hybrid 默认动态下载器（决策 11）：`HYBRID_DEFAULT_DYNAMIC_DOWNLOADER` 默认值由 `cloakbrowser` 改为 `playwright`，与代码回退值统一（此前两处不一致；cloakbrowser 属 `stealth` extra，默认安装下不可用）。需要反检测时显式设为 `'cloakbrowser'`。
 - 管道生命周期（PIPE-03）：新增 `PipelineManager.open()`，统一调用各管道的 `open_spider`（只执行一次；此前现有引擎的 Processor 与新运行时各自遍历）；`close()` 幂等，依次 `close_spider` → `_close_pipeline()`（刷新批量数据 / `_cleanup_resources` / ResourceManager）。关闭后不再"破环"（把各管道的 crawler / spider / 连接池等引用置 None），删除为此兜底的 `_Stub*` 空对象，crawler 结束后照常被回收。`ResourceManagedPipeline._on_spider_closed()` 弃用（DeprecationWarning，2.0 删除）。
 - 文档守护（DOC-02）：新增 `tests/arch/test_docs_guard.py`——文档中以配置形式出现的每个大写键必须在配置 schema 中（此前只检查 `PROXY_*`），文档代码块里的 `from crawlo... import` 必须可导入。现存 58 个文档幻影键（如 `BACKPRESSURE_*`、`RETRY_ENABLED`、`STATS_ENABLED`）登记为只减不增的存量清单，待逐篇清理。
 - 依赖（DEP-01）：移除 5 个直接依赖——`pydantic`（框架代码未使用，MCP 由 `crawlo[mcp]` 的 `mcp` 包自带）、`cssselect`（由 parsel 提供）、`anyio` / `httpcore`（由 httpx 提供，retry 中为可选导入）、`yarl`（由 aiohttp 提供）。核心依赖 19 → 14。用户代码直接使用这些包时需自行声明依赖。

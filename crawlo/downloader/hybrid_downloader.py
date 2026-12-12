@@ -65,7 +65,7 @@ class HybridDownloader(DownloaderBase):
             "HYBRID_DEFAULT_PROTOCOL_DOWNLOADER", "aiohttp"
         )
         self.default_dynamic_downloader = crawler.settings.get(
-            "HYBRID_DEFAULT_DYNAMIC_DOWNLOADER", "cloakbrowser"
+            "HYBRID_DEFAULT_DYNAMIC_DOWNLOADER", "playwright"
         )
 
         # 路由规则（MW-06）：与 DynamicRenderMiddleware 共用 RouteRules；

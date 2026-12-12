@@ -667,7 +667,11 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         '默认协议下载器（1.7.5 起 aiohttp；可设 "httpx" 切回，httpx 支持 HTTP/2）',
         comment=('检测优先级：请求标记 > URL 模式 > 域名配置 > 文件扩展名 > 默认',),
     ),
-    Setting('HYBRID_DEFAULT_DYNAMIC_DOWNLOADER', 'cloakbrowser', '默认动态下载器'),
+    Setting(
+        'HYBRID_DEFAULT_DYNAMIC_DOWNLOADER',
+        'playwright',
+        '默认动态下载器（1.8 起为 playwright，属 render extra；此前为 cloakbrowser）',
+    ),
     Setting('HYBRID_VERBOSE_LOGGING', False, '是否启用详细日志'),
     Setting(
         'HYBRID_DYNAMIC_URL_PATTERNS',

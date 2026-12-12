@@ -183,7 +183,7 @@
 | 配置项 | 默认值 | 类型 | 约束 | 说明 | 引入版本 |
 |---|---|---|---|---|---|
 | `HYBRID_DEFAULT_PROTOCOL_DOWNLOADER` | `'aiohttp'` | str |  | 默认协议下载器（1.7.5 起 aiohttp；可设 "httpx" 切回，httpx 支持 HTTP/2） 检测优先级：请求标记 > URL 模式 > 域名配置 > 文件扩展名 > 默认 |  |
-| `HYBRID_DEFAULT_DYNAMIC_DOWNLOADER` | `'cloakbrowser'` | str |  | 默认动态下载器 |  |
+| `HYBRID_DEFAULT_DYNAMIC_DOWNLOADER` | `'playwright'` | str |  | 默认动态下载器（1.8 起为 playwright，属 render extra；此前为 cloakbrowser） |  |
 | `HYBRID_VERBOSE_LOGGING` | `False` | bool |  | 是否启用详细日志 |  |
 | `HYBRID_DYNAMIC_URL_PATTERNS` | `[]` | list |  | 以下 4 个路由键已弃用（MW-06）：作为 DYNAMIC_RENDER_URL_PATTERNS / DYNAMIC_RENDER_STATIC_PATTERNS / DYNAMIC_RENDER_DOMAINS / DYNAMIC_RENDER_STATIC_DOMAINS 的别名合并，设置时警告；计划 2.0 删除 |  |
 | `HYBRID_PROTOCOL_URL_PATTERNS` | `[]` | list |  |  |  |
