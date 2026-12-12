@@ -213,9 +213,19 @@ class HybridDownloader(DownloaderBase):
                     )
             elif http2_type != "protocol":
                 downloader_type = f"http2:{http2_type}"
+        elif downloader_type == "dynamic":
+            # 请求指定的动态下载器（如 CloudflareBypassMiddleware 按降级链逐级更换浏览器）；
+            # 此前该 meta 无人读取，降级链实际始终使用默认动态下载器
+            named = request.meta.get("dynamic_downloader_type")
+            if named and named != self.default_dynamic_downloader:
+                downloader_type = f"dynamic:{named}"
 
         # 获取对应的下载器
         downloader = self._get_or_create_downloader(downloader_type)
+        if downloader is None and downloader_type.startswith("dynamic:"):
+            # 请求指定的动态下载器不可用（如未安装依赖）：回退到默认动态下载器
+            downloader_type = "dynamic"
+            downloader = self._get_or_create_downloader(downloader_type)
         if downloader is None:
             self.logger.error(f"No downloader available for type: {downloader_type}")
             return None
@@ -320,6 +330,8 @@ class HybridDownloader(DownloaderBase):
             downloader_cls = self._get_downloader_class(self.default_dynamic_downloader)
         elif downloader_type.startswith("http2:"):
             downloader_cls = self._get_downloader_class(downloader_type[6:])
+        elif downloader_type.startswith("dynamic:"):
+            downloader_cls = self._get_downloader_class(downloader_type[8:])
         else:
             self.logger.warning(f"Unknown downloader type: {downloader_type}")
             return None

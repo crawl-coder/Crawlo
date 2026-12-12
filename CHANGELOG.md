@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- Cloudflare 绕过的浏览器降级链：`CloudflareBypassMiddleware` 按 `CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN` 逐级更换浏览器时写入 `meta['dynamic_downloader_type']`，但 HybridDownloader 此前从不读取，重试始终使用默认动态下载器，降级链实际不生效。现在按该 meta 选用对应的动态下载器（按名称缓存实例）；该下载器不可用时回退到默认动态下载器。
 - Redis 统计后端（STAT-02）：`RedisStatsBackend.inc_value` 此前每次计数都同步 `HINCRBY` 一次，阻塞事件循环（每个请求有多次计数，[06 P0-5]）。现在在本地 `Counter` 中累计，由 `flush()` 以一个 pipeline 批量写入——关闭时、以及距上次写入超过 `STATS_REDIS_FLUSH_INTERVAL`（新增，默认 5 秒；0 = 只在关闭时写入）时；读取返回 Redis 中的值加上尚未写入的增量；写入失败时增量保留、下次重试。类名与原有构造参数不变。
 - 周期性扩展（EXT-03）：LogInterval 与全部监控扩展（HealthCheck / EventloopLag / Memory / MySQL / Redis）此前经进程级 `MonitorManager` 去重，同一进程中只有第一个 crawler 的在运行；调度器模式下实例保持注册而 `crawler` / `logger` 被置 None，第二个及以后的 job 中全部不运行（[07 BUG-4]）；HealthCheck 关闭时的最终报告被安排成后台任务，执行时 logger 已被置 None，从不输出（[07 BUG-3]）。现在由 `crawlo.extensions.base.PeriodicExtension` 实现：每个 crawler 一个实例、普通强引用，关闭时取消并等待任务后同步执行 `final_tick()`。`BaseMonitorExtension` 保留为其别名（`_monitor_loop()` 写法继续可用）；`MonitorManager` / `get_monitor_manager()` 弃用（DeprecationWarning，2.0 删除）；清除 `extensions.monitor.base → core.resource_scope` 越层导入例外（45 → 44）。
 - 扩展管理器（EXT-02）：此前只按方法名订阅 5 个钩子，不含 `spider_opened`；钩子签名与事件参数不符时通知失败（如 `spider_closed(self)` 收到 `reason=`）；`enabled=False` 的实例仍被登记和订阅；只认 `create_instance`；没有关闭步骤。现在 `spider_opened` 也按方法名订阅，钩子只需声明用到的参数；同名同步方法在加载时报错（此前静默不调用，内置 `CustomLoggerExtension.spider_opened` 已改为 async）；跳过 `enabled=False`；支持 `from_crawler`；订阅幂等；新增 `ExtensionManager.close()`（取消订阅并调用各扩展的 `close()`，Crawler 关闭时在 `spider_closed` 之后调用）。

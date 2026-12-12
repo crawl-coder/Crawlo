@@ -195,3 +195,38 @@ async def test_meta_http2_routes_single_request(h2_site):
     # 未开启时仍由 aiohttp 以 HTTP/1.1 下载（不改变现有行为）
     response = await _fetch(_hybrid(), Request(h2_site))
     assert response.body == b"http/1.1"
+
+
+async def test_dynamic_downloader_type_meta_is_honored(monkeypatch):
+    """CloudflareBypassMiddleware 按降级链设置 meta['dynamic_downloader_type']：Hybrid 按名称选用
+    对应的动态下载器（此前该 meta 无人读取，降级链始终使用默认动态下载器）；不可用时回退默认"""
+    from crawlo.downloader import DownloaderBase
+
+    used = []
+
+    def make(name):
+        class Fake(DownloaderBase):
+            async def download(self, request):
+                used.append(name)
+
+        return Fake
+
+    hybrid = _hybrid()
+    classes = {"playwright": make("playwright"), "camoufox": make("camoufox")}
+    monkeypatch.setattr(hybrid, "_get_downloader_class", lambda n: classes.get(n))
+    monkeypatch.setattr(DownloaderBase, "open", lambda self: None)
+
+    await hybrid.download(Request("http://a.com/", meta={"use_dynamic_loader": True}))
+    await hybrid.download(
+        Request(
+            "http://a.com/",
+            meta={"use_dynamic_loader": True, "dynamic_downloader_type": "camoufox"},
+        )
+    )
+    await hybrid.download(
+        Request(
+            "http://a.com/",
+            meta={"use_dynamic_loader": True, "dynamic_downloader_type": "missing"},
+        )
+    )
+    assert used == ["playwright", "camoufox", "playwright"]
