@@ -10,7 +10,7 @@ Engine 以组合方式持有（``engine._cluster_node``），双方只经 :class
 
 - 生命周期：:meth:`ClusterNode.start` / :meth:`start_background_tasks` / :meth:`stop` / :meth:`drain`；
 - 种子角色：:meth:`acquire_seed_role` / :meth:`release_seed_role` / :meth:`renew_seed_role`；
-- leader 协调退出、control / config 消息、failover 循环；
+- 维护循环（failover 检测 + leader 协调退出，共用一把锁，CLU-05）、control / config 消息；
 - 主循环钩子：:meth:`check_control_state`、:meth:`on_idle`（idle 超时 + 主动 XCLAIM）；
 - 分布式 ACK/NACK：:meth:`ack`。
 
@@ -50,6 +50,7 @@ try:
         ClusterMonitor,
     )
     from crawlo.cluster import DynamicConfig, ClusterMessenger
+    from crawlo.cluster.registry import worker_consumer_matcher
     from crawlo.queue.task_tracker import TaskTracker
 
     CLUSTER_AVAILABLE = True
@@ -65,6 +66,7 @@ except ImportError:  # pragma: no cover
     DynamicConfig: Any = None  # type: ignore[no-redef]
     ClusterMessenger: Any = None  # type: ignore[no-redef]
     TaskTracker: Any = None  # type: ignore[no-redef]
+    worker_consumer_matcher: Any = None  # type: ignore[no-redef]
 
 try:
     from crawlo.extensions.notifications import async_send_crawler_alert, ChannelType
@@ -249,6 +251,9 @@ class ClusterNode:
         # 它若实现了 check_control_state / handle_distributed_idle / try_claim_stale_pending，
         # 优先调用它
         self.legacy_coordinator: Any = None
+        # 本 Worker 的 Stream consumer 名与队列（CLU-05：注册到 registry、注入存活检查器）
+        self._consumer_name: Optional[str] = None
+        self._stream_queue: Any = None
 
     # ------------------------------------------------------------------
     # 基本属性
@@ -390,8 +395,14 @@ class ClusterNode:
                 'host': safe_get_config(settings, 'HOST', 'localhost'),
                 'pid': __import__('os').getpid(),
                 'concurrency': self.hooks.concurrency(),
+                # Stream consumer 名：failover 只回收死亡 worker 自己的 PEL（CLU-05）
+                'consumer': queue.consumer_name,
             }
             state.worker_id = await state.registry.register(worker_info)
+            self._consumer_name = queue.consumer_name
+            # 主动 stale 扫描跳过仍在心跳的 worker 的 consumer（不抢慢 worker 的任务）
+            queue.set_live_consumer_checker(self.live_consumer_checker)
+            self._stream_queue = queue
 
             self.apply_worker_id_to_log_file()
 
@@ -540,13 +551,9 @@ class ClusterNode:
             await state.messenger.subscribe("control", self.on_control_message)
             await state.messenger.subscribe("config", self.on_config_message)
 
-        if state.failover:
-            state.failover_task = asyncio.create_task(self.failover_loop())
-
-        if state.coordinated_shutdown_enabled and state.dynamic_config:
-            state.leader_shutdown_task = asyncio.create_task(
-                self.leader_shutdown_loop()
-            )
+        # failover 与 leader 协调退出共用一个维护循环、一把锁（CLU-05）
+        if state.failover or self._leader_shutdown_enabled():
+            state.maintenance_task = asyncio.create_task(self.maintenance_loop())
 
         self.logger.debug("Cluster background tasks started")
 
@@ -578,8 +585,11 @@ class ClusterNode:
             if state.heartbeat:
                 await state.heartbeat.stop()
             cancelled_tasks = []
+            if self._stream_queue is not None:
+                self._stream_queue.set_live_consumer_checker(None)
             for task in (
                 state.heartbeat_task,
+                state.maintenance_task,
                 state.failover_task,
                 state.leader_shutdown_task,
             ):
@@ -635,18 +645,118 @@ class ClusterNode:
             self.logger.warning(f"Drain error: {e}")
 
     # ------------------------------------------------------------------
-    # leader：协调退出
+    # leader：协调退出 + failover（共用维护循环与维护锁，CLU-05）
     # ------------------------------------------------------------------
+    #: 非 leader / 未到期时 leader 协调退出条件的检查周期（秒）
+    LEADER_CHECK_INTERVAL = 10
+
+    def _leader_lock_ttl(self) -> int:
+        return safe_get_config(self.settings, 'CLUSTER_HEARTBEAT_INTERVAL', 15, int) * 2
+
+    def _leader_shutdown_enabled(self) -> bool:
+        state = self.state
+        return bool(state.coordinated_shutdown_enabled and state.dynamic_config)
+
+    async def maintenance_loop(self) -> None:
+        """维护循环：failover 检测与 leader 协调退出共用一个循环、一把锁（[08 C3][08 跨文件 6]）。
+
+        维护锁即 leader 锁（``lock:leader``，SET NX PX + fencing，TTL=心跳间隔×2）：
+        持锁者按 ``CLUSTER_FAILOVER_CHECK_INTERVAL`` 执行 failover 检测（``run_check``，
+        不再另取 ``lock:failover``），并在协调退出开启时每 ``LEADER_CHECK_INTERVAL`` 秒
+        检查一次退出条件；非持锁者按两个周期与锁 TTL/3 中的最小值定期尝试抢锁。
+        持锁者睡到下一项到期（最长锁 TTL/3），保证锁过期前续期。
+        """
+        state = self.state
+        failover = state.failover
+        leader_enabled = self._leader_shutdown_enabled()
+        if failover is None and not leader_enabled:
+            return
+        if state.leader_lock is None:
+            # 无维护锁（未完整初始化）：退化为 failover 自带锁的旧循环
+            if failover is not None:
+                await self.failover_loop()
+            return
+
+        lock_ttl = self._leader_lock_ttl()
+        renew_interval = max(1.0, lock_ttl / 3)
+        intervals = [renew_interval]
+        failover_interval = 0.0
+        if failover is not None:
+            failover_interval = float(failover.failover_interval or 0) or 15.0
+            intervals.append(failover_interval)
+        if leader_enabled:
+            intervals.append(float(self.LEADER_CHECK_INTERVAL))
+        tick = max(0.01, min(intervals))
+        next_failover = next_leader = 0.0
+
+        while self.hooks.is_running():
+            try:
+                if not await self.try_acquire_leader_lock(lock_ttl):
+                    await asyncio.sleep(tick)
+                    continue
+
+                now = time.monotonic()
+                if failover is not None and now >= next_failover:
+                    next_failover = now + failover_interval
+                    await self._on_failover_stats(await failover.run_check())
+
+                if leader_enabled and now >= next_leader:
+                    next_leader = now + self.LEADER_CHECK_INTERVAL
+                    if await self._leader_shutdown_step():
+                        break
+
+                now = time.monotonic()
+                deadlines = [now + renew_interval]
+                if failover is not None:
+                    deadlines.append(next_failover)
+                if leader_enabled:
+                    deadlines.append(next_leader)
+                await asyncio.sleep(max(0.01, min(deadlines) - now))
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                self.logger.debug(f"Maintenance loop error: {e}")
+                await asyncio.sleep(5)
+
+    async def _leader_shutdown_step(self) -> bool:
+        """leader（已持锁）检查一次协调退出；返回 True 表示本 Worker 已请求停止、循环应结束。"""
+        dynamic_config = self.state.dynamic_config
+        leader_lock = self.state.leader_lock
+        if dynamic_config is None or leader_lock is None:
+            return False
+        # 已由其他 Leader 触发退出，直接停止
+        control_state = await dynamic_config.get_control_state()
+        if control_state == "shutdown":
+            self.hooks.request_stop(None)
+            return True
+
+        if not await self.check_leader_shutdown_conditions():
+            return False
+
+        # Fencing 校验：确认我们仍是 Leader（防陈旧 Leader 写入）
+        if not await leader_lock.is_holder():
+            self.logger.debug(
+                "Coordinated shutdown: leader lock lost (fenced), aborting shutdown"
+            )
+            self.hooks.request_stop(None)
+            return True
+
+        self.logger.warning(
+            "Coordinated shutdown: all tasks complete, all workers idle, "
+            "broadcasting shutdown signal"
+        )
+        await dynamic_config.shutdown_cluster(cleanup=False)
+        self.hooks.request_stop(None)
+        return True
+
     async def leader_shutdown_loop(self) -> None:
-        """Leader Worker 协调退出后台循环"""
+        """Leader Worker 协调退出后台循环（仅 leader 部分；默认由 :meth:`maintenance_loop` 承担）"""
         state = self.state
         if not state.dynamic_config or not state.leader_lock:
             return
 
-        leader_lock_ttl = (
-            safe_get_config(self.settings, 'CLUSTER_HEARTBEAT_INTERVAL', 15, int) * 2
-        )
-        check_interval = 10
+        leader_lock_ttl = self._leader_lock_ttl()
+        check_interval = self.LEADER_CHECK_INTERVAL
 
         while self.hooks.is_running():
             try:
@@ -654,31 +764,9 @@ class ClusterNode:
                     await asyncio.sleep(check_interval)
                     continue
 
-                # 已由其他 Leader 触发退出，直接停止
-                control_state = await state.dynamic_config.get_control_state()
-                if control_state == "shutdown":
-                    self.hooks.request_stop(None)
+                if await self._leader_shutdown_step():
                     break
-
-                if not await self.check_leader_shutdown_conditions():
-                    await asyncio.sleep(check_interval)
-                    continue
-
-                # Fencing 校验：确认我们仍是 Leader（防陈旧 Leader 写入）
-                if not await state.leader_lock.is_holder():
-                    self.logger.debug(
-                        "Coordinated shutdown: leader lock lost (fenced), aborting shutdown"
-                    )
-                    self.hooks.request_stop(None)
-                    break
-
-                self.logger.warning(
-                    "Coordinated shutdown: all tasks complete, all workers idle, "
-                    "broadcasting shutdown signal"
-                )
-                await state.dynamic_config.shutdown_cluster(cleanup=False)
-                self.hooks.request_stop(None)
-                break
+                await asyncio.sleep(check_interval)
 
             except asyncio.CancelledError:
                 break
@@ -797,38 +885,58 @@ class ClusterNode:
                 await self.hooks.enqueue(Request(url=url))
 
     async def failover_loop(self) -> None:
-        """故障检测后台循环"""
+        """故障检测后台循环（自取 ``lock:failover``；默认由 :meth:`maintenance_loop` 承担）"""
         failover = self.state.failover
         if failover is None:
             return
         while self.hooks.is_running():
             try:
-                stats = await failover.check_and_recover()
-                dead_n = (
-                    int(stats.get("dead_workers", 0)) if isinstance(stats, dict) else 0
-                )
-                if dead_n > 0:
-                    self.inc_stats_counter("cluster/worker/heartbeat_lost", dead_n)
-                    # 告警规则 #3：HeartbeatLost — Worker 心跳丢失触发故障转移
-                    if _NOTIFY_AVAILABLE:
-                        try:
-                            await async_send_crawler_alert(
-                                title="Worker 心跳丢失告警",
-                                content=(
-                                    f"检测到 {dead_n} 个 Worker 心跳丢失，已触发故障转移。"
-                                    f"请检查 Worker 是否崩溃或网络分区。"
-                                ),
-                                channel=ChannelType.DINGTALK,
-                            )
-                        except Exception as e:
-                            self.logger.debug(
-                                f"Failed to send heartbeat lost alert: {e}"
-                            )
+                await self._on_failover_stats(await failover.check_and_recover())
                 await asyncio.sleep(failover.failover_interval)
             except asyncio.CancelledError:
                 break
             except Exception:
                 await asyncio.sleep(5)
+
+    async def _on_failover_stats(self, stats: Any) -> None:
+        """记录一轮 failover 的结果：回收了死亡 worker 时计数并告警"""
+        dead_n = int(stats.get("dead_workers", 0)) if isinstance(stats, dict) else 0
+        if dead_n <= 0:
+            return
+        self.inc_stats_counter("cluster/worker/heartbeat_lost", dead_n)
+        # 告警规则 #3：HeartbeatLost — Worker 心跳丢失触发故障转移
+        if _NOTIFY_AVAILABLE:
+            try:
+                await async_send_crawler_alert(
+                    title="Worker 心跳丢失告警",
+                    content=(
+                        f"检测到 {dead_n} 个 Worker 心跳丢失，已触发故障转移。"
+                        f"请检查 Worker 是否崩溃或网络分区。"
+                    ),
+                    channel=ChannelType.DINGTALK,
+                )
+            except Exception as e:
+                self.logger.debug(f"Failed to send heartbeat lost alert: {e}")
+
+    async def live_consumer_checker(self) -> Optional[Any]:
+        """返回 ``is_live(consumer) -> bool``：consumer 属于心跳未超时的 worker（含本 Worker）。
+
+        注入 ``RedisStreamQueue.set_live_consumer_checker``，主动 stale 扫描据此跳过存活 worker
+        的消息（CLU-05）。注册表查询异常向上抛出，由队列跳过本轮扫描。
+        """
+        registry = self.state.registry
+        if registry is None:
+            return None
+        workers = await registry.get_active_workers()
+        matchers = [worker_consumer_matcher(w) for w in workers]
+        own = self._consumer_name
+
+        def is_live(consumer: str) -> bool:
+            if own is not None and consumer == own:
+                return True
+            return any(m(consumer) for m in matchers)
+
+        return is_live
 
     def inc_stats_counter(self, key: str, count: int = 1) -> None:
         """向 StatsCollector 写入 Counter（fail-safe：stats 缺失或异常直接忽略）"""
@@ -885,8 +993,8 @@ class ClusterNode:
         """
         读取心跳未超时的 worker id 列表（只读，不清理心跳）。
 
-        不用 registry.get_active_workers()：它带 ZREMRANGEBYSCORE 副作用，
-        会删掉死节点心跳，使 failover 无法检测并回收其任务。
+        只需要 id，直接读心跳 ZSET，省去注册表读取（1.8 起 ``registry.get_active_workers()``
+        也已无副作用，[08 B4]）。
         """
         deadline = time.time() - registry.worker_timeout
         entries = await redis.zrangebyscore(registry.heartbeats_key, deadline, "+inf")

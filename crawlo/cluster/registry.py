@@ -13,7 +13,7 @@ Key 设计：
 
 import json
 import time
-from typing import Optional, Dict, List, Any
+from typing import Any, Callable, Dict, List, Optional
 
 from crawlo.logging import get_logger
 from crawlo.utils.redis.keys import ClusterKeys, RedisKeyManager
@@ -114,6 +114,10 @@ class WorkerRegistry:
             "tasks_processing": 0,
             "last_heartbeat": time.time(),
         }
+        # Stream consumer 名（CLU-05）：failover 只回收死亡 worker 自己的 PEL，
+        # 主动扫描跳过存活 worker 的 consumer；未提供时按 worker_id 推导（见 worker_consumer_matcher）
+        if worker_info.get("consumer"):
+            info["consumer"] = str(worker_info["consumer"])
 
         # HSET 注册表
         await self._redis.hset(
@@ -165,6 +169,14 @@ class WorkerRegistry:
         worker_info = await self._get_worker_info_raw(field)
         if worker_info:
             worker_info["last_heartbeat"] = now
+            # 被标 suspect 的 worker 恢复心跳 → 回到 running（[08 B9]：否则之后只要
+            # 错过一次心跳就会跳过 suspect 观察期被立即回收）
+            if worker_info.get("status") == self.STATUS_SUSPECT:
+                worker_info["status"] = self.STATUS_RUNNING
+                worker_info.pop("suspect_since", None)
+                self.logger.info(
+                    f"Worker {worker_id} heartbeat resumed, suspect -> running"
+                )
             if extra:
                 worker_info.update(extra)
             await self._redis.hset(
@@ -176,6 +188,8 @@ class WorkerRegistry:
     async def update_status(self, worker_id: str, status: str, **extra):
         """
         更新 Worker 状态（running/idle/suspect/stopping）。
+
+        只改注册表中的状态字段，不刷新心跳（心跳只由 :meth:`heartbeat` 写入）。
 
         Args:
             worker_id: Worker ID
@@ -192,8 +206,8 @@ class WorkerRegistry:
                 field,
                 json.dumps(worker_info, ensure_ascii=False),
             )
-        # 同步更新心跳
-        await self._redis.zadd(self._heartbeats_key, {field: time.time()})
+        # 不刷新心跳（[08 B2]）：failover 标 suspect 时若刷新死节点心跳，
+        # 下一轮检测不到它，确认死亡要再多等一个 worker_timeout
 
     # ---- 查询 ----
 
@@ -201,14 +215,14 @@ class WorkerRegistry:
         """
         获取活跃 Worker 列表（心跳未超时）。
 
+        只读、无副作用（[08 B4]）：此前带 ZREMRANGEBYSCORE 清理过期心跳，
+        leader 检查 / monitor 调用后 failover 就再也检测不到这些死节点。
+        过期心跳的清理由 FailoverManager 在检测之后完成。
+
         Returns:
             活跃 Worker 信息列表
         """
-        now = time.time()
-        deadline = now - self._worker_timeout
-
-        # 清理过期心跳
-        await self._redis.zremrangebyscore(self._heartbeats_key, 0, deadline)
+        deadline = time.time() - self._worker_timeout
 
         # 获取存活的心跳记录
         alive = await self._redis.zrangebyscore(self._heartbeats_key, deadline, "+inf")
@@ -216,11 +230,15 @@ class WorkerRegistry:
         if not alive:
             return []
 
-        # 批量获取 Worker 信息
+        # 一次 HMGET 批量获取 Worker 信息
+        fields = [
+            field.decode("utf-8") if isinstance(field, bytes) else str(field)
+            for field in alive
+        ]
+        raws = await self._redis.hmget(self._workers_key, fields)
         workers = []
-        for field in alive:
-            field_str = field.decode("utf-8") if isinstance(field, bytes) else field
-            info = await self._get_worker_info_raw(field_str)
+        for raw in raws or []:
+            info = self._decode_info(raw)
             if info:
                 workers.append(info)
 
@@ -294,12 +312,44 @@ class WorkerRegistry:
     async def _get_worker_info_raw(self, field: str) -> Optional[Dict[str, Any]]:
         """从 Redis HASH 读取 Worker 信息（原始字段名）"""
         raw = await self._redis.hget(self._workers_key, field)
-        if raw:
-            raw_str = raw.decode("utf-8") if isinstance(raw, bytes) else raw
-            return json.loads(raw_str)
-        return None
+        return self._decode_info(raw)
+
+    @staticmethod
+    def _decode_info(raw: Any) -> Optional[Dict[str, Any]]:
+        """解析注册表中的 JSON 值（空值 / 损坏数据返回 None）"""
+        if not raw:
+            return None
+        raw_str = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+        try:
+            info = json.loads(raw_str)
+        except (TypeError, ValueError):
+            return None
+        return info if isinstance(info, dict) else None
+
+
+def worker_consumer_matcher(worker_info: Dict[str, Any]) -> Callable[[str], bool]:
+    """返回判断 Stream consumer 是否属于该 worker 的谓词（CLU-05）。
+
+    - 注册信息带 ``consumer`` 字段（1.8 起注册时写入）：精确匹配；
+    - 旧版 worker 没有该字段：按自动生成的命名规则推导——worker_id 为
+      ``{host}-{pid}-{uid}``、consumer 为 ``worker-{host}-{pid}-{uid2}``（同进程同 host/pid），
+      匹配前缀 ``worker-{host}-{pid}-``；worker_id 不符合该格式（倒数第二段不是 pid）时
+      不匹配任何 consumer。
+    """
+    consumer = worker_info.get("consumer")
+    if consumer:
+        name = str(consumer)
+        return lambda c: c == name
+    worker_id = str(worker_info.get("id") or "")
+    head, sep, _uid = worker_id.rpartition("-")
+    host, sep2, pid = head.rpartition("-")
+    if not sep or not sep2 or not host or not pid.isdigit():
+        return lambda c: False
+    prefix = f"worker-{head}-"
+    return lambda c: c.startswith(prefix)
 
 
 __all__ = [
     "WorkerRegistry",
+    "worker_consumer_matcher",
 ]

@@ -169,6 +169,9 @@ class ClusterState:
     leader_shutdown_task: Optional[Any] = None  # asyncio.Task
     task_tracker: Optional[Any] = None  # TaskTracker
     coordinated_shutdown_enabled: bool = True
+    # CLU-05：failover 与 leader 协调退出共用的维护循环（failover_task /
+    # leader_shutdown_task 保留字段，默认不再单独启动）
+    maintenance_task: Optional[Any] = None  # asyncio.Task
 
 
 def make_delegating_method(old_name: str) -> Callable:

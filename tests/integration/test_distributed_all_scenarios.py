@@ -756,6 +756,57 @@ class TestFailover:
         if stats["dead_workers"] >= 1:
             assert info is None
 
+    @pytest.mark.asyncio
+    async def test_slow_live_worker_kept_dead_worker_recovered(
+        self, failover, registry, queue, redis_client
+    ):
+        """CLU-05 [08 B5]：活着但很慢的 worker 的 pending 不被回收；死 worker 的被回收"""
+        consumers = {}
+        for name in ("worker-slow", "worker-dead"):
+            q = RedisStreamQueue(
+                redis_url=REDIS_URL,
+                project_name="test_all",
+                spider_name="qa",
+                consumer_name=name,
+                consumer_idle_timeout=50,
+            )
+            await q.connect()
+            consumers[name] = q
+        try:
+            slow = await registry.register({"consumer": "worker-slow"})
+            dead = await registry.register({"consumer": "worker-dead"})
+            for i in range(4):
+                await queue.put(
+                    Request(url=f"http://slow-dead/{i}", headers={"Accept": "*/*"})
+                )
+            for name in ("worker-slow", "worker-slow", "worker-dead", "worker-dead"):
+                assert await consumers[name].get_with_receipt(timeout=2) is not None
+            await asyncio.sleep(
+                0.2
+            )  # 两边 pending 的 idle 都已超过 consumer_idle_timeout
+
+            await registry.heartbeat(slow)
+            await registry.update_status(
+                dead, registry.STATUS_SUSPECT, suspect_since=time.time() - 10
+            )
+            await redis_client.zadd(
+                registry._heartbeats_key, {f"worker:{dead}": time.time() - 100}
+            )
+
+            stats = await failover.check_and_recover()
+
+            assert stats["dead_workers"] == 1
+            assert stats["claimed_tasks"] == 2
+            rows = await redis_client.xpending_range(
+                queue.stream, queue.group_name, "-", "+", 100
+            )
+            assert {r["consumer"] for r in rows} == {"worker-slow"}
+            assert len(rows) == 2
+            assert await registry.get_worker_info(slow) is not None
+        finally:
+            for q in consumers.values():
+                await q.close()
+
 
 # ============================================================
 # 七、Seed Generator Election (P2-1)

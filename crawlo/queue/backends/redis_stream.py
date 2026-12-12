@@ -25,7 +25,7 @@ import msgpack
 from crawlo.queue.legacy_pickle import is_legacy_pickle, legacy_queue_hint
 import time
 import uuid
-from typing import Optional, Any, Dict, List, Tuple
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
 
 from crawlo.logging import get_logger
 from crawlo.queue.task_tracker import TaskResult
@@ -46,6 +46,20 @@ def _stream_id_tuple(stream_id: Any) -> Tuple[int, int]:
         stream_id = stream_id.decode()
     ms, _, seq = str(stream_id).partition('-')
     return int(ms), int(seq or 0)
+
+
+def _next_stream_id(stream_id: Any) -> str:
+    """紧随其后的 Stream ID（XPENDING 翻页的起点；不依赖 Redis 6.2+ 的 '(' 排他区间）"""
+    ms, seq = _stream_id_tuple(stream_id)
+    return f"{ms}-{seq + 1}"
+
+
+def _as_str(value: Any) -> str:
+    return value.decode() if isinstance(value, bytes) else str(value)
+
+
+#: 存活 consumer 检查器：返回 ``is_live(consumer_name) -> bool``；返回 None 表示不区分
+LiveConsumerChecker = Callable[[], Awaitable[Optional[Callable[[str], bool]]]]
 
 
 # XREADGROUP BLOCK 必须短于客户端 socket_timeout：否则客户端先超时放弃这次读取，
@@ -170,6 +184,8 @@ class RedisStreamQueue:
         self._scripts: dict = {}
         # 一次 XREADGROUP 读两个流时多读到的消息（已投递给本 consumer，下次出队优先返回）
         self._read_buffer: deque = deque()
+        # 主动回收时判断 consumer 是否仍存活（CLU-05，由 ClusterNode 按注册表注入）
+        self._live_consumer_checker: Optional[LiveConsumerChecker] = None
 
         self.logger = get_logger(self.__class__.__name__)
 
@@ -214,6 +230,11 @@ class RedisStreamQueue:
     def failed_stream(self) -> str:
         """死信 Stream key"""
         return self._failed_stream
+
+    @property
+    def consumer_name(self) -> str:
+        """本实例在 Consumer Group 中的 consumer 名（注册到 WorkerRegistry，供 failover 定位 PEL）"""
+        return self._consumer_name
 
     @property
     def consumer_idle_timeout(self) -> int:
@@ -422,8 +443,7 @@ class RedisStreamQueue:
         策略：
         1. 检查 Consumer Group 是否有活跃消费者，有则跳过
         2. XPENDING 检查是否有 pending 消息
-        3. XAUTOCLAIM / XPENDING+XCLAIM 将消息 claim 到当前 Consumer
-        4. 对每条消息：XRANGE 读原始字段 → XACK+XDEL 原消息 → XADD 重新入队
+        3-4. 经 :meth:`recover_pending`：每条消息在一个 Lua 中 XCLAIM → XACK+XDEL → XADD 重新入队
         5. 重新入队的消息可被任何 Worker 通过 XREADGROUP 正常消费
         """
         # 检查是否为并发启动：若任一流存在活跃消费者（idle < threshold），跳过回收
@@ -458,12 +478,21 @@ class RedisStreamQueue:
             await self._recover_stream_orphans(stream)
 
     async def _reenqueue_claimed_message(
-        self, stream_key: str, msg_id: str, reason: str = "orphan"
+        self,
+        stream_key: str,
+        msg_id: str,
+        reason: str = "orphan",
+        *,
+        claim_min_idle_ms: Optional[int] = None,
+        origin: Optional[str] = None,
     ) -> int:
         """
-        将已 claim 的消息重新入队（XACK + XDEL + XADD）。
+        将 pending 消息重新入队（[XCLAIM +] XACK + XDEL + XADD）。
 
         通过 Lua 脚本原子执行：
+        0. ``claim_min_idle_ms`` 非 None 时先 XCLAIM（JUSTID）到本 consumer：
+           消息已被 ACK、或期间被原 consumer 重新投递 / 被别的 Worker 抢先回收
+           （idle 不足）时 XCLAIM 不返回 → 跳过，不重复入队（CLU-05）
         1. XRANGE 读取原始 fields
         2. XACK + XDEL 移除原消息
         3. retry_count +1，超限则返回死信字段
@@ -472,12 +501,15 @@ class RedisStreamQueue:
         Args:
             stream_key: Stream key
             msg_id: 消息 ID
-            reason: 回收原因（orphan / stale），写入死信日志字段
+            reason: 回收原因（orphan / stale / failover），写入死信日志字段
+            claim_min_idle_ms: 在脚本内先 XCLAIM 的最小 idle（ms）；None = 调用方已 claim
+            origin: 来源 worker（failover 时写入 ``failover_from`` 字段）
 
         Returns:
             1: 重新入队成功
             0: 超过投递上限，进死信
             -2: 消息已不存在（被其他 Worker 处理）
+            -3: 未 claim 到（已不在 PEL 或 idle 不足），跳过
             -1: 异常
         """
         try:
@@ -485,6 +517,10 @@ class RedisStreamQueue:
             atomic_dead_letter = not self._is_cluster
             result = await self._eval(
                 (
+                    "if ARGV[8] ~= '' then "
+                    "  local c = redis.call('XCLAIM', KEYS[1], ARGV[2], ARGV[9], ARGV[8], ARGV[1], 'JUSTID') "
+                    "  if #c == 0 then return {-3, 0} end "
+                    "end "
                     "local msgs = redis.call('XRANGE', KEYS[1], ARGV[1], ARGV[1], 'COUNT', 1) "
                     "if #msgs == 0 then redis.call('XACK', KEYS[1], ARGV[2], ARGV[1]); return {-2, 0} end "
                     "local flat = msgs[1][2]; local fields = {} "
@@ -497,6 +533,7 @@ class RedisStreamQueue:
                     "fields['retry_count'] = tostring(rc) "
                     "fields['reenqueued_at'] = ARGV[3] "
                     "fields['recovered_orphan'] = ARGV[4] "
+                    "if ARGV[10] ~= '' then fields['failover_from'] = ARGV[10] end "
                     "local nf = {}; for k, v in pairs(fields) do nf[#nf+1]=k; nf[#nf+1]=v end "
                     "if tonumber(ARGV[6]) > 0 then redis.call('XADD', KEYS[1], 'MAXLEN', '~', tonumber(ARGV[6]), '*', unpack(nf)) "
                     "else redis.call('XADD', KEYS[1], '*', unpack(nf)) end "
@@ -511,6 +548,9 @@ class RedisStreamQueue:
                     str(self._delivery_count_limit),
                     str(self._main_stream_maxlen),
                     "1" if atomic_dead_letter else "0",
+                    "" if claim_min_idle_ms is None else str(max(0, claim_min_idle_ms)),
+                    self._consumer_name,
+                    origin or "",
                 ],
             )
             if result and len(result) >= 2:
@@ -567,23 +607,13 @@ class RedisStreamQueue:
                 f"recovering orphan tasks..."
             )
 
-            total_recovered = 0
-
-            while True:
-                claimed_messages = await self.claim_pending(
-                    min_idle_ms=1,
-                    count=100,
-                    stream=stream_key,
-                )
-                if not claimed_messages:
-                    break
-
-                for msg_id, request, retry_count in claimed_messages:
-                    action = await self._reenqueue_claimed_message(
-                        stream_key, msg_id, reason="orphan"
-                    )
-                    if action >= 0:
-                        total_recovered += 1
+            # 与 failover / 主动扫描共用同一实现（CLU-05）：启动时无活跃 consumer，全量回收
+            total_recovered = await self.recover_pending(
+                min_idle_ms=1,
+                count=max(int(pending_count), 1),
+                reason="orphan",
+                streams=[stream_key],
+            )
 
             if total_recovered > 0:
                 self.logger.info(
@@ -822,17 +852,19 @@ class RedisStreamQueue:
         主动扫描并回收所有 Stream 的 stale pending 消息（分布式 idle 期间调用）。
 
         双层回收策略的「主动扫描」层：
-        - 被动层：FailoverManager 心跳检测崩溃 Worker → 批量回收（30s 延迟）
+        - 被动层：FailoverManager 心跳检测崩溃 Worker → 回收其 consumer 的 PEL
         - 主动层（本方法）：idle Worker 定期扫描 stale 消息 → 重新入队
+
+        只回收**不属于存活 Worker** 的 consumer 的消息（CLU-05，[08 B5]）：注入了
+        存活检查器（:meth:`set_live_consumer_checker`，分布式模式由 ClusterNode 按注册表
+        心跳提供）时，跳过仍在心跳的 Worker 的 consumer——单任务处理很慢（如浏览器渲染
+        >120s）但活着的 Worker，其任务不会被重复执行；检查器查询失败时本轮不回收。
+        未注入检查器时与旧行为一致：所有 consumer 的 stale 消息都回收。
 
         与 claim_pending 的区别：
         - claim_pending: 仅 XCLAIM 转移所有权到当前 consumer，不重新入队
-        - claim_stale_pending: claim + 重新入队（XACK+XDEL+XADD），
+        - claim_stale_pending: XCLAIM + 重新入队（同一个 Lua 原子完成），
           重新入队后任何 Worker 可通过 XREADGROUP 消费
-
-        与 _recover_stream_orphans 的区别：
-        - _recover_stream_orphans: 启动时一次性全量回收（min_idle_ms=1）
-        - claim_stale_pending: 运行期间定期扫描（按 min_idle_sec 阈值，仅 stale）
 
         Args:
             min_idle_sec: 消息 idle 时间阈值（秒），超过此值视为 stale
@@ -843,32 +875,146 @@ class RedisStreamQueue:
         """
         self._ensure_connected()
         min_idle_ms = max(min_idle_sec * 1000, 1)
-        total_recovered = 0
-
-        for stream in {
-            self._stream,
-            self._high_stream,
-        }:  # 去重：priority 关闭时两者相同
+        skip_consumer: Optional[Callable[[str], bool]] = None
+        checker = getattr(self, '_live_consumer_checker', None)
+        if checker is not None:
             try:
-                claimed_messages = await self.claim_pending(
-                    min_idle_ms=min_idle_ms,
-                    count=count,
-                    stream=stream,
-                )
-                if not claimed_messages:
-                    continue
-
-                for msg_id, request, retry_count in claimed_messages:
-                    action = await self._reenqueue_claimed_message(
-                        stream, msg_id, reason="stale"
-                    )
-                    if action >= 0:
-                        total_recovered += 1
+                skip_consumer = await checker()
             except Exception as e:
-                self.logger.warning(f"Failed to claim stale pending on {stream}: {e}")
+                # 无法判断谁还活着时宁可本轮不回收（下一轮再扫），也不抢存活 Worker 的任务
+                self.logger.warning(
+                    f"Live consumer lookup failed, skipping stale pending scan: {e}"
+                )
+                return 0
 
         # queue/xclaim/recovered_total 计数由调用方（engine_distributed）记录（QUE-12 删除恒为 None 的 _resolve_stats）
-        return total_recovered
+        return await self.recover_pending(
+            min_idle_ms=min_idle_ms,
+            count=count,
+            skip_consumer=skip_consumer,
+            reason="stale",
+        )
+
+    def set_live_consumer_checker(self, checker: Optional[LiveConsumerChecker]) -> None:
+        """注入存活 consumer 检查器（CLU-05）。
+
+        ``checker()`` 返回 ``is_live(consumer_name) -> bool``（返回 None 表示不区分）；
+        :meth:`claim_stale_pending` 每轮调用一次，跳过存活 consumer 的消息。传 None 取消。
+        """
+        self._live_consumer_checker = checker
+
+    async def recover_pending(
+        self,
+        *,
+        min_idle_ms: int,
+        count: int = 100,
+        consumers: Optional[Iterable[str]] = None,
+        skip_consumer: Optional[Callable[[str], bool]] = None,
+        reason: str = "stale",
+        origin: Optional[str] = None,
+        streams: Optional[Iterable[str]] = None,
+    ) -> int:
+        """回收 pending 消息并原子重新入队——failover、主动扫描、启动孤儿回收共用的唯一实现（CLU-05）。
+
+        1. XPENDING 列出候选（``consumers`` 非 None 时只列这些 consumer 的 PEL，
+           否则列全部、再按 ``skip_consumer`` 排除）；idle 不足 ``min_idle_ms`` 的跳过；
+        2. 对每条候选在一个 Lua 中 XCLAIM（带 min-idle）+ XACK/XDEL + XADD（retry_count+1），
+           超过 ``delivery_count_limit`` 进死信。
+
+        不使用 XAUTOCLAIM：它跨所有 consumer 回收，无法按 consumer 过滤（[08 B5]）。
+
+        Args:
+            min_idle_ms: 消息最小 idle（ms）
+            count: 每个 Stream 最多回收的消息数
+            consumers: 只回收这些 consumer 的消息（failover：死亡 worker 的 consumer）
+            skip_consumer: 返回 True 的 consumer 跳过（主动扫描：存活 worker 的 consumer）
+            reason: 回收原因（orphan / stale / failover）
+            origin: 来源 worker id（写入重新入队消息的 ``failover_from``）
+            streams: 目标 Stream（默认高优 + 普通）
+
+        Returns:
+            重新入队（含进死信）的消息数
+        """
+        self._ensure_connected()
+        consumer_list: Optional[List[str]] = None
+        if consumers is not None:
+            consumer_list = [c for c in dict.fromkeys(consumers) if c]
+            if not consumer_list:
+                return 0
+        targets = list(
+            dict.fromkeys(
+                streams if streams is not None else [self._high_stream, self._stream]
+            )
+        )
+        total = 0
+        for stream in targets:
+            try:
+                candidates = await self._pending_candidates(
+                    stream, min_idle_ms, count, consumer_list, skip_consumer
+                )
+                for msg_id in candidates:
+                    action = await self._reenqueue_claimed_message(
+                        stream,
+                        msg_id,
+                        reason=reason,
+                        claim_min_idle_ms=min_idle_ms,
+                        origin=origin,
+                    )
+                    if action >= 0:
+                        total += 1
+            except Exception as e:
+                self.logger.warning(
+                    f"Failed to recover {reason} pending on {stream}: {e}"
+                )
+        return total
+
+    #: XPENDING 每页条数与单次扫描上限（存活 consumer 的在途消息很多时防止无界翻页）
+    _PENDING_PAGE_SIZE = 100
+    _PENDING_SCAN_LIMIT = 5000
+
+    async def _pending_candidates(
+        self,
+        stream: str,
+        min_idle_ms: int,
+        count: int,
+        consumers: Optional[List[str]],
+        skip_consumer: Optional[Callable[[str], bool]],
+    ) -> List[str]:
+        """XPENDING 扩展形式翻页，返回待回收的消息 ID（idle 在 Python 侧过滤，兼容 Redis 5.0）"""
+        out: List[str] = []
+        page_size = self._PENDING_PAGE_SIZE
+        scanned = 0
+        scan_limit = max(self._PENDING_SCAN_LIMIT, count)
+        targets: List[Optional[str]] = (
+            list(consumers) if consumers is not None else [None]
+        )
+        for consumer in targets:
+            start = '-'
+            while len(out) < count and scanned < scan_limit:
+                page = await self._redis.xpending_range(
+                    stream,
+                    self._group_name,
+                    start,
+                    '+',
+                    page_size,
+                    consumername=consumer,
+                )
+                if not page:
+                    break
+                scanned += len(page)
+                for entry in page:
+                    if consumer is None and skip_consumer is not None:
+                        if skip_consumer(_as_str(entry.get('consumer', ''))):
+                            continue
+                    if int(entry.get('time_since_delivered') or 0) < min_idle_ms:
+                        continue
+                    out.append(_as_str(entry['message_id']))
+                    if len(out) >= count:
+                        break
+                if len(page) < page_size:
+                    break
+                start = _next_stream_id(page[-1]['message_id'])
+        return out
 
     async def pending_info(self) -> Dict[str, Any]:
         """查询 Pending 状态"""

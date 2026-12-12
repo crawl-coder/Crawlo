@@ -63,15 +63,14 @@ class TestStartBackgroundTasks:
         state.messenger.start.assert_awaited_once()
         state.messenger.subscribe.assert_any_await('control', node.on_control_message)
         state.messenger.subscribe.assert_any_await('config', node.on_config_message)
-        assert state.failover_task is not None
-        assert state.leader_shutdown_task is not None
+        # CLU-05：failover 与 leader 协调退出共用一个维护循环
+        assert state.maintenance_task is not None
+        assert state.failover_task is None
+        assert state.leader_shutdown_task is None
 
         # 清理后台任务
-        state.failover_task.cancel()
-        state.leader_shutdown_task.cancel()
-        await asyncio.gather(
-            state.failover_task, state.leader_shutdown_task, return_exceptions=True
-        )
+        state.maintenance_task.cancel()
+        await asyncio.gather(state.maintenance_task, return_exceptions=True)
 
 
 class TestControlAndConfigMessages:

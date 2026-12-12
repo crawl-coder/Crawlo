@@ -153,58 +153,113 @@ class TestReenqueueClaimedMessage:
 
 
 class TestClaimStalePending:
-    """claim_stale_pending 双 Stream 扫描测试"""
+    """claim_stale_pending：XPENDING 列候选 → 逐条 Lua（XCLAIM + 重新入队），双 Stream 扫描（CLU-05）"""
+
+    @staticmethod
+    def _pending(msg_id, consumer="dead-c", idle=200000):
+        return {
+            "message_id": msg_id.encode(),
+            "consumer": consumer.encode(),
+            "time_since_delivered": idle,
+            "times_delivered": 1,
+        }
 
     @pytest.mark.asyncio
     async def test_no_stale_messages(self):
-        """claim_pending 返回空 → 总回收数 0"""
+        """XPENDING 为空 → 总回收数 0，两个 Stream 都扫描"""
         q = _make_minimal_stream_queue()
-        q.claim_pending = AsyncMock(return_value=[])
+        q._redis.xpending_range = AsyncMock(return_value=[])
 
         result = await q.claim_stale_pending(min_idle_sec=120, count=100)
         assert result == 0
         # priority_enabled=True 时有 2 个 stream（去重后）
-        assert q.claim_pending.call_count == 2
+        assert q._redis.xpending_range.call_count == 2
 
     @pytest.mark.asyncio
     async def test_claim_and_reenqueue(self):
-        """claim 到消息 → 重新入队 → 返回回收数"""
+        """stale 消息 → 在 Lua 内 XCLAIM（min idle）+ 重新入队 → 返回回收数"""
         q = _make_minimal_stream_queue()
-        # 主 stream 有 2 条，高优 stream 有 1 条
-        call_results = [
-            [("msg1-0", None, 0), ("msg2-0", None, 0)],
-            [("msg3-0", None, 0)],
-        ]
-        q.claim_pending = AsyncMock(side_effect=call_results)
+        # 高优 stream 有 1 条，主 stream 有 2 条
+        q._redis.xpending_range = AsyncMock(
+            side_effect=[
+                [self._pending("3-0")],
+                [self._pending("1-0"), self._pending("2-0")],
+            ]
+        )
         q._reenqueue_claimed_message = AsyncMock(return_value=1)
 
         result = await q.claim_stale_pending(min_idle_sec=120, count=100)
-        assert result == 3  # 2 + 1
+        assert result == 3
         assert q._reenqueue_claimed_message.call_count == 3
-        # 确认 min_idle_ms 参数转换正确
-        first_call = q.claim_pending.call_args_list[0]
-        assert first_call.kwargs["min_idle_ms"] == 120000
+        kwargs = q._reenqueue_claimed_message.call_args_list[0].kwargs
+        assert kwargs["claim_min_idle_ms"] == 120000
+        assert kwargs["reason"] == "stale"
+
+    @pytest.mark.asyncio
+    async def test_fresh_messages_skipped(self):
+        """idle 不足阈值的 pending 不回收"""
+        q = _make_minimal_stream_queue(priority_enabled=False)
+        q._redis.xpending_range = AsyncMock(
+            return_value=[self._pending("1-0", idle=5000)]
+        )
+        q._reenqueue_claimed_message = AsyncMock(return_value=1)
+
+        assert await q.claim_stale_pending(min_idle_sec=120, count=100) == 0
+        q._reenqueue_claimed_message.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_live_consumers_skipped(self):
+        """注入存活检查器后，存活 worker 的 consumer 的消息不回收（[08 B5]）"""
+        q = _make_minimal_stream_queue(priority_enabled=False)
+        q._redis.xpending_range = AsyncMock(
+            return_value=[
+                self._pending("1-0", consumer="slow-live"),
+                self._pending("2-0", consumer="dead-c"),
+            ]
+        )
+        q._reenqueue_claimed_message = AsyncMock(return_value=1)
+
+        async def checker():
+            return lambda c: c == "slow-live"
+
+        q.set_live_consumer_checker(checker)
+        assert await q.claim_stale_pending(min_idle_sec=120, count=100) == 1
+        assert q._reenqueue_claimed_message.call_args.args[1] == "2-0"
+
+    @pytest.mark.asyncio
+    async def test_checker_failure_skips_round(self):
+        """存活检查器异常 → 本轮不回收（不冒险抢存活 worker 的任务）"""
+        q = _make_minimal_stream_queue()
+        q._redis.xpending_range = AsyncMock(return_value=[self._pending("1-0")])
+
+        async def checker():
+            raise RuntimeError("registry down")
+
+        q.set_live_consumer_checker(checker)
+        assert await q.claim_stale_pending(min_idle_sec=120, count=100) == 0
+        q._redis.xpending_range.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_priority_disabled_single_stream(self):
         """priority_enabled=False → 去重后只扫描 1 个 stream"""
         q = _make_minimal_stream_queue(priority_enabled=False)
-        q.claim_pending = AsyncMock(return_value=[])
-        q._reenqueue_claimed_message = AsyncMock(return_value=1)
+        q._redis.xpending_range = AsyncMock(return_value=[])
 
         result = await q.claim_stale_pending(min_idle_sec=60, count=50)
         assert result == 0
-        assert q.claim_pending.call_count == 1
+        assert q._redis.xpending_range.call_count == 1
 
     @pytest.mark.asyncio
     async def test_claim_exception_skipped(self):
-        """单个 stream claim 异常 → 跳过，不影响其他 stream"""
+        """单个 stream 扫描异常 → 跳过，不影响其他 stream"""
         q = _make_minimal_stream_queue()
-        q.claim_pending = AsyncMock(side_effect=[Exception("conn error"), []])
+        q._redis.xpending_range = AsyncMock(
+            side_effect=[Exception("conn error"), [self._pending("1-0")]]
+        )
         q._reenqueue_claimed_message = AsyncMock(return_value=1)
 
         result = await q.claim_stale_pending(min_idle_sec=120, count=100)
-        assert result == 0
+        assert result == 1
         q.logger.warning.assert_called()
 
     @pytest.mark.asyncio
