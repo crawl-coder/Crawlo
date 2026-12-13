@@ -180,6 +180,11 @@ class DownloaderBase(ABC):
     #: ``'javascript'``（执行页面脚本）。``DOWNLOAD_HTTP2`` / ``meta['http2']`` 据此路由
     capabilities: frozenset = frozenset()
 
+    if TYPE_CHECKING:
+        # 组合根 / HybridDownloader 在实例上动态设置（_HttpDownloaderBase 带默认值 False），
+        # 浏览器下载器不读取；此处仅向类型检查器声明，运行时不新增类属性
+        concurrency_managed: bool
+
     def __init__(self, crawler):
         self.crawler = crawler
         self._active = ActivateRequestManager()
@@ -299,8 +304,8 @@ class DownloaderBase(ABC):
                 raise
 
     @abstractmethod
-    async def download(self, request) -> 'Response':
-        """Download method that subclasses must implement"""
+    async def download(self, request) -> 'Optional[Response]':
+        """Download method that subclasses must implement（返回 None 表示未取得响应）"""
         pass
 
     async def close(self) -> None:

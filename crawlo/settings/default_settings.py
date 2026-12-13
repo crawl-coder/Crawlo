@@ -28,7 +28,7 @@ MAX_RUNNING_SPIDERS = 3  # 最多同时运行的爬虫数
 # 爬虫模块
 # ---------------------------------------------------------------------------#
 
-SPIDER_MODULES = []  # 爬虫模块列表
+SPIDER_MODULES: list = []  # 爬虫模块列表
 SPIDER_LOADER_WARN_ONLY = False  # 爬虫加载器是否只警告不报错
 
 # ---------------------------------------------------------------------------#
@@ -116,10 +116,11 @@ STREAM_PRIORITY_ENABLED = True
 # 优先级：REDIS_SENTINEL_URLS 非空 → 走 Sentinel 模式，忽略 REDIS_HOST/REDIS_PORT
 #          REDIS_SENTINEL_URLS 为空 → 走直连模式，使用 REDIS_HOST/REDIS_PORT
 # Sentinel 地址列表，如 ["redis://10.0.0.1:26379", "redis://10.0.0.2:26379"]
-REDIS_SENTINEL_URLS = []
+REDIS_SENTINEL_URLS: list = []
 REDIS_SENTINEL_SERVICE = 'mymaster'  # Sentinel 监控的 Master 名称
 REDIS_CLUSTER_ENABLED = False  # 是否使用 Redis Cluster（Stream 读取走轮询回退）
-REDIS_CLUSTER_NODES = []  # Cluster 节点列表，如 ["10.0.0.1:7000", "10.0.0.2:7001"]
+# Cluster 节点列表，如 ["10.0.0.1:7000", "10.0.0.2:7001"]
+REDIS_CLUSTER_NODES: list = []
 
 # 分布式 Worker 配置
 DISTRIBUTED_WORKER_IDLE_TIMEOUT = 120  # 连续空闲 N 秒后退出（0 = 永不退出）
@@ -202,7 +203,7 @@ RETRY_QUEUE_MODE = 'inline'
 RETRY_PRIORITY = -100
 RETRY_HTTP_CODES = [500, 502, 503, 504, 408, 429]  # 需要重试的 HTTP 状态码
 IGNORE_HTTP_CODES = [400, 401, 403, 404, 410]  # 不需要重试的 HTTP 状态码
-RETRY_EXCEPTIONS = []  # 额外的自定义重试异常类型列表
+RETRY_EXCEPTIONS: list = []  # 额外的自定义重试异常类型列表
 
 # ---------------------------------------------------------------------------#
 # 3.3 协议下载器特有配置
@@ -312,7 +313,7 @@ CLOAKBROWSER_LOCALE = None  # 手动设置语言环境（如 "zh-CN"）
 CLOAKBROWSER_STEALTH_ARGS = True  # 是否启用隐身启动参数
 CLOAKBROWSER_FINGERPRINT = None  # 指纹种子（整数，相同种子生成相同指纹）
 CLOAKBROWSER_FINGERPRINT_PLATFORM = None  # 指纹平台：windows | mac | linux
-CLOAKBROWSER_ARGS = []  # 额外浏览器启动参数
+CLOAKBROWSER_ARGS: list = []  # 额外浏览器启动参数
 
 # 持久化配置
 CLOAKBROWSER_PERSISTENT_CONTEXT = False  # 是否使用持久化上下文模式
@@ -351,7 +352,7 @@ MIDDLEWARES = {
 
 # 1.8 起默认不启用 ConsolePipeline（每个数据项以 INFO 打印，生产环境刷屏），需要时加入：
 #   PIPELINES = {'crawlo.pipelines.ConsolePipeline': 100}
-PIPELINES = {}  # 数据管道 {路径: 优先级}（也可写成路径列表）
+PIPELINES: dict = {}  # 数据管道 {路径: 优先级}（也可写成路径列表）
 
 
 # #############################################################################
@@ -537,8 +538,8 @@ FILTER_CLASS = 'crawlo.filters.MemoryFilter'
 # 是否输出请求去重调试日志（内存 / Redis 过滤器；1.8 起默认 False）
 FILTER_DEBUG = False
 # 纳入请求去重指纹的 header 列表（默认空=不参与，与 Scrapy 一致）
-DUPEFILTER_INCLUDE_HEADERS = []
-DUPEFILTER_INCLUDE_META = []  # 纳入请求去重指纹的 meta key 列表（默认空=不参与）
+DUPEFILTER_INCLUDE_HEADERS: list = []
+DUPEFILTER_INCLUDE_META: list = []  # 纳入请求去重指纹的 meta key 列表（默认空=不参与）
 
 # MemoryFileFilter 落盘策略（QUE-09）：'interval'（默认，最多每 1 秒 flush+fsync 一次）|
 # 'always'（每条指纹 fsync，1.7 行为）| 'close'（只在关闭时 fsync）
@@ -578,7 +579,7 @@ USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTM
 # 7.2 代理
 # ---------------------------------------------------------------------------#
 
-PROXY_LIST = []  # 静态代理列表
+PROXY_LIST: list = []  # 静态代理列表
 PROXY_API_URL = ''  # 动态代理 API
 # 代理提取方式：JSON 响应的顶层字段名（不支持 jsonpath/自定义函数）
 PROXY_EXTRACTOR = 'proxy'
@@ -591,7 +592,7 @@ PROXY_API_TTL = 0
 # 7.3 域名过滤
 # ---------------------------------------------------------------------------#
 
-ALLOWED_DOMAINS = []  # 允许的域名列表
+ALLOWED_DOMAINS: list = []  # 允许的域名列表
 
 
 # #############################################################################
@@ -605,10 +606,10 @@ ALLOWED_DOMAINS = []  # 允许的域名列表
 # 与 HybridDownloader 分层协作：中间件设置请求标记，下载器读取标记选择下载方式
 DYNAMIC_RENDER_ENABLED = True  # 是否启用动态渲染中间件
 DYNAMIC_RENDER_DEFAULT_DYNAMIC = False  # 默认是否使用动态下载器
-DYNAMIC_RENDER_DOMAINS = []  # 需要动态渲染的域名列表
-DYNAMIC_RENDER_STATIC_DOMAINS = []  # 静态内容域名列表
-DYNAMIC_RENDER_URL_PATTERNS = []  # 动态内容 URL 模式
-DYNAMIC_RENDER_STATIC_PATTERNS = []  # 静态内容 URL 模式
+DYNAMIC_RENDER_DOMAINS: list = []  # 需要动态渲染的域名列表
+DYNAMIC_RENDER_STATIC_DOMAINS: list = []  # 静态内容域名列表
+DYNAMIC_RENDER_URL_PATTERNS: list = []  # 动态内容 URL 模式
+DYNAMIC_RENDER_STATIC_PATTERNS: list = []  # 静态内容 URL 模式
 
 # ---------------------------------------------------------------------------#
 # 8.2 Cloudflare 绕过
@@ -730,7 +731,7 @@ STATS_PREFIX = 'crawlo'  # 统计键前缀
 
 # ---- Prometheus 监控（STATS_BACKEND='prometheus' 时生效） ----
 PROMETHEUS_METRICS_PORT = 9100  # 指标暴露端口，设为 0 则自动分配可用端口
-PROMETHEUS_LABELS = {}  # 额外标签，如 {'env': 'production'}
+PROMETHEUS_LABELS: dict = {}  # 额外标签，如 {'env': 'production'}
 LOG_INTERVAL = 60  # LogIntervalExtension 输出统计的间隔（秒）
 
 # ---------------------------------------------------------------------------#
@@ -784,7 +785,7 @@ EXTENSIONS = [
 # #############################################################################
 
 NOTIFICATION_ENABLED = False  # 是否启用通知系统
-NOTIFICATION_CHANNELS = []  # 启用的通知渠道列表
+NOTIFICATION_CHANNELS: list = []  # 启用的通知渠道列表
 # 框架内置告警（Worker 心跳丢失、队列积压、事件循环延迟）发送的渠道列表（dingtalk / feishu / wecom / email / sms；EXT-08，此前固定为钉钉）
 NOTIFICATION_ALERT_CHANNELS = ['dingtalk']
 
@@ -794,9 +795,9 @@ NOTIFICATION_ALERT_CHANNELS = ['dingtalk']
 
 DINGTALK_WEBHOOK = ''  # 钉钉机器人 Webhook 地址
 DINGTALK_SECRET = ''  # 钉钉机器人密钥（加签验证）  # nosec B105
-DINGTALK_KEYWORDS = []  # 钉钉机器人关键词列表
-DINGTALK_AT_MOBILES = []  # 需要 @ 的手机号列表
-DINGTALK_AT_USERIDS = []  # 需要 @ 的用户 ID 列表
+DINGTALK_KEYWORDS: list = []  # 钉钉机器人关键词列表
+DINGTALK_AT_MOBILES: list = []  # 需要 @ 的手机号列表
+DINGTALK_AT_USERIDS: list = []  # 需要 @ 的用户 ID 列表
 DINGTALK_IS_AT_ALL = False  # 是否 @ 所有人
 
 # ---------------------------------------------------------------------------#
@@ -805,8 +806,8 @@ DINGTALK_IS_AT_ALL = False  # 是否 @ 所有人
 
 FEISHU_WEBHOOK = ''  # 飞书机器人 Webhook 地址
 FEISHU_SECRET = ''  # 飞书机器人密钥（验证）  # nosec B105
-FEISHU_AT_USERS = []  # 需要 @ 的用户 ID 列表
-FEISHU_AT_MOBILE = []  # 需要 @ 的手机号列表
+FEISHU_AT_USERS: list = []  # 需要 @ 的用户 ID 列表
+FEISHU_AT_MOBILE: list = []  # 需要 @ 的手机号列表
 FEISHU_IS_AT_ALL = False  # 是否 @ 所有人
 
 # ---------------------------------------------------------------------------#
@@ -816,8 +817,8 @@ FEISHU_IS_AT_ALL = False  # 是否 @ 所有人
 WECOM_WEBHOOK = ''  # 企业微信机器人 Webhook 地址
 WECOM_SECRET = ''  # 企业微信机器人密钥（验证）  # nosec B105
 WECOM_AGENT_ID = ''  # 企业微信应用 AgentId
-WECOM_AT_USERS = []  # 需要 @ 的用户 ID 列表
-WECOM_AT_MOBILE = []  # 需要 @ 的手机号列表
+WECOM_AT_USERS: list = []  # 需要 @ 的用户 ID 列表
+WECOM_AT_MOBILE: list = []  # 需要 @ 的手机号列表
 WECOM_IS_AT_ALL = False  # 是否 @ 所有人
 
 

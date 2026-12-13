@@ -439,7 +439,9 @@ class SettingManager(MutableMapping):
         except TypeError:
             return value
 
-    def get_enum(self, key: str, enum_class: Type[Enum], default: Enum = None) -> Enum:
+    def get_enum(
+        self, key: str, enum_class: Type[Enum], default: Optional[Enum] = None
+    ) -> Optional[Enum]:
         """
         获取枚举配置值
 
@@ -509,7 +511,9 @@ class SettingManager(MutableMapping):
             self.attributes[key] = default
         return self.attributes[key]
 
-    def update(self, other: Dict[str, Any]) -> None:
+    # 有意收窄为单个 dict 参数（走 _merge_config 合并语义），不支持 MutableMapping.update
+    # 的 kwargs / 键值对可迭代对象重载
+    def update(self, other: Dict[str, Any]) -> None:  # type: ignore[override]
         """
         批量更新配置
 
@@ -539,7 +543,7 @@ class SettingManager(MutableMapping):
     def __delitem__(self, key: str) -> None:
         del self.attributes[key]
 
-    def __contains__(self, key: str) -> bool:
+    def __contains__(self, key: object) -> bool:
         return key in self.attributes
 
     def __iter__(self):

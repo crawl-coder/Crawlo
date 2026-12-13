@@ -122,10 +122,17 @@ def render_setting(setting: Setting) -> List[str]:
         annotation = f": {setting.default.kind}" if setting.default.kind else ''
         body = [f"{setting.name}{annotation} = {setting.default.source()}"]
     else:
+        # 空容器字面量（[] / {}）mypy 无法推断元素类型（var-annotated），补宽泛标注
+        empty_kind = (
+            type(setting.default).__name__
+            if type(setting.default) in (list, dict) and not setting.default
+            else ''
+        )
+        annotation = f": {empty_kind}" if empty_kind else ''
         body = render_value(
             setting.default,
             '',
-            f"{setting.name} = ",
+            f"{setting.name}{annotation} = ",
             item_docs=setting.item_docs,
             item_notes=setting.item_notes,
         )

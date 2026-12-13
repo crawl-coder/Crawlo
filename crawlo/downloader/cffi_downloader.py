@@ -282,7 +282,7 @@ class CurlCffiDownloader(HttpDownloaderBase):
             else request_headers
         )
 
-        kwargs = {
+        kwargs: Dict[str, Any] = {
             "headers": headers,
             "cookies": getattr(request, 'cookies', {}) or {},
             "allow_redirects": getattr(request, 'allow_redirects', True),

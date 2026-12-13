@@ -198,9 +198,18 @@ jobs:
         #   B105 默认密码/密钥字面量（1 处 Lua 脚本字符串误报）
         # B110（188 处 except-pass）已全部转为 debug 日志，不再需要 skip。
         run: bandit -r crawlo -s B608,B105
-      - name: Mypy incremental (core + shared modules)
-        # 已清零：core / queue / cluster / time_utils / errors
-        run: mypy crawlo/core crawlo/queue crawlo/cluster crawlo/utils/time_utils.py crawlo/errors.py --ignore-missing-imports --follow-imports=skip --no-error-summary
+      - name: Mypy incremental (1.8.0b1 必须集)
+        # 已清零：core / queue / cluster / http / middleware / settings / downloader 协议部分
+        # （浏览器下载器 playwright_* / camoufox / cloakbrowser / drissionpage / stealth / wait_strategies
+        # 留待 1.8.x 全包 TEST-07）+ time_utils / errors
+        run: >-
+          mypy crawlo/core crawlo/queue crawlo/cluster crawlo/http crawlo/middleware crawlo/settings
+          crawlo/downloader/__init__.py crawlo/downloader/_http_base.py crawlo/downloader/_process_cleanup.py
+          crawlo/downloader/constants.py crawlo/downloader/interfaces.py crawlo/downloader/standalone.py
+          crawlo/downloader/aiohttp_downloader.py crawlo/downloader/httpx_downloader.py
+          crawlo/downloader/cffi_downloader.py crawlo/downloader/hybrid_downloader.py
+          crawlo/utils/time_utils.py crawlo/errors.py
+          --ignore-missing-imports --follow-imports=skip --no-error-summary
       - name: Import-linter (layered architecture)
         run: lint-imports
 

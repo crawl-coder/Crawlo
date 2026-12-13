@@ -4,6 +4,8 @@ include LICENSE
 # Package non-Python files shipped as package_data
 recursive-include crawlo/templates *
 recursive-include crawlo/downloader/stealth_scripts *
+# PEP 561 类型标记
+include crawlo/py.typed
 
 # Example projects
 recursive-include examples *

@@ -13,7 +13,7 @@ Response 自适应选择器 Mixin
 """
 
 import atexit
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from lxml.html import HtmlElement
 from parsel import Selector, SelectorList
@@ -37,6 +37,13 @@ class ResponseAdaptiveMixin:
     _adaptive_settings = None
     # configure_adaptive() 手动配置后为 True，此时不再被 settings 覆盖
     _adaptive_manual = False
+
+    if TYPE_CHECKING:
+        # 宿主类 Response 提供的成员（仅供类型检查，运行时不定义）
+        url: str
+
+        @property
+        def _selector(self) -> Selector: ...
 
     # ========================================================================
     # 初始化 / 配置 / 清理

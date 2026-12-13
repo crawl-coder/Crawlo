@@ -172,14 +172,18 @@ class CloudflareBypassMiddleware:
                 self._capture_cf_cookies(request.url, response)
             # Check if the stealth browser itself got a CF challenge (escalation needed)
             if self._is_cloudflare_challenge(response):
-                return self._handle_escalation(request, response)
+                escalated = self._handle_escalation(request, response)
+                # 降级链已用尽：放行原响应（返回 None 会被中间件管理器判为 InvalidOutputError）
+                return escalated if escalated is not None else response
             return response
 
         # Check if this is a Cloudflare challenge page
         if not self._is_cloudflare_challenge(response):
             return response
 
-        return self._handle_bypass_retry(request)
+        retry = self._handle_bypass_retry(request)
+        # 绕过次数用尽：放行原响应（返回 None 会被中间件管理器判为 InvalidOutputError）
+        return retry if retry is not None else response
 
     async def process_exception(
         self, request: Request, exception: Exception, spider
@@ -214,16 +218,19 @@ class CloudflareBypassMiddleware:
             return True
 
         # Check response content
-        body = response.body
-        if not body:
+        raw_body = response.body
+        if not raw_body:
             return False
 
         # Ensure body is string for regex matching (response.body may be bytes)
-        if isinstance(body, bytes):
+        body: str
+        if isinstance(raw_body, bytes):
             try:
-                body = body.decode('utf-8', errors='ignore')
+                body = raw_body.decode('utf-8', errors='ignore')
             except Exception:
                 return False
+        else:
+            body = raw_body
 
         # Check Cloudflare signatures using pre-compiled patterns
         for pattern in self._compiled_signatures:
@@ -315,7 +322,7 @@ class CloudflareBypassMiddleware:
         original_request: Request,
         bypass_count: int,
         downloader: str,
-        chain_index: int = None,
+        chain_index: Optional[int] = None,
     ) -> Request:
         """Create bypass request"""
         retry_request = original_request.copy()

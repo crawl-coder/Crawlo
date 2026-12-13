@@ -138,7 +138,9 @@ class EnvDefault(_Dynamic):
 
     env: str
     fallback: Any
-    helper: ClassVar[str] = 'env_default'
+    # 基类把 helper 声明为实例属性（Computed 由构造参数传入）；这里固定为类常量，
+    # 不进 dataclass 字段，避免改变 EnvDefault 的构造签名 / repr / eq
+    helper: ClassVar[str] = 'env_default'  # type: ignore[misc]
 
     @property
     def kind(self) -> str:  # type: ignore[override]

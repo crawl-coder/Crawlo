@@ -13,7 +13,7 @@ HTTP Response 封装模块
 
 import warnings
 import re
-from typing import Dict, Any, List, Optional, Tuple, Union, Pattern, Match
+from typing import Dict, Any, List, Optional, Tuple, Union, Pattern, Match, cast
 from urllib.parse import urljoin as _urljoin
 from parsel import Selector, SelectorList
 
@@ -520,7 +520,8 @@ class Response(ResponseAdaptiveMixin):
         """
         try:
             elements = self._get_elements(xpath_or_css)
-            result = self._extract_text(elements, first_only=True)
+            # first_only=True 时 _extract_text 只返回 str 或 None
+            result = cast(Optional[str], self._extract_text(elements, first_only=True))
             return result if result is not None else default
         except Exception as e:
             if strict:
@@ -547,7 +548,7 @@ class Response(ResponseAdaptiveMixin):
         """
         try:
             elements = self._get_elements(xpath_or_css)
-            return self._extract_text(elements, first_only=False)
+            return cast(List[str], self._extract_text(elements, first_only=False))
         except Exception as e:
             if strict:
                 raise

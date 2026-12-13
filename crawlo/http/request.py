@@ -15,7 +15,7 @@ import base64
 import json
 from copy import deepcopy
 from enum import IntEnum
-from typing import Dict, Optional, Callable, Union, Any, TypeVar, List
+from typing import Dict, Optional, Callable, Union, Any, TypeVar, List, Tuple, cast
 from urllib.parse import urldefrag, urlencode, urlparse, urlunparse, parse_qsl
 
 from w3lib.url import safe_url_string, add_or_replace_parameter
@@ -241,7 +241,7 @@ class Request:
                 self.body = self.body.encode(encoding or 'utf-8')
 
         self.dont_filter = dont_filter
-        self._fp_cache = None
+        self._fp_cache: Optional[Tuple[Tuple[str, str, Any], str]] = None
         self._set_url(self._url)
 
     @staticmethod
@@ -448,7 +448,8 @@ class Request:
             )
             if callback_name:
                 meta['_callback_info'] = {
-                    'spider_class': type(self.callback.__self__).__name__,
+                    # callback_name 非空 ⇒ callback 是绑定方法（_bound_method_name 已校验 __self__）
+                    'spider_class': type(cast(Any, self.callback).__self__).__name__,
                     'method_name': callback_name,
                 }
             return data

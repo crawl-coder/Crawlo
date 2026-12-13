@@ -9,14 +9,14 @@
 """
 
 import os
-from typing import Any
+from typing import Any, Optional
 
 
 class EnvConfigManager:
     """环境变量配置管理器"""
 
     # 版本号缓存
-    _version_cache = None
+    _version_cache: Optional[str] = None
 
     @staticmethod
     def get_env_var(var_name: str, default: Any = None, var_type: type = str) -> Any:

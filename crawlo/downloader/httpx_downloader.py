@@ -166,7 +166,7 @@ class HttpXDownloader(HttpDownloaderBase):
 
         self.logger.debug("HttpXDownloader initialized.")
 
-    async def download(self, request) -> Response:
+    async def download(self, request) -> Optional[Response]:
         """
         执行下载请求，支持代理失败自动降级为直连
 

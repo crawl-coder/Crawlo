@@ -113,7 +113,7 @@ class CurlParser:
             raise ValueError("No arguments after 'curl'")
 
         # 4. 遍历参数
-        result = {
+        result: Dict[str, Any] = {
             'method': 'GET',
             'headers': {},
             'url': '',

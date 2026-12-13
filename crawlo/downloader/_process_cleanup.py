@@ -12,7 +12,7 @@ import os
 import signal
 import subprocess  # nosec B404
 import sys
-from typing import Iterable, List, Tuple
+from typing import Iterable, List, Optional, Tuple
 
 from crawlo.logging import get_logger
 
@@ -60,7 +60,7 @@ def _descendants_posix(root_pid: int) -> List[Tuple[int, str]]:
     return result
 
 
-def find_descendant_processes(root_pid: int = None) -> List[Tuple[int, str]]:
+def find_descendant_processes(root_pid: Optional[int] = None) -> List[Tuple[int, str]]:
     """返回 ``[(pid, 命令行)]``：root_pid（默认当前进程）的全部子孙进程"""
     root_pid = os.getpid() if root_pid is None else root_pid
     try:

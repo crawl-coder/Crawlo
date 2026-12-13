@@ -51,7 +51,7 @@ class MiddlewareManager:
     RETRY_BACKOFF_BASE = 1.0  # 基础退避时间（秒）
     RETRY_BACKOFF_MAX = 30.0  # 最大退避时间（秒）
 
-    def __init__(self, crawler, download_func: Callable = None):
+    def __init__(self, crawler, download_func: Optional[Callable] = None):
         self.crawler = crawler
         self.logger = get_logger(self.__class__.__name__)
         self.middlewares: List = []
@@ -67,6 +67,7 @@ class MiddlewareManager:
         # 使用延迟绑定避免循环依赖
         # 如果提供了 download_func，直接使用
         # 否则在首次调用时通过 crawler.engine.downloader 获取
+        self._download_func: Optional[Callable]
         if download_func is not None:
             self._download_func = download_func
         else:
