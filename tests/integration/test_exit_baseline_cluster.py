@@ -6,7 +6,7 @@ TEST-02：退出 / 关闭行为基线（分布式部分）
 在 Redis（CI 为 redis 服务，本地可用 fakeredis TcpFakeServer）上端到端运行
 RUN_MODE=distributed 的真实 worker，固定以下场景的可观察结果：
 空闲超时退出、pause / resume、控制通道 shutdown、XCLAIM 回收崩溃 worker 的消息。
-控制命令与 ``crawlo cluster`` 命令行一致：只写 ``control:state`` 键，不发 Pub/Sub。
+控制命令只写 ``control:state`` 键、不发 Pub/Sub，覆盖轮询兜底路径（命令行另发 Pub/Sub）。
 
 已知缺陷以 ``xfail(strict=True, raises=AssertionError)`` 标注，修复后转正。
 方案中的 "drain" 场景：框架目前没有 drain 指令，暂不覆盖（CLU-03 设计时补）。

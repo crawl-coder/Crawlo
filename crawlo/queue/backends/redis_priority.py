@@ -788,7 +788,10 @@ class RedisPriorityQueue:
 
     async def fail(self, request: 'Request', reason: str = "") -> None:
         """
-        标记任务失败
+        标记任务失败（重新入队至多 ``max_retries`` 次，之后写入失败队列）。
+
+        框架的请求处理路径不调用本方法：下载重试由 RetryMiddleware（``MAX_RETRY_TIMES``）负责，
+        因此本方法的重新入队次数与失败队列在正常运行中不起作用（对应配置项已标为无效）。
 
         Args:
             request: 请求对象

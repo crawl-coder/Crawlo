@@ -273,7 +273,11 @@ class TestStandaloneNoop:
         assert node.idle_since is None
 
     @pytest.mark.asyncio
-    async def test_control_shutdown_keeps_close_reason(self):
+    async def test_control_shutdown_close_reason(self):
+        # 人工 shutdown 记为 shutdown（与轮询 control:state 一致）；leader 协调退出不改变关闭原因
         node = make_node()
         await node.on_control_message({'action': 'shutdown'})
+        assert node.hooks.stop_reasons == ['shutdown']
+        node = make_node()
+        await node.on_control_message({'action': 'shutdown', 'reason': 'finished'})
         assert node.hooks.stop_reasons == [None]

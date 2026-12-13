@@ -118,7 +118,6 @@ DOWNLOAD_DELAY_OVERRIDES = {
 | :--- | :--- | :--- |
 | 请求 | `MAX_RETRY_TIMES` | RetryMiddleware 对一个请求的下载重试次数 |
 | 反爬 | `CLOUDFLARE_BYPASS_MAX_RETRIES` | 检测到 Cloudflare 挑战后换隐身浏览器重新请求的次数 |
-| 队列 | `QUEUE_MAX_RETRIES` | Redis 队列操作（连接 / 读写）失败的重试次数 |
 | 队列 | `STREAM_DELIVERY_COUNT_LIMIT` | Redis Stream 消息最大投递次数，超过进死信 |
 | 存储 | `MYSQL_EXECUTE_MAX_RETRIES` 等 | 管道写入失败的重试次数 |
 

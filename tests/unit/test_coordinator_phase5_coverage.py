@@ -86,8 +86,8 @@ class TestControlAndConfigMessages:
         assert node.state.paused is False
         await node.on_control_message({'action': 'shutdown'})
         assert node.hooks.running is False
-        # 控制消息的 shutdown 不改变关闭原因（与 1.x 只置 running=False 一致）
-        assert node.hooks.stop_reasons == [None]
+        # 人工 shutdown 关闭原因记为 shutdown（与轮询 control:state 路径一致）
+        assert node.hooks.stop_reasons == ['shutdown']
         await node.on_control_message({'action': 'unknown'})
 
     @pytest.mark.asyncio
@@ -352,7 +352,7 @@ class TestLeaderShutdownLoop:
         state = node.state
         state.dynamic_config = AsyncMock()
         state.dynamic_config.get_control_state = AsyncMock(return_value='running')
-        state.dynamic_config.shutdown_cluster = AsyncMock()
+        state.dynamic_config._announce_finished = AsyncMock()
         state.leader_lock = Mock()
         state.leader_lock.is_holder = AsyncMock(return_value=True)
 
@@ -361,7 +361,8 @@ class TestLeaderShutdownLoop:
 
         await node.leader_shutdown_loop()
 
-        state.dynamic_config.shutdown_cluster.assert_awaited_once_with(cleanup=False)
+        state.dynamic_config._announce_finished.assert_awaited_once_with()
+        state.dynamic_config.shutdown_cluster.assert_not_awaited()
         assert node.hooks.running is False
 
     @pytest.mark.asyncio
@@ -385,7 +386,7 @@ class TestLeaderShutdownLoop:
         state = node.state
         state.dynamic_config = AsyncMock()
         state.dynamic_config.get_control_state = AsyncMock(return_value='running')
-        state.dynamic_config.shutdown_cluster = AsyncMock()
+        state.dynamic_config._announce_finished = AsyncMock()
         state.leader_lock = Mock()
         state.leader_lock.is_holder = AsyncMock(return_value=False)
         node.try_acquire_leader_lock = AsyncMock(return_value=True)
@@ -393,7 +394,7 @@ class TestLeaderShutdownLoop:
 
         await node.leader_shutdown_loop()
 
-        state.dynamic_config.shutdown_cluster.assert_not_awaited()
+        state.dynamic_config._announce_finished.assert_not_awaited()
         assert node.hooks.running is False
 
 

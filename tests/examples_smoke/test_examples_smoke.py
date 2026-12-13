@@ -278,8 +278,8 @@ def _run(args, *, cwd: Path, env=None, pythonpath=(), timeout=RUN_TIMEOUT) -> st
     tail = output[-8000:]
     assert proc.returncode == 0, f"示例退出码 {proc.returncode}：\n{tail}"
     assert "DeprecationWarning" not in output, f"示例输出中出现弃用告警：\n{tail}"
-    # settings 加载失败（如 -W error 把弃用告警变成异常）时框架改用兜底配置继续运行，
-    # 只记 ERROR 日志；这里把它当失败，避免示例在默认配置下"碰巧"跑通
+    # settings 模块导入失败（如 -W error 把弃用告警变成异常）时框架直接报错退出（上面的退出码断言）；
+    # 其他初始化阶段失败仍改用兜底配置、只记 ERROR 日志，这里同样当失败，避免示例在默认配置下"碰巧"跑通
     assert "框架初始化失败" not in output, f"示例 settings 未能加载：\n{tail}"
     return output
 

@@ -18,6 +18,7 @@ from crawlo import Request, Item
 from crawlo.event import CrawlerEvent
 from crawlo.errors import OutputError
 from crawlo.core.engine_helpers import _as_item
+from crawlo.utils.request.request import _DEPTH_PRIORITY_APPLIED
 
 __all__ = ['RequestGenerationMixin']
 
@@ -289,6 +290,8 @@ class RequestGenerationMixin:
                 # 仅在子请求未手动设置 depth 时自动注入
                 if 'depth' not in spider_output.meta:
                     spider_output.meta['depth'] = parent_depth + 1
+                # 子请求是新请求：复制自父请求 meta 的"已按深度调整优先级"标记不适用
+                spider_output.meta.pop(_DEPTH_PRIORITY_APPLIED, None)
                 await self.processor.enqueue(spider_output)
             elif isinstance(spider_output, Item):
                 await self.processor.enqueue(spider_output)

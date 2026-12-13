@@ -17,20 +17,31 @@ def _distributed() -> bool:
     return os.environ.get("CRAWLO_MODE", "standalone") == "distributed"
 
 
-config = CrawloConfig.auto(
-    project_name="real_world_catalog",
-    concurrency=8,
-    download_delay=0.2,
-)
+# ── 运行模式 ──
+# 单机：auto（Redis 可用时用 Redis 去重，否则内存）；
+# 分布式：CrawloConfig.distributed() → RUN_MODE='distributed' + QUEUE_TYPE='redis_stream'，
+# 启用集群组件（种子锁、ACK、故障回收、Leader 协调退出）
+if _distributed():
+    config = CrawloConfig.distributed(
+        project_name="real_world_catalog",
+        redis_host=os.environ.get("REDIS_HOST", "127.0.0.1"),
+        redis_port=int(os.environ.get("REDIS_PORT", "6379")),
+        concurrency=8,
+        download_delay=0.2,
+    )
+else:
+    config = CrawloConfig.auto(
+        project_name="real_world_catalog",
+        concurrency=8,
+        download_delay=0.2,
+    )
 
 locals().update(config.to_dict())
 
 # ── 爬虫发现 ──
 SPIDER_MODULES = ["real_world_catalog.spiders"]
 
-# ── 队列：单机 memory / 分布式 redis_stream ──
 if _distributed():
-    QUEUE_TYPE = "redis_stream"
     # 分布式运行参数（示例值，生产按需调整）
     DISTRIBUTED_WORKER_IDLE_TIMEOUT = 60
     CLUSTER_HEARTBEAT_INTERVAL = 10

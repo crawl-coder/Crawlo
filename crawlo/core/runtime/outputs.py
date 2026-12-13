@@ -28,6 +28,7 @@ from crawlo.event import CrawlerEvent
 from crawlo.http.request import Request
 from crawlo.items import Item
 from crawlo.items.exceptions import ItemDiscard
+from crawlo.utils.request.request import _DEPTH_PRIORITY_APPLIED
 from crawlo.utils.request.sink import request_sink_of
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -94,6 +95,8 @@ class OutputHandler:
                 if isinstance(output, Request):
                     if "depth" not in output.meta:
                         output.meta["depth"] = parent_depth + 1
+                    # 子请求是新请求：复制自父请求 meta 的"已按深度调整优先级"标记不适用
+                    output.meta.pop(_DEPTH_PRIORITY_APPLIED, None)
                     await self._guarded(sink.enqueue(output, origin="child"), output)
                     self.requests += 1
                 elif isinstance(output, Item):

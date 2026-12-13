@@ -8,7 +8,7 @@
     crawlo cluster reset   <project> <spider>                重置 control:state→running + 清 leader 锁（B-02 兜底：0 Worker 残留 shutdown 时用）
     crawlo cluster pause   <project> <spider>                暂停所有 Worker（持久化 SET + Pub/Sub）
     crawlo cluster resume  <project> <spider>                恢复所有 Worker
-    crawlo cluster shutdown <project> <spider> [--no-cleanup] 通知所有 Worker 停止（可选不清 dedup/registry）
+    crawlo cluster shutdown <project> <spider> [--no-cleanup] 通知所有 Worker 停止（SET + Pub/Sub；默认删 leader 锁）
 
 默认连接 redis://127.0.0.1:6379/0，如需自定义用环境变量 REDIS_URL 或 --redis-url：
     crawlo cluster reset map_project map_spider --redis-url redis://user:pass@host:6379/2
@@ -28,7 +28,7 @@ _ACTIONS = {
     "reset": "清 control:state + leader（B-02 兜底命令）",
     "pause": "持久化暂停所有 Worker",
     "resume": "恢复所有 Worker",
-    "shutdown": "通知集群结束（默认清运行数据）",
+    "shutdown": "通知所有 Worker 停止（默认删除 leader 锁）",
 }
 
 
@@ -67,7 +67,7 @@ def build_parser():
             sub.add_argument(
                 "--no-cleanup",
                 action="store_true",
-                help="不清理 dedup/registry 等运行数据",
+                help="不删除 leader 锁（control:state 始终保持 shutdown，dedup/registry 始终保留）",
             )
     return parser
 
@@ -139,7 +139,7 @@ def _print_usage():
         "  crawlo cluster resume   <project> <spider>                  恢复所有 Worker"
     )
     print(
-        "  crawlo cluster shutdown <project> <spider> [--no-cleanup]   通知集群结束（默认清运行数据）"
+        "  crawlo cluster shutdown <project> <spider> [--no-cleanup]   通知所有 Worker 停止（默认删除 leader 锁）"
     )
     print()
     print("公共选项（任一位置可加）:")
@@ -323,19 +323,28 @@ async def _shutdown(project, spider, redis_url, cleanup=True):
     print(f"[cluster shutdown] {project}/{spider}  cleanup={cleanup} ...")
     try:
         from crawlo.cluster.config import DynamicConfig
+        from crawlo.cluster.messaging import ClusterMessenger
         import redis.asyncio as aioredis
 
         r = aioredis.from_url(redis_url, socket_connect_timeout=3)
+        namespace = ClusterKeys(project, spider).base
+        # 与 pause/resume 一致：持久化 control:state 的同时 PUBLISH，在线 Worker 立即停止；
+        # cleanup 只删 leader 锁，不再把 control:state 改回 running（此前紧接着覆盖了 shutdown，
+        # 只靠轮询的 Worker 读不到停止信号）
         dc = DynamicConfig(
             r,
-            messenger=None,
-            namespace=ClusterKeys(project, spider).base,
-            enabled=False,
+            messenger=ClusterMessenger(r, namespace),
+            namespace=namespace,
+            enabled=True,
         )
         await dc.shutdown_cluster(cleanup=cleanup)
         print(
             "✓ shutdown 成功：SET control:state = shutdown + PUBLISH control:shutdown 发出"
-            + ("（附带 cleanup 运行数据）" if cleanup else "（保留运行数据）")
+            + ("，已删除 lock:leader" if cleanup else "（保留 lock:leader）")
+        )
+        print(
+            "  control:state 保持 shutdown：Worker 全部退出后，下次启动由 "
+            "CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START 自动清除，或执行 crawlo cluster reset"
         )
         await r.aclose()
     except Exception as e:

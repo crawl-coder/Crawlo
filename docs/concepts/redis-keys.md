@@ -90,7 +90,7 @@ failover 与回收见[分布式可靠性与故障恢复](distributed-reliability
 | `registry:*` | worker 正常退出时注销自己；崩溃的 worker 由 failover 注销 |
 | `lock:leader` | worker 关闭时释放自己持有的锁；崩溃遗留的按 TTL 过期 |
 | `seed:generator` | 关闭时释放；崩溃遗留的锁在持有者不在活跃 worker 列表中时被下一个 worker 清除 |
-| `control:state` | leader 协调退出后保持 `shutdown`，下次启动时若注册表中没有其他活跃 worker，由 `CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START`（默认 True）重置为 `running`；也可用 `crawlo cluster reset` 手动重置。`crawlo cluster shutdown` 不加 `--no-cleanup` 时，写入 `shutdown` 后会立即把它重置为 `running` 并删除 leader 锁 |
+| `control:state` | leader 协调退出后保持 `shutdown`，下次启动时若注册表中没有其他活跃 worker，由 `CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START`（默认 True）重置为 `running`；也可用 `crawlo cluster reset` 手动重置。`crawlo cluster shutdown` 写入 `shutdown`（同时发布 Pub/Sub），不加 `--no-cleanup` 时另删除 leader 锁，`control:state` 保持 `shutdown` |
 | `config:*` | 保留（用户配置） |
 
 查看与清理：

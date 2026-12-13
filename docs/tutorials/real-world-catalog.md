@@ -9,7 +9,7 @@
 ```text
 examples/real_world_catalog/
 ├── crawlo.cfg                     # 项目配置入口（settings 模块路径）
-├── run.py                         # 启动入口（--distributed 切换分布式队列）
+├── run.py                         # 启动入口（--distributed 切换分布式模式）
 ├── demo_server.py                 # 本地 mock 目录站（分页列表 + 详情页）
 ├── docker-compose.yml             # MySQL + Redis（可选，用于存储 / 分布式验证）
 └── real_world_catalog/
@@ -30,8 +30,8 @@ python run.py                       # 终端 2：跑爬虫
 输出落在 `real_world_catalog/output/catalog.jsonl`（`CATALOG_OUTPUT_PATH` 可改），包含 url / title / price /
 category / description / sku / in_stock 七个字段。
 
-示例的 settings.py 用 `CrawloConfig.auto(...)` 生成配置（`RUN_MODE='auto'`）：本机 Redis 可达时使用 Redis ZSET 队列与
-Redis 去重，否则使用内存队列与 `MemoryFilter`。
+示例的 settings.py 单机时用 `CrawloConfig.auto(...)` 生成配置（`RUN_MODE='auto'`）：本机 Redis 可达时使用 Redis ZSET 队列与
+Redis 去重，否则使用内存队列与 `MemoryFilter`；`--distributed` 时改用 `CrawloConfig.distributed(...)`（见第 7 节）。
 
 ## 3. Spider 逐节讲解
 
@@ -141,12 +141,10 @@ python run.py --distributed     # 终端 1
 python run.py --distributed     # 终端 2+：更多 Worker
 ```
 
-> **注意**：示例的 `--distributed` 目前只把 `QUEUE_TYPE` 设为 `redis_stream`，`RUN_MODE` 仍是 `CrawloConfig.auto()`
-> 给出的 `'auto'`。集群组件（`ClusterNode`：注册心跳、种子锁、ACK、故障回收、协调退出）只在
-> `RUN_MODE='distributed'` 时启用，因此这样运行时多个进程虽然共用 Stream 队列，但消息不会被确认、
-> 也不会协调退出。要体验完整的分布式语义，请在 settings.py 的分布式分支改用
-> `CrawloConfig.distributed(project_name="real_world_catalog", concurrency=8, download_delay=0.2)`
-> （或在该分支写 `RUN_MODE = "distributed"`）。
+`--distributed` 让 settings.py 改用 `CrawloConfig.distributed(project_name="real_world_catalog", concurrency=8,
+download_delay=0.2)`，得到 `RUN_MODE='distributed'`、`QUEUE_TYPE='redis_stream'` 与 Redis 去重，启用集群组件
+（`ClusterNode`：注册心跳、种子锁、ACK、故障回收、协调退出）。Redis 地址取环境变量 `REDIS_HOST` / `REDIS_PORT`
+（默认 `127.0.0.1:6379`）。
 
 `RUN_MODE='distributed'` 时：
 

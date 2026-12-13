@@ -465,6 +465,13 @@ class _ProjectNotFound(RuntimeError):
     """未找到 Crawlo 项目（脚本方式运行时属正常情况，初始化走默认配置）"""
 
 
+class _SettingsModuleError(ImportError):
+    """找到了项目、但其 settings 模块导入失败（含 ``-W error`` 把告警变成异常）。
+
+    框架初始化不对它走兜底配置：用默认配置继续爬取会掩盖错误（写错库、漏掉管道等）。
+    """
+
+
 def _load_project_settings(custom_settings: Optional[dict] = None) -> SettingManager:
     """
     内部函数：加载项目配置（不处理日志初始化）
@@ -524,9 +531,10 @@ def _load_project_settings(custom_settings: Optional[dict] = None) -> SettingMan
         settings.set_settings(settings_module_path)
         _logger.debug("Settings module loaded successfully")
     except Exception as e:
-        raise ImportError(
-            f"Failed to load settings module '{settings_module_path}': {e}"
-        )
+        raise _SettingsModuleError(
+            f"Failed to load settings module '{settings_module_path}': "
+            f"{type(e).__name__}: {e}"
+        ) from e
 
     # 5. Apply RUN_MODE configuration
     # 优先级：默认配置 < RUN_MODE 预设 < settings.py 显式设置 < custom_settings（BOOT-B8）

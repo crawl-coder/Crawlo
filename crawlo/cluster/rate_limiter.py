@@ -7,8 +7,8 @@
 所有 Worker 共享同一域名配额，解决多节点速率叠加问题。
 
 Key 设计：
-    crawlo:{project}:{spider}:rate:{domain}     String  令牌计数
-    crawlo:{project}:{spider}:rate:{domain}:ts  String  上次补充时间戳
+    crawlo:{project}:{spider}:rate:{domain}     HASH  tokens（当前令牌数）、ts（上次补充时刻，Redis TIME 秒）
+                                                       带 TTL，空闲域名自动过期
 """
 
 import asyncio

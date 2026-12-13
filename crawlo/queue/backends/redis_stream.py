@@ -321,7 +321,7 @@ class RedisStreamQueue:
             self._has_xautoclaim = await supports_xautoclaim(self._redis)
             msg = (
                 f"Redis {self._redis_version[0]}.{self._redis_version[1]}.{self._redis_version[2]} "
-                f"connected (XAUTOCLAIM: {'yes' if self._has_xautoclaim else 'no, using XPENDING+XCLAIM'})"
+                f"connected (XAUTOCLAIM {'supported' if self._has_xautoclaim else 'unsupported'})"
             )
             if self._stream not in self._version_logged:
                 self._version_logged.add(self._stream)

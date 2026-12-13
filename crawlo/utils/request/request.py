@@ -155,12 +155,19 @@ def request_fingerprint(
     )
 
 
+# 已按深度调整过优先级的标记：重试（requeue）/ 中间件重新调度 / 检查点恢复重新入队时
+# 不再重复扣减（否则每次重入队优先级都漂移 depth * DEPTH_PRIORITY）。
+# 新的子请求由引擎在注入 depth 时清除该标记（子请求可能复制了父请求的 meta）。
+_DEPTH_PRIORITY_APPLIED = '_crawlo_depth_priority_applied'
+
+
 def set_request(request: Request, priority: int) -> None:
     """
     设置请求的深度和优先级
 
     depth 由框架自动传播（engine._handle_spider_output 中注入），
     此处不再自增 depth，仅根据 depth 调整优先级。
+    每个请求只在首次入队时调整一次（重新入队的请求已带调整后的优先级）。
 
     向后兼容：若 depth 未设置（如 start_requests 直接入队），默认设为 1。
 
@@ -175,8 +182,11 @@ def set_request(request: Request, priority: int) -> None:
     # DEPTH_PRIORITY > 0: 深度越深内部 priority 越小 → 越先出队 → 深度优先（先详后列）
     # DEPTH_PRIORITY < 0: 深度越深内部 priority 越大 → 越后出队 → 广度优先（先列后详）
     # DEPTH_PRIORITY = 0: 不按深度调整优先级
+    if request.meta.get(_DEPTH_PRIORITY_APPLIED):
+        return
     if priority:
         request.priority -= request.meta['depth'] * priority
+        request.meta[_DEPTH_PRIORITY_APPLIED] = True
 
 
 def request_to_dict(request: Request, spider=None) -> Dict[str, Any]:

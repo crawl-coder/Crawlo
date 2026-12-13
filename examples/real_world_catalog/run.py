@@ -5,7 +5,7 @@ real_world_catalog 启动入口
 
 用法：
     python run.py                        # 单机模式（memory 队列）
-    python run.py --distributed          # 分布式模式（redis_stream + 多 Worker 协作）
+    python run.py --distributed          # 分布式模式（RUN_MODE=distributed + redis_stream，多 Worker 协作）
     python run.py --mode standalone      # 等价于默认
 
 分布式模式需要本地 Redis（默认 127.0.0.1:6379），可开多个终端同时执行本脚本
@@ -32,7 +32,7 @@ def main():
 
     if args.distributed or args.mode == "distributed":
         os.environ["CRAWLO_MODE"] = "distributed"
-        print("▶ 分布式模式（QUEUE_TYPE=redis_stream）")
+        print("▶ 分布式模式（RUN_MODE=distributed，QUEUE_TYPE=redis_stream）")
     else:
         os.environ["CRAWLO_MODE"] = "standalone"
         print("▶ 单机模式（QUEUE_TYPE=memory）")

@@ -317,6 +317,15 @@ class ClusterNode:
         # distributed 模式下，_determine_queue_type 会将 QUEUE_TYPE=redis 升级为 redis_stream
         # 此处需同步判断：只要 run_mode=distributed 且配置的 queue_type 属于 Redis 系列，就应初始化集群组件
         if run_mode != 'distributed':
+            if str(queue_type).lower() == 'redis_stream':
+                # Stream 消息的 ACK / 故障回收 / 协调退出都由集群组件负责：非 distributed 模式下
+                # 读入 PEL 的消息永不确认，下次启动会被当作孤儿重新投递（重复处理）
+                self.logger.warning(
+                    f"QUEUE_TYPE='redis_stream' with RUN_MODE={run_mode!r}: cluster "
+                    "components are disabled (no ACK, no seed lock, no coordinated "
+                    "shutdown). Set RUN_MODE='distributed' (or use "
+                    "CrawloConfig.distributed()) for multi-worker crawling"
+                )
             return None
         if queue_type not in ('redis_stream', 'redis'):
             return None
@@ -757,7 +766,8 @@ class ClusterNode:
             "Coordinated shutdown: all tasks complete, all workers idle, "
             "broadcasting shutdown signal"
         )
-        await dynamic_config.shutdown_cluster(cleanup=False)
+        # 带 reason=finished 广播：其他 Worker 按正常完成关闭，而非人工 shutdown
+        await dynamic_config._announce_finished()
         self._stop_worker()
         return True
 
@@ -900,8 +910,15 @@ class ClusterNode:
             self._set_paused(False)
             self.logger.info("Cluster control: RESUMED")
         elif action == "shutdown":
-            self.logger.warning("Cluster control: SHUTDOWN received")
-            self._stop_worker()
+            if message.get("reason") == "finished":
+                # leader 协调退出：全部任务已完成，按正常完成关闭
+                self.logger.info("Cluster control: FINISHED received")
+                self._stop_worker()
+            else:
+                # 人工 shutdown（crawlo cluster shutdown / shutdown_cluster()）：
+                # 关闭原因记为 shutdown，与轮询读到 control:state=shutdown 的路径一致
+                self.logger.warning("Cluster control: SHUTDOWN received")
+                self._stop_worker('shutdown')
 
     async def _apply_rate_limit(self, domain: str, rate: Any, capacity: Any) -> None:
         """把一条域名速率配置应用到本 Worker 的限流器（与 config:rate_limits 中的值一致）"""
@@ -1306,9 +1323,12 @@ class ClusterNode:
             return await legacy(idle_count)
         return await self._on_idle(idle_count)
 
-    def _stop_worker(self) -> None:
-        """集群要求本 Worker 停止（协调退出 / 控制消息）：结束主循环并打断空闲阻塞出队"""
-        self.hooks.request_stop(None)
+    def _stop_worker(self, reason: Optional[str] = None) -> None:
+        """集群要求本 Worker 停止（协调退出 / 控制消息）：结束主循环并打断空闲阻塞出队。
+
+        ``reason`` 为 None 时不改变关闭原因（协调退出按 finished 关闭）。
+        """
+        self.hooks.request_stop(reason)
         self._stop_signal.set()
 
     async def _blocking_get(self, scheduler, timeout: float):

@@ -393,7 +393,7 @@ async def test_maintenance_leader_shutdown_stops_worker():
     node, _ = _maint_node()
     node.check_leader_shutdown_conditions = AsyncMock(return_value=True)
     await asyncio.wait_for(node.maintenance_loop(), 5)
-    node.state.dynamic_config.shutdown_cluster.assert_awaited_once_with(cleanup=False)
+    node.state.dynamic_config._announce_finished.assert_awaited_once_with()
     assert node.hooks.running is False
 
 

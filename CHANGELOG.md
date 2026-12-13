@@ -9,6 +9,12 @@
 
 ### Fixed
 
+- **`crawlo cluster shutdown` 默认（不加 `--no-cleanup`）不生效**：清理不再把刚写入的 `control:state=shutdown` 改回 `running`，只删除 leader 锁；命令行同时发布 Pub/Sub，在线 worker 即时停止。经 Pub/Sub 收到的人工 shutdown 关闭原因记为 `shutdown`，与轮询路径一致；leader 协调退出的广播带 `reason: finished`，仍按 `finished` 关闭。shutdown 后 `control:state` 保持 `shutdown`，下次启动由 `CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START` 清除或执行 `crawlo cluster reset`。
+- 项目 settings 模块导入失败（包括 `-W error` 把弃用告警变成异常）时直接报错：`crawlo run` 非零退出，API 抛出异常，不再记一条 ERROR 后改用默认配置继续爬取。
+- 重试（requeue）、中间件重新调度、检查点恢复等重新入队不再重复按深度扣减优先级（只在首次入队时按 `DEPTH_PRIORITY` 调整）。
+- `examples/real_world_catalog` 的 `--distributed` 改用 `CrawloConfig.distributed()`，启用 ACK、种子锁与协调退出；`QUEUE_TYPE='redis_stream'` 搭配非 distributed 的 `RUN_MODE` 时启动告警（集群组件不启用）。
+- `STREAM_CONSUMER_IDLE_TIMEOUT`（空闲回收阈值实际为 `DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE`）与 `QUEUE_MAX_RETRIES`（只用于框架从不调用的 `RedisPriorityQueue.fail()`）标为不生效，不再生成到 `default_settings.py`；Stream 连接日志不再以 "XAUTOCLAIM: yes" 暗示自动回收。配置参考中 Redis 键名、`LEGACY_STREAM_TRIM_UNACKED`、`CLUSTER_CONTROL_POLL_INTERVAL` 的说明修正。
+- MCP：`python -m crawlo.mcp.server` 不再发出 RuntimeWarning；服务器退出时在原事件循环中关闭 Fetcher，不再出现 "Unclosed client session / Unclosed connector"。
 - **分布式动态配置下发不完整**：`DynamicConfig.set_rate_limit` 写入 `config:rate_limits` 的域名速率，现在在 worker 加入集群时加载（此前只有收到 Pub/Sub 时在线的 worker 生效）；worker 应用 `rate_limit` 消息中的 `capacity`，并处理 `rate_limit_remove`（`remove_rate_limit`）与 `concurrency`（`set_concurrency`）消息——新运行时调整该 worker 的 Limiter 全局并发与就绪窗口，现有引擎（`LEGACY_ENGINE=True`）不支持运行中调整并发，记录告警并忽略。
 - **被分布式限速的热点域名堵住其他域名**（新运行时）：等待分布式令牌的请求按"等待延迟"计，不再占用 2×CONCURRENCY 就绪窗口，并计入域名饱和判断。
 - **`crawlo cluster pause` / `resume` 实际不发布消息**：此前只写 `control:state`、输出却称已发布，worker 要等 `CLUSTER_CONTROL_POLL_INTERVAL` 轮询；现在同时发出 Pub/Sub，在线 worker 立即暂停 / 恢复，恢复后暂停期间不计入空闲超时。

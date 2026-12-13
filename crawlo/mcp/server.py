@@ -25,9 +25,10 @@ Claude Desktop 配置:
 """
 
 import argparse
+import asyncio
 import logging
 import base64
-from typing import Optional, Dict, List, Sequence
+from typing import Optional, Dict, List, Sequence, Set
 
 from mcp.server.fastmcp import FastMCP
 
@@ -38,18 +39,51 @@ from crawlo.utils.app_state import runtime_state
 mcp = FastMCP("Crawlo", json_response=True)
 
 
+# 持有关闭守护任务的引用（防止被回收）
+_CLOSE_GUARDS: Set["asyncio.Task[None]"] = set()
+
+
+async def _close_fetcher_on_loop_exit(fetcher: QuickFetcher) -> None:
+    """挂起到事件循环结束：asyncio.run / anyio.run 收尾时取消本任务，在同一个循环里关闭 Fetcher。
+
+    aiohttp session 绑定创建它的事件循环；服务器退出后 atexit 里的清理已无法在原循环中关闭它，
+    会留下 "Unclosed client session / Unclosed connector"。
+    """
+    try:
+        await asyncio.Event().wait()
+    except asyncio.CancelledError:
+        rctx = runtime_state()
+        if rctx.mcp_fetcher is fetcher:
+            rctx.mcp_fetcher = None
+        if rctx.quick_fetcher is fetcher:
+            rctx.quick_fetcher = None
+        try:
+            await fetcher.close()
+        except Exception as exc:
+            logging.getLogger(__name__).debug("Fetcher close failed: %s", exc)
+        raise
+
+
 async def _get_fetcher() -> QuickFetcher:
     """获取全局 Fetcher 实例（实例存于 RuntimeContext；实例在 mcp_fetcher 与 quick_fetcher 间共享）。"""
     rctx = runtime_state()
     if rctx.mcp_fetcher is not None:
         return rctx.mcp_fetcher
+    created = None
     with rctx.mcp_fetcher_lock:
         if rctx.mcp_fetcher is None:
             inst = QuickFetcher()
             rctx.mcp_fetcher = inst
+            created = inst
             # 共享同一实例，避免启动两个浏览器池
             if rctx.quick_fetcher is None:
                 rctx.quick_fetcher = inst
+    if created is not None:
+        guard = asyncio.get_running_loop().create_task(
+            _close_fetcher_on_loop_exit(created)
+        )
+        _CLOSE_GUARDS.add(guard)
+        guard.add_done_callback(_CLOSE_GUARDS.discard)
     return rctx.mcp_fetcher
 
 

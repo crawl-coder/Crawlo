@@ -127,7 +127,8 @@ async def test_stop_interrupts_idle_wait():
     await node.on_control_message({"action": "shutdown"})
     assert await asyncio.wait_for(idle, 2) is True
     assert time.monotonic() - started < 2
-    assert hooks.stops == [None]
+    # 人工 shutdown 的关闭原因记为 shutdown（与轮询读到 control:state 的路径一致）
+    assert hooks.stops == ["shutdown"]
     assert scheduler.cancelled
     # 停止后再次进入空闲处理立即返回，不再出队
     assert await asyncio.wait_for(node._on_idle(2), 0.5) is True

@@ -20,8 +20,8 @@ python run.py --distributed           # 终端 1
 python run.py --distributed           # 终端 2+
 ```
 
-注意：`--distributed` 目前只把队列切换为 Redis Stream，`RUN_MODE` 仍为 `auto`，不会启用集群组件
-（种子锁、ACK、故障回收、协调退出）。完整的分布式语义需要 `RUN_MODE='distributed'`，见教程第 7 节。
+`--distributed` 使用 `CrawloConfig.distributed()`（`RUN_MODE='distributed'` + Redis Stream 队列），
+启用集群组件（种子锁、ACK、故障回收、Leader 协调退出）；Redis 地址取 `REDIS_HOST` / `REDIS_PORT`，详见教程第 7 节。
 
 ## MySQL 存储（可选）
 

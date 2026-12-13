@@ -487,7 +487,9 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting(
         'QUEUE_MAX_RETRIES',
         3,
-        '队列层：Redis 队列操作（连接 / 读写）失败的重试次数；与请求重试 MAX_RETRY_TIMES 无关',
+        'Redis ZSET 队列 fail() 的重新入队次数；框架从不调用 fail()（下载重试由 MAX_RETRY_TIMES、'
+        'Stream 重新投递由 STREAM_DELIVERY_COUNT_LIMIT 控制），设置无效',
+        ineffective=True,
     ),
     Setting('QUEUE_TIMEOUT', 300, '队列操作超时时间（秒）'),
     Setting(
@@ -518,7 +520,12 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         comment=("Stream 配置（仅 QUEUE_TYPE='redis_stream' 时生效）",),
     ),
     Setting(
-        'STREAM_CONSUMER_IDLE_TIMEOUT', 90000, 'ms，任务超时未 ACK 可被回收（1.5 min）'
+        'STREAM_CONSUMER_IDLE_TIMEOUT',
+        90000,
+        'ms，原"未 ACK 超时可回收"阈值；框架回收 pending 消息不读取它'
+        '（空闲回收阈值为 DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE，故障 Worker 的消息由 failover 立即回收）',
+        ineffective=True,
+        replaced_by='DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE',
     ),
     Setting(
         'STREAM_DELIVERY_COUNT_LIMIT',
@@ -578,8 +585,9 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting(
         'CLUSTER_CONTROL_POLL_INTERVAL',
         5.0,
-        '分布式主循环查询 control:state 的兜底间隔（秒）：暂停 / 恢复 / 停止由 pubsub 推送即时生效，'
-        '这里只防漏收消息；0 = 每轮主循环都查询（1.7 行为）',
+        '分布式主循环查询 control:state 的兜底间隔（秒）：crawlo cluster pause / resume / shutdown 同时写'
+        ' control:state 并发布 Pub/Sub，在线 Worker 即时生效；本轮询只兜底漏收消息的 Worker'
+        '（如 Pub/Sub 断连）。0 = 每轮主循环都查询（1.7 行为）',
         min=0,
         since='1.8.0',
         group='behavior',
@@ -682,7 +690,6 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             '重试分层（SET-09）：',
             '  请求层   MAX_RETRY_TIMES              RetryMiddleware 对一个请求的下载重试次数',
             '  反爬层   CLOUDFLARE_BYPASS_MAX_RETRIES  检测到 Cloudflare 挑战后换隐身浏览器重新请求的次数',
-            '  队列层   QUEUE_MAX_RETRIES            Redis 队列操作失败的重试次数',
             '  队列层   STREAM_DELIVERY_COUNT_LIMIT  Redis Stream 消息最大投递次数（超过进死信）',
             '  存储层   {MYSQL|PG|...}_EXECUTE_MAX_RETRIES  管道执行 SQL / 写入失败的重试次数',
         ),
@@ -946,12 +953,12 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         '6.1 Redis',
         level=2,
         comment=(
-            '键命名规范：',
-            '  crawlo:{PROJECT_NAME}:filter:fingerprint  — 请求去重',
-            '  crawlo:{PROJECT_NAME}:item:fingerprint    — 数据项去重',
-            '  crawlo:{PROJECT_NAME}:queue:requests      — 请求队列',
-            '  crawlo:{PROJECT_NAME}:queue:processing    — 处理中队列',
-            '  crawlo:{PROJECT_NAME}:queue:failed        — 失败队列',
+            '键命名规范（crawlo.utils.redis.keys.ClusterKeys；{NS} = {PROJECT_NAME}[:{爬虫名}]）：',
+            '  crawlo:{NS}:dedup:request     — 请求去重',
+            '  crawlo:{NS}:dedup:item        — 数据项去重',
+            '  crawlo:{NS}:queue:requests    — 请求队列（Redis ZSET 队列）',
+            '  crawlo:{NS}:stream:tasks      — 请求队列（Redis Stream 队列；高优流 stream:tasks:high）',
+            '  crawlo:{NS}:stream:failed     — 死信 Stream',
         ),
     ),
     Setting(
@@ -1470,7 +1477,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         comment=(
             'Redis Stream 主队列：1.8 起默认不再按 STREAM_MAX_LENGTH 裁剪（主 Stream 中只剩未投递 / 未确认的任务，',
             '裁剪即静默丢任务，[03 B20]）。设为 True 恢复旧的 XADD MAXLEN ~ 裁剪；队列长度由',
-            'REDIS_SCHEDULER_MAX_QUEUE_SIZE 与种子水位控制（QUE-06），计划 2.0 删除',
+            'SCHEDULER_MAX_QUEUE_SIZE 与种子水位 SEED_QUEUE_WATERMARK 控制（QUE-06），计划 2.0 删除',
         ),
         since='1.8.0',
         group='legacy',

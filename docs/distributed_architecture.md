@@ -163,16 +163,18 @@ worker 关闭时先把注册表状态标为 `stopping`（failover 不回收它�
 |---|---|---|---|
 | `crawlo cluster pause <project> <spider>` | `pause_spider()` | `SET control:state paused` | 所有 worker 停止出队，在途请求继续完成 |
 | `crawlo cluster resume ...` | `resume_spider()` | `SET control:state running` | 恢复出队 |
-| `crawlo cluster shutdown ...` | `shutdown_cluster()` | `SET control:state shutdown` | 所有 worker 优雅退出 |
+| `crawlo cluster shutdown ...` | `shutdown_cluster()` | `SET control:state shutdown`（默认另删 `lock:leader`） | 所有 worker 优雅退出，关闭原因为 `shutdown` |
 | `crawlo cluster state ...` | `get_control_state()` | `GET control:state` | 查看状态与注册表摘要 |
 | `crawlo cluster reset ...` | — | 重置 `control:state` 并删除 `lock:leader` | 清除上一轮残留状态 |
 
 `DynamicConfig` 以 `enabled=True` 构造并带 `ClusterMessenger` 时，还会在 `control` 频道发布对应消息，
-worker 收到后即时生效；命令行只写持久化状态，worker 在下一次兜底轮询时生效（`CLUSTER_CONTROL_POLL_INTERVAL`，默认 5 秒）。
+worker 收到后即时生效；命令行 `pause` / `resume` / `shutdown` 都这样构造，在线 worker 即时生效，
+错过消息的 worker 在下一次兜底轮询时生效（`CLUSTER_CONTROL_POLL_INTERVAL`，默认 5 秒）。
 
-> `crawlo cluster shutdown` 默认附带清理：写入 `shutdown` 后立即把 `control:state` 重置为 `running` 并删除 leader 锁，
-> 只靠轮询读取状态的 worker 可能读不到 `shutdown`。需要确保所有 worker 停止时加 `--no-cleanup`，
-> 全部退出后再执行 `crawlo cluster reset`。
+> `crawlo cluster shutdown` 默认附带清理，只删除 leader 锁；`--no-cleanup` 连 leader 锁也保留。两种情况下
+> `control:state` 都保持 `shutdown`，dedup / registry / stream 数据都保留。worker 全部退出后，下次启动时由
+> `CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START`（默认 True，注册表中没有其他活跃 worker 时）自动重置为 `running`，
+> 也可以执行 `crawlo cluster reset` 手动重置。
 
 ### 运行时配置
 

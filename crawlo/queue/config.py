@@ -93,7 +93,6 @@ class QueueConfig:
         redis_url = redis_url_from_settings(settings)
         run_mode = safe_get_config(settings, 'RUN_MODE')
 
-        max_retries = safe_get_config(settings, 'QUEUE_MAX_RETRIES', 3, int)
         timeout = safe_get_config(settings, 'QUEUE_TIMEOUT', 300, int)
         serialization_format = safe_get_config(
             settings, 'QUEUE_SERIALIZATION_FORMAT', 'msgpack'
@@ -132,7 +131,6 @@ class QueueConfig:
             redis_url=redis_url,
             queue_name=queue_name,
             max_queue_size=backpressure_config['max_queue_size'],
-            max_retries=max_retries,
             timeout=timeout,
             run_mode=run_mode,
             settings=settings,

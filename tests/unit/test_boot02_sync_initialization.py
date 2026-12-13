@@ -145,3 +145,36 @@ def test_missing_project_falls_back_quietly(monkeypatch, caplog):
         assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
     finally:
         init.reset()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "raise RuntimeError('settings boom')\n",
+        # -W error 把弃用告警变成异常时同样不能静默改用默认配置
+        "import warnings\nwarnings.warn('old', DeprecationWarning)\n",
+    ],
+)
+def test_broken_project_settings_raise_instead_of_fallback(project, body, caplog):
+    """项目 settings 模块导入失败时直接抛出，不再改用兜底配置继续运行"""
+    import sys
+    import warnings
+
+    from crawlo.project import _SettingsModuleError
+
+    (project / "b02proj" / "settings.py").write_text(
+        "PROJECT_NAME = 'b02proj'\nLOG_FILE_ENABLED = False\n" + body
+    )
+    # 前面的用例可能已导入另一个临时目录下的 b02proj 包
+    for name in ("b02proj", "b02proj.settings"):
+        sys.modules.pop(name, None)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", DeprecationWarning)
+            with pytest.raises(_SettingsModuleError, match="b02proj.settings"):
+                CoreInitializer().initialize()
+    finally:
+        for name in ("b02proj", "b02proj.settings"):
+            sys.modules.pop(name, None)
+    assert not CoreInitializer().is_ready
+    assert not any("兜底配置" in r.getMessage() for r in caplog.records)

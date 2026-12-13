@@ -183,8 +183,12 @@ class TestP3B03Defaults:
     def test_stream_and_failover_defaults_in_default_settings(self):
         from crawlo.settings import default_settings as ds
 
-        # 1.5min（90,000 ms），给慢请求留余量
-        assert ds.STREAM_CONSUMER_IDLE_TIMEOUT == 90_000
+        # STREAM_CONSUMER_IDLE_TIMEOUT 从未生效（只用于无调用方的 claim_pending），已标为无效、
+        # 不再生成到 default_settings；schema 中保留原默认值
+        from crawlo.settings.schema import default_of
+
+        assert not hasattr(ds, "STREAM_CONSUMER_IDLE_TIMEOUT")
+        assert default_of("STREAM_CONSUMER_IDLE_TIMEOUT") == 90_000
         # 网络抖动不要太快投死信（5 次）
         assert ds.STREAM_DELIVERY_COUNT_LIMIT == 5
         # Failover 间隔 15s（更早发现死 Worker）
@@ -197,7 +201,7 @@ class TestP3B03Defaults:
 
         d = MODE_CONFIG_MAP["distributed"]
 
-        assert d["STREAM_CONSUMER_IDLE_TIMEOUT"] == 90_000
+        assert "STREAM_CONSUMER_IDLE_TIMEOUT" not in d
         assert d["STREAM_DELIVERY_COUNT_LIMIT"] == 5
         assert d["CLUSTER_FAILOVER_CHECK_INTERVAL"] == 15
         assert d["CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START"] is True

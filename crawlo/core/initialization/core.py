@@ -8,6 +8,7 @@ CoreInitializer — 核心初始化器
 
 BOOT-02：各阶段在调用线程内同步执行（不再为每个阶段起守护线程、不再有阶段超时）；
 失败阶段只记录一次；整体失败走 fallback 时打 ERROR 日志，而不是静默返回原输入。
+项目 settings 模块导入失败（``_SettingsModuleError``）不走 fallback，直接抛出。
 """
 
 import logging
@@ -86,6 +87,13 @@ class CoreInitializer(metaclass=SingletonMeta):
             except Exception as e:
                 context.add_error(f"Framework initialization failed: {e}")
                 context.finish()
+                settings_error = self._settings_module_error(context)
+                if settings_error is not None:
+                    # 项目 settings 模块导入失败：直接抛出，不用默认配置继续运行
+                    logging.getLogger("crawlo.framework").error(
+                        "项目 settings 加载失败：%s", settings_error
+                    )
+                    raise settings_error
                 self._log_fallback(context, e)
 
                 return self._fallback_initialization(settings, **kwargs)
@@ -149,6 +157,17 @@ class CoreInitializer(metaclass=SingletonMeta):
     def _is_phase_optional(self, phase: InitializationPhase) -> bool:
         phase_def = get_phase_definition(phase)
         return phase_def.optional if phase_def else False
+
+    @staticmethod
+    def _settings_module_error(
+        context: InitializationContext,
+    ) -> Optional[BaseException]:
+        """SETTINGS 阶段因项目 settings 模块导入失败而失败时返回该异常"""
+        from crawlo.project import _SettingsModuleError  # noqa: WPS433
+
+        settings_result = context.phase_results.get(InitializationPhase.SETTINGS)
+        error = getattr(settings_result, "error", None)
+        return error if isinstance(error, _SettingsModuleError) else None
 
     @staticmethod
     def _log_fallback(context: InitializationContext, exc: Exception) -> None:

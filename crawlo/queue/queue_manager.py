@@ -949,11 +949,6 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                 'STREAM_MAX_LENGTH',
                 100000,
             )
-            stream_consumer_idle_timeout = safe_get_config(
-                self.config.settings if hasattr(self.config, 'settings') else None,
-                'STREAM_CONSUMER_IDLE_TIMEOUT',
-                90000,
-            )
             stream_delivery_count_limit = safe_get_config(
                 self.config.settings if hasattr(self.config, 'settings') else None,
                 'STREAM_DELIVERY_COUNT_LIMIT',
@@ -970,7 +965,9 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                 project_name=project_name,
                 spider_name=spider_name,
                 max_length=stream_max_length,
-                consumer_idle_timeout=stream_consumer_idle_timeout,
+                # 只作为 RedisStreamQueue.claim_pending() 未传 min_idle_ms 时的默认值（框架路径不调用）；
+                # 保持原默认 90000ms（对应配置项已标为无效）
+                consumer_idle_timeout=90000,
                 delivery_count_limit=stream_delivery_count_limit,
                 block_timeout=stream_block_timeout,
                 serialization_format=safe_get_config(

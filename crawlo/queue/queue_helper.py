@@ -54,7 +54,7 @@ class _QueueHelper:
             password: Redis 密码（可选）
             db: Redis 数据库编号
             queue_name: 队列名称
-            max_retries: 最大重试次数
+            max_retries: 已无效（对应的配置项从未生效，不再写入返回的配置字典）
             timeout: 操作超时时间（秒）
 
         Returns:
@@ -73,7 +73,6 @@ class _QueueHelper:
             'REDIS_PASSWORD': password or '',
             'REDIS_DB': db,
             'SCHEDULER_QUEUE_NAME': queue_name,
-            'QUEUE_MAX_RETRIES': max_retries,
             'QUEUE_TIMEOUT': timeout,
         }
 

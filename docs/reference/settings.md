@@ -2,7 +2,7 @@
 
 <!-- 本文件由 scripts/gen_settings_doc.py 根据 crawlo/settings/schema.py 生成，请勿手工编辑 -->
 
-共 467 个配置项：323 个有效配置（即 `crawlo/settings/default_settings.py` 中的模块属性），77 个已弃用或不生效（只保留在 schema 中，计划 2.0 删除），67 个只登记名字（框架会读取，但没有默认值）。
+共 467 个配置项：321 个有效配置（即 `crawlo/settings/default_settings.py` 中的模块属性），79 个已弃用或不生效（只保留在 schema 中，计划 2.0 删除），67 个只登记名字（框架会读取，但没有默认值）。
 
 - **类型**：配置校验（`SETTINGS_VALIDATION`）期望的类型；默认值为 `None` 的配置不做类型校验。
   与框架读取方式一致的写法视为合法，例如整数写成 `"8"`、列表写成逗号分隔字符串、布尔写成 `"true"`。
@@ -106,12 +106,12 @@
 | 配置项 | 默认值 | 类型 | 约束 | 说明 | 引入版本 |
 |---|---|---|---|---|---|
 | `QUEUE_TYPE` | `'auto'` | str |  | 队列类型：memory \| redis \| redis_stream \| auto |  |
-| `QUEUE_MAX_RETRIES` | `3` | int |  | 队列层：Redis 队列操作（连接 / 读写）失败的重试次数；与请求重试 MAX_RETRY_TIMES 无关 |  |
+| `QUEUE_MAX_RETRIES` | `3` | int |  | **不生效**（框架不读取）。 Redis ZSET 队列 fail() 的重新入队次数；框架从不调用 fail()（下载重试由 MAX_RETRY_TIMES、Stream 重新投递由 STREAM_DELIVERY_COUNT_LIMIT 控制），设置无效 |  |
 | `QUEUE_TIMEOUT` | `300` | int |  | 队列操作超时时间（秒） |  |
 | `QUEUE_SERIALIZATION_FORMAT` | `'msgpack'` | str |  | 序列化格式：msgpack（默认）\| json 安全修复：Redis 队列不再支持 pickle 反序列化，避免共享 Redis 被写入恶意数据时 RCE 可选格式为 msgpack（默认）与 json；显式设置 pickle 会被归一化为 msgpack |  |
 | `QUEUE_SERIALIZATION_COMPAT` | `'v2'` | str | `v1` \| `v2`；不区分大小写 | 请求 dict 格式（HTTP-04）：'v2'（默认：二进制 body、errback 可恢复）\| 'v1'（1.7 格式）。 从 1.7 滚动升级分布式集群时先设为 'v1'，全部 worker 升级后再改回 'v2'；读取两种格式都支持 | 1.8.0 |
 | `STREAM_MAX_LENGTH` | `100000` | int |  | Stream 最大长度（近似修剪） Stream 配置（仅 QUEUE_TYPE='redis_stream' 时生效） |  |
-| `STREAM_CONSUMER_IDLE_TIMEOUT` | `90000` | int |  | ms，任务超时未 ACK 可被回收（1.5 min） |  |
+| `STREAM_CONSUMER_IDLE_TIMEOUT` | `90000` | int |  | **不生效**（框架不读取，请改用 `DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE`）。 ms，原"未 ACK 超时可回收"阈值；框架回收 pending 消息不读取它（空闲回收阈值为 DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE，故障 Worker 的消息由 failover 立即回收） |  |
 | `STREAM_DELIVERY_COUNT_LIMIT` | `5` | int |  | 队列层：同一消息被投递（未 ACK 后重新认领）的最大次数，超过进死信；与请求重试 MAX_RETRY_TIMES 无关 |  |
 | `STREAM_BLOCK_TIMEOUT` | `5000` | int |  | ms，XREADGROUP 阻塞超时 |  |
 | `STREAM_COMPACT` | `True` | bool |  | 精简序列化（仅存储非空字段，节省内存） |  |
@@ -124,7 +124,7 @@
 | `DISTRIBUTED_WORKER_IDLE_TIMEOUT` | `120` | int |  | 连续空闲 N 秒后退出（0 = 永不退出） 分布式 Worker 配置 |  |
 | `DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED` | `True` | bool |  | 是否启用 Leader 协调退出（在所有 Worker 空闲时自动广播 shutdown） |  |
 | `CLUSTER_CLEANUP_ON_SHUTDOWN` | `True` | bool |  | **不生效**（框架不读取）。 任务完成后是否清理 Redis 运行数据（control:state、leader、无 pending 的 stream；dedup、registry 保留） |  |
-| `CLUSTER_CONTROL_POLL_INTERVAL` | `5.0` | float | ≥ 0 | 分布式主循环查询 control:state 的兜底间隔（秒）：暂停 / 恢复 / 停止由 pubsub 推送即时生效，这里只防漏收消息；0 = 每轮主循环都查询（1.7 行为） | 1.8.0 |
+| `CLUSTER_CONTROL_POLL_INTERVAL` | `5.0` | float | ≥ 0 | 分布式主循环查询 control:state 的兜底间隔（秒）：crawlo cluster pause / resume / shutdown 同时写 control:state 并发布 Pub/Sub，在线 Worker 即时生效；本轮询只兜底漏收消息的 Worker（如 Pub/Sub 断连）。0 = 每轮主循环都查询（1.7 行为） | 1.8.0 |
 | `CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START` | `True` | bool |  | 启动时若检测到 control:state = shutdown 且 registry 为空（集群已停止），自动重置为 running，避免上次异常退出导致 Worker 启动即退出 |  |
 | `DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL` | `15` | int |  | 累计 idle 多少秒后触发一次扫描（秒） 分布式 idle 主动 XCLAIM 扫描配置（双层回收的主动层） 被动层：FailoverManager 心跳检测崩溃 Worker → 批量回收（30s+ 延迟） 主动层：idle Worker 累计 idle 时间达到阈值后扫描 stale pending → 重新入队 |  |
 | `DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE` | `120` | int |  | pending 消息 idle 超过多少秒视为 stale（秒） |  |
@@ -166,7 +166,6 @@
 重试分层（SET-09）：
   请求层   MAX_RETRY_TIMES              RetryMiddleware 对一个请求的下载重试次数
   反爬层   CLOUDFLARE_BYPASS_MAX_RETRIES  检测到 Cloudflare 挑战后换隐身浏览器重新请求的次数
-  队列层   QUEUE_MAX_RETRIES            Redis 队列操作失败的重试次数
   队列层   STREAM_DELIVERY_COUNT_LIMIT  Redis Stream 消息最大投递次数（超过进死信）
   存储层   {MYSQL|PG|...}_EXECUTE_MAX_RETRIES  管道执行 SQL / 写入失败的重试次数
 ```
@@ -310,12 +309,12 @@
 ### 6.1 Redis
 
 ```text
-键命名规范：
-  crawlo:{PROJECT_NAME}:filter:fingerprint  — 请求去重
-  crawlo:{PROJECT_NAME}:item:fingerprint    — 数据项去重
-  crawlo:{PROJECT_NAME}:queue:requests      — 请求队列
-  crawlo:{PROJECT_NAME}:queue:processing    — 处理中队列
-  crawlo:{PROJECT_NAME}:queue:failed        — 失败队列
+键命名规范（crawlo.utils.redis.keys.ClusterKeys；{NS} = {PROJECT_NAME}[:{爬虫名}]）：
+  crawlo:{NS}:dedup:request     — 请求去重
+  crawlo:{NS}:dedup:item        — 数据项去重
+  crawlo:{NS}:queue:requests    — 请求队列（Redis ZSET 队列）
+  crawlo:{NS}:stream:tasks      — 请求队列（Redis Stream 队列；高优流 stream:tasks:high）
+  crawlo:{NS}:stream:failed     — 死信 Stream
 ```
 
 | 配置项 | 默认值 | 类型 | 约束 | 说明 | 引入版本 |
@@ -584,7 +583,7 @@
 | `LEGACY_ENCODING_GB18030_VALVE` | `False` | bool |  | 编码检测（HTTP-02）：True 时恢复 1.7 的判定——GB18030 安全阀作用于 chardet 的任何结果、置信度低时 逐个尝试东亚编码，无声明的繁中 / 日 / 韩 / 德 / 西语页面会被判成 gb18030（[09 B5]） | 1.8.0 |
 | `LEGACY_ITEM_FINGERPRINT` | `True` | bool |  | 数据项去重指纹：True（1.8 默认）沿用旧算法，嵌套 dict 的键顺序会影响指纹； False 时嵌套结构递归排序，指纹稳定（2.0 起为默认，3.0 删除开关）。 改为 False 后含嵌套字段的数据项指纹会变化，已持久化的去重记录不再命中（UTIL-07） | 1.8.0 |
 | `LEGACY_RESPONSE_PASSTHROUGH` | `True` | bool |  | 被 ResponseFilterMiddleware 过滤的响应（非 2xx、且不在 ALLOWED_RESPONSE_CODES / handle_httpstatus_list 中）： True（1.8 默认）仍交给 callback（1.7 行为，每个状态码 WARNING 一次）；False（2.0 默认）交给 errback(Failure(HttpError))，计 response_filtered/<状态码>。需要在 callback 中处理某状态码时， 在 Spider 上设置 handle_httpstatus_list，或 meta['handle_httpstatus_list'] / meta['handle_httpstatus_all']（MW-03） | 1.8.0 |
-| `LEGACY_STREAM_TRIM_UNACKED` | `False` | bool |  | Redis Stream 主队列：1.8 起默认不再按 STREAM_MAX_LENGTH 裁剪（主 Stream 中只剩未投递 / 未确认的任务， 裁剪即静默丢任务，[03 B20]）。设为 True 恢复旧的 XADD MAXLEN ~ 裁剪；队列长度由 REDIS_SCHEDULER_MAX_QUEUE_SIZE 与种子水位控制（QUE-06），计划 2.0 删除 | 1.8.0 |
+| `LEGACY_STREAM_TRIM_UNACKED` | `False` | bool |  | Redis Stream 主队列：1.8 起默认不再按 STREAM_MAX_LENGTH 裁剪（主 Stream 中只剩未投递 / 未确认的任务， 裁剪即静默丢任务，[03 B20]）。设为 True 恢复旧的 XADD MAXLEN ~ 裁剪；队列长度由 SCHEDULER_MAX_QUEUE_SIZE 与种子水位 SEED_QUEUE_WATERMARK 控制（QUE-06），计划 2.0 删除 | 1.8.0 |
 | `STREAM_HIGH_PRIORITY_THRESHOLD` | `100` | int |  | Redis Stream 双流：用户优先级 >= 本值的请求进高优流（默认 100 = RequestPriority.HIGH，QUE-05）。 此前只要内部优先级 < 0 就进高优流，默认 DEPTH_PRIORITY=1 会使所有请求都进高优流 | 1.8.0 |
 | `LEGACY_REDIS_PRIORITY_MEMBER_HASH` | `False` | bool |  | Redis ZSET 队列 member：默认 = 请求指纹 + 唯一后缀（QUE-07）；True 时新写入仍用旧的 hash(url) & 0x7FFFFFFF（同 URL 不同 method/body 合并、31 位碰撞，[03 B3]）。读取两种都兼容 | 1.8.0 |
 | `LEGACY_ENGINE` | `False` | bool |  | 引擎选择（CORE-13，方案 3.15）：False 运行 1.8 新运行时（crawlo.core.runtime，1.8.0b1 起默认）； True 运行现有引擎（1.7 起的实现）。对外接口相同、无需修改用户代码；2.0 删除旧引擎与本开关 | 1.8.0 |

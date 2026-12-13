@@ -98,7 +98,7 @@ Engine.crawl
 | 通道 | 内容 |
 |---|---|
 | `control:state`（持久化 STRING） | `running` / `paused` / `shutdown` |
-| Pub/Sub `control` 频道 | `pause`、`resume`、`shutdown` |
+| Pub/Sub `control` 频道 | `pause`、`resume`、`shutdown`（leader 协调退出时带 `reason: finished`，收到的 worker 按 `finished` 关闭） |
 | Pub/Sub `config` 频道 | `rate_limit` / `rate_limit_remove`（调整 / 撤销某域名的分布式限速，含桶容量 `capacity`）、`concurrency`（调整 `worker_id` 匹配的那个 worker 的并发）、`seed_urls`（从 `config:seed_urls` 取出 URL 入队） |
 | `config:rate_limits`（持久化 HASH） | 域名级速率；worker 加入集群时加载 |
 
@@ -110,7 +110,9 @@ Engine.crawl
 命令行：`crawlo cluster state|pause|resume|shutdown|reset <project> <spider>`。`pause` / `resume`
 写持久化状态并发 Pub/Sub，在线 worker 立即生效（暂停中的 worker 每 0.5 秒复查，恢复延迟不超过 0.5 秒；
 正处于空闲阻塞出队的 worker 在这一轮出队结束后停止出队，这一轮至多等 `CLUSTER_CONTROL_POLL_INTERVAL`）；
-`shutdown` / `reset` 只写持久化状态，各 worker 在兜底轮询时生效。恢复后，暂停期间不计入空闲超时。
+`shutdown` 同样写持久化状态并发 Pub/Sub，在线 worker 立即停止出队并以关闭原因 `shutdown` 退出（错过消息的
+worker 在兜底轮询时读到，关闭原因相同）；默认另删除 leader 锁，`--no-cleanup` 时保留，`control:state` 都保持
+`shutdown`。`reset` 只写持久化状态。恢复后，暂停期间不计入空闲超时。
 
 启动时读到残留的 `shutdown` 状态、且注册表中没有其他活跃 worker 时（上一轮异常退出），
 `CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START = True`（默认）会把它重置为 `running`；否则本 worker 以关闭原因 `shutdown` 退出。
@@ -146,8 +148,12 @@ Engine.crawl
 | `DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL` / `DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE` / `DISTRIBUTED_IDLE_XCLAIM_BATCH` | 15 / 120 / 200 | 空闲时主动回收 stale 消息的周期、最小 idle 秒数与每轮条数 |
 | `DYNAMIC_CONFIG_ENABLED` | False | 本 worker 的 `DynamicConfig` 是否发布 Pub/Sub 消息 |
 
-`RUN_MODE = 'distributed'` 的预设固定 `QUEUE_TYPE = 'redis_stream'`、`FILTER_CLASS = 'crawlo.filters.AioRedisFilter'`，
-并在 settings.py 未显式设置时提供 `CONCURRENCY = 16`、`STREAM_DELIVERY_COUNT_LIMIT = 5` 等默认值。
+`RUN_MODE = 'distributed'` 的预设在 settings.py 未显式设置时把 `QUEUE_TYPE` 设为 `'redis_stream'`、
+`FILTER_CLASS` 设为 `'crawlo.filters.AioRedisFilter'`。预设中的其他键只在配置中完全没有该键时补上，而它们都有
+框架默认值，所以实际生效的是框架默认值：`STREAM_DELIVERY_COUNT_LIMIT = 5` 等与预设相同，但并发仍是
+`CONCURRENCY = 8`、`MAX_RUNNING_SPIDERS = 3`（预设中的 16 / 10 不生效），需要更高并发时在 settings.py 中显式设置。
+直接用 `CrawloConfig.distributed()` 生成配置时整套预设都会写入（包括 `CONCURRENCY = 16`、`MAX_RUNNING_SPIDERS = 10`），
+可以用参数覆盖，例如 `CrawloConfig.distributed(..., concurrency=8)`。
 
 ## 相关文档
 

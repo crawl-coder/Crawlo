@@ -45,11 +45,14 @@ MODE_CONFIG_MAP: Dict[str, Dict[str, Any]] = {
         'QUEUE_TYPE': 'redis_stream',
         'FILTER_CLASS': 'crawlo.filters.AioRedisFilter',
         'DEFAULT_DEDUP_PIPELINE': 'crawlo.pipelines.RedisDedupPipeline',
+        # CONCURRENCY / MAX_RUNNING_SPIDERS 只在直接使用 CrawloConfig.distributed() 时生效：
+        # settings.py 写 RUN_MODE='distributed' 时，预设经 _apply_mode_settings 合并，
+        # 非 QUEUE_TYPE/FILTER_CLASS/DEFAULT_DEDUP_PIPELINE 的键只在缺失时补上，而这两个键
+        # 总有框架默认值（8 / 3），因此不会被应用
         'CONCURRENCY': 16,
         'MAX_RUNNING_SPIDERS': 10,
         'DISTRIBUTED_WORKER_IDLE_TIMEOUT': 120,  # 与 default_settings.py 对齐（连续空闲 N 秒后退出，0 = 永不退出）
         'STREAM_DELIVERY_COUNT_LIMIT': 5,  # Stream 最大投递次数（网络抖动时给重试留余量）
-        'STREAM_CONSUMER_IDLE_TIMEOUT': 90000,  # ms，任务超时未 ACK 可回收（1.5 min）
         'CLUSTER_FAILOVER_CHECK_INTERVAL': 15,  # 故障检测间隔（秒）
         'CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START': True,  # 空集群下自动清除残留的 shutdown 状态
     },
