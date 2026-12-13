@@ -101,21 +101,21 @@ callback 抛出异常之前已经产出的 Request 和 Item 不会撤回。
 |---|---|---|---|
 | 状态码 2xx；或在 `ALLOWED_RESPONSE_CODES`、`Spider.handle_httpstatus_list`、`meta['handle_httpstatus_list']` 中；或 `meta['handle_httpstatus_all']=True`（`DENIED_RESPONSE_CODES` 优先于以上各项） | callback | — | ACK |
 | 其他状态码（含重试耗尽的 503、404、410 等），`LEGACY_RESPONSE_PASSTHROUGH = True`（1.8 默认） | **callback**（1.7 行为），每个状态码一次 WARNING 提示 2.0 将改走 errback | `request_ignore_count` 等 | ACK |
-| 同上，`LEGACY_RESPONSE_PASSTHROUGH = False`（2.0 默认） | errback(`Failure(HttpError)`)，`failure.value.response` 为原响应 | `response_filtered/<状态码>`，DEBUG | NACK |
-| 中间件抛 `IgnoreRequestError`（如 `OffsiteMiddleware`） | errback(`Failure(IgnoreRequestError)`) | `request_ignore_count`，DEBUG | NACK |
+| 同上，`LEGACY_RESPONSE_PASSTHROUGH = False`（2.0 默认） | errback(`Failure(HttpError)`)，`failure.value.response` 为原响应 | `response_filtered/<状态码>`，DEBUG | ACK（不重投） |
+| 中间件抛 `IgnoreRequestError`（如 `OffsiteMiddleware`） | errback(`Failure(IgnoreRequestError)`) | `request_ignore_count`，DEBUG | ACK（不重投） |
 | 下载异常，不可重试或重试耗尽 | errback | `downloader/exception_count`、`downloader/exception_type_count/<类型>`，ERROR | NACK |
 | 下载器返回空响应（且不是中间件改派） | errback(`Failure(RuntimeError)`) | 同上 | NACK |
 | 中间件返回非重试的 Request | 新请求入队；原请求静默结束 | — | ACK |
 | `process_exception` 返回其他真值 | 静默结束 | DEBUG | ACK |
-| callback 抛异常（含迭代生成器时抛出、生成器产出非法类型） | errback | `spider_exceptions/count`、`spider_exceptions/<类型>`，ERROR | NACK |
+| callback 抛异常（含迭代生成器时抛出、生成器产出非法类型） | errback | `spider_exceptions/count`、`spider_exceptions/<类型>`，ERROR | ACK（不重投） |
 
 - **errback** 以 `Failure` 为唯一参数（`crawlo.errors.Failure`：`value` 原异常、`type`、`request`、
   `getErrorMessage()`），同步或异步函数均可；它的返回值与 callback 一样处理（可以产出新请求或 Item）。
   errback 自身抛出的异常只记 ERROR 日志。请求没有 errback 时只做统计与日志。
 - callback 在**迭代输出时**抛出的异常会先发出 `SPIDER_ERROR` 事件；普通函数或协程 callback 直接抛出的异常不发该事件。
 - `MemoryError`、`RecursionError`、`SystemError` 等关键错误在 errback 之后停止整个爬取（关闭原因 `error`）。
-- 分布式下 NACK 会让 Stream 重新投递该请求（至多 `STREAM_DELIVERY_COUNT_LIMIT` 次），每次投递都会重新执行
-  callback / errback，见[队列后端](queues.md#3-stream-的确认重投与回收)。
+- 分布式下下载异常的 NACK 会让 Stream 重新投递该请求（至多 `STREAM_DELIVERY_COUNT_LIMIT` 次），每次投递都会重新执行
+  callback / errback；被忽略的请求与 callback 异常直接确认、不重投，见[队列后端](queues.md#3-stream-的确认重投与回收)。
 
 ```python
 from crawlo import Request, Spider

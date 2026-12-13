@@ -114,8 +114,13 @@ class TaskTracker:
         - HTTP 403 → 视情况（反爬拦截可能需要 RETRY）
         - HTTP 500 → ACK（服务端终态错误，重试无意义）
         - 解析错误 → ACK（非可恢复）
+        - ``IgnoreRequestError`` 及其子类（Offsite 过滤、``HttpError`` 状态码过滤等）→ ACK：
+          请求是被有意放弃的，重投只会重复下载并再次调用 errback（重试由 RetryMiddleware 负责）
         - 未知错误 → RETRY（保守策略）
         """
+        # 按类名比较 MRO，避免 queue 依赖 http 层
+        if any(cls.__name__ == "IgnoreRequestError" for cls in type(error).__mro__):
+            return TaskResult.ACK
         error_type = type(error).__name__
         error_str = str(error).lower()
 

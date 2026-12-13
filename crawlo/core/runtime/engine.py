@@ -312,7 +312,14 @@ class RuntimeEngine(Engine):
                 self.logger.error(
                     f"errback 执行失败 [{url}]: {type(errback_error).__name__}: {errback_error}"
                 )
-        await self._cluster_node.ack(request, success=False, error=error)
+        # 回调 / 输出处理的异常是爬虫自身的确定性错误，重投只会重复下载并再次调用 errback：
+        # 直接确认（Stream 下 ACK，不再 NACK 重投到 STREAM_DELIVERY_COUNT_LIMIT 后进死信）
+        result = None
+        if phase == "callback" and not isinstance(error, IgnoreRequestError):
+            from crawlo.queue.task_tracker import TaskResult
+
+            result = TaskResult.ACK
+        await self._cluster_node.ack(request, success=False, error=error, result=result)
 
     async def _handle_spider_output(self, outputs, parent_request=None):
         await self.output_handler.handle(outputs, parent_request)

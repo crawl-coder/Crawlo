@@ -61,7 +61,7 @@ Engine.crawl
 | 控制状态 | 启动时读一次 `control:state`，之后由 Pub/Sub 推送即时更新暂停 / 恢复 / 停止；另按 `CLUSTER_CONTROL_POLL_INTERVAL`（默认 5 秒，0 = 每轮都读）兜底读取 |
 | 暂停 | 不再出队，每 0.5 秒复查；在途请求继续完成 |
 | 出队 | 与单机相同（预取预算、Limiter），见[并发与限流模型](concurrency.md) |
-| 空闲 | 取不到请求且本 worker 种子已生成完毕时进入 `on_idle`：阻塞出队（每次至多 30 秒）；累计空闲达 `DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL` 秒时主动回收 stale 消息；连续空闲 `DISTRIBUTED_WORKER_IDLE_TIMEOUT` 秒（默认 120，0 = 不按空闲退出）后本 worker 退出 |
+| 空闲 | 取不到请求且本 worker 种子已生成完毕时进入 `on_idle`：阻塞出队（每次至多 30 秒，且不超过 `CLUSTER_CONTROL_POLL_INTERVAL`；收到停止信号时立即中断）；累计空闲达 `DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL` 秒时主动回收 stale 消息；连续空闲 `DISTRIBUTED_WORKER_IDLE_TIMEOUT` 秒（默认 120，0 = 不按空闲退出）后本 worker 退出 |
 | 请求结束 | `ClusterNode.ack`：成功 XACK，失败 NACK（见[队列后端](queues.md#3-stream-的确认重投与回收)） |
 
 ### 每个 worker 各自限速
@@ -85,8 +85,9 @@ Engine.crawl
   3. 注册表中其他活跃 worker 的心跳都报告在途请求数为 0。
 
   条件满足且仍持有 leader 锁时，把 `control:state` 设为 `shutdown` 并停止本 worker；
-  其他 worker 在下一次读取控制状态时退出（未启用 `DYNAMIC_CONFIG_ENABLED` 时 leader 不发布 Pub/Sub 消息，
-  靠兜底轮询读到，最长约一个阻塞出队周期加 `CLUSTER_CONTROL_POLL_INTERVAL`）。
+  其他 worker 收到 Pub/Sub 停止消息时立即打断空闲阻塞出队并退出；未启用 `DYNAMIC_CONFIG_ENABLED` 时
+  leader 不发布 Pub/Sub 消息，其他 worker 靠兜底轮询读到——空闲阻塞出队每次不超过
+  `CLUSTER_CONTROL_POLL_INTERVAL`，因此最长约 2 个轮询间隔（默认约 10 秒）后退出。
 
 非持锁者按锁 TTL 的 1/3 与各检查周期中较小者定期尝试抢锁；leader 退出或崩溃后锁过期，由其他 worker 接任。
 

@@ -84,8 +84,9 @@ async def ack_stream_message(
     task_tracker=None,
     logger=None,
     stats=None,
+    result=None,
 ) -> None:
-    """分布式 ACK/NACK 原语：成功 XACK，失败按错误分类 NACK。
+    """分布式 ACK/NACK 原语：成功 XACK，失败按错误分类 NACK（``result`` 显式给出时不再分类）。
 
     非分布式（无 worker_id）、请求没有 Stream 消息 ID、或没有调度器时什么都不做。
     """
@@ -103,6 +104,8 @@ async def ack_stream_message(
     try:
         if success:
             await scheduler.ack_request(message_id)
+        elif result is not None:
+            await scheduler.nack_request(message_id, result=result)
         elif task_tracker is not None and error is not None:
             result = task_tracker.classify_error(error)
             await scheduler.nack_request(message_id, result=result)

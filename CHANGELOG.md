@@ -13,6 +13,8 @@
 
 ### Fixed
 
+- **分布式下有意放弃的请求被反复重投**：Stream 失败确认此前按异常名与消息文本分类，认不出的一律重投，Offsite 过滤、`HttpError`（`LEGACY_RESPONSE_PASSTHROUGH=False` 时的 403 等）与所有 callback 异常都会被重新投递到 `STREAM_DELIVERY_COUNT_LIMIT`（默认 5）次后才进死信，每次重新下载并再调 errback。现在 `IgnoreRequestError` 及其子类、以及新运行时中 callback / 输出处理抛出的异常直接确认，不再重投；下载异常的分类不变。
+- **协调退出时其他 worker 延迟约 30 秒才退出**：收到停止信号（leader 自身、Pub/Sub 控制消息）时只结束主循环，不打断正在进行的空闲阻塞出队（每次最长 30 秒）。现在停止信号立即中断空闲等待；未启用 Pub/Sub 时空闲等待不超过 `CLUSTER_CONTROL_POLL_INTERVAL`，靠轮询读到退出信号的 worker 最长约 2 个轮询间隔后退出。
 - 分布式全局限速首次生效（CLU-07，修 [08 B19]）：`DISTRIBUTED_RATE_LIMIT_ENABLED=True` 此前完全无效（限流器创建后从未被调用）。现在 `DistributedRateLimiter` 经新增的 `DistributedTokenSource` 接入新运行时的 Limiter，请求占用并发槽之前先向 Redis 令牌桶取令牌，所有 worker 共享域名配额（两进程压测合计速率误差 < 10%）；令牌桶改用 Redis `TIME`（不依赖各 worker 本机时钟）、令牌数与时间戳合并为单个 HASH 并设置 TTL。仅新运行时生效（现有引擎不接入）。
 - 分布式心跳与默认组件（CLU-06，[08 B8][08 C9]）：心跳上报的 `tasks_processing` 此前恒为 0（统计源 TaskTracker 的属性名不匹配且计数从未更新），leader 协调退出时"其他 worker 均空闲"的检查形同虚设；现在上报真实在途请求数与暂停状态。`ProgressAggregator` / `ClusterMonitor` 不再默认创建（框架不读取其结果，由命令行或用户代码按需创建）；`DistributedRateLimiter` 只在 `DISTRIBUTED_RATE_LIMIT_ENABLED=True` 时创建。
 - 分布式主循环每轮 GET control:state（CLU-04，[08 C8]）：暂停 / 恢复 / 停止本已由 pubsub 推送即时生效，主循环仍每一轮查询一次 Redis。现在启动时查询一次，之后按新配置 `CLUSTER_CONTROL_POLL_INTERVAL`（默认 5 秒）兜底轮询；设为 0 恢复每轮查询。

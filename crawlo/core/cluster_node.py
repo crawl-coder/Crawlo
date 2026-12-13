@@ -196,6 +196,8 @@ class ClusterNode:
         self.hooks = hooks
         self.logger = logger if logger is not None else get_logger('ClusterNode')
         self.state = ClusterState()
+        # 协调退出 / 控制停止时打断空闲阻塞出队（此前最多再等一轮约 30 秒）
+        self._stop_signal = asyncio.Event()
         self.state.coordinated_shutdown_enabled = safe_get_config(
             settings, 'DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED', True, bool
         )
@@ -703,7 +705,7 @@ class ClusterNode:
         # 已由其他 Leader 触发退出，直接停止
         control_state = await dynamic_config.get_control_state()
         if control_state == "shutdown":
-            self.hooks.request_stop(None)
+            self._stop_worker()
             return True
 
         if not await self.check_leader_shutdown_conditions():
@@ -714,7 +716,7 @@ class ClusterNode:
             self.logger.debug(
                 "Coordinated shutdown: leader lock lost (fenced), aborting shutdown"
             )
-            self.hooks.request_stop(None)
+            self._stop_worker()
             return True
 
         self.logger.warning(
@@ -722,7 +724,7 @@ class ClusterNode:
             "broadcasting shutdown signal"
         )
         await dynamic_config.shutdown_cluster(cleanup=False)
-        self.hooks.request_stop(None)
+        self._stop_worker()
         return True
 
     async def leader_shutdown_loop(self) -> None:
@@ -852,7 +854,7 @@ class ClusterNode:
             self.logger.info("Cluster control: RESUMED")
         elif action == "shutdown":
             self.logger.warning("Cluster control: SHUTDOWN received")
-            self.hooks.request_stop(None)
+            self._stop_worker()
 
     async def on_config_message(self, message: dict) -> None:
         """处理配置变更消息"""
@@ -1187,6 +1189,45 @@ class ClusterNode:
             return await legacy(idle_count)
         return await self._on_idle(idle_count)
 
+    def _stop_worker(self) -> None:
+        """集群要求本 Worker 停止（协调退出 / 控制消息）：结束主循环并打断空闲阻塞出队"""
+        self.hooks.request_stop(None)
+        self._stop_signal.set()
+
+    async def _blocking_get(self, scheduler, timeout: float):
+        """阻塞出队，收到停止信号时立即返回 None。
+
+        被打断时取消出队：Stream 消息若已被读入 PEL 但未派发，由 pending 回收再投递（至少一次）。
+        """
+        if self._stop_signal.is_set():
+            return None
+        get_task = asyncio.ensure_future(
+            scheduler.next_request_blocking(timeout=timeout)
+        )
+        stop_task = asyncio.ensure_future(self._stop_signal.wait())
+        try:
+            await asyncio.wait(
+                {get_task, stop_task}, return_when=asyncio.FIRST_COMPLETED
+            )
+        finally:
+            stop_task.cancel()
+            if not get_task.done():
+                get_task.cancel()
+            results = await asyncio.gather(get_task, stop_task, return_exceptions=True)
+        request = results[0]
+        if isinstance(request, BaseException):
+            if isinstance(request, asyncio.CancelledError):
+                return None
+            raise request
+        if self._stop_signal.is_set():
+            if request is not None:
+                self.logger.debug(
+                    "Stop requested while dequeuing; leaving %s to pending recovery",
+                    getattr(request, 'url', request),
+                )
+            return None
+        return request
+
     async def _on_idle(self, idle_count: int) -> bool:
         """集成主动 XCLAIM 扫描（双层回收的主动层）：
 
@@ -1206,14 +1247,18 @@ class ClusterNode:
             remaining = 30.0
 
         wait_timeout = min(30.0, max(1.0, remaining))
+        # 未收到 Pub/Sub 推送时，退出 / 暂停信号靠主循环轮询 control:state 读到：
+        # 空闲等待不超过轮询间隔，避免其他 worker 在协调退出后还要多等一整轮（约 30 秒）
+        if self._control_poll_interval > 0:
+            wait_timeout = min(wait_timeout, max(1.0, self._control_poll_interval))
         scan_start = time.monotonic()
         scheduler = self.hooks.get_scheduler()
         request = (
-            await scheduler.next_request_blocking(timeout=wait_timeout)
-            if scheduler
-            else None
+            await self._blocking_get(scheduler, wait_timeout) if scheduler else None
         )
         actual_wait = time.monotonic() - scan_start
+        if self._stop_signal.is_set():
+            return True
 
         if request:
             self.idle_since = None
@@ -1273,7 +1318,12 @@ class ClusterNode:
     # 分布式 ACK / 错误分类
     # ------------------------------------------------------------------
     async def ack(
-        self, request, success: bool, error: Optional[Exception] = None
+        self,
+        request,
+        success: bool,
+        error: Optional[Exception] = None,
+        *,
+        result: Any = None,
     ) -> None:
         """请求结束时确认 Stream 消息：成功 XACK，失败按错误分类 NACK（非分布式为空操作）"""
         state = self.state
@@ -1288,6 +1338,7 @@ class ClusterNode:
             task_tracker=state.task_tracker,
             logger=self.logger,
             stats=self.hooks.get_stats(),
+            result=result,
         )
 
     def classify_error(self, exc: Exception):

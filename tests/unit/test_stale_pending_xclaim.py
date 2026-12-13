@@ -382,7 +382,8 @@ class TestHandleDistributedIdleScan:
 
         # 模拟 10s 等待（小于 15s 阈值）
         with patch(
-            "crawlo.core.cluster_node.time.monotonic", side_effect=[0, 10, 10, 10]
+            "crawlo.core.cluster_node.time",
+            Mock(monotonic=Mock(side_effect=[0, 10, 10, 10])),
         ):
             result = await engine._cluster_node.on_idle(idle_count=1)
 
@@ -404,8 +405,8 @@ class TestHandleDistributedIdleScan:
 
         # 等待 2s（14 + 2 = 16 >= 15）
         with patch(
-            "crawlo.core.cluster_node.time.monotonic",
-            side_effect=[100, 102, 102, 102],
+            "crawlo.core.cluster_node.time",
+            Mock(monotonic=Mock(side_effect=[100, 102, 102, 102])),
         ):
             result = await engine._cluster_node.on_idle(idle_count=1)
 
@@ -429,8 +430,8 @@ class TestHandleDistributedIdleScan:
         engine._cluster_node.claim_stale_pending = AsyncMock(return_value=3)
 
         with patch(
-            "crawlo.core.cluster_node.time.monotonic",
-            side_effect=[100, 100, 102, 102],
+            "crawlo.core.cluster_node.time",
+            Mock(monotonic=Mock(side_effect=[100, 100, 102, 102])),
         ):
             result = await engine._cluster_node.on_idle(idle_count=1)
 
@@ -455,7 +456,8 @@ class TestHandleDistributedIdleScan:
         engine._create_background_task = Mock(side_effect=lambda coro: coro.close())
 
         with patch(
-            "crawlo.core.cluster_node.time.monotonic", side_effect=[100, 100, 101]
+            "crawlo.core.cluster_node.time",
+            Mock(monotonic=Mock(side_effect=[100, 100, 101])),
         ):
             result = await engine._cluster_node.on_idle(idle_count=1)
 
@@ -478,7 +480,9 @@ class TestHandleDistributedIdleScan:
         engine._cluster_node.claim_stale_pending = AsyncMock(return_value=0)
 
         # remaining = 5 - (106 - 100) = -1 <= 0 → 退出
-        with patch("crawlo.core.cluster_node.time.monotonic", side_effect=[106]):
+        with patch(
+            "crawlo.core.cluster_node.time", Mock(monotonic=Mock(side_effect=[106]))
+        ):
             result = await engine._cluster_node.on_idle(idle_count=1)
 
         assert result is True

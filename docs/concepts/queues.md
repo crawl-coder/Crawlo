@@ -56,7 +56,7 @@
 | 请求结果 | 对消息的操作 |
 |---|---|
 | callback 正常完成；中间件把请求改为调度新请求（重定向、requeue 重试）；`process_exception` 吞掉异常 | XACK + XDEL |
-| 失败（进入 errback 的各种情形，见[请求生命周期](request-lifecycle.md#4-callback--errback-路由规则)） | NACK，按错误分类（下表） |
+| 失败（进入 errback 的各种情形，见[请求生命周期](request-lifecycle.md#4-callback--errback-路由规则)） | NACK，按错误分类（下表）；callback / 输出处理抛出的异常直接按 ACK 处理（爬虫自身的确定性错误，重投无意义） |
 | 尚未开始下载即被取消（关闭时） | NACK（重试） |
 
 NACK 时 `TaskTracker.classify_error` 按异常类型名与消息文本分类：
@@ -64,13 +64,14 @@ NACK 时 `TaskTracker.classify_error` 按异常类型名与消息文本分类：
 | 分类 | 条件 | 操作 |
 |---|---|---|
 | RETRY | 网络类异常（`TimeoutError`、`ConnectionError`、`OSError` 等），或消息含 timeout / connection / reset / refused；**其他未识别的异常也默认 RETRY** | 原子地 XACK + XDEL + 重新 XADD（`retry_count + 1`）；达到 `STREAM_DELIVERY_COUNT_LIMIT` 时转入死信 |
-| ACK | 消息含 `404` / `500` / not found / internal server | XACK + XDEL（不再投递） |
+| ACK | `IgnoreRequestError` 及其子类（Offsite 过滤、`HttpError` 状态码过滤等，有意放弃的请求）；或消息含 `404` / `500` / not found / internal server | XACK + XDEL（不再投递） |
 
 `STREAM_DELIVERY_COUNT_LIMIT` 默认 5：一条消息最多投递 5 次，第 5 次失败（或第 5 次被回收）后进死信。
 重试 Lua 执行失败时消息保持未确认，由下面的回收机制重新投递，不会被当作成功确认。
 
-**每次重新投递都会重新执行整个请求**（下载、callback、errback）。因此在分布式模式下，一个持续失败的请求的
+**每次重新投递都会重新执行整个请求**（下载、callback、errback）。因此在分布式模式下，一个持续出现下载异常的请求的
 errback 最多会被调用 `STREAM_DELIVERY_COUNT_LIMIT` 次；这与下载中间件层的重试（`MAX_RETRY_TIMES`）是两层独立的机制。
+被忽略的请求与 callback 异常不重新投递，errback 只调用一次。
 
 **未确认消息的回收**（三条路径共用 `RedisStreamQueue.recover_pending`：每条消息在一个 Lua 中完成
 XCLAIM + XACK/XDEL + 重新 XADD，超过投递上限进死信）：

@@ -65,7 +65,7 @@ leader 的下一轮检测：确认前再读一次心跳，仍未恢复
 | 场景 | 原因 |
 |---|---|
 | 处理完成、ACK 之前 worker 崩溃 | 消息仍在 PEL 中，被回收后重新执行 |
-| 请求失败被 NACK | 按设计重新投递，最多 `STREAM_DELIVERY_COUNT_LIMIT` 次；每次都会重新执行 callback / errback |
+| 请求因下载异常被 NACK | 按设计重新投递，最多 `STREAM_DELIVERY_COUNT_LIMIT` 次；每次都会重新执行 callback / errback（被忽略的请求与 callback 异常不重投） |
 | 关闭时 drain 超时 | 被取消的请求未确认，由其他 worker 回收 |
 | worker 与 Redis 网络分区 | 见第 4 节 |
 
