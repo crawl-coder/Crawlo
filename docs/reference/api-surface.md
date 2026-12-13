@@ -428,7 +428,7 @@ MCP 工具（`crawlo-mcp` 暴露，frozen）：
 | 浏览器 | `BROWSER_*` / `PLAYWRIGHT_*` / `DRISSIONPAGE_*` / `CAMOUFOX_*` / `CLOAKBROWSER_*` | 动态渲染 |
 | 中间件/管道 | `MIDDLEWARES` / `PIPELINES` / `FILTER_CLASS` / `DEFAULT_DEDUP_PIPELINE` / `PROXY_*` / `ALLOWED_DOMAINS` / `DYNAMIC_RENDER_*` / `CLOUDFLARE_BYPASS_*` | 组件装配 |
 | 存储 | `MYSQL_*` / `SQLITE_*` / `PG_*` / `CLICKHOUSE_*` / `MONGO_*` / `ELASTICSEARCH_*` / `HBASE_*` / `CSV_*` / `JSON_*` / `DB_*` / `BLOOM_*` | 管道存储 |
-| 扩展/监控 | `EXTENSIONS` / `HEALTH_CHECK_*` / `LOG_*` / `STATS_*` / `PROMETHEUS_*` / `INTERVAL` / `MEMORY_MONITOR_*` / `MYSQL_MONITOR_*` / `REDIS_MONITOR_*` / `EVENTLOOP_LAG_*` | 运维 |
+| 扩展/监控 | `EXTENSIONS` / `HEALTH_CHECK_*` / `LOG_*` / `STATS_*` / `PROMETHEUS_*` / `LOG_INTERVAL` / `MEMORY_MONITOR_*` / `MYSQL_MONITOR_*` / `REDIS_MONITOR_*` / `EVENTLOOP_LAG_*` | 运维 |
 | 通知 | `NOTIFICATION_*` / `DINGTALK_*` / `FEISHU_*` / `WECOM_*` | 通知 |
 | 调度器 | `SCHEDULER_*` | 定时任务 |
 | 自适应/检查点 | `ADAPTIVE_*` / `CHECKPOINT_*` | 高级能力 |

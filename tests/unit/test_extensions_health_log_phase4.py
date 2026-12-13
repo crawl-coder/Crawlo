@@ -37,14 +37,14 @@ def _make_mock_crawler(interval_sec: int = 60, health_interval: int = 60):
 
     # settings
     def _get(key, default=None):
-        if key == 'INTERVAL':
+        if key == 'LOG_INTERVAL':
             return interval_sec if interval_sec is not None else default
         return default
 
     def _get_int(key, default=None):
         if key == 'HEALTH_CHECK_INTERVAL':
             return health_interval if health_interval is not None else default
-        if key == 'INTERVAL':
+        if key == 'LOG_INTERVAL':
             return interval_sec if interval_sec is not None else default
         return default
 
@@ -193,9 +193,9 @@ class TestLogStatsAndIntervalPhase4:
     def test_log_interval_extension_construct_ok(self):
         """
         5. LogIntervalExtension 构造 ok：不打真实请求/Redis
-           验证 interval/unit/seconds 属性根据 INTERVAL 配置被计算。
+           验证 interval/unit/seconds 属性根据 LOG_INTERVAL 配置被计算。
         """
-        # 情况 A：INTERVAL=60 → 1 min → interval_display=""
+        # 情况 A：LOG_INTERVAL=60 → 1 min → interval_display=""
         crawler60 = _make_mock_crawler(interval_sec=60)
         ext60 = LogIntervalExtension(crawler60)
 
@@ -207,7 +207,7 @@ class TestLogStatsAndIntervalPhase4:
         assert ext60.stats is crawler60.stats
         assert ext60.logger is not None
 
-        # 情况 B：INTERVAL=30 → 30 s → 直接显示 30s
+        # 情况 B：LOG_INTERVAL=30 → 30 s → 直接显示 30s
         crawler30 = _make_mock_crawler(interval_sec=30)
         ext30 = LogIntervalExtension(crawler30)
 

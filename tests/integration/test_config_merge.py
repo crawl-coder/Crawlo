@@ -65,8 +65,8 @@ class TestConfigMerge(unittest.TestCase):
         # 获取合并后的管道列表
         pipelines = settings.get('PIPELINES')
 
-        # 检查默认管道是否存在
-        self.assertIn('crawlo.pipelines.ConsolePipeline', pipelines)
+        # 1.8 起默认不启用 ConsolePipeline（SET-09）
+        self.assertNotIn('crawlo.pipelines.ConsolePipeline', pipelines)
 
         # 检查自定义管道是否存在
         self.assertIn('myproject.pipelines.CustomPipeline', pipelines)
@@ -122,7 +122,8 @@ class TestConfigMerge(unittest.TestCase):
 
         # 检查管道和扩展
         pipelines = settings.get('PIPELINES')
-        self.assertIn('crawlo.pipelines.ConsolePipeline', pipelines)
+        # 1.8 起默认不启用 ConsolePipeline（SET-09）
+        self.assertNotIn('crawlo.pipelines.ConsolePipeline', pipelines)
 
         extensions = settings.get('EXTENSIONS')
         self.assertIn('crawlo.extensions.LogIntervalExtension', extensions)
@@ -141,7 +142,8 @@ class TestConfigMerge(unittest.TestCase):
 
         # 检查管道和扩展
         pipelines = settings.get('PIPELINES')
-        self.assertIn('crawlo.pipelines.ConsolePipeline', pipelines)
+        # 1.8 起默认不启用 ConsolePipeline（SET-09）
+        self.assertNotIn('crawlo.pipelines.ConsolePipeline', pipelines)
 
         extensions = settings.get('EXTENSIONS')
         self.assertIn('crawlo.extensions.LogIntervalExtension', extensions)

@@ -23,8 +23,8 @@ class MemoryMonitorExtension(BaseMonitorExtension):
     """
 
     monitor_id = 'memory_monitor'
-    config_key = 'MEMORY_MONITOR_ENABLED'
-    default_enabled = False
+    # 列入 EXTENSIONS 即启用；旧的 *_ENABLED 开关由 ExtensionManager 处理（SET-09）
+    default_enabled = True
 
     def __init__(self, crawler: Any):
         super().__init__(crawler)
@@ -276,6 +276,12 @@ class MemoryMonitorExtension(BaseMonitorExtension):
 
 def create_memory_monitor(crawler: Any) -> Optional[MemoryMonitorExtension]:
     """便捷函数：创建内存监控器（如果启用）"""
-    if crawler.settings.get_bool('MEMORY_MONITOR_ENABLED', False):
+    # 与 ExtensionManager 同一判定：列入 EXTENSIONS（或显式设置旧开关）即启用（SET-09）
+    from crawlo.settings.setting_manager import enabled_extensions
+
+    if any(
+        p.rsplit('.', 1)[-1] == 'MemoryMonitorExtension'
+        for p in enabled_extensions(crawler.settings)
+    ):
         return MemoryMonitorExtension(crawler)
     return None

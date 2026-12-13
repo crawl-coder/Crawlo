@@ -12,7 +12,6 @@ from crawlo.settings.schema import (
     brotli_available,
     default_request_headers,
     env_default,
-    framework_version,
 )
 
 # #############################################################################
@@ -20,7 +19,6 @@ from crawlo.settings.schema import (
 # #############################################################################
 
 PROJECT_NAME: str = env_default('CRAWLO_PROJECT_NAME', 'crawlo')  # 项目名称
-VERSION: str = framework_version()  # 框架版本号
 # 运行模式：standalone | distributed | auto
 RUN_MODE: str = env_default('CRAWLO_MODE', 'standalone')
 CONCURRENCY: int = env_default('CRAWLO_CONCURRENCY', 8)  # 并发请求数
@@ -65,40 +63,8 @@ DEPTH_PRIORITY = 1  # 深度优先级调整系数
 # 2.1 队列大小
 # ---------------------------------------------------------------------------#
 
-SCHEDULER_MAX_QUEUE_SIZE = 50000  # 调度器队列最大大小（向后兼容，将被下面特定配置覆盖）
-MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 50000  # 内存队列最大大小（单机模式）
-REDIS_SCHEDULER_MAX_QUEUE_SIZE = 100000  # Redis 队列最大大小（分布式模式）
-
-# ---------------------------------------------------------------------------#
-# 2.2 背压控制
-# ---------------------------------------------------------------------------#
-
-# 策略选项: queue_size（推荐）| adaptive（实验性）| composite（高级）
-BACKPRESSURE_STRATEGY = 'queue_size'  # 背压策略
-BACKPRESSURE_ENABLED = True  # 背压总开关（False = 简化模式，跳过智能计算器与策略延迟）
-BACKPRESSURE_CHECK_INTERVAL = 0.1  # 背压检查间隔（秒）
-ADAPTIVE_BACKPRESSURE_ENABLED = False  # 自适应背压（实验性）
-
-# 内存队列背压（单机小规模，纳秒级访问）
-MEMORY_BACKPRESSURE_RATIO = 0.5  # 触发阈值
-MEMORY_BACKPRESSURE_DELAY_BASE = 0.5  # 基础延迟（秒）
-MEMORY_BACKPRESSURE_DELAY_MAX = 5.0  # 最大延迟（秒）
-MEMORY_BACKPRESSURE_WARNING_THRESHOLD = 0.4  # 警告阈值
-MEMORY_BACKPRESSURE_CRITICAL_THRESHOLD = 0.7  # 危险阈值
-
-# Redis 队列背压（分布式大规模，毫秒级网络延迟）
-REDIS_BACKPRESSURE_RATIO = 0.6  # 触发阈值
-REDIS_BACKPRESSURE_DELAY_BASE = 0.5  # 基础延迟（秒）
-REDIS_BACKPRESSURE_DELAY_MAX = 5.0  # 最大延迟（秒）
-REDIS_BACKPRESSURE_WARNING_THRESHOLD = 0.5  # 警告阈值
-REDIS_BACKPRESSURE_CRITICAL_THRESHOLD = 0.8  # 危险阈值
-
-# 向后兼容的旧配置（将被队列类型特定配置覆盖）
-BACKPRESSURE_RATIO = 0.75
-BACKPRESSURE_DELAY_BASE = 0.2
-BACKPRESSURE_DELAY_MAX = 3.0
-BACKPRESSURE_WARNING_THRESHOLD = 0.7
-BACKPRESSURE_CRITICAL_THRESHOLD = 0.9
+# 请求队列最大长度（内存 / Redis 队列共用；种子水位按它计算）
+SCHEDULER_MAX_QUEUE_SIZE = 50000
 
 # ---------------------------------------------------------------------------#
 # 2.2.1 入队阻塞策略（背压双层合并）
@@ -117,17 +83,13 @@ ENQUEUE_DROP_TIMEOUT = 50.0
 # block 模式下既无入队也无出队的停滞告警阈值（秒）
 ENQUEUE_BLOCK_STALL_ALERT_SECONDS = 120
 
-# 请求生成控制
-REQUEST_GENERATION_BATCH_SIZE = 10  # 请求生成批处理大小
-REQUEST_GENERATION_INTERVAL = 0.01  # 请求生成间隔（秒）
-ENABLE_CONTROLLED_REQUEST_GENERATION = False  # 是否启用受控请求生成
-
 # ---------------------------------------------------------------------------#
 # 2.3 队列类型
 # ---------------------------------------------------------------------------#
 
 QUEUE_TYPE = 'auto'  # 队列类型：memory | redis | redis_stream | auto
-QUEUE_MAX_RETRIES = 3  # 队列操作最大重试次数
+# 队列层：Redis 队列操作（连接 / 读写）失败的重试次数；与请求重试 MAX_RETRY_TIMES 无关
+QUEUE_MAX_RETRIES = 3
 QUEUE_TIMEOUT = 300  # 队列操作超时时间（秒）
 
 # 安全修复：Redis 队列不再支持 pickle 反序列化，避免共享 Redis 被写入恶意数据时 RCE
@@ -141,7 +103,7 @@ QUEUE_SERIALIZATION_COMPAT = 'v2'
 # Stream 配置（仅 QUEUE_TYPE='redis_stream' 时生效）
 STREAM_MAX_LENGTH = 100000  # Stream 最大长度（近似修剪）
 STREAM_CONSUMER_IDLE_TIMEOUT = 90000  # ms，任务超时未 ACK 可被回收（1.5 min）
-# 最大投递次数（超过进死信，网络抖动时避免过早判定失败）
+# 队列层：同一消息被投递（未 ACK 后重新认领）的最大次数，超过进死信；与请求重试 MAX_RETRY_TIMES 无关
 STREAM_DELIVERY_COUNT_LIMIT = 5
 STREAM_BLOCK_TIMEOUT = 5000  # ms，XREADGROUP 阻塞超时
 STREAM_COMPACT = True  # 精简序列化（仅存储非空字段，节省内存）
@@ -163,8 +125,6 @@ REDIS_CLUSTER_NODES = []  # Cluster 节点列表，如 ["10.0.0.1:7000", "10.0.0
 DISTRIBUTED_WORKER_IDLE_TIMEOUT = 120  # 连续空闲 N 秒后退出（0 = 永不退出）
 # 是否启用 Leader 协调退出（在所有 Worker 空闲时自动广播 shutdown）
 DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED = True
-# 任务完成后是否清理 Redis 运行数据（control:state、leader、无 pending 的 stream；dedup、registry 保留）
-CLUSTER_CLEANUP_ON_SHUTDOWN = True
 # 分布式主循环查询 control:state 的兜底间隔（秒）：暂停 / 恢复 / 停止由 pubsub 推送即时生效，这里只防漏收消息；0 = 每轮主循环都查询（1.7 行为）
 CLUSTER_CONTROL_POLL_INTERVAL = 5.0
 # 启动时若检测到 control:state = shutdown 且 registry 为空（集群已停止），自动重置为 running，避免上次异常退出导致 Worker 启动即退出
@@ -180,14 +140,10 @@ DISTRIBUTED_IDLE_XCLAIM_BATCH = 200  # 每次扫描每个 Stream 最多回收的
 # 集群配置
 CLUSTER_HEARTBEAT_INTERVAL = 15  # 心跳间隔（秒）
 CLUSTER_WORKER_TIMEOUT = 90  # Worker 超时（秒）
-CLUSTER_AUTO_DEREGISTER = True  # 崩溃后自动注销
 # 故障检测间隔（秒），更短间隔使死 Worker 更快被发现
 CLUSTER_FAILOVER_CHECK_INTERVAL = 15
 CLUSTER_FAILOVER_LOCK_TIMEOUT = 30  # 故障检测锁超时（秒）
 CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT = 30  # 优雅关闭等待在途任务 drain 超时（秒）
-
-# 分布式锁配置
-DISTRIBUTED_LOCK_TIMEOUT = 30  # 分布式锁默认超时（秒）
 DISTRIBUTED_LOCK_RETRY_COUNT = 3  # 获取锁失败重试次数
 DISTRIBUTED_LOCK_RETRY_DELAY = 0.5  # 获取锁重试间隔（秒）
 
@@ -224,13 +180,19 @@ CONNECTION_POOL_LIMIT = 100  # 连接池大小限制
 CONNECTION_POOL_LIMIT_PER_HOST = 20  # 每个主机的连接池大小限制
 DOWNLOAD_MAXSIZE = 10485760  # 最大下载大小（字节）
 DOWNLOAD_STATS = True  # 是否启用下载统计
-DOWNLOAD_RETRY_TIMES = 3  # 下载重试次数
 
 # ---------------------------------------------------------------------------#
 # 3.2 重试配置
 # ---------------------------------------------------------------------------#
 
-MAX_RETRY_TIMES = 3  # 最大重试次数
+# 重试分层（SET-09）：
+#   请求层   MAX_RETRY_TIMES              RetryMiddleware 对一个请求的下载重试次数
+#   反爬层   CLOUDFLARE_BYPASS_MAX_RETRIES  检测到 Cloudflare 挑战后换隐身浏览器重新请求的次数
+#   队列层   QUEUE_MAX_RETRIES            Redis 队列操作失败的重试次数
+#   队列层   STREAM_DELIVERY_COUNT_LIMIT  Redis Stream 消息最大投递次数（超过进死信）
+#   存储层   {MYSQL|PG|...}_EXECUTE_MAX_RETRIES  管道执行 SQL / 写入失败的重试次数
+
+MAX_RETRY_TIMES = 3  # 请求层：一个请求下载失败后的最大重试次数（RetryMiddleware）
 
 # 重试方式（MW-04）：'inline'（1.8 默认）在原任务内退避后重新下载；'requeue' 写入 _not_before 后
 # 以 dont_filter=True 重新入队，RETRY_PRIORITY 生效、退避期间不占并发槽（需新运行时 LEGACY_ENGINE=False；
@@ -268,13 +230,6 @@ HYBRID_DEFAULT_PROTOCOL_DOWNLOADER = 'aiohttp'
 # 默认动态下载器（1.8 起为 playwright，属 render extra；此前为 cloakbrowser）
 HYBRID_DEFAULT_DYNAMIC_DOWNLOADER = 'playwright'
 HYBRID_VERBOSE_LOGGING = False  # 是否启用详细日志
-
-# 以下 4 个路由键已弃用（MW-06）：作为 DYNAMIC_RENDER_URL_PATTERNS / DYNAMIC_RENDER_STATIC_PATTERNS /
-# DYNAMIC_RENDER_DOMAINS / DYNAMIC_RENDER_STATIC_DOMAINS 的别名合并，设置时警告；计划 2.0 删除
-HYBRID_DYNAMIC_URL_PATTERNS = []
-HYBRID_PROTOCOL_URL_PATTERNS = []
-HYBRID_DYNAMIC_DOMAINS = []
-HYBRID_PROTOCOL_DOMAINS = []
 
 # ---------------------------------------------------------------------------#
 # 3.4.1 浏览器下载器通用配置
@@ -338,7 +293,6 @@ DRISSIONPAGE_LOAD_IMAGES = True  # 是否加载图片
 # 安装：pip install camoufox
 # 通用参数由 BROWSER_* 统一提供
 
-CAMOUFOX_SOLVE_CLOUDFLARE = True  # 自动解决 Cloudflare Turnstile（核心能力）
 CAMOUFOX_HUMANIZE = True  # 默认开启拟人化（覆盖 BROWSER_HUMANIZE=False）
 
 # ---------------------------------------------------------------------------#
@@ -355,7 +309,6 @@ CLOAKBROWSER_HUMAN_CONFIG = None  # humanize 自定义配置（dict，覆盖 pre
 CLOAKBROWSER_GEOIP = False  # 是否启用 GeoIP 自动时区匹配
 CLOAKBROWSER_TIMEZONE = None  # 手动设置时区（如 "Asia/Shanghai"）
 CLOAKBROWSER_LOCALE = None  # 手动设置语言环境（如 "zh-CN"）
-CLOAKBROWSER_BACKEND = 'playwright'  # 后端引擎
 CLOAKBROWSER_STEALTH_ARGS = True  # 是否启用隐身启动参数
 CLOAKBROWSER_FINGERPRINT = None  # 指纹种子（整数，相同种子生成相同指纹）
 CLOAKBROWSER_FINGERPRINT_PLATFORM = None  # 指纹平台：windows | mac | linux
@@ -371,13 +324,14 @@ CLOAKBROWSER_USER_DATA_DIR = None  # 持久化上下文的用户数据目录
 # #############################################################################
 
 # 优先级规则（实际执行序，与洋葱层次一致）：数值越大，请求阶段越先执行；数值越小，响应阶段越先执行
+# 1.8 起默认不启用 CloudflareBypassMiddleware（降级用的隐身浏览器属可选依赖），需要时加入：
+#   MIDDLEWARES = {'crawlo.middleware.CloudflareBypassMiddleware': 355}
 MIDDLEWARES = {
     # ===== 请求预处理阶段 =====
     'crawlo.middleware.RequestIgnoreMiddleware': 100,
     'crawlo.middleware.DownloadDelayMiddleware': 200,
     'crawlo.middleware.DefaultHeaderMiddleware': 300,
     'crawlo.middleware.DynamicRenderMiddleware': 350,
-    'crawlo.middleware.CloudflareBypassMiddleware': 355,
     'crawlo.middleware.OffsiteMiddleware': 400,
     # ===== 响应处理阶段 =====
     # ⚠ 响应阶段按优先级【升序】执行（数值小者先处理响应）。以下三者的相对顺序是功能互锁：
@@ -395,8 +349,9 @@ MIDDLEWARES = {
 # 5. 管道配置
 # #############################################################################
 
-# 数据管道 {路径: 优先级}（也可写成路径列表）
-PIPELINES = {'crawlo.pipelines.ConsolePipeline': 100}
+# 1.8 起默认不启用 ConsolePipeline（每个数据项以 INFO 打印，生产环境刷屏），需要时加入：
+#   PIPELINES = {'crawlo.pipelines.ConsolePipeline': 100}
+PIPELINES = {}  # 数据管道 {路径: 优先级}（也可写成路径列表）
 
 
 # #############################################################################
@@ -414,15 +369,16 @@ PIPELINES = {'crawlo.pipelines.ConsolePipeline': 100}
 #   crawlo:{PROJECT_NAME}:queue:processing    — 处理中队列
 #   crawlo:{PROJECT_NAME}:queue:failed        — 失败队列
 
+# 连接优先级（SET-09，只在 crawlo.utils.redis.redis_url_from_settings 一处定义）：
+#   REDIS_URL 非空 → 直接使用；否则由下面的分项拼出 URL
+# Redis 连接 URL（主配置）；未设置时由 REDIS_HOST / PORT / USER / PASSWORD / DB 拼出
+REDIS_URL = None
 REDIS_HOST = '127.0.0.1'  # Redis 主机地址
 REDIS_PORT = 6379  # Redis 端口
 REDIS_PASSWORD = ''  # Redis 密码  # nosec B105
 REDIS_USER = ''  # Redis 用户名（Redis 6.0+ ACL）
 REDIS_DB = 0  # Redis 数据库编号
 REDIS_TTL = 0  # 指纹过期时间（0 = 永不过期）
-REDIS_POOL_SHARED_MODE = False  # 连接池共享模式（True=共享单例）
-DECODE_RESPONSES = True  # Redis 返回是否解码为字符串
-FILTER_DEBUG = True  # 是否开启去重调试日志
 
 # ---------------------------------------------------------------------------#
 # 6.2 MySQL
@@ -438,7 +394,6 @@ MYSQL_TABLE = None  # 表名（默认 {spider_name}_items）
 # 批量操作
 MYSQL_BATCH_SIZE = 500  # 批量插入大小
 MYSQL_USE_BATCH = True  # 是否启用批量插入
-MYSQL_BATCH_TIMEOUT = 90  # 批量操作超时时间（秒）
 
 # 冲突处理策略（三者互斥，按优先级生效）
 MYSQL_UPDATE_COLUMNS = ()  # ON DUPLICATE KEY UPDATE
@@ -448,16 +403,10 @@ MYSQL_INSERT_IGNORE = True  # INSERT IGNORE（忽略重复，最安全的默认�
 # 连接池
 MYSQL_POOL_MIN = 2  # 最小连接数
 MYSQL_POOL_MAX = 30  # 最大连接数
-MYSQL_POOL_SHARED_MODE = False  # 连接池共享模式
-MYSQL_HEALTH_CHECK_INTERVAL = 300.0  # 连接池健康检查间隔（秒）
-MYSQL_POOL_REPAIR_ATTEMPTS = 3  # 连接池修复尝试次数
 
 # 执行重试
 MYSQL_EXECUTE_MAX_RETRIES = 4  # SQL 执行最大重试次数
 MYSQL_EXECUTE_RETRY_DELAY = 0.8  # 重试延迟系数
-
-# 表检查
-MYSQL_CHECK_TABLE_EXISTS = True  # 初始化时检查表存在性
 
 # ---------------------------------------------------------------------------#
 # 6.3 SQLite
@@ -513,7 +462,6 @@ CLICKHOUSE_USE_BATCH = True  # 默认启用批量
 CLICKHOUSE_BATCH_SIZE = 10000  # 批量大小
 CLICKHOUSE_EXECUTE_MAX_RETRIES = 3  # 重试次数
 CLICKHOUSE_EXECUTE_RETRY_DELAY = 0.5  # 重试延迟
-CLICKHOUSE_UPSERT_MODE = 'replacing'  # 'replacing' | 'collapsing' | 'insert_only'
 CLICKHOUSE_FALLBACK_THRESHOLD = 10  # 降级阈值
 
 # ---------------------------------------------------------------------------#
@@ -584,7 +532,10 @@ JSON_ARRAY_MAX_ITEMS = 100000  # 内存限流阈值
 # ---------------------------------------------------------------------------#
 
 DEFAULT_DEDUP_PIPELINE = 'crawlo.pipelines.MemoryDedupPipeline'
+# 请求去重过滤器（调度器使用；与上面的数据项去重管道不同）
 FILTER_CLASS = 'crawlo.filters.MemoryFilter'
+# 是否输出请求去重调试日志（内存 / Redis 过滤器；1.8 起默认 False）
+FILTER_DEBUG = False
 # 纳入请求去重指纹的 header 列表（默认空=不参与，与 Scrapy 一致）
 DUPEFILTER_INCLUDE_HEADERS = []
 DUPEFILTER_INCLUDE_META = []  # 纳入请求去重指纹的 meta key 列表（默认空=不参与）
@@ -601,12 +552,8 @@ BLOOM_FILTER_ERROR_RATE = 0.001  # Bloom 过滤器错误率
 
 # MySQLDedupPipeline
 REDIS_DEDUP_CLEANUP = False  # 关闭时是否清理 Redis 指纹
-DB_DEDUP_TABLE = 'item_fingerprints'  # 去重表名
-DB_HOST = 'localhost'  # 去重数据库地址
-DB_PORT = 3306  # 去重数据库端口
-DB_USER = 'root'  # 去重数据库用户
-DB_PASSWORD = ''  # 去重数据库密码  # nosec B105
-DB_NAME = 'crawlo'  # 去重数据库名
+# MySQLDedupPipeline 的指纹表名（连接信息复用 MYSQL_*）
+MYSQL_DEDUP_TABLE = 'item_fingerprints'
 
 
 # #############################################################################
@@ -658,8 +605,6 @@ ALLOWED_DOMAINS = []  # 允许的域名列表
 # 与 HybridDownloader 分层协作：中间件设置请求标记，下载器读取标记选择下载方式
 DYNAMIC_RENDER_ENABLED = True  # 是否启用动态渲染中间件
 DYNAMIC_RENDER_DEFAULT_DYNAMIC = False  # 默认是否使用动态下载器
-# 已无作用（MW-06：不再按域名缓存 URL 模式命中结果）
-DYNAMIC_RENDER_CACHE_ENABLED = True
 DYNAMIC_RENDER_DOMAINS = []  # 需要动态渲染的域名列表
 DYNAMIC_RENDER_STATIC_DOMAINS = []  # 静态内容域名列表
 DYNAMIC_RENDER_URL_PATTERNS = []  # 动态内容 URL 模式
@@ -670,8 +615,9 @@ DYNAMIC_RENDER_STATIC_PATTERNS = []  # 静态内容 URL 模式
 # ---------------------------------------------------------------------------#
 
 # 当检测到 Cloudflare 挑战页面时，自动使用隐身浏览器重新请求
-CLOUDFLARE_BYPASS_MAX_RETRIES = 2  # 最大绕过重试次数
-CLOUDFLARE_BYPASS_DOWNLOADER = 'cloakbrowser'  # 绕过时使用的下载器（单一下载器模式）
+# 1.8 起 CloudflareBypassMiddleware 默认不启用，需加入 MIDDLEWARES（见第 4 节）
+# 反爬层：检测到 Cloudflare 挑战后换隐身浏览器重新请求的最大次数
+CLOUDFLARE_BYPASS_MAX_RETRIES = 2
 # 渐进式升级链：当前下载器失败后自动尝试下一个
 CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['cloakbrowser']
 # 成功绕过后将 cf_clearance cookie 缓存复用
@@ -686,7 +632,6 @@ CLOUDFLARE_BYPASS_COOKIE_CACHE_ENABLED = True
 # 9.1 健康检查
 # ---------------------------------------------------------------------------#
 
-HEALTH_CHECK_ENABLED = True  # 是否启用健康检查
 HEALTH_CHECK_INTERVAL = 60  # 健康检查间隔（秒）
 
 # ---------------------------------------------------------------------------#
@@ -786,15 +731,12 @@ STATS_PREFIX = 'crawlo'  # 统计键前缀
 # ---- Prometheus 监控（STATS_BACKEND='prometheus' 时生效） ----
 PROMETHEUS_METRICS_PORT = 9100  # 指标暴露端口，设为 0 则自动分配可用端口
 PROMETHEUS_LABELS = {}  # 额外标签，如 {'env': 'production'}
-INTERVAL = 60  # 日志输出间隔（秒）
-# 日志文件保留天数（爬虫关闭时自动清理兜底；轮转已按 LOG_FILE_BACKUP_COUNT 限制）
-LOG_RETENTION_DAYS = 7
+LOG_INTERVAL = 60  # LogIntervalExtension 输出统计的间隔（秒）
 
 # ---------------------------------------------------------------------------#
 # 9.3 内存监控
 # ---------------------------------------------------------------------------#
 
-MEMORY_MONITOR_ENABLED = False  # 是否启用内存监控
 MEMORY_MONITOR_INTERVAL = 60  # 内存监控检查间隔（秒）
 MEMORY_WARNING_THRESHOLD = 80.0  # 内存使用率警告阈值（百分比）
 MEMORY_CRITICAL_THRESHOLD = 90.0  # 内存使用率严重阈值（百分比）
@@ -803,21 +745,18 @@ MEMORY_CRITICAL_THRESHOLD = 90.0  # 内存使用率严重阈值（百分比）
 # 9.4 MySQL 监控
 # ---------------------------------------------------------------------------#
 
-MYSQL_MONITOR_ENABLED = False  # 是否启用 MySQL 监控
 MYSQL_MONITOR_INTERVAL = 300  # MySQL 监控检查间隔（秒）
 
 # ---------------------------------------------------------------------------#
 # 9.5 Redis 监控
 # ---------------------------------------------------------------------------#
 
-REDIS_MONITOR_ENABLED = False  # 是否启用 Redis 监控
 REDIS_MONITOR_INTERVAL = 300  # Redis 监控检查间隔（秒）
 
 # ---------------------------------------------------------------------------#
 # 9.6 Eventloop Lag 探针
 # ---------------------------------------------------------------------------#
 
-EVENTLOOP_LAG_PROBE_ENABLED = True  # 是否启用事件循环 Lag 探针
 EVENTLOOP_LAG_SAMPLE_INTERVAL = 1.0  # 采样间隔（秒）
 EVENTLOOP_LAG_PUBLISH_INTERVAL = 5.0  # 指标发布/告警检查间隔（秒）
 EVENTLOOP_LAG_WARN_THRESHOLD_MS = 200  # P99 Lag >= 此值（毫秒）时开始计数
@@ -828,16 +767,16 @@ EVENTLOOP_LAG_WARN_CONSECUTIVE = 3  # 连续 N 个发布周期都超阈值则打
 # 10. 扩展配置
 # #############################################################################
 
+# 是否启用扩展只由本列表决定（SET-09）：监控类扩展不再另设 *_ENABLED 开关，需要时加入，例如
+#   EXTENSIONS = ['crawlo.extensions.MemoryMonitorExtension']  # 与默认列表合并
+# 可选：MemoryMonitorExtension / MySQLMonitorExtension / RedisMonitorExtension
 EXTENSIONS = [
     'crawlo.extensions.LogIntervalExtension',  # 定时日志
     'crawlo.extensions.LogStats',  # 统计信息
     'crawlo.extensions.CustomLoggerExtension',  # 自定义日志
     'crawlo.extensions.HealthCheckExtension',  # 健康检查 & dedup RPS 探针
-    'crawlo.extensions.MemoryMonitorExtension',  # 内存监控
-    'crawlo.extensions.MySQLMonitorExtension',  # MySQL 监控
-    'crawlo.extensions.RedisMonitorExtension',  # Redis 监控
     'crawlo.extensions.EventloopLagProbe',  # 事件循环 Lag 探针
-]  # 扩展列表（也可写成 {路径: 优先级} 字典）
+]  # 扩展列表（也可写成 {路径: 优先级} 字典）；列入即启用
 
 
 # #############################################################################
@@ -884,11 +823,14 @@ WECOM_IS_AT_ALL = False  # 是否 @ 所有人
 # 12. 定时任务配置
 # #############################################################################
 
+# 1.8 起定时任务配置改用 CRON_ 前缀（SET-09），与请求调度器的 SCHEDULER_* 区分；
+# 旧名 SCHEDULER_ENABLED / SCHEDULER_JOBS 等作为别名继续生效并告警，计划 2.0 删除
+
 # ---------------------------------------------------------------------------#
 # 基础配置
 # ---------------------------------------------------------------------------#
 
-SCHEDULER_ENABLED = False  # 是否启用定时任务
+CRON_ENABLED = False  # 是否启用定时任务
 
 # 每个任务的字段：
 #   spider      爬虫名称（对应 spider 的 name 属性）
@@ -898,7 +840,7 @@ SCHEDULER_ENABLED = False  # 是否启用定时任务
 #   max_retries 最大重试次数
 #   retry_delay 重试延迟（秒）
 #   args        传递给爬虫的参数（dict[str, Any]）
-SCHEDULER_JOBS = [
+CRON_JOBS = [
     {
         'spider': 'spider_name',
         'cron': '*/2 * * * *',
@@ -909,32 +851,18 @@ SCHEDULER_JOBS = [
         'args': {},
     },
 ]  # 定时任务配置列表
-SCHEDULER_CHECK_INTERVAL = 1  # 调度器检查间隔（秒）
+CRON_CHECK_INTERVAL = 1  # 定时任务检查间隔（秒）
 # 爬虫实例最大并发数（同时运行的不同爬虫数量，非单个爬虫内部并发）
-SCHEDULER_MAX_CONCURRENT = 3
-SCHEDULER_JOB_TIMEOUT = 7200  # 单个任务超时时间（秒），长任务请调大
+CRON_MAX_CONCURRENT = 3
+CRON_JOB_TIMEOUT = 7200  # 单个任务超时时间（秒），长任务请调大
 
 # ---------------------------------------------------------------------------#
 # 资源监控
 # ---------------------------------------------------------------------------#
 
-SCHEDULER_RESOURCE_MONITOR_ENABLED = True  # 是否启用资源监控
-SCHEDULER_RESOURCE_CHECK_INTERVAL = 300  # 资源检查间隔（秒）
-SCHEDULER_RESOURCE_LEAK_THRESHOLD = 3600  # 资源泄露检测阈值（秒）
-
-# ---------------------------------------------------------------------------#
-# 高级配置
-# ---------------------------------------------------------------------------#
-
-SCHEDULER_TASK_CLEANUP_INTERVAL = 60  # 任务清理间隔（秒）
-SCHEDULER_STATS_LOGGING_INTERVAL = 300  # 统计信息记录间隔（秒）
-SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT = 60  # 优雅关闭超时时间（秒）
-SCHEDULER_ERROR_RETRY_DELAY = 30  # 错误重试延迟（秒）
-SCHEDULER_ERROR_LOG_RETENTION_DAYS = 30  # 错误日志保留天数
-SCHEDULER_STATS_RETENTION_HOURS = 24  # 统计信息保留小时数
-SCHEDULER_HEARTBEAT_INTERVAL = 10  # 心跳间隔（秒）
-SCHEDULER_RESOURCE_CLEANUP_ON_STOP = True  # 停止时是否清理资源
-SCHEDULER_MAX_RESOURCE_AGE = 7200  # 资源最大存活时间（秒）
+CRON_RESOURCE_MONITOR_ENABLED = True  # 是否启用资源监控
+CRON_RESOURCE_CHECK_INTERVAL = 300  # 资源检查间隔（秒）
+CRON_RESOURCE_LEAK_THRESHOLD = 3600  # 资源泄露检测阈值（秒）
 
 
 # #############################################################################

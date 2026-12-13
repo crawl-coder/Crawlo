@@ -345,22 +345,16 @@ class StatsBackendFactory:
             )
 
         elif backend_type == 'redis':
-            redis_url = settings.get('REDIS_URL')
+            from crawlo.utils.redis.config import redis_url_from_settings
+
+            # REDIS_URL 优先、未设置时由分项拼出（SET-09）
+            redis_url = redis_url_from_settings(settings)
             try:
                 # RedisStatsBackend 的方法是同步的，必须使用同步客户端；
                 # 传入 redis.asyncio 客户端会让写入变成从不 await 的协程而静默丢失
                 import redis
 
-                client = (
-                    redis.from_url(redis_url)
-                    if redis_url
-                    else redis.Redis(
-                        host=settings.get('REDIS_HOST', '127.0.0.1'),
-                        port=settings.get_int('REDIS_PORT', 6379),
-                        db=settings.get_int('REDIS_DB', 0),
-                        password=settings.get('REDIS_PASSWORD'),
-                    )
-                )
+                client = redis.from_url(redis_url)
 
                 return RedisStatsBackend(
                     client,

@@ -141,7 +141,7 @@ MYSQL_TABLE = '{{project_name}}_data'
 # PLAYWRIGHT_SINGLE_BROWSER_MODE = True    # 单浏览器多标签页模式
 
 # Camoufox 特有参数（基于 Firefox，内置 Cloudflare 绕过）
-# CAMOUFOX_SOLVE_CLOUDFLARE = True
+# CAMOUFOX_HUMANIZE = True
 
 # CloakBrowser 特有参数（基于 Chromium，C++ 层反检测）
 # CLOAKBROWSER_GEOIP = False
@@ -169,8 +169,10 @@ MYSQL_TABLE = '{{project_name}}_data'
 # Cloudflare 绕过
 # ---------------------------------------------------------------------------#
 
+# 1.8 起默认不启用；需要时加入中间件（降级用的隐身浏览器需 pip install 'crawlo[stealth]'）
+# MIDDLEWARES = {'crawlo.middleware.CloudflareBypassMiddleware': 355}
 # CLOUDFLARE_BYPASS_MAX_RETRIES = 2
-# CLOUDFLARE_BYPASS_DOWNLOADER = 'cloakbrowser'   # 或 camoufox / playwright
+# CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['cloakbrowser']   # 依次尝试；可加 camoufox / playwright
 
 
 # #############################################################################
@@ -194,9 +196,9 @@ MYSQL_TABLE = '{{project_name}}_data'
 # 8. 定时任务配置
 # #############################################################################
 
-SCHEDULER_ENABLED = False
+CRON_ENABLED = False
 
-SCHEDULER_JOBS = [
+CRON_JOBS = [
     {
         'spider': 'spider_name_1',
         'cron': '*/5 * * * *',          # 每 5 分钟执行一次

@@ -66,7 +66,7 @@ crawlo_queue_size{spider="myspider",worker_id="oscar-mbp-12345"} 0
 | `STATS_BACKEND` | `'memory'` | 统计后端类型。设为 `'prometheus'` 启用 |
 | `PROMETHEUS_METRICS_PORT` | `9100` | 指标暴露端口。设为 `0` 自动分配可用端口（多 worker 同机部署时使用） |
 | `PROMETHEUS_LABELS` | `{}` | 额外标签，如 `{'env': 'production', 'dc': 'shanghai'}`。注意不会覆盖 `spider`/`worker_id` 内置标签 |
-| `MEMORY_MONITOR_ENABLED` | `False` | 启用内存监控（建议开启以暴露 `memory_rss_mb` 指标） |
+| `EXTENSIONS` | 默认列表 | 加入 `'crawlo.extensions.MemoryMonitorExtension'` 启用内存监控（建议开启以暴露 `memory_rss_mb` 指标；默认不启用） |
 | `MEMORY_MONITOR_INTERVAL` | `60` | 内存监控采样间隔（秒） |
 
 ### 完整配置示例
@@ -81,8 +81,8 @@ PROMETHEUS_METRICS_PORT = 9100
 # 额外标签
 PROMETHEUS_LABELS = {'env': 'staging', 'team': 'crawler'}
 
-# 开启内存监控（暴露 memory_rss_mb / memory_percent / thread_count）
-MEMORY_MONITOR_ENABLED = True
+# 开启内存监控（暴露 memory_rss_mb / memory_percent / thread_count）：列入 EXTENSIONS 即启用
+EXTENSIONS = ['crawlo.extensions.MemoryMonitorExtension']
 MEMORY_MONITOR_INTERVAL = 60
 ```
 
@@ -129,7 +129,7 @@ MEMORY_MONITOR_INTERVAL = 60
 
 | Prometheus 指标名 | 框架统计 key | 依赖扩展/开关 |
 |-------------------|-------------|--------------|
-| `crawlo_memory_rss_mb` | `memory_rss_mb` | `MEMORY_MONITOR_ENABLED = True` |
+| `crawlo_memory_rss_mb` | `memory_rss_mb` | `EXTENSIONS` 中加入 `MemoryMonitorExtension` |
 | `crawlo_memory_percent` | `memory_percent` | 同上 |
 | `crawlo_thread_count` | `thread_count` | 同上 |
 | `crawlo_queue_size` | `queue_size` | 默认启用的 `LogIntervalExtension`（内置） |
@@ -150,14 +150,14 @@ MEMORY_MONITOR_INTERVAL = 60
 **Gauge（瞬时值，`set_value` 写入）：**| Prometheus 指标名 | 框架统计 key | 说明 | 写入位置 |
 |-------------------|-------------|------|---------|
 | `crawlo_queue_backlog` | `queue/backlog` | 当前队列积压大小（每 tick 更新） | `LogIntervalExtension.interval_log()` |
-| `crawlo_filter_duplicate_rps` | `filter/duplicate_rps` | 上一个日志周期（`INTERVAL`，默认 60s）内的去重 RPS；需要更细粒度时对 `*/filtered_count` 用 `rate()` | `LogIntervalExtension` 每个周期写入（1.8 起） |
+| `crawlo_filter_duplicate_rps` | `filter/duplicate_rps` | 上一个日志周期（`LOG_INTERVAL`，默认 60s）内的去重 RPS；需要更细粒度时对 `*/filtered_count` 用 `rate()` | `LogIntervalExtension` 每个周期写入（1.8 起） |
 | `crawlo_downloader_p99_response_ms` | `downloader/p99_response_ms` | 下载器最近 1000 条响应 RT 的 P99 | `LogIntervalExtension._write_p99_metrics()` ← `AioHttpDownloader.p99_response_ms` |
 | `crawlo_pipeline_item_p99_latency_ms` | `pipeline/item/p99_latency_ms` | Pipeline 单 item 处理延迟 P99 | `LogIntervalExtension._write_p99_metrics()` ← `GenericSQLPipeline.p99_latency_ms` |
 | `crawlo_resource_eventloop_lag_ms_p50` | `resource/eventloop_lag_ms_p50` | 事件循环 Lag P50（60s 窗口） | `EventloopLagProbe._publish_loop()` |
 | `crawlo_resource_eventloop_lag_ms_p95` | `resource/eventloop_lag_ms_p95` | 事件循环 Lag P95 | 同上 |
 | `crawlo_resource_eventloop_lag_ms_p99` | `resource/eventloop_lag_ms_p99` | 事件循环 Lag P99 | 同上 |
 
-> **EventloopLagProbe**默认启用（`EVENTLOOP_LAG_PROBE_ENABLED=True`），每 1s 采样事件循环延迟，每 5s 计算 P50/P95/P99 写入 stats。
+> **EventloopLagProbe**默认启用（在默认 `EXTENSIONS` 中），每 1s 采样事件循环延迟，每 5s 计算 P50/P95/P99 写入 stats。
 > 当 P99 >= `EVENTLOOP_LAG_WARN_THRESHOLD_MS`（默认 200ms）持续 `EVENTLOOP_LAG_WARN_CONSECUTIVE`（默认 3）个周期时打 WARN 日志。
 > **RingBuffer**容量：Downloader/Pipeline = 1000 样本，EventloopLag = 60 样本（1 分钟窗口）。
 
@@ -177,7 +177,6 @@ services:
  environment:
       - STATS_BACKEND=prometheus
       - PROMETHEUS_METRICS_PORT=9100
-      - MEMORY_MONITOR_ENABLED=true
 
  prometheus:
  image: prom/prometheus:latest
@@ -339,7 +338,7 @@ groups:
 ### scrape interval 调优
 
 - 爬虫运行中，15s 的 scrape interval 足够捕捉趋势
-- 如需更高精度（如 < 5s），需同步减小 `MEMORY_MONITOR_INTERVAL` 和 `INTERVAL`
+- 如需更高精度（如 < 5s），需同步减小 `MEMORY_MONITOR_INTERVAL` 和 `LOG_INTERVAL`
 - 注意：过短的 interval 会增加 Prometheus server 和爬虫的负担
 
 ### 与通知系统共存

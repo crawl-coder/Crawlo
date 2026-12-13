@@ -67,8 +67,8 @@ class _DictLikeSettings(dict):
 def _make_minimal_settings():
     return _DictLikeSettings(
         {
-            "SCHEDULER_MAX_CONCURRENT": 1,
-            "SCHEDULER_JOB_TIMEOUT": 10,
+            "CRON_MAX_CONCURRENT": 1,
+            "CRON_JOB_TIMEOUT": 10,
         }
     )
 
@@ -112,7 +112,7 @@ def test_job_executor_public_api_equivalent():
     # init_concurrency 必须创建信号量
     executor.init_concurrency()
     assert executor._semaphore is not None
-    # SCHEDULER_MAX_CONCURRENT=1，Semaphore._value 初始为 1
+    # CRON_MAX_CONCURRENT=1，Semaphore._value 初始为 1
     assert executor._semaphore._value == 1
 
     # add_task / running_tasks 联动（避免 ensure_future 在没有 running loop 时的 deprecation warning：直接构造 Task-like mock）

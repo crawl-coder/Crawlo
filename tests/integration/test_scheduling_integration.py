@@ -36,9 +36,9 @@ def test_scenario_1_basic_scheduling():
     print("=" * 80)
 
     settings = Settings()
-    settings.set('SCHEDULER_ENABLED', True)
+    settings.set('CRON_ENABLED', True)
     settings.set(
-        'SCHEDULER_JOBS',
+        'CRON_JOBS',
         [
             {
                 'spider': 'test_spider',
@@ -51,9 +51,9 @@ def test_scenario_1_basic_scheduling():
             }
         ],
     )
-    settings.set('SCHEDULER_CHECK_INTERVAL', 1)
-    settings.set('SCHEDULER_MAX_CONCURRENT', 3)
-    settings.set('SCHEDULER_JOB_TIMEOUT', 3600)
+    settings.set('CRON_CHECK_INTERVAL', 1)
+    settings.set('CRON_MAX_CONCURRENT', 3)
+    settings.set('CRON_JOB_TIMEOUT', 3600)
 
     daemon = SchedulerDaemon(settings)
 
@@ -63,7 +63,7 @@ def test_scenario_1_basic_scheduling():
 
         # 初始化调度器（模拟 start 方法）
         daemon.running = True
-        max_concurrent = settings.get_int('SCHEDULER_MAX_CONCURRENT', 3)
+        max_concurrent = settings.get_int('CRON_MAX_CONCURRENT', 3)
         daemon._semaphore = asyncio.Semaphore(max_concurrent)
 
         task = asyncio.create_task(daemon._run_scheduler())
@@ -114,9 +114,9 @@ def test_scenario_2_concurrent_control():
     print("=" * 80)
 
     settings = Settings()
-    settings.set('SCHEDULER_ENABLED', True)
+    settings.set('CRON_ENABLED', True)
     settings.set(
-        'SCHEDULER_JOBS',
+        'CRON_JOBS',
         [
             {
                 'spider': 'test_spider',
@@ -129,9 +129,9 @@ def test_scenario_2_concurrent_control():
             }
         ],
     )
-    settings.set('SCHEDULER_CHECK_INTERVAL', 1)
-    settings.set('SCHEDULER_MAX_CONCURRENT', 1)  # 限制并发为 1
-    settings.set('SCHEDULER_JOB_TIMEOUT', 3600)
+    settings.set('CRON_CHECK_INTERVAL', 1)
+    settings.set('CRON_MAX_CONCURRENT', 1)  # 限制并发为 1
+    settings.set('CRON_JOB_TIMEOUT', 3600)
 
     daemon = SchedulerDaemon(settings)
 
@@ -141,7 +141,7 @@ def test_scenario_2_concurrent_control():
 
         # 初始化调度器
         daemon.running = True
-        max_concurrent = settings.get_int('SCHEDULER_MAX_CONCURRENT', 1)
+        max_concurrent = settings.get_int('CRON_MAX_CONCURRENT', 1)
         daemon._semaphore = asyncio.Semaphore(max_concurrent)
 
         # 模拟爬虫执行
@@ -180,9 +180,9 @@ def test_scenario_3_timeout_handling():
     print("=" * 80)
 
     settings = Settings()
-    settings.set('SCHEDULER_ENABLED', True)
+    settings.set('CRON_ENABLED', True)
     settings.set(
-        'SCHEDULER_JOBS',
+        'CRON_JOBS',
         [
             {
                 'spider': 'slow_spider',
@@ -195,9 +195,9 @@ def test_scenario_3_timeout_handling():
             }
         ],
     )
-    settings.set('SCHEDULER_CHECK_INTERVAL', 1)
-    settings.set('SCHEDULER_MAX_CONCURRENT', 3)
-    settings.set('SCHEDULER_JOB_TIMEOUT', 3)  # 设置超时为 3 秒
+    settings.set('CRON_CHECK_INTERVAL', 1)
+    settings.set('CRON_MAX_CONCURRENT', 3)
+    settings.set('CRON_JOB_TIMEOUT', 3)  # 设置超时为 3 秒
 
     daemon = SchedulerDaemon(settings)
 
@@ -207,7 +207,7 @@ def test_scenario_3_timeout_handling():
 
         # 初始化调度器
         daemon.running = True
-        max_concurrent = settings.get_int('SCHEDULER_MAX_CONCURRENT', 3)
+        max_concurrent = settings.get_int('CRON_MAX_CONCURRENT', 3)
         daemon._semaphore = asyncio.Semaphore(max_concurrent)
 
         # 模拟慢速爬虫执行
@@ -256,9 +256,9 @@ def test_scenario_4_retry_mechanism():
     print("=" * 80)
 
     settings = Settings()
-    settings.set('SCHEDULER_ENABLED', True)
+    settings.set('CRON_ENABLED', True)
     settings.set(
-        'SCHEDULER_JOBS',
+        'CRON_JOBS',
         [
             {
                 'spider': 'failing_spider',
@@ -271,9 +271,9 @@ def test_scenario_4_retry_mechanism():
             }
         ],
     )
-    settings.set('SCHEDULER_CHECK_INTERVAL', 1)
-    settings.set('SCHEDULER_MAX_CONCURRENT', 3)
-    settings.set('SCHEDULER_JOB_TIMEOUT', 3600)
+    settings.set('CRON_CHECK_INTERVAL', 1)
+    settings.set('CRON_MAX_CONCURRENT', 3)
+    settings.set('CRON_JOB_TIMEOUT', 3600)
 
     daemon = SchedulerDaemon(settings)
 
@@ -283,7 +283,7 @@ def test_scenario_4_retry_mechanism():
 
         # 初始化调度器
         daemon.running = True
-        max_concurrent = settings.get_int('SCHEDULER_MAX_CONCURRENT', 3)
+        max_concurrent = settings.get_int('CRON_MAX_CONCURRENT', 3)
         daemon._semaphore = asyncio.Semaphore(max_concurrent)
 
         # 模拟失败爬虫执行
@@ -337,9 +337,9 @@ def test_scenario_5_monitoring_stats():
     print("=" * 80)
 
     settings = Settings()
-    settings.set('SCHEDULER_ENABLED', True)
+    settings.set('CRON_ENABLED', True)
     settings.set(
-        'SCHEDULER_JOBS',
+        'CRON_JOBS',
         [
             {
                 'spider': 'test_spider',
@@ -352,9 +352,9 @@ def test_scenario_5_monitoring_stats():
             }
         ],
     )
-    settings.set('SCHEDULER_CHECK_INTERVAL', 1)
-    settings.set('SCHEDULER_MAX_CONCURRENT', 3)
-    settings.set('SCHEDULER_JOB_TIMEOUT', 3600)
+    settings.set('CRON_CHECK_INTERVAL', 1)
+    settings.set('CRON_MAX_CONCURRENT', 3)
+    settings.set('CRON_JOB_TIMEOUT', 3600)
 
     daemon = SchedulerDaemon(settings)
 
@@ -364,7 +364,7 @@ def test_scenario_5_monitoring_stats():
 
         # 初始化调度器
         daemon.running = True
-        max_concurrent = settings.get_int('SCHEDULER_MAX_CONCURRENT', 3)
+        max_concurrent = settings.get_int('CRON_MAX_CONCURRENT', 3)
         daemon._semaphore = asyncio.Semaphore(max_concurrent)
 
         # 模拟爬虫执行
@@ -418,9 +418,9 @@ def test_scenario_6_graceful_shutdown():
     print("=" * 80)
 
     settings = Settings()
-    settings.set('SCHEDULER_ENABLED', True)
+    settings.set('CRON_ENABLED', True)
     settings.set(
-        'SCHEDULER_JOBS',
+        'CRON_JOBS',
         [
             {
                 'spider': 'test_spider',
@@ -433,9 +433,9 @@ def test_scenario_6_graceful_shutdown():
             }
         ],
     )
-    settings.set('SCHEDULER_CHECK_INTERVAL', 1)
-    settings.set('SCHEDULER_MAX_CONCURRENT', 3)
-    settings.set('SCHEDULER_JOB_TIMEOUT', 3600)
+    settings.set('CRON_CHECK_INTERVAL', 1)
+    settings.set('CRON_MAX_CONCURRENT', 3)
+    settings.set('CRON_JOB_TIMEOUT', 3600)
 
     daemon = SchedulerDaemon(settings)
 
@@ -445,7 +445,7 @@ def test_scenario_6_graceful_shutdown():
 
         # 初始化调度器
         daemon.running = True
-        max_concurrent = settings.get_int('SCHEDULER_MAX_CONCURRENT', 3)
+        max_concurrent = settings.get_int('CRON_MAX_CONCURRENT', 3)
         daemon._semaphore = asyncio.Semaphore(max_concurrent)
 
         # 模拟爬虫执行

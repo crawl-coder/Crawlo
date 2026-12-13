@@ -27,10 +27,8 @@ CHECKPOINT_ENABLED = False
 CHECKPOINT_DIR = '.checkpoints'  # 检查点存储目录
 CHECKPOINT_SAVE_ON_SIGNAL = True  # Ctrl+C 时保存检查点（用于演示中断续爬）
 
-# 启用完整背压控制（1800 页测试，受控请求生成模式）
-ENABLE_CONTROLLED_REQUEST_GENERATION = True
-BACKPRESSURE_RATIO = 0.5  # 队列利用率达 50% 时触发背压
-BACKPRESSURE_STRATEGY = 'queue_size'  # 队列大小策略
+# 队列容量（1800 页测试）：上限 + 种子水位（1.8 起只由这两项决定）
+SEED_QUEUE_WATERMARK = 0.5  # 队列达到 上限 × 0.5 时暂停拉取种子
 SCHEDULER_MAX_QUEUE_SIZE = 200  # 小队列让背压更明显
 # 并发数（⚠️ 请在上方 CrawloConfig.standalone(concurrency=N) 中设置，不要在这里重新赋值）
 # 如果需要临时改小，请修改上面 concurrency=12 的参数
@@ -40,7 +38,7 @@ DOWNLOADER = "crawlo.downloader.aiohttp_downloader.AioHttpDownloader"
 # ===================================
 # 日志 & 监控指标发布周期
 # ===================================
-INTERVAL = 2  # 日志 & gauge 发布周期（秒）
+LOG_INTERVAL = 2  # 日志 & gauge 发布周期（秒）
 EVENTLOOP_LAG_SAMPLE_INTERVAL = 0.5
 EVENTLOOP_LAG_PUBLISH_INTERVAL = 2
 
@@ -136,11 +134,11 @@ MYSQL_UPDATE_COLUMNS = ()  # 冲突时需更新的列名；指定后 MYSQL_AUTO_
 # =================================== 定时任务配置 ===================================
 
 # 启用定时任务 - 用于测试
-SCHEDULER_ENABLED = True
+CRON_ENABLED = True
 
 
 # 定时任务配置
-SCHEDULER_JOBS = [
+CRON_JOBS = [
     {
         'spider': 'of_week',  # 爬虫名称（对应spider的name属性）
         'cron': '*/2 * * * *',  # 每2分钟执行一次

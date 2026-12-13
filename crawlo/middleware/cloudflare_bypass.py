@@ -91,9 +91,6 @@ class CloudflareBypassMiddleware:
 
         # Configuration
         self.max_retries = crawler.settings.get_int("CLOUDFLARE_BYPASS_MAX_RETRIES", 2)
-        self.default_downloader = crawler.settings.get(
-            "CLOUDFLARE_BYPASS_DOWNLOADER", "cloakbrowser"
-        )
 
         # Progressive downloader chain
         raw_chain = crawler.settings.get("CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN")

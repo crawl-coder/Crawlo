@@ -19,8 +19,8 @@ EXTENSIONS = [
  'crawlo.extensions.HealthCheckExtension', # 健康检查（duplicate_rps 1.8 起由 LogIntervalExtension 写入）
  'crawlo.extensions.EventloopLagProbe', # 事件循环延迟 P50/P95/P99
  'crawlo.extensions.LogStats', # 周期统计
+ 'crawlo.extensions.MemoryMonitorExtension', # 内存/线程指标（memory_rss_mb 等；默认不启用）
 ]
-MEMORY_MONITOR_ENABLED = True # 内存/线程指标（memory_rss_mb 等）
 ```
 
 完整配置与指标名见 [Prometheus 集成](../guides/prometheus-integration.md)。

@@ -67,7 +67,8 @@ class DynamicRenderMiddleware(BaseMiddleware):
 
         # 配置项（将在 create_instance 中初始化）
         self.enabled: bool = True
-        self.cache_enabled: bool = True
+        # 域名缓存已停用（MW-06），对应配置不再读取（SET-09）；保留属性供旧代码访问
+        self.cache_enabled: bool = False
         self.default_dynamic: bool = False
 
         # URL 模式配置
@@ -93,9 +94,6 @@ class DynamicRenderMiddleware(BaseMiddleware):
 
         # 从配置加载设置
         instance.enabled = crawler.settings.get_bool("DYNAMIC_RENDER_ENABLED", True)
-        instance.cache_enabled = crawler.settings.get_bool(
-            "DYNAMIC_RENDER_CACHE_ENABLED", True
-        )
         instance.default_dynamic = crawler.settings.get_bool(
             "DYNAMIC_RENDER_DEFAULT_DYNAMIC", False
         )

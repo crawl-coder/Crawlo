@@ -46,11 +46,11 @@ class JobExecutor:
             self._stats['job_stats'][job.spider_name]['total'] += 1
             self._stats['job_stats'][job.spider_name]['last_execution'] = time.time()
 
-            # 获取超时配置：优先使用任务级 timeout，其次全局 SCHEDULER_JOB_TIMEOUT
+            # 获取超时配置：优先使用任务级 timeout，其次全局 CRON_JOB_TIMEOUT
             timeout = (
                 job.timeout
                 if job.timeout is not None
-                else self.settings.get_int('SCHEDULER_JOB_TIMEOUT', 7200)
+                else self.settings.get_int('CRON_JOB_TIMEOUT', 7200)
             )
 
             try:
@@ -182,7 +182,7 @@ class JobExecutor:
 
     def init_concurrency(self):
         """初始化并发控制"""
-        max_concurrent = self.settings.get_int('SCHEDULER_MAX_CONCURRENT', 3)
+        max_concurrent = self.settings.get_int('CRON_MAX_CONCURRENT', 3)
         self._semaphore = asyncio.Semaphore(max_concurrent)
         self.logger.info(f"最大并发爬虫数: {max_concurrent}")
 

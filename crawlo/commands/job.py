@@ -28,7 +28,7 @@ class ScheduledJob:
         self.priority = priority
         self.max_retries = max_retries
         self.retry_delay = retry_delay
-        self.timeout = timeout  # None → 使用全局配置 SCHEDULER_JOB_TIMEOUT
+        self.timeout = timeout  # None → 使用全局配置 CRON_JOB_TIMEOUT
         self.current_retries = 0
         self.trigger = TimeTrigger(cron=cron, interval=interval)
         self.last_execution_time = 0

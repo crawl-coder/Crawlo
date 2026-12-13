@@ -110,7 +110,19 @@ DOWNLOAD_DELAY_OVERRIDES = {
 | 参数 | 默认值 | 说明 |
 | :--- | :--- | :--- |
 | `DOWNLOAD_TIMEOUT` | `30` | 网络请求的超时时间（秒）。 |
-| `DOWNLOAD_RETRY_TIMES` | `3` | 下载层级的重试次数。 |
+| `MAX_RETRY_TIMES` | `3` | 请求层：一个请求下载失败后的最大重试次数（RetryMiddleware）。 |
+
+重试次数分属不同层级，互不叠加：
+
+| 层级 | 配置项 | 含义 |
+| :--- | :--- | :--- |
+| 请求 | `MAX_RETRY_TIMES` | RetryMiddleware 对一个请求的下载重试次数 |
+| 反爬 | `CLOUDFLARE_BYPASS_MAX_RETRIES` | 检测到 Cloudflare 挑战后换隐身浏览器重新请求的次数 |
+| 队列 | `QUEUE_MAX_RETRIES` | Redis 队列操作（连接 / 读写）失败的重试次数 |
+| 队列 | `STREAM_DELIVERY_COUNT_LIMIT` | Redis Stream 消息最大投递次数，超过进死信 |
+| 存储 | `MYSQL_EXECUTE_MAX_RETRIES` 等 | 管道写入失败的重试次数 |
+
+`DOWNLOAD_RETRY_TIMES` 从未生效，请改用 `MAX_RETRY_TIMES`。
 
 ---
 
@@ -266,8 +278,11 @@ CLOAKBROWSER_PROXY = 'socks5://user:pass@proxy:1080'
 
 | 参数 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `SCHEDULER_ENABLED` | `False` | 是否开启内置定时任务调度器。 |
-| `SCHEDULER_JOBS` | `[]` | 任务列表。支持 Cron 表达式。 |
+| `CRON_ENABLED` | `False` | 是否开启内置定时任务调度器。 |
+| `CRON_JOBS` | 示例任务 | 任务列表。支持 Cron 表达式。 |
+
+1.8 起定时任务配置使用 `CRON_` 前缀（与请求调度器的 `SCHEDULER_*` 区分）；旧名 `SCHEDULER_ENABLED`、
+`SCHEDULER_JOBS` 等作为别名继续生效并告警，计划 2.0 删除。
 
 ---
 
@@ -326,15 +341,15 @@ Crawlo 默认启用间隔日志监控，每 60 秒输出一次爬虫运行状态
 
 | 参数 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `INTERVAL` | `60` | 间隔日志的输出频率（秒）。生产环境建议 60 秒，调试时可设置为 10 秒。 |
+| `LOG_INTERVAL` | `60` | 间隔日志的输出频率（秒）。生产环境建议 60 秒，调试时可设置为 10 秒。 |
 
 **示例**：
 ```python
 # 生产环境（默认）
-INTERVAL = 60 # 每分钟输出一次监控日志
+LOG_INTERVAL = 60 # 每分钟输出一次监控日志
 
 # 调试环境
-INTERVAL = 10 # 每 10 秒输出一次监控日志
+LOG_INTERVAL = 10 # 每 10 秒输出一次监控日志
 ```
 
 **日志输出示例**：
@@ -344,9 +359,9 @@ INTERVAL = 10 # 每 10 秒输出一次监控日志
 ```
 
 **智能检测**：
-- ✅ 爬虫运行时：按 INTERVAL 间隔正常输出监控日志
+- ✅ 爬虫运行时：按 LOG_INTERVAL 间隔正常输出监控日志
 - ✅ 爬虫空闲时：自动跳过，不输出无意义的日志
-- ✅ 定时任务模式：正常工作，不受 `SCHEDULER_ENABLED` 影响
+- ✅ 定时任务模式：正常工作，不受 `CRON_ENABLED` 影响
 
 ---
 

@@ -22,8 +22,8 @@ from crawlo.utils.redact import redact_url
 from crawlo.filters import BaseFilter
 from crawlo.logging import get_logger
 from crawlo.utils.misc import safe_get_config
+from crawlo.utils.redis.config import redis_url_from_settings
 from crawlo.utils.redis import (
-    RedisConfig,
     get_redis_pool,
     RedisConnectionPool,
     RedisKeyManager,
@@ -97,28 +97,8 @@ class AioRedisFilter(BaseFilter):
         """
         settings = crawler.settings
 
-        # Get Redis URL and other parameters from configuration
-        redis_url = safe_get_config(settings, 'REDIS_URL')
-        if not redis_url:
-            # If REDIS_URL not configured, try to build it
-            # Get Redis connection parameters
-            redis_host = safe_get_config(settings, 'REDIS_HOST', '127.0.0.1')
-            redis_port = safe_get_config(settings, 'REDIS_PORT', 6379, int)
-            redis_db = safe_get_config(settings, 'REDIS_DB', 0, int)
-            redis_password = safe_get_config(settings, 'REDIS_PASSWORD')
-            redis_username = safe_get_config(
-                settings, 'REDIS_USERNAME'
-            )  # 新增：获取用户名
-
-            # Use unified Redis config class to generate URL
-            redis_config = RedisConfig(
-                host=redis_host,
-                port=redis_port,
-                password=redis_password,
-                username=redis_username,
-                db=redis_db,
-            )
-            redis_url = redis_config.to_url()
+        # REDIS_URL 优先、未设置时由分项拼出（SET-09：优先级只在 redis_url_from_settings 定义）
+        redis_url = redis_url_from_settings(settings)
 
         # Get project name
         project_name = safe_get_config(settings, 'PROJECT_NAME', 'crawlo')
@@ -138,7 +118,7 @@ class AioRedisFilter(BaseFilter):
         ttl = safe_get_config(settings, 'REDIS_TTL', 0, int)
 
         # Get debug configuration
-        debug = safe_get_config(settings, 'FILTER_DEBUG', True, bool)
+        debug = safe_get_config(settings, 'FILTER_DEBUG', False, bool)
         log_level = safe_get_config(settings, 'LOG_LEVEL_NUM', 20, int)  # 默认INFO级别
 
         # Create filter instance

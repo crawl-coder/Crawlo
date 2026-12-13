@@ -6,125 +6,44 @@
 提供 QueueManager 的背压控制相关方法。
 """
 
-from crawlo.utils.misc import safe_get_config
-
 
 class QueueBackpressureMixin:
     """队列背压配置混入类"""
 
     def _apply_redis_backpressure_config(self):
         """应用Redis队列的背压配置（用于AUTO模式）"""
-        # safe_get_config 已在顶部导入
-
-        settings = (
-            self.config.settings
-            if hasattr(self.config, 'settings') and self.config.settings
-            else {}
-        )  # type: ignore
-
-        # 更新QueueConfig的背压参数为Redis配置
-        self.config.max_queue_size = safe_get_config(  # type: ignore
-            settings,
-            'REDIS_SCHEDULER_MAX_QUEUE_SIZE',
-            safe_get_config(settings, 'SCHEDULER_MAX_QUEUE_SIZE', 50000),
-            int,
-        )
-        self.config.backpressure_ratio = safe_get_config(  # type: ignore
-            settings,
-            'REDIS_BACKPRESSURE_RATIO',
-            safe_get_config(settings, 'BACKPRESSURE_RATIO', 0.75),
-        )
-        self.config.backpressure_delay_base = safe_get_config(  # type: ignore
-            settings,
-            'REDIS_BACKPRESSURE_DELAY_BASE',
-            safe_get_config(settings, 'BACKPRESSURE_DELAY_BASE', 0.2),
-        )
-        self.config.backpressure_delay_max = safe_get_config(  # type: ignore
-            settings,
-            'REDIS_BACKPRESSURE_DELAY_MAX',
-            safe_get_config(settings, 'BACKPRESSURE_DELAY_MAX', 3.0),
-        )
-
-        # 更新extra_config中的阈值
-        if hasattr(self.config, 'extra_config') and self.config.extra_config:  # type: ignore
-            self.config.extra_config['backpressure_warning_threshold'] = (
-                safe_get_config(  # type: ignore
-                    settings,
-                    'REDIS_BACKPRESSURE_WARNING_THRESHOLD',
-                    safe_get_config(settings, 'BACKPRESSURE_WARNING_THRESHOLD', 0.7),
-                )
-            )
-            self.config.extra_config['backpressure_critical_threshold'] = (
-                safe_get_config(  # type: ignore
-                    settings,
-                    'REDIS_BACKPRESSURE_CRITICAL_THRESHOLD',
-                    safe_get_config(settings, 'BACKPRESSURE_CRITICAL_THRESHOLD', 0.9),
-                )
-            )
-
-        self.logger.debug(  # type: ignore
-            f"Applied Redis backpressure config: "
-            f"max_size={self.config.max_queue_size}, "  # type: ignore
-            f"ratio={self.config.backpressure_ratio}, "  # type: ignore
-            f"delay_base={self.config.backpressure_delay_base}s, "  # type: ignore
-            f"delay_max={self.config.backpressure_delay_max}s"  # type: ignore
-        )
-
-        # 重要：重新创建背压控制器以应用新配置
-        self._recreate_backpressure_controller()
+        self._apply_backpressure_config('REDIS', 'Redis')
 
     def _apply_memory_backpressure_config(self):
         """应用内存队列的背压配置（用于AUTO模式或降级场景）"""
-        # safe_get_config 已在顶部导入
+        self._apply_backpressure_config('MEMORY', 'Memory')
+
+    def _apply_backpressure_config(self, prefix: str, label: str):
+        """按队列类型更新 QueueConfig 的容量与背压参数（读取逻辑只在
+        :func:`crawlo.queue.config.backpressure_config` 一处，SET-09）"""
+        from crawlo.queue.config import backpressure_config
 
         settings = (
-            self.config.settings
-            if hasattr(self.config, 'settings') and self.config.settings
+            self.config.settings  # type: ignore
+            if hasattr(self.config, 'settings') and self.config.settings  # type: ignore
             else {}
-        )  # type: ignore
-
-        # 更新QueueConfig的背压参数为Memory配置
-        self.config.max_queue_size = safe_get_config(  # type: ignore
-            settings,
-            'MEMORY_SCHEDULER_MAX_QUEUE_SIZE',
-            safe_get_config(settings, 'SCHEDULER_MAX_QUEUE_SIZE', 50000),
-            int,
         )
-        self.config.backpressure_ratio = safe_get_config(
-            settings,
-            'MEMORY_BACKPRESSURE_RATIO',
-            safe_get_config(settings, 'BACKPRESSURE_RATIO', 0.75),
-        )
-        self.config.backpressure_delay_base = safe_get_config(
-            settings,
-            'MEMORY_BACKPRESSURE_DELAY_BASE',
-            safe_get_config(settings, 'BACKPRESSURE_DELAY_BASE', 0.2),
-        )
-        self.config.backpressure_delay_max = safe_get_config(
-            settings,
-            'MEMORY_BACKPRESSURE_DELAY_MAX',
-            safe_get_config(settings, 'BACKPRESSURE_DELAY_MAX', 3.0),
-        )
-
-        # 更新extra_config中的阈值
+        cfg = backpressure_config(settings, prefix)
+        self.config.max_queue_size = cfg['max_queue_size']  # type: ignore
+        self.config.backpressure_ratio = cfg['backpressure_ratio']  # type: ignore
+        self.config.backpressure_delay_base = cfg['backpressure_delay_base']  # type: ignore
+        self.config.backpressure_delay_max = cfg['backpressure_delay_max']  # type: ignore
         if hasattr(self.config, 'extra_config') and self.config.extra_config:  # type: ignore
-            self.config.extra_config['backpressure_warning_threshold'] = (
-                safe_get_config(  # type: ignore
-                    settings,
-                    'MEMORY_BACKPRESSURE_WARNING_THRESHOLD',
-                    safe_get_config(settings, 'BACKPRESSURE_WARNING_THRESHOLD', 0.7),
-                )
-            )
-            self.config.extra_config['backpressure_critical_threshold'] = (
-                safe_get_config(  # type: ignore
-                    settings,
-                    'MEMORY_BACKPRESSURE_CRITICAL_THRESHOLD',
-                    safe_get_config(settings, 'BACKPRESSURE_CRITICAL_THRESHOLD', 0.9),
-                )
-            )
+            extra = self.config.extra_config  # type: ignore
+            extra['backpressure_warning_threshold'] = cfg[
+                'backpressure_warning_threshold'
+            ]
+            extra['backpressure_critical_threshold'] = cfg[
+                'backpressure_critical_threshold'
+            ]
 
         self.logger.debug(  # type: ignore
-            f"Applied Memory backpressure config: "
+            f"Applied {label} backpressure config: "
             f"max_size={self.config.max_queue_size}, "  # type: ignore
             f"ratio={self.config.backpressure_ratio}, "  # type: ignore
             f"delay_base={self.config.backpressure_delay_base}s, "  # type: ignore

@@ -5,8 +5,9 @@
 
 1. ``default_settings.py`` / ``docs/reference/settings.md`` 由 schema 生成且未漂移
    （等价于 ``python scripts/gen_default_settings.py --check`` 与 ``gen_settings_doc.py --check``）；
-2. 生成的 ``default_settings`` 模块与 1.8.0a2 迁移前的模块逐键相等（夹具
-   ``fixtures/default_settings_1_8_0a2.json``，SET-04 验收）；
+2. 生成的 ``default_settings`` 模块与夹具逐键相等（``fixtures/default_settings_1_8_0a2.json``：
+   SET-04 验收时为 1.8.0a2 迁移前的模块；SET-09 起弃用 / 无效配置不再生成，新增与改名的键、
+   默认值变化同步记入夹具——改夹具即改默认配置，须在迁移指南中说明）；
 3. 源码中读取的每个配置键都登记在 schema 中，且读取处的回退字面量与 schema 默认值一致
    （TEST-10，取代原 test_settings_validation_registry.py）；
 4. ``INEFFECTIVE_SETTINGS`` 中的键确实没有读取点（一旦有代码读取，应在 schema 中去掉 ineffective）；
@@ -128,11 +129,8 @@ def test_default_settings_equal_pre_schema_snapshot():
     current = json.loads(out)
     expected = json.loads(FIXTURE.read_text(encoding="utf-8"))
 
-    # VERSION 随发版变化：与 crawlo.__version__ 比较，不与夹具比较
-    from crawlo.__version__ import __version__
-
-    assert current.pop("VERSION") == repr(__version__)
-    expected.pop("VERSION")
+    # VERSION 已弃用（SET-09）：不再生成到 default_settings，只留在 schema 中
+    assert "VERSION" not in current
 
     assert sorted(current) == sorted(expected), "配置键集合与迁移前不一致"
     changed = {

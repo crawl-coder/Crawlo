@@ -8,19 +8,19 @@ Crawlo 通过 `CloudflareBypassMiddleware` 自动检测 Cloudflare 的 JS Challe
 
 ## 快速开启
 
-`CloudflareBypassMiddleware` 已在默认 `MIDDLEWARES` 中注册（优先级 355），无需额外开启，只需安装对应的隐身浏览器。如需调整绕过使用的浏览器：
+1.8 起 `CloudflareBypassMiddleware` 默认不启用（降级链默认使用的 CloakBrowser 属 `stealth` 可选依赖，
+默认安装下不可用）。需要时在 `MIDDLEWARES` 中加入（优先级 355），并安装对应的隐身浏览器：
 
 ```python
 # settings.py
-CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['cloakbrowser'] # 默认
+MIDDLEWARES = {
+ 'crawlo.middleware.CloudflareBypassMiddleware': 355,
+}
+CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['cloakbrowser'] # 默认；依次尝试，可加 camoufox / playwright
 ```
 
-不需要该功能时，在 `MIDDLEWARES` 中将其设为 `None` 禁用：
-
-```python
-MIDDLEWARES = {
- 'crawlo.middleware.CloudflareBypassMiddleware': None,
-}
+```bash
+pip install 'crawlo[stealth]'   # CloakBrowser
 ```
 
 ## 原理

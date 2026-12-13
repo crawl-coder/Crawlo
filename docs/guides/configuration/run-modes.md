@@ -61,7 +61,7 @@ Spider → Scheduler(in-memory queue) → Engine → Downloader → Processor �
 
 ### 注意事项
 
-1. **内存占用**：队列中所有等待的 Request 都存储在内存中。大规模爬取时请关注内存使用，可通过 `MEMORY_SCHEDULER_MAX_QUEUE_SIZE` 限制队列大小。
+1. **内存占用**：队列中所有等待的 Request 都存储在内存中。大规模爬取时请关注内存使用，可通过 `SCHEDULER_MAX_QUEUE_SIZE` 限制队列大小。
 2. **进程崩溃**：进程异常退出会导致所有未处理的请求丢失。如需可靠性，请启用检查点（`CHECKPOINT_ENABLED=True`）。
 3. **适用粒度**：建议 1 万条以内的采集任务使用内存模式，超过此规模请考虑使用多节点协作或分布式系统模式。
 4. **并发控制**：单进程内并发数（`CONCURRENCY`）建议不超过 32，过高会导致事件循环调度开销增加。

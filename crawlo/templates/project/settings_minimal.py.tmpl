@@ -68,9 +68,9 @@ MYSQL_INSERT_IGNORE = False
 # 6. 定时任务配置
 # #############################################################################
 
-SCHEDULER_ENABLED = False
+CRON_ENABLED = False
 
-SCHEDULER_JOBS = [
+CRON_JOBS = [
     {
         'spider': 'spider_name_1',
         'cron': '*/5 * * * *',          # 每 5 分钟执行一次

@@ -14,7 +14,7 @@ from crawlo.stats.collector import StatsCollector
 
 def _ext(start_time):
     crawler = MagicMock()
-    crawler.settings = SettingManager({'INTERVAL': 60})
+    crawler.settings = SettingManager({'LOG_INTERVAL': 60})
     crawler.stats = StatsCollector(crawler)
     ext = LogIntervalExtension(crawler)
     ext._dup_prev = (start_time, 0)

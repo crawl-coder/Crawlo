@@ -284,7 +284,7 @@ PROXY_LIST = ['http://proxy1:8080']
 yield Request(url, meta={'use_dynamic_loader': True})
 ```
 
-4. Cloudflare 防护：`CloudflareBypassMiddleware` 默认启用，可调整绕过使用的浏览器链（见 [Cloudflare 绕过指南](../guides/cloudflare-bypass.md)）
+4. Cloudflare 防护：在 `MIDDLEWARES` 中启用 `CloudflareBypassMiddleware`（1.8 起默认不启用），并可调整绕过使用的浏览器链（见 [Cloudflare 绕过指南](../guides/cloudflare-bypass.md)）
 ```python
 # settings.py
 CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['camoufox', 'cloakbrowser']
@@ -323,14 +323,14 @@ CONCURRENCY = 4
 1. 限制队列大小
 ```python
 # settings.py
-MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 5000
+SCHEDULER_MAX_QUEUE_SIZE = 5000
 ```
 
 2. 降低种子水位（`start_requests` 在队列达到 上限 × 水位 时暂停，见 [背压系统](../guides/scheduling/backpressure.md)）
 ```python
 # settings.py
 SEED_QUEUE_WATERMARK = 0.3 # 新运行时（LEGACY_ENGINE = False）
-BACKPRESSURE_RATIO = 0.5 # 现有引擎（LEGACY_ENGINE = True）
+BACKPRESSURE_RATIO = 0.5 # 现有引擎（LEGACY_ENGINE = True；已弃用，2.0 随旧引擎删除）
 ```
 
 3. start_requests 分批产出
@@ -359,7 +359,7 @@ async def parse(self, response):
 3. 缩短进度日志间隔，观察请求数是否还在变化
 ```python
 # settings.py
-INTERVAL = 10 # LogIntervalExtension 输出间隔（秒，默认 60）
+LOG_INTERVAL = 10 # LogIntervalExtension 输出间隔（秒，默认 60）
 ```
 
 ### 常见原因

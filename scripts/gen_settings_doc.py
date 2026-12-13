@@ -73,6 +73,14 @@ def describe(setting: Setting) -> str:
     if setting.ineffective:
         hint = f"，请改用 {_code(setting.replaced_by)}" if setting.replaced_by else ''
         parts.append(f"**不生效**（框架不读取{hint}）。")
+    elif setting.deprecated:
+        if setting.alias:
+            hint = f"旧名，值转交给 {_code(setting.replaced_by)}"
+        elif setting.replaced_by:
+            hint = f"请改用 {_code(setting.replaced_by)}"
+        else:
+            hint = '无替代'
+        parts.append(f"**已弃用**（1.8，计划 2.0 删除；{hint}）。")
     if setting.doc:
         parts.append(setting.doc)
     if setting.comment:
@@ -94,14 +102,17 @@ def render_row(setting: Setting) -> str:
 
 def render() -> str:
     public = [s for s in SCHEMA.values() if not s.name.startswith('_')]
-    with_default = sum(1 for s in public if s.has_default)
+    effective = sum(1 for s in public if s.generated)
+    retired = sum(1 for s in public if s.deprecated or s.ineffective)
+    registered = len(public) - effective - retired
     out: List[str] = [
         '# 配置参考',
         '',
         '<!-- 本文件由 scripts/gen_settings_doc.py 根据 crawlo/settings/schema.py 生成，请勿手工编辑 -->',
         '',
-        f"共 {len(public)} 个配置项：{with_default} 个有默认值（即 `crawlo/settings/default_settings.py` "
-        f"中的模块属性），{len(public) - with_default} 个只登记名字（框架会读取，但没有默认值）。",
+        f"共 {len(public)} 个配置项：{effective} 个有效配置（即 `crawlo/settings/default_settings.py` "
+        f"中的模块属性），{retired} 个已弃用或不生效（只保留在 schema 中，计划 2.0 删除），"
+        f"{registered} 个只登记名字（框架会读取，但没有默认值）。",
         '',
         '- **类型**：配置校验（`SETTINGS_VALIDATION`）期望的类型；默认值为 `None` 的配置不做类型校验。',
         '  与框架读取方式一致的写法视为合法，例如整数写成 `"8"`、列表写成逗号分隔字符串、布尔写成 `"true"`。',

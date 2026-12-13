@@ -50,6 +50,8 @@ __all__ = [
     'default_request_headers',
     'default_of',
     'kind_of',
+    'ALIASES',
+    'DEPRECATED',
 ]
 
 
@@ -208,6 +210,11 @@ class Setting:
         ignore_case: choices 比较是否忽略大小写（与读取端是否 ``.lower()`` / ``.upper()`` 一致）
         since: 引入版本（1.7.4 及以前的键不标注）
         ineffective: 框架从不读取（设置了也不生效）；``replaced_by`` 为替代配置
+        deprecated: 已弃用（SET-09，计划 2.0 删除）：不生成到 default_settings.py、不计入有效配置，
+            schema 中保留默认值供旧路径回退；用户设置时 ``SettingManager`` 发 DeprecationWarning。
+            ``replaced_by`` 为替代配置
+        alias: 旧名别名（须同时 ``deprecated`` 且有 ``replaced_by``）：用户设置的值由
+            ``SettingManager`` 转交给 ``replaced_by``（新名生效），框架只读取新名
         secret: 密码 / 密钥类配置（生成 ``# nosec B105`` 标注，文档中不展示默认值以外的内容）
         comment: 生成到赋值语句上方的注释行
         item_docs / item_notes: 字典 / 列表默认值逐项的行尾注释 / 上方注释（键为字典键或列表元素）
@@ -228,6 +235,8 @@ class Setting:
     since: Optional[str] = None
     ineffective: bool = False
     replaced_by: Optional[str] = None
+    deprecated: bool = False
+    alias: bool = False
     secret: bool = False
     comment: Tuple[str, ...] = ()
     item_docs: Mapping[Any, str] = field(default_factory=dict)
@@ -251,6 +260,13 @@ class Setting:
     def has_default(self) -> bool:
         """是否有默认值（会生成到 default_settings.py）"""
         return self.default is not UNSET
+
+    @property
+    def generated(self) -> bool:
+        """是否生成到 default_settings.py（有默认值、且不是弃用 / 无效配置）
+
+        即"有效配置项"：SET-09 起弃用与无效配置只留在 schema 中（文档、校验、旧路径回退）"""
+        return self.has_default and not self.deprecated and not self.ineffective
 
     @property
     def is_dynamic(self) -> bool:
@@ -314,7 +330,8 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting(
         'VERSION',
         Computed('framework_version', 'str', '`crawlo.__version__`'),
-        '框架版本号',
+        '框架版本号（只读信息，不是配置；请用 crawlo.__version__）',
+        deprecated=True,
     ),
     Setting(
         'RUN_MODE',
@@ -349,59 +366,74 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting(
         'SCHEDULER_MAX_QUEUE_SIZE',
         50000,
-        '调度器队列最大大小（向后兼容，将被下面特定配置覆盖）',
+        '请求队列最大长度（内存 / Redis 队列共用；种子水位按它计算）',
     ),
-    Setting('MEMORY_SCHEDULER_MAX_QUEUE_SIZE', 50000, '内存队列最大大小（单机模式）'),
     Setting(
-        'REDIS_SCHEDULER_MAX_QUEUE_SIZE', 100000, 'Redis 队列最大大小（分布式模式）'
+        'MEMORY_SCHEDULER_MAX_QUEUE_SIZE',
+        doc='旧名：内存队列最大长度',
+        deprecated=True,
+        alias=True,
+        replaced_by='SCHEDULER_MAX_QUEUE_SIZE',
+    ),
+    Setting(
+        'REDIS_SCHEDULER_MAX_QUEUE_SIZE',
+        doc='旧名：Redis 队列最大长度（此前默认 100000）',
+        deprecated=True,
+        alias=True,
+        replaced_by='SCHEDULER_MAX_QUEUE_SIZE',
     ),
     Section('2.2 背压控制', level=2),
     Setting(
         'BACKPRESSURE_STRATEGY',
         'queue_size',
-        '背压策略',
+        '背压策略：queue_size | adaptive（实验性）| composite',
         comment=(
-            '策略选项: queue_size（推荐）| adaptive（实验性）| composite（高级）',
+            'SET-09：本小节的背压键均已弃用（计划 2.0 删除），容量只由 SCHEDULER_MAX_QUEUE_SIZE 与',
+            'SEED_QUEUE_WATERMARK 决定；以下键只在旧引擎（LEGACY_ENGINE=True）或 LEGACY_QUEUE_BACKPRESSURE=True 时读取',
         ),
+        deprecated=True,
+        replaced_by='SEED_QUEUE_WATERMARK',
     ),
     Setting(
         'BACKPRESSURE_ENABLED',
         True,
         '背压总开关（False = 简化模式，跳过智能计算器与策略延迟）',
+        deprecated=True,
     ),
-    Setting('BACKPRESSURE_CHECK_INTERVAL', 0.1, '背压检查间隔（秒）'),
+    Setting('BACKPRESSURE_CHECK_INTERVAL', 0.1, '背压检查间隔（秒）', deprecated=True),
     Setting(
         'ADAPTIVE_BACKPRESSURE_ENABLED', False, '自适应背压（实验性）', ineffective=True
     ),
     Setting(
         'MEMORY_BACKPRESSURE_RATIO',
         0.5,
-        '触发阈值',
-        comment=('内存队列背压（单机小规模，纳秒级访问）',),
+        '内存队列背压触发阈值',
+        deprecated=True,
     ),
-    Setting('MEMORY_BACKPRESSURE_DELAY_BASE', 0.5, '基础延迟（秒）'),
-    Setting('MEMORY_BACKPRESSURE_DELAY_MAX', 5.0, '最大延迟（秒）'),
-    Setting('MEMORY_BACKPRESSURE_WARNING_THRESHOLD', 0.4, '警告阈值'),
-    Setting('MEMORY_BACKPRESSURE_CRITICAL_THRESHOLD', 0.7, '危险阈值'),
+    Setting('MEMORY_BACKPRESSURE_DELAY_BASE', 0.5, '基础延迟（秒）', deprecated=True),
+    Setting('MEMORY_BACKPRESSURE_DELAY_MAX', 5.0, '最大延迟（秒）', deprecated=True),
+    Setting('MEMORY_BACKPRESSURE_WARNING_THRESHOLD', 0.4, '警告阈值', deprecated=True),
+    Setting('MEMORY_BACKPRESSURE_CRITICAL_THRESHOLD', 0.7, '危险阈值', deprecated=True),
     Setting(
         'REDIS_BACKPRESSURE_RATIO',
         0.6,
-        '触发阈值',
-        comment=('Redis 队列背压（分布式大规模，毫秒级网络延迟）',),
+        'Redis 队列背压触发阈值',
+        deprecated=True,
     ),
-    Setting('REDIS_BACKPRESSURE_DELAY_BASE', 0.5, '基础延迟（秒）'),
-    Setting('REDIS_BACKPRESSURE_DELAY_MAX', 5.0, '最大延迟（秒）'),
-    Setting('REDIS_BACKPRESSURE_WARNING_THRESHOLD', 0.5, '警告阈值'),
-    Setting('REDIS_BACKPRESSURE_CRITICAL_THRESHOLD', 0.8, '危险阈值'),
+    Setting('REDIS_BACKPRESSURE_DELAY_BASE', 0.5, '基础延迟（秒）', deprecated=True),
+    Setting('REDIS_BACKPRESSURE_DELAY_MAX', 5.0, '最大延迟（秒）', deprecated=True),
+    Setting('REDIS_BACKPRESSURE_WARNING_THRESHOLD', 0.5, '警告阈值', deprecated=True),
+    Setting('REDIS_BACKPRESSURE_CRITICAL_THRESHOLD', 0.8, '危险阈值', deprecated=True),
     Setting(
         'BACKPRESSURE_RATIO',
         0.75,
-        comment=('向后兼容的旧配置（将被队列类型特定配置覆盖）',),
+        '通用背压触发阈值（未设置 MEMORY_/REDIS_ 前缀键时使用）',
+        deprecated=True,
     ),
-    Setting('BACKPRESSURE_DELAY_BASE', 0.2),
-    Setting('BACKPRESSURE_DELAY_MAX', 3.0),
-    Setting('BACKPRESSURE_WARNING_THRESHOLD', 0.7),
-    Setting('BACKPRESSURE_CRITICAL_THRESHOLD', 0.9),
+    Setting('BACKPRESSURE_DELAY_BASE', 0.2, deprecated=True),
+    Setting('BACKPRESSURE_DELAY_MAX', 3.0, deprecated=True),
+    Setting('BACKPRESSURE_WARNING_THRESHOLD', 0.7, deprecated=True),
+    Setting('BACKPRESSURE_CRITICAL_THRESHOLD', 0.9, deprecated=True),
     Section(
         '2.2.1 入队阻塞策略（背压双层合并）',
         level=2,
@@ -437,14 +469,24 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting(
         'REQUEST_GENERATION_BATCH_SIZE',
         10,
-        '请求生成批处理大小',
-        comment=('请求生成控制',),
+        '受控请求生成的批处理大小（由种子水位取代）',
+        deprecated=True,
+        replaced_by='SEED_QUEUE_WATERMARK',
     ),
-    Setting('REQUEST_GENERATION_INTERVAL', 0.01, '请求生成间隔（秒）'),
-    Setting('ENABLE_CONTROLLED_REQUEST_GENERATION', False, '是否启用受控请求生成'),
+    Setting('REQUEST_GENERATION_INTERVAL', 0.01, '请求生成间隔（秒）', deprecated=True),
+    Setting(
+        'ENABLE_CONTROLLED_REQUEST_GENERATION',
+        False,
+        '是否启用受控请求生成',
+        deprecated=True,
+    ),
     Section('2.3 队列类型', level=2),
     Setting('QUEUE_TYPE', 'auto', '队列类型：memory | redis | redis_stream | auto'),
-    Setting('QUEUE_MAX_RETRIES', 3, '队列操作最大重试次数'),
+    Setting(
+        'QUEUE_MAX_RETRIES',
+        3,
+        '队列层：Redis 队列操作（连接 / 读写）失败的重试次数；与请求重试 MAX_RETRY_TIMES 无关',
+    ),
     Setting('QUEUE_TIMEOUT', 300, '队列操作超时时间（秒）'),
     Setting(
         'QUEUE_SERIALIZATION_FORMAT',
@@ -479,7 +521,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting(
         'STREAM_DELIVERY_COUNT_LIMIT',
         5,
-        '最大投递次数（超过进死信，网络抖动时避免过早判定失败）',
+        '队列层：同一消息被投递（未 ACK 后重新认领）的最大次数，超过进死信；与请求重试 MAX_RETRY_TIMES 无关',
     ),
     Setting('STREAM_BLOCK_TIMEOUT', 5000, 'ms，XREADGROUP 阻塞超时'),
     Setting('STREAM_COMPACT', True, '精简序列化（仅存储非空字段，节省内存）'),
@@ -627,8 +669,24 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         ineffective=True,
         replaced_by='MAX_RETRY_TIMES',
     ),
-    Section('3.2 重试配置', level=2),
-    Setting('MAX_RETRY_TIMES', 3, '最大重试次数', min=0),
+    Section(
+        '3.2 重试配置',
+        level=2,
+        comment=(
+            '重试分层（SET-09）：',
+            '  请求层   MAX_RETRY_TIMES              RetryMiddleware 对一个请求的下载重试次数',
+            '  反爬层   CLOUDFLARE_BYPASS_MAX_RETRIES  检测到 Cloudflare 挑战后换隐身浏览器重新请求的次数',
+            '  队列层   QUEUE_MAX_RETRIES            Redis 队列操作失败的重试次数',
+            '  队列层   STREAM_DELIVERY_COUNT_LIMIT  Redis Stream 消息最大投递次数（超过进死信）',
+            '  存储层   {MYSQL|PG|...}_EXECUTE_MAX_RETRIES  管道执行 SQL / 写入失败的重试次数',
+        ),
+    ),
+    Setting(
+        'MAX_RETRY_TIMES',
+        3,
+        '请求层：一个请求下载失败后的最大重试次数（RetryMiddleware）',
+        min=0,
+    ),
     Setting(
         'RETRY_QUEUE_MODE',
         'inline',
@@ -693,14 +751,32 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting(
         'HYBRID_DYNAMIC_URL_PATTERNS',
         [],
+        '旧路由键：与新键的列表合并生效（MW-06，crawlo.http.routing）',
         comment=(
             '以下 4 个路由键已弃用（MW-06）：作为 DYNAMIC_RENDER_URL_PATTERNS / DYNAMIC_RENDER_STATIC_PATTERNS /',
             'DYNAMIC_RENDER_DOMAINS / DYNAMIC_RENDER_STATIC_DOMAINS 的别名合并，设置时警告；计划 2.0 删除',
         ),
+        deprecated=True,
+        replaced_by='DYNAMIC_RENDER_URL_PATTERNS',
     ),
-    Setting('HYBRID_PROTOCOL_URL_PATTERNS', []),
-    Setting('HYBRID_DYNAMIC_DOMAINS', []),
-    Setting('HYBRID_PROTOCOL_DOMAINS', []),
+    Setting(
+        'HYBRID_PROTOCOL_URL_PATTERNS',
+        [],
+        deprecated=True,
+        replaced_by='DYNAMIC_RENDER_STATIC_PATTERNS',
+    ),
+    Setting(
+        'HYBRID_DYNAMIC_DOMAINS',
+        [],
+        deprecated=True,
+        replaced_by='DYNAMIC_RENDER_DOMAINS',
+    ),
+    Setting(
+        'HYBRID_PROTOCOL_DOMAINS',
+        [],
+        deprecated=True,
+        replaced_by='DYNAMIC_RENDER_STATIC_DOMAINS',
+    ),
     Section(
         '3.4.1 浏览器下载器通用配置',
         level=2,
@@ -773,7 +849,10 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         ),
     ),
     Setting(
-        'CAMOUFOX_SOLVE_CLOUDFLARE', True, '自动解决 Cloudflare Turnstile（核心能力）'
+        'CAMOUFOX_SOLVE_CLOUDFLARE',
+        True,
+        '自动解决 Cloudflare Turnstile（Camoufox 下载器从未使用该值）',
+        ineffective=True,
     ),
     Setting('CAMOUFOX_HUMANIZE', True, '默认开启拟人化（覆盖 BROWSER_HUMANIZE=False）'),
     Section(
@@ -819,7 +898,6 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             'crawlo.middleware.DownloadDelayMiddleware': 200,
             'crawlo.middleware.DefaultHeaderMiddleware': 300,
             'crawlo.middleware.DynamicRenderMiddleware': 350,
-            'crawlo.middleware.CloudflareBypassMiddleware': 355,
             'crawlo.middleware.OffsiteMiddleware': 400,
             'crawlo.middleware.RetryMiddleware': 600,
             'crawlo.middleware.ResponseCodeMiddleware': 650,
@@ -829,6 +907,8 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         type=('dict', 'list'),
         comment=(
             '优先级规则（实际执行序，与洋葱层次一致）：数值越大，请求阶段越先执行；数值越小，响应阶段越先执行',
+            '1.8 起默认不启用 CloudflareBypassMiddleware（降级用的隐身浏览器属可选依赖），需要时加入：',
+            "  MIDDLEWARES = {'crawlo.middleware.CloudflareBypassMiddleware': 355}",
         ),
         item_notes={
             'crawlo.middleware.RequestIgnoreMiddleware': (
@@ -847,9 +927,13 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Section('5. 管道配置'),
     Setting(
         'PIPELINES',
-        {'crawlo.pipelines.ConsolePipeline': 100},
+        {},
         '数据管道 {路径: 优先级}（也可写成路径列表）',
         type=('dict', 'list'),
+        comment=(
+            '1.8 起默认不启用 ConsolePipeline（每个数据项以 INFO 打印，生产环境刷屏），需要时加入：',
+            "  PIPELINES = {'crawlo.pipelines.ConsolePipeline': 100}",
+        ),
     ),
     Section('6. 数据存储配置'),
     Section(
@@ -864,6 +948,17 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             '  crawlo:{PROJECT_NAME}:queue:failed        — 失败队列',
         ),
     ),
+    Setting(
+        'REDIS_URL',
+        None,
+        'Redis 连接 URL（主配置）；未设置时由 REDIS_HOST / PORT / USER / PASSWORD / DB 拼出',
+        type=('str',),
+        comment=(
+            '连接优先级（SET-09，只在 crawlo.utils.redis.redis_url_from_settings 一处定义）：',
+            '  REDIS_URL 非空 → 直接使用；否则由下面的分项拼出 URL',
+        ),
+        since='1.8.0',
+    ),
     Setting('REDIS_HOST', '127.0.0.1', 'Redis 主机地址'),
     Setting('REDIS_PORT', 6379, 'Redis 端口', min=1, max=65535),
     Setting('REDIS_PASSWORD', '', 'Redis 密码', secret=True),
@@ -877,7 +972,6 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         ineffective=True,
     ),
     Setting('DECODE_RESPONSES', True, 'Redis 返回是否解码为字符串', ineffective=True),
-    Setting('FILTER_DEBUG', True, '是否开启去重调试日志'),
     Section('6.2 MySQL', level=2),
     Setting('MYSQL_HOST', 'localhost', 'MySQL 主机地址'),
     Setting('MYSQL_PORT', 3306, 'MySQL 端口'),
@@ -966,7 +1060,8 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting(
         'CLICKHOUSE_UPSERT_MODE',
         'replacing',
-        "'replacing' | 'collapsing' | 'insert_only'",
+        "'replacing' | 'collapsing' | 'insert_only'（ClickHousePipeline 从未使用该值）",
+        ineffective=True,
     ),
     Setting('CLICKHOUSE_FALLBACK_THRESHOLD', 10, '降级阈值'),
     Section('6.6 MongoDB', level=2),
@@ -1014,7 +1109,16 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting('JSON_ARRAY_MAX_ITEMS', 100000, '内存限流阈值'),
     Section('6.11 去重管道全局配置', level=2),
     Setting('DEFAULT_DEDUP_PIPELINE', 'crawlo.pipelines.MemoryDedupPipeline'),
-    Setting('FILTER_CLASS', 'crawlo.filters.MemoryFilter'),
+    Setting(
+        'FILTER_CLASS',
+        'crawlo.filters.MemoryFilter',
+        '请求去重过滤器（调度器使用；与上面的数据项去重管道不同）',
+    ),
+    Setting(
+        'FILTER_DEBUG',
+        False,
+        '是否输出请求去重调试日志（内存 / Redis 过滤器；1.8 起默认 False）',
+    ),
     Setting(
         'DUPEFILTER_INCLUDE_HEADERS',
         [],
@@ -1055,12 +1159,42 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         '关闭时是否清理 Redis 指纹',
         comment=('MySQLDedupPipeline',),
     ),
-    Setting('DB_DEDUP_TABLE', 'item_fingerprints', '去重表名'),
-    Setting('DB_HOST', 'localhost', '去重数据库地址'),
-    Setting('DB_PORT', 3306, '去重数据库端口'),
-    Setting('DB_USER', 'root', '去重数据库用户'),
-    Setting('DB_PASSWORD', '', '去重数据库密码', secret=True),
-    Setting('DB_NAME', 'crawlo', '去重数据库名'),
+    Setting(
+        'MYSQL_DEDUP_TABLE',
+        'item_fingerprints',
+        'MySQLDedupPipeline 的指纹表名（连接信息复用 MYSQL_*）',
+        since='1.8.0',
+    ),
+    Setting(
+        'DB_DEDUP_TABLE',
+        doc='旧名：去重表名',
+        deprecated=True,
+        alias=True,
+        replaced_by='MYSQL_DEDUP_TABLE',
+    ),
+    Setting(
+        'DB_HOST',
+        'localhost',
+        '旧去重库地址（设置时 MySQLDedupPipeline 仍优先使用）',
+        comment=(
+            '以下 DB_* 已弃用（SET-09）：MySQLDedupPipeline 默认复用 MYSQL_* 连接信息',
+        ),
+        deprecated=True,
+        replaced_by='MYSQL_HOST',
+    ),
+    Setting('DB_PORT', 3306, '旧去重库端口', deprecated=True, replaced_by='MYSQL_PORT'),
+    Setting(
+        'DB_USER', 'root', '旧去重库用户', deprecated=True, replaced_by='MYSQL_USER'
+    ),
+    Setting(
+        'DB_PASSWORD',
+        '',
+        '旧去重库密码',
+        secret=True,
+        deprecated=True,
+        replaced_by='MYSQL_PASSWORD',
+    ),
+    Setting('DB_NAME', 'crawlo', '旧去重库名', deprecated=True, replaced_by='MYSQL_DB'),
     Section('7. 网络配置'),
     Section(
         '7.1 请求头',
@@ -1122,6 +1256,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         'DYNAMIC_RENDER_CACHE_ENABLED',
         True,
         '已无作用（MW-06：不再按域名缓存 URL 模式命中结果）',
+        ineffective=True,
     ),
     Setting('DYNAMIC_RENDER_DOMAINS', [], '需要动态渲染的域名列表'),
     Setting('DYNAMIC_RENDER_STATIC_DOMAINS', [], '静态内容域名列表'),
@@ -1131,13 +1266,18 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting(
         'CLOUDFLARE_BYPASS_MAX_RETRIES',
         2,
-        '最大绕过重试次数',
-        comment=('当检测到 Cloudflare 挑战页面时，自动使用隐身浏览器重新请求',),
+        '反爬层：检测到 Cloudflare 挑战后换隐身浏览器重新请求的最大次数',
+        comment=(
+            '当检测到 Cloudflare 挑战页面时，自动使用隐身浏览器重新请求',
+            '1.8 起 CloudflareBypassMiddleware 默认不启用，需加入 MIDDLEWARES（见第 4 节）',
+        ),
     ),
     Setting(
         'CLOUDFLARE_BYPASS_DOWNLOADER',
         'cloakbrowser',
-        '绕过时使用的下载器（单一下载器模式）',
+        '绕过时使用的下载器（单一下载器模式；中间件只读取下载器链）',
+        ineffective=True,
+        replaced_by='CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN',
     ),
     Setting(
         'CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN',
@@ -1151,7 +1291,13 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     ),
     Section('9. 监控与日志配置'),
     Section('9.1 健康检查', level=2),
-    Setting('HEALTH_CHECK_ENABLED', True, '是否启用健康检查'),
+    Setting(
+        'HEALTH_CHECK_ENABLED',
+        True,
+        '旧开关：设为 False 时不运行 HealthCheckExtension（请改为从 EXTENSIONS 中移除）',
+        deprecated=True,
+        replaced_by='EXTENSIONS',
+    ),
     Setting('HEALTH_CHECK_INTERVAL', 60, '健康检查间隔（秒）'),
     Section('9.2 日志', level=2),
     Setting(
@@ -1390,25 +1536,63 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         comment=("---- Prometheus 监控（STATS_BACKEND='prometheus' 时生效） ----",),
     ),
     Setting('PROMETHEUS_LABELS', {}, "额外标签，如 {'env': 'production'}"),
-    Setting('INTERVAL', 60, '日志输出间隔（秒）'),
+    Setting(
+        'LOG_INTERVAL',
+        60,
+        'LogIntervalExtension 输出统计的间隔（秒）',
+        since='1.8.0',
+    ),
+    Setting(
+        'INTERVAL',
+        doc='旧名：日志输出间隔（秒）',
+        deprecated=True,
+        alias=True,
+        replaced_by='LOG_INTERVAL',
+    ),
     Setting(
         'LOG_RETENTION_DAYS',
         7,
-        '日志文件保留天数（爬虫关闭时自动清理兜底；轮转已按 LOG_FILE_BACKUP_COUNT 限制）',
+        '旧机制：设置时爬虫关闭时按天数清理日志文件；未设置时不清理（日志保留只由轮转份数决定）',
+        deprecated=True,
+        replaced_by='LOG_FILE_BACKUP_COUNT',
     ),
     Section('9.3 内存监控', level=2),
-    Setting('MEMORY_MONITOR_ENABLED', False, '是否启用内存监控'),
+    Setting(
+        'MEMORY_MONITOR_ENABLED',
+        False,
+        '旧开关：设为 True 时把 MemoryMonitorExtension 加入扩展（请改为写进 EXTENSIONS）',
+        deprecated=True,
+        replaced_by='EXTENSIONS',
+    ),
     Setting('MEMORY_MONITOR_INTERVAL', 60, '内存监控检查间隔（秒）'),
     Setting('MEMORY_WARNING_THRESHOLD', 80.0, '内存使用率警告阈值（百分比）'),
     Setting('MEMORY_CRITICAL_THRESHOLD', 90.0, '内存使用率严重阈值（百分比）'),
     Section('9.4 MySQL 监控', level=2),
-    Setting('MYSQL_MONITOR_ENABLED', False, '是否启用 MySQL 监控'),
+    Setting(
+        'MYSQL_MONITOR_ENABLED',
+        False,
+        '旧开关：设为 True 时把 MySQLMonitorExtension 加入扩展（请改为写进 EXTENSIONS）',
+        deprecated=True,
+        replaced_by='EXTENSIONS',
+    ),
     Setting('MYSQL_MONITOR_INTERVAL', 300, 'MySQL 监控检查间隔（秒）'),
     Section('9.5 Redis 监控', level=2),
-    Setting('REDIS_MONITOR_ENABLED', False, '是否启用 Redis 监控'),
+    Setting(
+        'REDIS_MONITOR_ENABLED',
+        False,
+        '旧开关：设为 True 时把 RedisMonitorExtension 加入扩展（请改为写进 EXTENSIONS）',
+        deprecated=True,
+        replaced_by='EXTENSIONS',
+    ),
     Setting('REDIS_MONITOR_INTERVAL', 300, 'Redis 监控检查间隔（秒）'),
     Section('9.6 Eventloop Lag 探针', level=2),
-    Setting('EVENTLOOP_LAG_PROBE_ENABLED', True, '是否启用事件循环 Lag 探针'),
+    Setting(
+        'EVENTLOOP_LAG_PROBE_ENABLED',
+        True,
+        '旧开关：设为 False 时不运行 EventloopLagProbe（请改为从 EXTENSIONS 中移除）',
+        deprecated=True,
+        replaced_by='EXTENSIONS',
+    ),
     Setting('EVENTLOOP_LAG_SAMPLE_INTERVAL', 1.0, '采样间隔（秒）'),
     Setting('EVENTLOOP_LAG_PUBLISH_INTERVAL', 5.0, '指标发布/告警检查间隔（秒）'),
     Setting(
@@ -1423,21 +1607,20 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             'crawlo.extensions.LogStats',
             'crawlo.extensions.CustomLoggerExtension',
             'crawlo.extensions.HealthCheckExtension',
-            'crawlo.extensions.MemoryMonitorExtension',
-            'crawlo.extensions.MySQLMonitorExtension',
-            'crawlo.extensions.RedisMonitorExtension',
             'crawlo.extensions.EventloopLagProbe',
         ],
-        '扩展列表（也可写成 {路径: 优先级} 字典）',
+        '扩展列表（也可写成 {路径: 优先级} 字典）；列入即启用',
         type=('dict', 'list'),
+        comment=(
+            '是否启用扩展只由本列表决定（SET-09）：监控类扩展不再另设 *_ENABLED 开关，需要时加入，例如',
+            "  EXTENSIONS = ['crawlo.extensions.MemoryMonitorExtension']  # 与默认列表合并",
+            '可选：MemoryMonitorExtension / MySQLMonitorExtension / RedisMonitorExtension',
+        ),
         item_docs={
             'crawlo.extensions.LogIntervalExtension': '定时日志',
             'crawlo.extensions.LogStats': '统计信息',
             'crawlo.extensions.CustomLoggerExtension': '自定义日志',
             'crawlo.extensions.HealthCheckExtension': '健康检查 & dedup RPS 探针',
-            'crawlo.extensions.MemoryMonitorExtension': '内存监控',
-            'crawlo.extensions.MySQLMonitorExtension': 'MySQL 监控',
-            'crawlo.extensions.RedisMonitorExtension': 'Redis 监控',
             'crawlo.extensions.EventloopLagProbe': '事件循环 Lag 探针',
         },
     ),
@@ -1464,11 +1647,17 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting('WECOM_AT_USERS', [], '需要 @ 的用户 ID 列表'),
     Setting('WECOM_AT_MOBILE', [], '需要 @ 的手机号列表'),
     Setting('WECOM_IS_AT_ALL', False, '是否 @ 所有人'),
-    Section('12. 定时任务配置'),
+    Section(
+        '12. 定时任务配置',
+        comment=(
+            '1.8 起定时任务配置改用 CRON_ 前缀（SET-09），与请求调度器的 SCHEDULER_* 区分；',
+            '旧名 SCHEDULER_ENABLED / SCHEDULER_JOBS 等作为别名继续生效并告警，计划 2.0 删除',
+        ),
+    ),
     Section('基础配置', level=2),
-    Setting('SCHEDULER_ENABLED', False, '是否启用定时任务'),
+    Setting('CRON_ENABLED', False, '是否启用定时任务', since='1.8.0'),
     Setting(
-        'SCHEDULER_JOBS',
+        'CRON_JOBS',
         [
             {
                 'spider': 'spider_name',
@@ -1491,18 +1680,87 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
             '  retry_delay 重试延迟（秒）',
             '  args        传递给爬虫的参数（dict[str, Any]）',
         ),
+        since='1.8.0',
     ),
-    Setting('SCHEDULER_CHECK_INTERVAL', 1, '调度器检查间隔（秒）'),
+    Setting('CRON_CHECK_INTERVAL', 1, '定时任务检查间隔（秒）', since='1.8.0'),
     Setting(
-        'SCHEDULER_MAX_CONCURRENT',
+        'CRON_MAX_CONCURRENT',
         3,
         '爬虫实例最大并发数（同时运行的不同爬虫数量，非单个爬虫内部并发）',
+        since='1.8.0',
     ),
-    Setting('SCHEDULER_JOB_TIMEOUT', 7200, '单个任务超时时间（秒），长任务请调大'),
+    Setting(
+        'CRON_JOB_TIMEOUT',
+        7200,
+        '单个任务超时时间（秒），长任务请调大',
+        since='1.8.0',
+    ),
     Section('资源监控', level=2),
-    Setting('SCHEDULER_RESOURCE_MONITOR_ENABLED', True, '是否启用资源监控'),
-    Setting('SCHEDULER_RESOURCE_CHECK_INTERVAL', 300, '资源检查间隔（秒）'),
-    Setting('SCHEDULER_RESOURCE_LEAK_THRESHOLD', 3600, '资源泄露检测阈值（秒）'),
+    Setting('CRON_RESOURCE_MONITOR_ENABLED', True, '是否启用资源监控', since='1.8.0'),
+    Setting('CRON_RESOURCE_CHECK_INTERVAL', 300, '资源检查间隔（秒）', since='1.8.0'),
+    Setting(
+        'CRON_RESOURCE_LEAK_THRESHOLD',
+        3600,
+        '资源泄露检测阈值（秒）',
+        since='1.8.0',
+    ),
+    Section('旧名（别名）', level=2),
+    Setting(
+        'SCHEDULER_ENABLED',
+        doc='旧名',
+        deprecated=True,
+        alias=True,
+        replaced_by='CRON_ENABLED',
+    ),
+    Setting(
+        'SCHEDULER_JOBS',
+        doc='旧名',
+        deprecated=True,
+        alias=True,
+        replaced_by='CRON_JOBS',
+    ),
+    Setting(
+        'SCHEDULER_CHECK_INTERVAL',
+        doc='旧名',
+        deprecated=True,
+        alias=True,
+        replaced_by='CRON_CHECK_INTERVAL',
+    ),
+    Setting(
+        'SCHEDULER_MAX_CONCURRENT',
+        doc='旧名',
+        deprecated=True,
+        alias=True,
+        replaced_by='CRON_MAX_CONCURRENT',
+    ),
+    Setting(
+        'SCHEDULER_JOB_TIMEOUT',
+        doc='旧名',
+        deprecated=True,
+        alias=True,
+        replaced_by='CRON_JOB_TIMEOUT',
+    ),
+    Setting(
+        'SCHEDULER_RESOURCE_MONITOR_ENABLED',
+        doc='旧名',
+        deprecated=True,
+        alias=True,
+        replaced_by='CRON_RESOURCE_MONITOR_ENABLED',
+    ),
+    Setting(
+        'SCHEDULER_RESOURCE_CHECK_INTERVAL',
+        doc='旧名',
+        deprecated=True,
+        alias=True,
+        replaced_by='CRON_RESOURCE_CHECK_INTERVAL',
+    ),
+    Setting(
+        'SCHEDULER_RESOURCE_LEAK_THRESHOLD',
+        doc='旧名',
+        deprecated=True,
+        alias=True,
+        replaced_by='CRON_RESOURCE_LEAK_THRESHOLD',
+    ),
     Section('高级配置', level=2),
     Setting(
         'SCHEDULER_TASK_CLEANUP_INTERVAL', 60, '任务清理间隔（秒）', ineffective=True
@@ -1694,8 +1952,13 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     ),
     Setting('PROCESSOR_BATCH_SIZE', doc='Processor 批处理大小（未设置时为 10）'),
     Setting('PROCESSOR_TIMEOUT', doc='Processor 批处理等待超时（秒，未设置时为 1.0）'),
-    Setting('REDIS_URL', doc='Redis 连接 URL；设置后优先于 REDIS_HOST / REDIS_PORT 等'),
-    Setting('REDIS_USERNAME', doc='REDIS_USER 的别名'),
+    Setting(
+        'REDIS_USERNAME',
+        doc='REDIS_USER 的旧别名',
+        deprecated=True,
+        alias=True,
+        replaced_by='REDIS_USER',
+    ),
     Setting('REQUEST_DIR', doc='MemoryFileFilter 指纹文件目录'),
     Setting('REQUEST_RECORDER_ENABLED', doc='是否启用请求记录扩展（未设置时为 False）'),
     Setting(
@@ -1773,6 +2036,20 @@ ENTRIES, _SCHEMA = _build(ENTRIES)
 
 #: 配置名 → Setting（只读，顺序与 ENTRIES 一致）
 SCHEMA: Mapping[str, Setting] = MappingProxyType(_SCHEMA)
+
+#: 弃用配置名 → 替代配置（无替代时为 None；SET-09，计划 2.0 删除）
+DEPRECATED: Mapping[str, Optional[str]] = MappingProxyType(
+    {name: s.replaced_by for name, s in _SCHEMA.items() if s.deprecated}
+)
+
+#: 旧名 → 新名：用户设置旧名时 SettingManager 把值转交给新名（SET-09）
+ALIASES: Mapping[str, str] = MappingProxyType(
+    {
+        name: s.replaced_by
+        for name, s in _SCHEMA.items()
+        if s.deprecated and s.alias and s.replaced_by
+    }
+)
 
 
 def default_of(name: str) -> Any:

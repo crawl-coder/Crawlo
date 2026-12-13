@@ -246,7 +246,7 @@ async def parse(self, response):
 
 ```python
 # settings.py
-INTERVAL = 60 # LogIntervalExtension 每 60 秒输出一次进度（默认 60）
+LOG_INTERVAL = 60 # LogIntervalExtension 每 60 秒输出一次进度（默认 60）
 STATS_DUMP = True # 爬虫结束时输出完整统计（默认 True）
 ```
 
@@ -432,7 +432,7 @@ MemoryError
 **解决方案**：
 ```python
 # 限制队列大小
-MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 5000
+SCHEDULER_MAX_QUEUE_SIZE = 5000
 
 # start_requests 分批产出（每批 1000 个，默认 0 = 不分批）
 SPIDER_BATCH_SIZE = 1000

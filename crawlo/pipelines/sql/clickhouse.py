@@ -58,9 +58,6 @@ class ClickHousePipeline(GenericSQLPipeline):
         # 强制关闭事务（ClickHouse 不支持传统事务）
         self.use_transaction = False
 
-        # UPSERT 模式
-        self.upsert_mode = self.settings.get('CLICKHOUSE_UPSERT_MODE', 'replacing')
-
     # ═══════════════════════════════════════════════
     # 连接管理
     # ═══════════════════════════════════════════════

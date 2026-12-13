@@ -108,10 +108,11 @@ def test_ineffective_key_reported_with_replacement():
 
 
 def test_ineffective_key_at_default_not_reported():
-    from crawlo.settings import default_settings
+    # 无效配置不再生成到 default_settings（SET-09），默认值只在 schema 中
+    from crawlo.settings.schema import default_of
 
     assert (
-        collect_issues({"DOWNLOAD_RETRY_TIMES": default_settings.DOWNLOAD_RETRY_TIMES})
+        collect_issues({"DOWNLOAD_RETRY_TIMES": default_of("DOWNLOAD_RETRY_TIMES")})
         == []
     )
 

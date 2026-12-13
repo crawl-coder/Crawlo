@@ -162,7 +162,8 @@ def render_section(section: Section, first: bool) -> List[str]:
 
 
 def render() -> str:
-    settings = [e for e in ENTRIES if isinstance(e, Setting) and e.has_default]
+    # 只生成有效配置项：弃用 / 无效配置只留在 schema 中（SET-09）
+    settings = [e for e in ENTRIES if isinstance(e, Setting) and e.generated]
     helpers = sorted({s.default.helper for s in settings if s.is_dynamic})
     out: List[str] = [HEADER.rstrip('\n'), '']
     if helpers:
@@ -179,11 +180,17 @@ def render() -> str:
     pending: List[Section] = []
     for entry in ENTRIES:
         if isinstance(entry, Section):
+            # 没有生成任何配置项的分组不输出：新的一级分组丢弃全部待输出分组，
+            # 新的二级分组丢弃待输出的二级分组
+            if entry.level == 1:
+                pending = []
+            else:
+                pending = [p for p in pending if p.level == 1]
             pending.append(entry)
             continue
-        if not entry.has_default:
+        if not entry.generated:
             continue
-        # 只输出含有默认值配置项的分组（"附录：无默认值的配置"等不生成）
+        # 只输出含有效配置项的分组（"附录：无默认值的配置"、全部弃用的分组等不生成）
         for section in pending:
             out += render_section(section, first)
             first = False

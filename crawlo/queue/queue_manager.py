@@ -161,9 +161,7 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
         backpressure_enabled = safe_get_config(
             self.config.settings, 'BACKPRESSURE_ENABLED', True, bool
         )
-        if backpressure_enabled and safe_get_config(
-            self.config.settings, 'MEMORY_MONITOR_ENABLED', False, bool
-        ):
+        if backpressure_enabled and self._memory_monitor_enabled():
             try:
                 # QUE-12：包级名已弃用，内部直接从子模块导入（不触发 DeprecationWarning）
                 from crawlo.queue.backpressure.intelligent_calculator import (
@@ -780,6 +778,19 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             return True
         except Exception:
             return False
+
+    def _memory_monitor_enabled(self) -> bool:
+        """内存监控扩展是否启用（SET-09：由 EXTENSIONS 决定，不再读 MEMORY_MONITOR_ENABLED）"""
+        settings = self.config.settings
+        if not settings or not hasattr(settings, 'get'):
+            return False
+        from crawlo.settings.setting_manager import enabled_extensions
+
+        try:
+            paths = enabled_extensions(settings)
+        except Exception:
+            return False
+        return any(p.rsplit('.', 1)[-1] == 'MemoryMonitorExtension' for p in paths)
 
     async def _determine_queue_type(self) -> QueueType:
         """Determine queue type"""

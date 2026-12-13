@@ -173,5 +173,5 @@ docker compose up -d --scale crawler=3
 docker compose run --rm crawler python run.py --schedule
 ```
 
-> 定时任务依赖 `SCHEDULER_ENABLED` 配置；容器内 cron 不如外部调度器
+> 定时任务依赖 `CRON_ENABLED` 配置；容器内 cron 不如外部调度器
 > （如 systemd timer / K8s CronJob）可靠，生产建议后者。

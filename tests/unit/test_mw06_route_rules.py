@@ -71,10 +71,12 @@ async def test_hybrid_and_middleware_agree(url, expected):
 
 def test_hybrid_keys_are_aliases_with_warning(monkeypatch):
     monkeypatch.setattr(routing, "_warned_aliases", set())
-    settings = _settings(
-        HYBRID_DYNAMIC_DOMAINS=["old.example.com"],
-        DYNAMIC_RENDER_DOMAINS=["new.example.com"],
-    )
+    # 设置旧键时 SettingManager 先告警一次（SET-09），读取时 RouteRules 再告警
+    with pytest.warns(DeprecationWarning, match="HYBRID_DYNAMIC_DOMAINS"):
+        settings = _settings(
+            HYBRID_DYNAMIC_DOMAINS=["old.example.com"],
+            DYNAMIC_RENDER_DOMAINS=["new.example.com"],
+        )
     with pytest.warns(DeprecationWarning, match="HYBRID_DYNAMIC_DOMAINS"):
         rules = RouteRules.from_settings(settings)
     assert rules.match("http://old.example.com/") == "dynamic"

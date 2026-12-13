@@ -55,7 +55,7 @@ def test_mysql_dedup_from_crawler(monkeypatch):
     monkeypatch.delitem(sys.modules, "crawlo.pipelines.dedup.mysql", raising=False)
     from crawlo.pipelines.dedup.mysql import MySQLDedupPipeline
 
-    pipeline = MySQLDedupPipeline.from_crawler(_crawler({"DB_PORT": "3307"}))
+    pipeline = MySQLDedupPipeline.from_crawler(_crawler({"MYSQL_PORT": "3307"}))
     assert pipeline.db_config["port"] == 3307
 
 

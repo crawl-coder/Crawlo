@@ -62,4 +62,4 @@ MYSQL_HOST = None
 REDIS_HOST = None
 
 # =================================== 定时任务（禁用）===================================
-SCHEDULER_ENABLED = False
+CRON_ENABLED = False

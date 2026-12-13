@@ -253,3 +253,23 @@ def redis_url_to_config(url: str) -> RedisConfig:
 def config_to_redis_url(config: RedisConfig) -> str:
     """从配置对象生成 Redis URL"""
     return config.to_url()
+
+
+def redis_url_from_settings(settings: Any) -> str:
+    """Redis 连接 URL：``REDIS_URL`` 优先，未设置时由分项拼出（SET-09：优先级只在此一处定义）
+
+    分项为 ``REDIS_HOST`` / ``REDIS_PORT`` / ``REDIS_USER`` / ``REDIS_PASSWORD`` / ``REDIS_DB``；
+    ``settings`` 可以是 SettingManager 或普通 dict（缺失的分项取 schema 中的默认值）。
+    """
+    from crawlo.utils.misc import safe_get_config
+
+    url = safe_get_config(settings, 'REDIS_URL')
+    if url:
+        return str(url)
+    return generate_redis_url(
+        host=safe_get_config(settings, 'REDIS_HOST', '127.0.0.1') or '127.0.0.1',
+        port=safe_get_config(settings, 'REDIS_PORT', 6379, int) or 6379,
+        password=safe_get_config(settings, 'REDIS_PASSWORD', '') or None,
+        username=safe_get_config(settings, 'REDIS_USER', '') or None,
+        db=safe_get_config(settings, 'REDIS_DB', 0, int) or 0,
+    )

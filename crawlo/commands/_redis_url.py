@@ -61,9 +61,11 @@ def resolve_redis_url(
     if url:
         return url
 
-    # 4. settings 字典（有 crawl 上下文时由调用方传入）
+    # 4. settings（有 crawl 上下文时由调用方传入）：REDIS_URL 优先，否则由 REDIS_HOST 等分项拼出
     if settings is not None:
-        url = settings.get("REDIS_URL")
+        from crawlo.utils.redis.config import redis_url_from_settings
+
+        url = redis_url_from_settings(settings)
         if url:
             return url
 

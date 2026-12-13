@@ -23,12 +23,12 @@ except ImportError:
 class LogIntervalExtension:
     def __init__(self, crawler: Any):
         self.crawler = crawler
-        self.enabled = True  # 始终启用，不受 SCHEDULER_ENABLED 影响
+        self.enabled = True  # 始终启用，不受 CRON_ENABLED 影响
         self.task: Optional[asyncio.Task] = None
         self.stats = crawler.stats
         self.item_count = 0
         self.response_count = 0
-        self.seconds = crawler.settings.get('INTERVAL', 60)
+        self.seconds = crawler.settings.get('LOG_INTERVAL', 60)
         # filter/duplicate_rps：两次 tick 之间去重计数的增量 / 间隔（EXT-04，
         # 取代 HealthCheck 每秒一次的采样循环）
         self._dup_prev: Tuple[float, int] = (time.monotonic(), 0)
@@ -49,7 +49,7 @@ class LogIntervalExtension:
         self.logger = get_logger(self.__class__.__name__)
         self._backlog_alert_sent = False
         self.logger.info(
-            f"LogIntervalExtension initialized: INTERVAL={self.seconds} seconds"
+            f"LogIntervalExtension initialized: LOG_INTERVAL={self.seconds} seconds"
         )
 
     @classmethod

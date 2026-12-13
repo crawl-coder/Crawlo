@@ -20,7 +20,7 @@ class HealthCheckExtension(BaseMonitorExtension):
     """
 
     monitor_id = 'health_check_monitor'
-    config_key = 'HEALTH_CHECK_ENABLED'
+    # 列入 EXTENSIONS 即启用；旧的 *_ENABLED 开关由 ExtensionManager 处理（SET-09）
     default_enabled = True
     # 1.8 起默认从 crawler.stats 读计数，不订阅逐请求事件（EXT-04）；
     # LEGACY_EVENT_COUNTERS=True 时恢复按事件计数，见 _subscribe_events

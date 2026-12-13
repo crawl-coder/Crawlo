@@ -75,7 +75,7 @@ CONNECTION_POOL_LIMIT_PER_HOST = 20
 
 ```python
 # settings.py
-MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 5000 # 限制队列大小
+SCHEDULER_MAX_QUEUE_SIZE = 5000 # 限制队列大小
 ```
 
 #### 2. 降低种子水位
@@ -83,7 +83,7 @@ MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 5000 # 限制队列大小
 ```python
 # settings.py
 SEED_QUEUE_WATERMARK = 0.3 # 新运行时：队列达到 上限 × 0.3 时暂停拉取种子
-BACKPRESSURE_RATIO = 0.5 # 现有引擎（LEGACY_ENGINE = True）的对应阈值
+BACKPRESSURE_RATIO = 0.5 # 现有引擎（LEGACY_ENGINE = True）的对应阈值（已弃用，2.0 随旧引擎删除）
 ```
 
 详见 [背压系统](../guides/scheduling/backpressure.md)。
@@ -190,7 +190,7 @@ async def parse(self, response):
 
 ```python
 # settings.py
-INTERVAL = 60 # LogIntervalExtension 每 60 秒打印一次进度（默认 60）
+LOG_INTERVAL = 60 # LogIntervalExtension 每 60 秒打印一次进度（默认 60）
 STATS_DUMP = True # 爬虫结束时输出完整统计（默认 True）
 ```
 
@@ -209,7 +209,7 @@ INFO: Average response time: 0.5s
 # settings.py
 EXTENSIONS = [
  'crawlo.extensions.LogIntervalExtension', # 定时进度日志（默认启用）
- 'crawlo.extensions.MemoryMonitorExtension', # 需同时设置 MEMORY_MONITOR_ENABLED = True
+ 'crawlo.extensions.MemoryMonitorExtension', # 列入即启用（默认不启用）
  'crawlo.extensions.EventloopLagProbe', # 事件循环延迟探针（默认启用）
 ]
 ```

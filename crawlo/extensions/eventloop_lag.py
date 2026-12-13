@@ -14,7 +14,7 @@ Eventloop Lag 探针（监控 asyncio 事件循环卡顿）。
     个发布周期时打 WARN 告警。
 
 配置项（全部可选）：
-    EVENTLOOP_LAG_PROBE_ENABLED  bool  = True
+    （是否启用只由 EXTENSIONS 决定，默认列表已包含本探针）
     EVENTLOOP_LAG_SAMPLE_INTERVAL float = 1.0   # 秒，采样间隔
     EVENTLOOP_LAG_PUBLISH_INTERVAL float = 5.0  # 秒，推指标间隔
     EVENTLOOP_LAG_WARN_THRESHOLD_MS int = 200
@@ -43,7 +43,7 @@ class EventloopLagProbe(BaseMonitorExtension):
     """事件循环 Lag 探针扩展。"""
 
     monitor_id = "eventloop_lag_probe"
-    config_key = "EVENTLOOP_LAG_PROBE_ENABLED"
+    # 列入 EXTENSIONS 即启用；旧的 *_ENABLED 开关由 ExtensionManager 处理（SET-09）
     default_enabled = True
 
     # 默认值按文档规范

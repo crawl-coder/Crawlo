@@ -55,13 +55,14 @@ def check_redis_connection(settings):
         if run_mode == 'distributed' or queue_type == 'redis':
             import redis.asyncio as redis
 
-            redis_url = os.environ.get("CRAWLO_REDIS_URL") or settings.get(
-                'REDIS_URL', 'redis://127.0.0.1:6379/0'
-            )
-            redis_host = settings.get('REDIS_HOST', '127.0.0.1')
-            redis_port = settings.get('REDIS_PORT', 6379)
+            from crawlo.utils.redact import redact_url
+            from crawlo.utils.redis.config import redis_url_from_settings
 
-            console.print(f"检查 Redis 连接: {redis_host}:{redis_port}")
+            redis_url = os.environ.get("CRAWLO_REDIS_URL") or redis_url_from_settings(
+                settings
+            )
+
+            console.print(f"检查 Redis 连接: {redact_url(redis_url)}")
 
             # 创建Redis连接进行测试
             async def _test_redis():
@@ -79,7 +80,7 @@ def check_redis_connection(settings):
             # 运行异步测试
             if not asyncio.run(_test_redis()):
                 raise ConnectionError(
-                    f"无法连接到 Redis 服务器 {redis_host}:{redis_port}"
+                    f"无法连接到 Redis 服务器 {redact_url(redis_url)}"
                 )
 
             console.print("Redis 连接正常")

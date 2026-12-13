@@ -86,16 +86,17 @@ DYNAMIC_RENDER_STATIC_DOMAINS = []                  # 强制静态域名
 DYNAMIC_RENDER_URL_PATTERNS = [r'/app/', r'/#/']    # 动态 URL 模式
 DYNAMIC_RENDER_STATIC_PATTERNS = [r'\.json$']       # 强制静态 URL 模式
 DYNAMIC_RENDER_DEFAULT_DYNAMIC = False              # 默认回退视为动态
-DYNAMIC_RENDER_CACHE_ENABLED = True                 # 域名判定结果缓存
 ```
 
 ### 6. CloudflareBypassMiddleware — Cloudflare 绕过
 
-检测 Cloudflare 挑战页面，自动切换到隐身浏览器绕过。
+检测 Cloudflare 挑战页面，自动切换到隐身浏览器绕过。1.8 起默认不启用（降级链中的 CloakBrowser
+属 `stealth` 可选依赖），需要时加入 `MIDDLEWARES`：
 
 ```python
+MIDDLEWARES = {'crawlo.middleware.CloudflareBypassMiddleware': 355}
 CLOUDFLARE_BYPASS_MAX_RETRIES = 2
-CLOUDFLARE_BYPASS_DOWNLOADER = 'cloakbrowser' # 或 camoufox / playwright
+CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['cloakbrowser'] # 依次尝试，可加 camoufox / playwright
 ```
 
 详见 [Cloudflare 绕过指南](../guides/cloudflare-bypass.md)。
@@ -156,7 +157,7 @@ ATTACHMENT_MAX_FILE_SIZE = 50 * 1024 * 1024 # 最大文件大小
 | ProxyMiddleware | 250 | 需手动启用（建议值） |
 | DefaultHeaderMiddleware | 300 | 默认启用 |
 | DynamicRenderMiddleware | 350 | 默认启用 |
-| CloudflareBypassMiddleware | 355 | 默认启用 |
+| CloudflareBypassMiddleware | 355 | 需手动启用（1.8 起默认不启用） |
 | OffsiteMiddleware | 400 | 默认启用 |
 | FileMiddleware | 550 | 需手动启用（建议值） |
 | RetryMiddleware | 600 | 默认启用；响应阶段先于 ResponseCode/ResponseFilter |

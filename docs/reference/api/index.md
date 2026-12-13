@@ -164,11 +164,11 @@ engine = Engine(crawler)
 |--------|------|--------|------|
 | `CONCURRENCY` | int | 8 | 并发数 |
 | `DEPTH_PRIORITY` | int | 1 | 深度优先级调整系数。正数=深度优先（详情页优先），负数=广度优先（列表页优先），0=不调整 |
-| `SCHEDULER_MAX_QUEUE_SIZE` | int | 200 | 调度器队列最大大小 |
-| `REQUEST_GENERATION_BATCH_SIZE` | int | 10 | 请求生成批处理大小 |
-| `REQUEST_GENERATION_INTERVAL` | float | 0.01 | 请求生成间隔（秒） |
-| `BACKPRESSURE_RATIO` | float | 0.9 | 背压触发比例 |
-| `ENABLE_CONTROLLED_REQUEST_GENERATION` | bool | False | 启用受控请求生成 |
+| `SCHEDULER_MAX_QUEUE_SIZE` | int | 50000 | 请求队列最大长度（内存 / Redis 共用） |
+| `SEED_QUEUE_WATERMARK` | float | 0.5 | 种子水位：队列达到 上限 × 水位 时暂停拉取种子 |
+
+> `REQUEST_GENERATION_BATCH_SIZE`、`REQUEST_GENERATION_INTERVAL`、`BACKPRESSURE_RATIO`、
+> `ENABLE_CONTROLLED_REQUEST_GENERATION` 已弃用（SET-09），只在现有引擎（`LEGACY_ENGINE = True`）下读取，2.0 删除。
 
 ### 关键方法
 

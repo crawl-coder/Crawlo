@@ -315,7 +315,6 @@ class TestDownloaderStealthConfig(unittest.TestCase):
 
         self.assertTrue(downloader.headless)
         self.assertTrue(downloader.humanize)
-        self.assertTrue(downloader.solve_cloudflare)
         print("✓ Camoufox 配置正确")
 
 
@@ -343,7 +342,6 @@ class TestDefaultSettings(unittest.TestCase):
         from crawlo.settings import default_settings
 
         settings_to_check = [
-            'CAMOUFOX_SOLVE_CLOUDFLARE',
             'CAMOUFOX_HUMANIZE',
             'BROWSER_HEADLESS',
             'BROWSER_TIMEOUT',
@@ -359,9 +357,12 @@ class TestDefaultSettings(unittest.TestCase):
         """测试 Cloudflare 绕过配置"""
         from crawlo.settings import default_settings
 
-        self.assertTrue(hasattr(default_settings, 'CLOUDFLARE_BYPASS_DOWNLOADER'))
-        self.assertEqual(default_settings.CLOUDFLARE_BYPASS_DOWNLOADER, 'cloakbrowser')
-        print("✓ CLOUDFLARE_BYPASS_DOWNLOADER 配置正确")
+        # CLOUDFLARE_BYPASS_DOWNLOADER 从未被读取，SET-09 起为无效配置；实际只看下载器链
+        self.assertEqual(
+            default_settings.CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN, ['cloakbrowser']
+        )
+        self.assertFalse(hasattr(default_settings, 'CLOUDFLARE_BYPASS_DOWNLOADER'))
+        print("✓ CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN 配置正确")
 
 
 def run_tests():

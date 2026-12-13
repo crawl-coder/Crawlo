@@ -33,13 +33,13 @@ Crawlo 内置定时任务调度器，支持周期性执行爬虫任务。调度�
 
 ```python
 # settings.py
-SCHEDULER_ENABLED = True
+CRON_ENABLED = True
 ```
 
 ### 2. 配置定时任务
 
 **Cron 表达式（精确到秒）：**```python
-SCHEDULER_JOBS = [
+CRON_JOBS = [
  {
  'spider': 'news_spider',
  'cron': '0 0 * * * *', # 每小时整点
@@ -54,7 +54,7 @@ SCHEDULER_JOBS = [
 ```
 
 **时间间隔（更直观）：**```python
-SCHEDULER_JOBS = [
+CRON_JOBS = [
  {'spider': 'heartbeat', 'interval': {'seconds': 30}}, # 每 30 秒
  {'spider': 'checker', 'interval': {'minutes': 15}}, # 每 15 分钟
  {'spider': 'monitor', 'interval': {'hours': 1}}, # 每 1 小时
@@ -106,7 +106,7 @@ Crawlo 支持标准的 5 位和 6 位 Cron 表达式：
 
 ## 完整配置参考
 
-### 任务配置（SCHEDULER_JOBS 每个条目）
+### 任务配置（CRON_JOBS 每个条目）
 
 | 字段 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
@@ -116,7 +116,7 @@ Crawlo 支持标准的 5 位和 6 位 Cron 表达式：
 | `args` | `dict` | `{}` | 传递给爬虫的参数 |
 | `enabled` | `bool` | `True` | 启用状态 |
 | `priority` | `int` | `0` | 任务优先级（越小越优先） |
-| `timeout` | `int` | `None` | 单次超时秒数（不设则用全局 `SCHEDULER_JOB_TIMEOUT`） |
+| `timeout` | `int` | `None` | 单次超时秒数（不设则用全局 `CRON_JOB_TIMEOUT`） |
 | `max_retries` | `int` | `0` | 失败后重试次数 |
 | `retry_delay` | `int` | `60` | 重试间隔（秒） |
 
@@ -124,12 +124,12 @@ Crawlo 支持标准的 5 位和 6 位 Cron 表达式：
 
 | 配置项 | 默认值 | 说明 |
 |--------|--------|------|
-| `SCHEDULER_ENABLED` | `False` | 启用调度器 |
-| `SCHEDULER_JOB_TIMEOUT` | `7200` | 全局任务超时（秒），任务级 `timeout` 优先级更高 |
-| `SCHEDULER_CHECK_INTERVAL` | `1` | 调度检查间隔（秒） |
-| `SCHEDULER_MAX_CONCURRENT` | `3` | 最大并发任务数 |
-| `SCHEDULER_RESOURCE_CHECK_INTERVAL` | `300` | 资源监控检查间隔（秒） |
-| `SCHEDULER_RESOURCE_MONITOR_ENABLED` | `True` | 启用资源监控（需 psutil） |
+| `CRON_ENABLED` | `False` | 启用调度器 |
+| `CRON_JOB_TIMEOUT` | `7200` | 全局任务超时（秒），任务级 `timeout` 优先级更高 |
+| `CRON_CHECK_INTERVAL` | `1` | 调度检查间隔（秒） |
+| `CRON_MAX_CONCURRENT` | `3` | 最大并发任务数 |
+| `CRON_RESOURCE_CHECK_INTERVAL` | `300` | 资源监控检查间隔（秒） |
+| `CRON_RESOURCE_MONITOR_ENABLED` | `True` | 启用资源监控（需 psutil） |
 
 ## 调度机制
 

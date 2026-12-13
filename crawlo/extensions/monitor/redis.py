@@ -18,8 +18,8 @@ class RedisMonitorExtension(BaseMonitorExtension):
     """
 
     monitor_id = 'redis_monitor'
-    config_key = 'REDIS_MONITOR_ENABLED'
-    default_enabled = False
+    # 列入 EXTENSIONS 即启用；旧的 *_ENABLED 开关由 ExtensionManager 处理（SET-09）
+    default_enabled = True
 
     def __init__(self, crawler: Any):
         super().__init__(crawler)
@@ -91,6 +91,12 @@ class RedisMonitorExtension(BaseMonitorExtension):
 
 def create_redis_monitor(crawler: Any) -> Optional[RedisMonitorExtension]:
     """便捷函数：创建 Redis 监控器（如果启用）"""
-    if crawler.settings.get_bool('REDIS_MONITOR_ENABLED', False):
+    # 与 ExtensionManager 同一判定：列入 EXTENSIONS（或显式设置旧开关）即启用（SET-09）
+    from crawlo.settings.setting_manager import enabled_extensions
+
+    if any(
+        p.rsplit('.', 1)[-1] == 'RedisMonitorExtension'
+        for p in enabled_extensions(crawler.settings)
+    ):
         return RedisMonitorExtension(crawler)
     return None

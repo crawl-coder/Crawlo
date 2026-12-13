@@ -79,7 +79,6 @@ class CamoufoxDownloader(DownloaderBase):
         self.wait_for_element = get_browser_config(
             s, "CAMOUFOX", "WAIT_FOR_ELEMENT", None
         )
-        self.solve_cloudflare = s.get_bool("CAMOUFOX_SOLVE_CLOUDFLARE", True)
 
     def open(self):
         super().open()

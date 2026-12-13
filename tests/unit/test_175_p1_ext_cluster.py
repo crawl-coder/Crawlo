@@ -355,7 +355,7 @@ def test_clu_b10_env_vars_honoured_through_real_entry_point(entry):
         "from crawlo.__version__ import __version__\n"
         "d = sys.modules['crawlo.settings.default_settings']\n"
         "s = SettingManager()\n"
-        "print(d.CONCURRENCY, d.RUN_MODE, d.PROJECT_NAME, d.VERSION == __version__, s.get('CONCURRENCY'))\n"
+        "print(d.CONCURRENCY, d.RUN_MODE, d.PROJECT_NAME, s.get('VERSION') == __version__, s.get('CONCURRENCY'))\n"
     )
     env = dict(os.environ)
     env.update(

@@ -10,7 +10,10 @@
 from typing import Optional, Union
 
 from crawlo.queue.queue_types import QueueType
+from crawlo.settings.schema import default_of
+from crawlo.settings.setting_manager import is_set
 from crawlo.utils.misc import safe_get_config
+from crawlo.utils.redis.config import redis_url_from_settings
 from crawlo.utils.redis.keys import ClusterKeys
 
 
@@ -86,14 +89,10 @@ class QueueConfig:
             settings, 'SCHEDULER_QUEUE_NAME', default_queue_name
         )
         queue_type = safe_get_config(settings, 'QUEUE_TYPE', QueueType.AUTO)
-        redis_url = safe_get_config(settings, 'REDIS_URL')
-        redis_host = safe_get_config(settings, 'REDIS_HOST', '127.0.0.1')
-        redis_password = safe_get_config(settings, 'REDIS_PASSWORD')
-        redis_user = safe_get_config(settings, 'REDIS_USER')
+        # REDIS_URL 优先、未设置时由分项拼出：只在 redis_url_from_settings 一处定义（SET-09）
+        redis_url = redis_url_from_settings(settings)
         run_mode = safe_get_config(settings, 'RUN_MODE')
 
-        redis_port = safe_get_config(settings, 'REDIS_PORT', 6379, int)
-        redis_db = safe_get_config(settings, 'REDIS_DB', 0, int)
         max_retries = safe_get_config(settings, 'QUEUE_MAX_RETRIES', 3, int)
         timeout = safe_get_config(settings, 'QUEUE_TIMEOUT', 300, int)
         serialization_format = safe_get_config(
@@ -106,50 +105,15 @@ class QueueConfig:
             else str(queue_type).lower()
         )
 
-        # 根据队列类型获取背压配置
+        # 背压参数只在 backpressure_config() 一处读取（SET-09）
         if queue_type_str in ('redis', 'redis_stream'):
-            backpressure_config = cls._get_backpressure_config(
-                settings,
-                'REDIS',
-                defaults={
-                    'max_size': 100000,
-                    'ratio': 0.6,
-                    'delay_base': 0.5,
-                    'delay_max': 5.0,
-                    'warning_threshold': 0.5,
-                    'critical_threshold': 0.8,
-                },
-            )
+            backpressure_config = cls._get_backpressure_config(settings, 'REDIS')
         elif queue_type_str == 'memory':
-            backpressure_config = cls._get_backpressure_config(
-                settings,
-                'MEMORY',
-                defaults={
-                    'max_size': 5000,
-                    'ratio': 0.8,
-                    'delay_base': 0.2,
-                    'delay_max': 2.0,
-                    'warning_threshold': 0.7,
-                    'critical_threshold': 0.9,
-                },
-            )
+            backpressure_config = cls._get_backpressure_config(settings, 'MEMORY')
         else:  # auto
-            backpressure_config = cls._get_backpressure_config(
-                settings,
-                '',
-                defaults={
-                    'max_size': 10000,
-                    'ratio': 0.75,
-                    'delay_base': 0.2,
-                    'delay_max': 3.0,
-                    'warning_threshold': 0.7,
-                    'critical_threshold': 0.9,
-                },
-            )
+            backpressure_config = cls._get_backpressure_config(settings, '')
 
-        backpressure_check_interval = safe_get_config(
-            settings, 'BACKPRESSURE_CHECK_INTERVAL', 0.1
-        )
+        backpressure_check_interval = backpressure_config['backpressure_check_interval']
 
         # 入队阻塞策略配置
         enqueue_full_policy = safe_get_config(
@@ -166,11 +130,6 @@ class QueueConfig:
         return cls(
             queue_type=queue_type,
             redis_url=redis_url,
-            redis_host=redis_host,
-            redis_port=redis_port,
-            redis_password=redis_password,
-            redis_user=redis_user,
-            redis_db=redis_db,
             queue_name=queue_name,
             max_queue_size=backpressure_config['max_queue_size'],
             max_retries=max_retries,
@@ -197,51 +156,57 @@ class QueueConfig:
         )
 
     @staticmethod
-    def _get_backpressure_config(settings, prefix: str, defaults: dict) -> dict:
-        """
-        提取背压配置（带前缀fallback）
+    def _get_backpressure_config(settings, prefix: str) -> dict:
+        """背压配置（见 :func:`backpressure_config`）"""
+        return backpressure_config(settings, prefix)
 
-        Args:
-            settings: 配置对象
-            prefix: 配置前缀（如 'REDIS', 'MEMORY'）
-            defaults: 默认值字典
 
-        Returns:
-            背压配置字典
-        """
+_MISSING = object()
 
-        # 构建带前缀的配置键
-        def get_with_prefix(base_key, fallback_key=None):
-            if prefix:
-                return safe_get_config(
-                    settings,
-                    f'{prefix}_{base_key}',
-                    safe_get_config(
-                        settings,
-                        fallback_key or base_key,
-                        defaults.get(base_key.split('_')[-1].lower()),
-                    ),
-                )
-            else:
-                return safe_get_config(
-                    settings, base_key, defaults.get(base_key.split('_')[-1].lower())
-                )
 
-        return {
-            'max_queue_size': get_with_prefix(
-                'SCHEDULER_MAX_QUEUE_SIZE', 'SCHEDULER_MAX_QUEUE_SIZE'
-            )
-            if prefix
-            else safe_get_config(
-                settings, 'SCHEDULER_MAX_QUEUE_SIZE', defaults['max_size'], int
-            ),
-            'backpressure_ratio': get_with_prefix('BACKPRESSURE_RATIO'),
-            'backpressure_delay_base': get_with_prefix('BACKPRESSURE_DELAY_BASE'),
-            'backpressure_delay_max': get_with_prefix('BACKPRESSURE_DELAY_MAX'),
-            'backpressure_warning_threshold': get_with_prefix(
-                'BACKPRESSURE_WARNING_THRESHOLD'
-            ),
-            'backpressure_critical_threshold': get_with_prefix(
-                'BACKPRESSURE_CRITICAL_THRESHOLD'
-            ),
-        }
+def _explicit(settings, key: str):
+    """用户显式设置的值；未设置时返回 _MISSING（弃用的背压键不再有生成的默认值）"""
+    if not is_set(settings, key):
+        return _MISSING
+    return safe_get_config(settings, key)
+
+
+def backpressure_config(settings, prefix: str) -> dict:
+    """队列容量与背压参数的唯一读取处（SET-09）
+
+    - 队列上限只读 ``SCHEDULER_MAX_QUEUE_SIZE``（旧名 ``MEMORY_/REDIS_SCHEDULER_MAX_QUEUE_SIZE``
+      由 SettingManager 作为别名转交；普通 dict 配置中仍按旧名读取）；
+    - 比例 / 延迟 / 阈值 / 检查间隔已弃用，只在旧引擎或 ``LEGACY_QUEUE_BACKPRESSURE=True`` 时起作用：
+      ``{PREFIX}_X`` 显式设置 → ``X`` 显式设置 → schema 中 ``{PREFIX}_X``（无前缀时 ``X``）的默认值。
+
+    Args:
+        prefix: ``'REDIS'`` / ``'MEMORY'`` / ``''``（auto）
+    """
+    max_size = _explicit(settings, 'SCHEDULER_MAX_QUEUE_SIZE')
+    if max_size is _MISSING and prefix:
+        max_size = _explicit(settings, f'{prefix}_SCHEDULER_MAX_QUEUE_SIZE')
+    if max_size is _MISSING:
+        max_size = default_of('SCHEDULER_MAX_QUEUE_SIZE')
+
+    def legacy(base_key: str):
+        keys = ([f'{prefix}_{base_key}'] if prefix else []) + [base_key]
+        for key in keys:
+            value = _explicit(settings, key)
+            if value is not _MISSING and value is not None:
+                return value
+        fallback = default_of(keys[0])
+        return default_of(base_key) if fallback is None else fallback
+
+    return {
+        'max_queue_size': int(max_size),
+        'backpressure_ratio': float(legacy('BACKPRESSURE_RATIO')),
+        'backpressure_delay_base': float(legacy('BACKPRESSURE_DELAY_BASE')),
+        'backpressure_delay_max': float(legacy('BACKPRESSURE_DELAY_MAX')),
+        'backpressure_warning_threshold': float(
+            legacy('BACKPRESSURE_WARNING_THRESHOLD')
+        ),
+        'backpressure_critical_threshold': float(
+            legacy('BACKPRESSURE_CRITICAL_THRESHOLD')
+        ),
+        'backpressure_check_interval': float(legacy('BACKPRESSURE_CHECK_INTERVAL')),
+    }

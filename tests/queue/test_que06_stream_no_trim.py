@@ -25,7 +25,7 @@ async def _open(project, **extra):
         "SPIDER_NAME": "que06",
         "STREAM_SERIALIZATION_FORMAT": "json",
         "STREAM_MAX_LENGTH": MAX_LENGTH,
-        "REDIS_SCHEDULER_MAX_QUEUE_SIZE": 100000,
+        "SCHEDULER_MAX_QUEUE_SIZE": 100000,
         **extra,
     }
     manager = QueueManager(

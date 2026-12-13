@@ -11,7 +11,7 @@ def build_parser():
 
     return build_command_parser(
         "schedule",
-        "启动定时任务守护进程（需在项目配置中设置 SCHEDULER_ENABLED = True；"
+        "启动定时任务守护进程（需在项目配置中设置 CRON_ENABLED = True；"
         "等价于 crawlo run schedule）",
     )
 
@@ -21,13 +21,13 @@ def main(args):
     from crawlo.commands._cli_parser import parse_command_args
 
     parse_command_args(build_parser(), args)
-    # 加载项目配置（裸 SettingManager() 只含默认值，项目里的 SCHEDULER_ENABLED 读不到）
+    # 加载项目配置（裸 SettingManager() 只含默认值，项目里的 CRON_ENABLED 读不到）
     from crawlo.commands._project import load_settings_optional
 
     ctx, settings = load_settings_optional()
 
-    if not settings.get_bool('SCHEDULER_ENABLED', False):
-        print("定时任务未启用，如需启用请在配置中设置 SCHEDULER_ENABLED = True")
+    if not settings.get_bool('CRON_ENABLED', False):
+        print("定时任务未启用，如需启用请在配置中设置 CRON_ENABLED = True")
         return 1
 
     # 启动定时任务调度器

@@ -50,13 +50,13 @@ class SchedulerDaemon:
         # 资源监控
         self._resource_monitor_task: Optional[asyncio.Task] = None
         self._resource_check_interval = self.settings.get_int(
-            'SCHEDULER_RESOURCE_CHECK_INTERVAL', 300
+            'CRON_RESOURCE_CHECK_INTERVAL', 300
         )
         self._resource_monitor_enabled = self.settings.get_bool(
-            'SCHEDULER_RESOURCE_MONITOR_ENABLED', True
+            'CRON_RESOURCE_MONITOR_ENABLED', True
         )
         self._resource_leak_threshold = self.settings.get_int(
-            'SCHEDULER_RESOURCE_LEAK_THRESHOLD', 3600
+            'CRON_RESOURCE_LEAK_THRESHOLD', 3600
         )
 
         # 从配置加载定时任务
@@ -64,10 +64,10 @@ class SchedulerDaemon:
 
     def _load_jobs_from_settings(self):
         """从配置加载定时任务"""
-        if not self.settings.get_bool('SCHEDULER_ENABLED', False):
+        if not self.settings.get_bool('CRON_ENABLED', False):
             return
 
-        scheduler_jobs = self.settings.get('SCHEDULER_JOBS') or []
+        scheduler_jobs = self.settings.get('CRON_JOBS') or []
         for job_config in scheduler_jobs:
             if job_config.get('enabled', True):
                 try:
@@ -163,7 +163,7 @@ class SchedulerDaemon:
 
     async def _run_scheduler(self):
         """调度主循环 — 按最近任务时间智能 sleep，避免忙轮询"""
-        check_interval = self.settings.get_int('SCHEDULER_CHECK_INTERVAL', 1)
+        check_interval = self.settings.get_int('CRON_CHECK_INTERVAL', 1)
 
         self._ensure_executor_ready()
         self.logger.debug(f"调度器主循环启动，最大检查间隔: {check_interval} 秒")
@@ -373,8 +373,8 @@ def start_scheduler(project_root: str = None):
     if project_root:
         logger.info(f"切换到项目目录: {project_root}")
 
-    if not settings.get_bool('SCHEDULER_ENABLED', False):
-        logger.info("定时任务未启用，如需启用请在配置中设置 SCHEDULER_ENABLED = True")
+    if not settings.get_bool('CRON_ENABLED', False):
+        logger.info("定时任务未启用，如需启用请在配置中设置 CRON_ENABLED = True")
         return
 
     # 初始化调度器（加载任务配置）

@@ -319,10 +319,10 @@ class ClusterNode:
                     )
 
             if not redis_client:
-                redis_url = safe_get_config(settings, 'REDIS_URL', None)
-                if not redis_url:
-                    self.logger.error("REDIS_URL not configured, cluster init failed")
-                    return None
+                from crawlo.utils.redis.config import redis_url_from_settings
+
+                # REDIS_URL 优先、未设置时由 REDIS_HOST 等分项拼出（SET-09）
+                redis_url = redis_url_from_settings(settings)
 
                 project = safe_get_config(settings, 'PROJECT_NAME', 'crawlo')
                 spider_name = safe_get_config(settings, 'SPIDER_NAME', 'default')

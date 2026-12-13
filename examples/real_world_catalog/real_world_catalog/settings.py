@@ -72,7 +72,6 @@ EXTENSIONS = [
     "crawlo.extensions.LogStats",
 ]
 STATS_DUMP = True
-HEALTH_CHECK_ENABLED = True
 HEALTH_CHECK_INTERVAL = 60
 
 # ── 日志 ──

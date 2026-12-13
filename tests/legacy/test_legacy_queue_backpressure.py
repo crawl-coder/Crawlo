@@ -22,7 +22,7 @@ MAX_SIZE = 10
 
 async def _qm(legacy):
     settings = SettingManager()
-    settings.set("MEMORY_SCHEDULER_MAX_QUEUE_SIZE", MAX_SIZE)
+    settings.set("SCHEDULER_MAX_QUEUE_SIZE", MAX_SIZE)
     settings.set("SCHEDULER_MAX_QUEUE_SIZE", MAX_SIZE)
     settings.set("LEGACY_QUEUE_BACKPRESSURE", legacy)
     qm = QueueManager(

@@ -71,13 +71,12 @@ class MyMiddleware(BaseMiddleware):
 | **DownloadDelayMiddleware**| 200 | 下载延迟 |
 | **DefaultHeaderMiddleware**| 300 | 默认请求头 / User-Agent |
 | **DynamicRenderMiddleware**| 350 | 动态渲染路由 |
-| **CloudflareBypassMiddleware**| 355 | Cloudflare 绕过 |
 | **OffsiteMiddleware**| 400 | 站外过滤 |
 | **RetryMiddleware**| 600 | 重试处理 |
 | **ResponseCodeMiddleware**| 650 | 状态码统计 |
 | **ResponseFilterMiddleware**| 700 | 响应状态码过滤 |
 
-另有 `ProxyMiddleware`（建议 250）、`FileMiddleware`（建议 550）需手动启用。
+另有 `ProxyMiddleware`（建议 250）、`CloudflareBypassMiddleware`（355，1.8 起默认不启用）、`FileMiddleware`（建议 550）需手动启用。
 
 ### 配置中间件
 

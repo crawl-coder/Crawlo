@@ -104,7 +104,7 @@ asyncio.run(main())
 - 抓取模式：每次调用通过 `mode` 参数指定（basic / stealth / max-stealth；`fetch` 默认 basic，`evaluate` / `screenshot` 默认 stealth）
 - 返回内容上限：`fetch` 的 `max_length` 参数（字符，0 = 不限制）
 - 抓取超时：内置为 30 秒，暂不可配置
-- 浏览器相关配置（`BROWSER_HEADLESS`、`CAMOUFOX_SOLVE_CLOUDFLARE` 等）沿用框架默认值
+- 浏览器相关配置（`BROWSER_HEADLESS`、`CAMOUFOX_HUMANIZE` 等）沿用框架默认值
 
 ## 实现细节与注意事项
 

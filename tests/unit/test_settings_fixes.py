@@ -33,10 +33,9 @@ class TestDedupPipelinePriority:
         pipelines = settings.attributes['PIPELINES']
         dedup_priority = pipelines['crawlo.pipelines.dedup.memory.MemoryDedupPipeline']
 
-        # 验证去重管道优先级为 1
-        # 默认 PIPELINES 中 ConsolePipeline: 100 (短路径) 与用户配置的长路径视为不同键，
-        # 因此 min_priority=100，去重管道优先级 = max(1, 100 - 100) = 1
-        assert dedup_priority == 1
+        # 1.8 起默认 PIPELINES 为空（SET-09 不再默认启用 ConsolePipeline），
+        # 因此 min_priority=300（用户配置），去重管道优先级 = 300 - 100 = 200
+        assert dedup_priority == 200
 
     def test_dedup_pipeline_with_empty_pipelines(self):
         """测试空管道列表时的默认优先级"""
@@ -50,9 +49,9 @@ class TestDedupPipelinePriority:
         pipelines = settings.attributes['PIPELINES']
         dedup_priority = pipelines['crawlo.pipelines.dedup.memory.MemoryDedupPipeline']
 
-        # 默认 PIPELINES 有 ConsolePipeline: 100
-        # 去重管道优先级 = 100 - 100 = 0，但 max(1, 0) = 1
-        assert dedup_priority == 1
+        # 1.8 起默认 PIPELINES 为空（SET-09）：没有其他管道时 min_priority 取 500，
+        # 去重管道优先级 = 500 - 100 = 400
+        assert dedup_priority == 400
 
     def test_dedup_pipeline_with_low_priority(self):
         """测试低优先级管道时的计算"""

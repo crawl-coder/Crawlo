@@ -397,7 +397,9 @@ class TestConfigurationBestPractices(unittest.TestCase):
         print("   5. 返回正常响应")
 
         print(f"\n⚙️  配置参数:")
-        print(f"   - CLOUDFLARE_BYPASS_DOWNLOADER = '{middleware.default_downloader}'")
+        print(
+            f"   - CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = {middleware._downloader_chain}"
+        )
         print(f"   - CLOUDFLARE_BYPASS_MAX_RETRIES = {middleware.max_retries}")
         print(f"   - 支持降级: playwright, drissionpage")
 

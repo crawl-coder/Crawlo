@@ -22,6 +22,7 @@ from typing import Any, Callable, List, Tuple
 from pprint import pformat
 
 from crawlo.logging import get_logger
+from crawlo.settings.setting_manager import enabled_extensions
 from crawlo.utils.misc import load_object
 from crawlo.errors import ExtensionInitError
 from crawlo.plugin import (
@@ -94,7 +95,8 @@ class ExtensionManager:
         self.extensions: List = []
         self._subscriptions: List[Tuple[Callable, str]] = []
         self._closed = False
-        extensions = self.crawler.settings.get_list('EXTENSIONS')
+        # 是否启用只由 EXTENSIONS 决定；显式设置的旧 *_ENABLED 开关仍生效（SET-09，计划 2.0 删除）
+        extensions = enabled_extensions(self.crawler.settings)
         self.logger = get_logger(self.__class__.__name__)
         self._add_extensions(extensions)
         self._subscribe_extensions()

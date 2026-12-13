@@ -105,7 +105,6 @@ def test_small_queue_many_children_no_loss_no_stall(site):
     stats = _run(
         FanOut,
         SCHEDULER_MAX_QUEUE_SIZE=20,
-        MEMORY_SCHEDULER_MAX_QUEUE_SIZE=20,
         CONCURRENCY=8,
     )
     assert len(leaves) == 500
@@ -142,7 +141,6 @@ def test_seeds_respect_watermark(site, monkeypatch):
     _run(
         Seeds,
         SCHEDULER_MAX_QUEUE_SIZE=40,
-        MEMORY_SCHEDULER_MAX_QUEUE_SIZE=40,
         SEED_QUEUE_WATERMARK=0.5,
         CONCURRENCY=4,
     )

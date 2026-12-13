@@ -331,7 +331,7 @@ def test_cli_b3_schedule_uses_project_settings(monkeypatch):
     from crawlo.settings.setting_manager import SettingManager
 
     project_settings = SettingManager()
-    project_settings.set('SCHEDULER_ENABLED', True)
+    project_settings.set('CRON_ENABLED', True)
     monkeypatch.setattr(
         crawlo.project, 'get_settings', lambda *a, **k: project_settings
     )

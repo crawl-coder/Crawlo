@@ -19,7 +19,7 @@ async def _memory_qm(max_size=10, **settings):
     from crawlo.settings.setting_manager import SettingManager
 
     s = SettingManager()
-    s.set("MEMORY_SCHEDULER_MAX_QUEUE_SIZE", max_size)
+    s.set("SCHEDULER_MAX_QUEUE_SIZE", max_size)
     s.set("SCHEDULER_MAX_QUEUE_SIZE", max_size)
     for k, v in settings.items():
         s.set(k, v)

@@ -16,13 +16,21 @@
 
 ## 使用方式
 
+**是否启用扩展只由 `EXTENSIONS` 决定**：列入即启用，项目中的 `EXTENSIONS` 与默认列表合并。
+默认列表为 `LogIntervalExtension`、`LogStats`、`CustomLoggerExtension`、`HealthCheckExtension`、
+`EventloopLagProbe`；内存 / MySQL / Redis 监控默认不启用，需要时加入：
+
 ```python
 # settings.py
 EXTENSIONS = [
- 'crawlo.extensions.LogIntervalExtension',
- 'crawlo.extensions.HealthCheckExtension',
+ 'crawlo.extensions.MemoryMonitorExtension',
+ 'crawlo.extensions.RedisMonitorExtension',
 ]
 ```
+
+> 1.8 起（SET-09）监控扩展不再另设 `*_ENABLED` 开关。旧开关 `MEMORY_MONITOR_ENABLED` 等仍兼容：
+> 显式设为 True 时把扩展加入列表、设为 False 时从列表移除，并给出 DeprecationWarning，计划 2.0 删除。
+> 关闭默认扩展：在 `EXTENSIONS` 字典中把它的优先级设为 `None`，如 `{'crawlo.extensions.HealthCheckExtension': None}`。
 
 ## 内置扩展
 
@@ -31,7 +39,7 @@ EXTENSIONS = [
 定时输出爬取进度，显示：已抓取页面数、每分钟速率、Item 数、队列 pending 数。
 
 ```python
-INTERVAL = 60 # 输出间隔（秒，默认 60）
+LOG_INTERVAL = 60 # 输出间隔（秒，默认 60）
 ```
 
 输出示例：
@@ -59,8 +67,7 @@ Crawled 239 pages (at 239 pages/min), Got 179 items, Queue: 0 pending
 定期汇总请求 / 响应数、每秒速率与错误响应率：
 
 ```python
-HEALTH_CHECK_ENABLED = True # 默认 True
-HEALTH_CHECK_INTERVAL = 60 # 检查间隔（秒）
+HEALTH_CHECK_INTERVAL = 60 # 检查间隔（秒）；默认启用（在默认 EXTENSIONS 中）
 ```
 
 报告日志级别随错误率变化：错误率 > 10% 输出 WARNING，> 5% 输出 INFO，否则为 DEBUG。
@@ -70,7 +77,7 @@ HEALTH_CHECK_INTERVAL = 60 # 检查间隔（秒）
 监控进程内存使用与增长趋势（需安装 psutil）：
 
 ```python
-MEMORY_MONITOR_ENABLED = True # 默认 False
+EXTENSIONS = ['crawlo.extensions.MemoryMonitorExtension'] # 默认不启用，加入即启用
 MEMORY_MONITOR_INTERVAL = 60 # 检查间隔（秒）
 MEMORY_WARNING_THRESHOLD = 80.0 # 内存使用率警告阈值（百分比）
 MEMORY_CRITICAL_THRESHOLD = 90.0 # 内存使用率严重阈值（百分比）
@@ -83,7 +90,7 @@ MEMORY_CRITICAL_THRESHOLD = 90.0 # 内存使用率严重阈值（百分比）
 监控 MySQLPipeline 的连接池状态：
 
 ```python
-MYSQL_MONITOR_ENABLED = True # 默认 False
+EXTENSIONS = ['crawlo.extensions.MySQLMonitorExtension'] # 默认不启用，加入即启用
 MYSQL_MONITOR_INTERVAL = 300 # 监控间隔（秒，默认 300）
 ```
 
@@ -94,7 +101,7 @@ MYSQL_MONITOR_INTERVAL = 300 # 监控间隔（秒，默认 300）
 监控 Redis 连接状态和去重集合大小：
 
 ```python
-REDIS_MONITOR_ENABLED = True # 默认 False
+EXTENSIONS = ['crawlo.extensions.RedisMonitorExtension'] # 默认不启用，加入即启用
 REDIS_MONITOR_INTERVAL = 300 # 监控间隔（秒，默认 300）
 ```
 
@@ -121,7 +128,6 @@ REQUEST_RECORDER_MAX_FILE_SIZE = 10 * 1024 * 1024 # 单文件上限（字节，�
 默认启用，采样事件循环延迟，P99 持续超阈值时输出 WARNING：
 
 ```python
-EVENTLOOP_LAG_PROBE_ENABLED = True # 默认 True
 EVENTLOOP_LAG_WARN_THRESHOLD_MS = 200 # P99 延迟阈值（毫秒）
 ```
 

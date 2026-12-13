@@ -32,10 +32,13 @@
 
 ```python
 # settings.py
-SCHEDULER_MAX_QUEUE_SIZE = 50000          # 通用上限
-MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 50000   # 内存队列（单机），未设置时回退 SCHEDULER_MAX_QUEUE_SIZE
-REDIS_SCHEDULER_MAX_QUEUE_SIZE = 100000   # Redis 队列（分布式）
+SCHEDULER_MAX_QUEUE_SIZE = 50000          # 内存 / Redis 队列共用（默认 50000）
 ```
+
+1.8 起（SET-09）队列容量只由 `SCHEDULER_MAX_QUEUE_SIZE` 与种子水位决定。旧名
+`MEMORY_SCHEDULER_MAX_QUEUE_SIZE` / `REDIS_SCHEDULER_MAX_QUEUE_SIZE` 作为别名继续生效（值转交给
+`SCHEDULER_MAX_QUEUE_SIZE`，设置时 DeprecationWarning，计划 2.0 删除）。注意 Redis 队列此前默认上限为 100000，
+升级后为 50000，需要更大队列时显式设置 `SCHEDULER_MAX_QUEUE_SIZE`。
 
 ### 2. 种子水位
 
@@ -50,10 +53,11 @@ REDIS_SCHEDULER_MAX_QUEUE_SIZE = 100000   # Redis 队列（分布式）
   `BACKPRESSURE_STRATEGY`、`ENABLE_CONTROLLED_REQUEST_GENERATION`、`REQUEST_GENERATION_BATCH_SIZE`、`REQUEST_GENERATION_INTERVAL` 在新运行时下不生效（设置了会给出 DeprecationWarning）。
 
 - **现有引擎**（`LEGACY_ENGINE = True`）：内存队列长度达到 `队列上限 × BACKPRESSURE_RATIO` 时暂停生成，`BACKPRESSURE_ENABLED = False` 可关闭这一暂停。
+  这两个键已弃用（SET-09），只在现有引擎下读取，2.0 随现有引擎删除：
 
   ```python
-  BACKPRESSURE_ENABLED = True   # 默认 True
-  BACKPRESSURE_RATIO = 0.75     # 默认 0.75
+  BACKPRESSURE_ENABLED = True   # 默认 True（已弃用）
+  BACKPRESSURE_RATIO = 0.75     # 默认 0.75（已弃用）
   ```
 
 ### 3. 队列满时的入队策略
@@ -85,7 +89,8 @@ ENQUEUE_BLOCK_STALL_ALERT_SECONDS = 120    # block 模式下既无入队也无�
 LEGACY_QUEUE_BACKPRESSURE = True  # 计划 2.0 删除
 ```
 
-开启后以下配置才会参与入队延迟计算（未开启时它们不影响入队）：
+开启后以下配置才会参与入队延迟计算（未开启时它们不影响入队）。这些键均已弃用（SET-09，不再出现在
+`default_settings.py` 中，未设置时取下面的默认值），2.0 随旧路径删除：
 
 ```python
 BACKPRESSURE_STRATEGY = 'queue_size'   # queue_size（默认）| adaptive（实验性）| composite
@@ -126,7 +131,7 @@ Backpressure activated: queue=2955/8000 (utilization: 37%, delay: 0.50s, level: 
           self.logger.info(f"队列大小: {queue_size}")
   ```
 
-- 默认启用的 `LogIntervalExtension` 每 `INTERVAL` 秒输出一次抓取速率，可据此判断消费是否跟得上。
+- 默认启用的 `LogIntervalExtension` 每 `LOG_INTERVAL` 秒输出一次抓取速率，可据此判断消费是否跟得上。
 
 ---
 
@@ -138,7 +143,7 @@ Backpressure activated: queue=2955/8000 (utilization: 37%, delay: 0.50s, level: 
 
 **解决方案**：
 
-1. 增大队列上限（`MEMORY_SCHEDULER_MAX_QUEUE_SIZE` / `REDIS_SCHEDULER_MAX_QUEUE_SIZE`）
+1. 增大队列上限（`SCHEDULER_MAX_QUEUE_SIZE`）
 2. 不允许丢请求时改用 `ENQUEUE_FULL_POLICY = 'block'`
 3. 检查消费速度：数据库写入、选择器、网络是否成为瓶颈
 

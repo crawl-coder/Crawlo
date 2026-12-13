@@ -142,7 +142,8 @@ def collect_issues(
 ) -> List[SettingIssue]:
     """检查配置，返回问题列表（不记录日志、不抛异常）"""
     defaults = _defaults() if defaults is None else defaults
-    known = set(defaults) | EXTRA_KNOWN_SETTINGS | _BROWSER_SETTINGS
+    # 弃用 / 无效配置不再生成到 default_settings.py（SET-09），但仍是已知配置
+    known = set(defaults) | set(SCHEMA) | _BROWSER_SETTINGS
     issues: List[SettingIssue] = []
 
     for key in settings:
@@ -151,7 +152,7 @@ def collect_issues(
         value = settings.get(key) if hasattr(settings, 'get') else settings[key]
 
         if key in INEFFECTIVE_SETTINGS:
-            if value != defaults.get(key):
+            if value != SCHEMA[key].resolve_default():
                 replacement = INEFFECTIVE_SETTINGS[key]
                 hint = f"，请改用 {replacement}" if replacement else ""
                 issues.append(

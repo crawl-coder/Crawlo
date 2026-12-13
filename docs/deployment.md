@@ -157,8 +157,8 @@ CHECKPOINT_ENABLED = True
 # CHECKPOINT_DIR 默认为 None，实际存储路径为 .checkpoints/{project}/{spider}
 
 # 可选项：启用定时调度
-SCHEDULER_ENABLED = True
-SCHEDULER_JOBS = [
+CRON_ENABLED = True
+CRON_JOBS = [
  {
  'spider': 'news',
  'cron': '0 2 * * *', # 每天凌晨 2 点
@@ -184,7 +184,7 @@ MYSQL_USE_BATCH = True
 # 可选项：生产日志
 LOG_FILE = 'logs/crawlo.log' # 日志目录自动创建
 LOG_FILE_ENABLED = True
-LOG_RETENTION_DAYS = 7
+LOG_FILE_BACKUP_COUNT = 7 # 保留 7 份轮转日志（默认按天轮转）
 ```
 
 ### 运行
@@ -461,20 +461,19 @@ MYSQL_TABLE = 'news'
 MYSQL_BATCH_SIZE = 500
 MYSQL_USE_BATCH = True
 
-# 背压控制
-ENABLE_CONTROLLED_REQUEST_GENERATION = True
-REDIS_BACKPRESSURE_RATIO = 0.6 # Redis 队列背压阈值（推荐 0.5~0.8）
-BACKPRESSURE_STRATEGY = 'queue_size' # queue_size | adaptive
+# 队列容量：上限 + 种子水位（1.8 起只由这两项决定）
+SCHEDULER_MAX_QUEUE_SIZE = 100000 # Redis 队列上限（默认 50000）
+SEED_QUEUE_WATERMARK = 0.5 # 队列达到 上限 × 0.5 时暂停拉取种子
 
 # 生产日志
 LOG_FILE = 'logs/crawlo.log'
 LOG_FILE_ENABLED = True
-LOG_RETENTION_DAYS = 7
+LOG_FILE_BACKUP_COUNT = 7
 ```
 
 > **配置说明**：
 > - `CrawloConfig.distributed()` 默认 `concurrency=16`，此处覆盖为 12
-> - 背压阈值应使用 `REDIS_BACKPRESSURE_RATIO`（分布式模式），而非已废弃的 `BACKPRESSURE_RATIO`
+> - 队列容量只由 `SCHEDULER_MAX_QUEUE_SIZE` 与 `SEED_QUEUE_WATERMARK` 决定；1.7 的 `*_BACKPRESSURE_*` 系列已弃用（见 [背压系统](guides/scheduling/backpressure.md)）
 > - `MYSQL_BATCH_SIZE` 默认 500，可根据入库性能调整
 
 ### 4. 部署 Worker
@@ -579,9 +578,8 @@ crawlo check             # 校验项目配置与依赖
 | `concurrency` | 8-32 | 单 Worker 并发数，`CrawloConfig.distributed()` 默认 16 |
 | `download_delay` | 0.5-2.0 | 请求间隔（秒），防封 |
 | `MYSQL_BATCH_SIZE` | 100-500 | 批量入库条数，默认 500 |
-| `REDIS_BACKPRESSURE_RATIO` | 0.5-0.8 | Redis 队列背压阈值 |
-| `MEMORY_BACKPRESSURE_RATIO` | 0.4-0.7 | 内存队列背压阈值（单机模式） |
-| `SCHEDULER_MAX_QUEUE_SIZE` | 200-10000 | 队列容量限制 |
+| `SEED_QUEUE_WATERMARK` | 0.3-0.7 | 种子水位：队列达到 上限 × 水位 时暂停拉取种子 |
+| `SCHEDULER_MAX_QUEUE_SIZE` | 200-100000 | 队列容量限制（内存 / Redis 共用） |
 | `DISTRIBUTED_WORKER_IDLE_TIMEOUT` | 120-300 | Worker 空闲超时（秒） |
 | `STREAM_DELIVERY_COUNT_LIMIT` | 3-5 | 消息最大投递次数 |
 | Redis `maxmemory` | 1-4GB | 根据 fingerprint 量调整 |
@@ -589,9 +587,9 @@ crawlo check             # 校验项目配置与依赖
 
 ### 调优建议
 
-- **单机版**：`concurrency=16` + `MEMORY_BACKPRESSURE_RATIO=0.5` + `MYSQL_BATCH_SIZE=500`
-- **多节点协作**：`concurrency=16` + `REDIS_BACKPRESSURE_RATIO=0.6` + `DOWNLOAD_DELAY=1.0`
-- **分布式系统**：10 Worker × `concurrency=12` + `REDIS_BACKPRESSURE_RATIO=0.6` + `ENABLE_CONTROLLED_REQUEST_GENERATION=True`
+- **单机版**：`concurrency=16` + `SEED_QUEUE_WATERMARK=0.5` + `MYSQL_BATCH_SIZE=500`
+- **多节点协作**：`concurrency=16` + `SEED_QUEUE_WATERMARK=0.5` + `DOWNLOAD_DELAY=1.0`
+- **分布式系统**：10 Worker × `concurrency=12` + `SCHEDULER_MAX_QUEUE_SIZE=100000` + `SEED_QUEUE_WATERMARK=0.5`
 
 ---
 
@@ -631,7 +629,7 @@ export MYSQL_PASSWORD=your_password
 | 死信堆积 | `redis-cli ZCARD crawlo:{project}:{spider}:queue:failed` |
 | 检查点恢复异常 | `crawlo run news --fresh` 忽略检查点从头开始 |
 | Worker 频繁掉线 | 检查 `CLUSTER_HEARTBEAT_INTERVAL` 和网络延迟 |
-| 内存占用过高 | 降低 `concurrency` + 启用 `ENABLE_CONTROLLED_REQUEST_GENERATION` |
+| 内存占用过高 | 降低 `concurrency` + 调小 `SEED_QUEUE_WATERMARK` / `SCHEDULER_MAX_QUEUE_SIZE` |
 | 数据重复入库 | 确认 `MYSQL_INSERT_IGNORE=True`（默认）或启用去重 Pipeline |
 
 ---

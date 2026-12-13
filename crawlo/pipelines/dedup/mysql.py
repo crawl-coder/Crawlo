@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncmy
 
 from crawlo.pipelines.base_pipeline import DedupPipeline
+from crawlo.settings.setting_manager import is_set
 
 from crawlo.pipelines.interfaces import (
     Spider,
@@ -48,14 +49,20 @@ class MySQLDedupPipeline(DedupPipeline):
     @classmethod
     def from_crawler(cls, crawler):
         settings = crawler.settings
+
+        def conn(old: str, new: str):
+            # SET-09：连接信息复用 MYSQL_*；旧的 DB_* 已弃用，只有显式设置时才优先使用
+            # （设置时 SettingManager 已发 DeprecationWarning）
+            return settings.get(old) if is_set(settings, old) else settings.get(new)
+
         return cls(
             crawler=crawler,
-            db_host=settings.get('DB_HOST', 'localhost'),
-            db_port=settings.get_int('DB_PORT', 3306),
-            db_user=settings.get('DB_USER', 'root'),
-            db_password=settings.get('DB_PASSWORD', ''),
-            db_name=settings.get('DB_NAME', 'crawlo'),
-            table_name=settings.get('DB_DEDUP_TABLE', 'item_fingerprints'),
+            db_host=conn('DB_HOST', 'MYSQL_HOST'),
+            db_port=int(conn('DB_PORT', 'MYSQL_PORT')),
+            db_user=conn('DB_USER', 'MYSQL_USER'),
+            db_password=conn('DB_PASSWORD', 'MYSQL_PASSWORD'),
+            db_name=conn('DB_NAME', 'MYSQL_DB'),
+            table_name=settings.get('MYSQL_DEDUP_TABLE'),
             log_level=settings.get('LOG_LEVEL', 'INFO'),
         )
 

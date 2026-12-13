@@ -35,6 +35,7 @@ from crawlo.middleware.middleware_manager import pop_rescheduled_flag
 from crawlo.core.processor import Processor
 from crawlo.core.scheduling.task_scheduler import Scheduler
 from crawlo.core.checkpoint_coordinator import CheckpointCoordinator
+from crawlo.settings.setting_manager import is_set
 from crawlo.utils.misc import load_object, safe_get_config
 from crawlo.__version__ import __version__
 from crawlo.cluster.coordinator import (
@@ -193,7 +194,13 @@ class Engine(RequestGenerationMixin):
         concurrency = safe_get_config(self.settings, 'CONCURRENCY', 8, int)
         self.task_manager: Optional[TaskManager] = TaskManager(concurrency)
 
-        self.days = safe_get_config(self.settings, 'LOG_RETENTION_DAYS', 7, int)
+        # LOG_RETENTION_DAYS 已弃用（SET-09）：日志保留只由 LOG_FILE_BACKUP_COUNT 决定；
+        # 只有用户显式设置时才在关闭时按天清理（旧行为）
+        self.days: Optional[int] = (
+            safe_get_config(self.settings, 'LOG_RETENTION_DAYS', 7, int)
+            if is_set(self.settings, 'LOG_RETENTION_DAYS')
+            else None
+        )
         self.max_queue_size = safe_get_config(
             self.settings, 'SCHEDULER_MAX_QUEUE_SIZE', 50000, int
         )
@@ -675,12 +682,13 @@ class Engine(RequestGenerationMixin):
             if self.processor is not None and hasattr(self.processor, 'pipelines'):
                 await self.processor.pipelines.close()
 
-            try:
-                from crawlo.logging import LogManager
+            if self.days is not None:
+                try:
+                    from crawlo.logging import LogManager
 
-                LogManager().cleanup_old_logs(days=self.days)
-            except Exception as e:
-                self.logger.error(f"Failed to clean up expired log files: {e}")
+                    LogManager().cleanup_old_logs(days=self.days)
+                except Exception as e:
+                    self.logger.error(f"Failed to clean up expired log files: {e}")
 
             if self.downloader is not None and hasattr(self.downloader, 'close'):
                 try:

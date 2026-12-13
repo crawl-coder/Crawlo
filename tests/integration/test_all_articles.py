@@ -96,8 +96,11 @@ def test_spider_structure():
     from crawlo.settings.default_settings import (
         CHECKPOINT_ENABLED,
         HYBRID_DEFAULT_PROTOCOL_DOWNLOADER,
-        BACKPRESSURE_STRATEGY,
     )
+    from crawlo.settings.schema import default_of
+
+    # 弃用配置不再生成到 default_settings（SET-09），默认值留在 schema 中
+    BACKPRESSURE_STRATEGY = default_of('BACKPRESSURE_STRATEGY')
 
     ck("CHECKPOINT_ENABLED 默认 False", CHECKPOINT_ENABLED is False)
     ck("默认下载器为 'httpx'", HYBRID_DEFAULT_PROTOCOL_DOWNLOADER == 'httpx')
@@ -150,10 +153,12 @@ def test_pipelines():
     print("=" * 60)
 
     # 验证 Pipeline 配置项
-    from crawlo.settings.default_settings import (
-        MYSQL_BATCH_SIZE,
-        MYSQL_BATCH_TIMEOUT,
-    )
+    from crawlo.settings.default_settings import MYSQL_BATCH_SIZE
+    from crawlo.settings.schema import default_of
+
+    MYSQL_BATCH_TIMEOUT = default_of(
+        'MYSQL_BATCH_TIMEOUT'
+    )  # 无效配置，只留在 schema 中
 
     ck(f"MYSQL_BATCH_SIZE 默认 {MYSQL_BATCH_SIZE}", MYSQL_BATCH_SIZE == 500)
     ck(f"MYSQL_BATCH_TIMEOUT 默认 {MYSQL_BATCH_TIMEOUT}", MYSQL_BATCH_TIMEOUT == 90)
@@ -216,15 +221,15 @@ def test_engine():
     # 验证核心设置
     from crawlo.settings.default_settings import (
         CONCURRENCY,
-        SCHEDULER_ENABLED,
-        SCHEDULER_RESOURCE_CHECK_INTERVAL,
+        CRON_ENABLED,
+        CRON_RESOURCE_CHECK_INTERVAL,
     )
 
     ck("CONCURRENCY 默认 8", CONCURRENCY == 8)
-    ck("SCHEDULER_ENABLED 默认 False", SCHEDULER_ENABLED is False)
+    ck("CRON_ENABLED 默认 False", CRON_ENABLED is False)
     ck(
-        "SCHEDULER_RESOURCE_CHECK_INTERVAL 默认 300",
-        SCHEDULER_RESOURCE_CHECK_INTERVAL == 300,
+        "CRON_RESOURCE_CHECK_INTERVAL 默认 300",
+        CRON_RESOURCE_CHECK_INTERVAL == 300,
     )
 
     # 验证引擎核心组件

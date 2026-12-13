@@ -24,6 +24,7 @@
 """
 
 import json
+import warnings
 from copy import deepcopy
 from importlib import import_module
 from collections.abc import MutableMapping
@@ -31,7 +32,7 @@ from typing import Any, Dict, List, Optional, Union, Type
 from enum import Enum
 
 from crawlo.settings import default_settings
-from crawlo.settings.schema import default_of
+from crawlo.settings.schema import ALIASES, DEPRECATED, default_of
 
 # EnvConfigManager 定义在无依赖的 _env_config 中（default_settings 导入时需要它，
 # 放在本模块会与 default_settings 形成循环导入），此处重新导出以保持兼容。
@@ -129,6 +130,82 @@ def merge_component_configs(
     return result
 
 
+_logged_deprecations: set = set()
+
+
+def _warn_deprecated(key: str) -> None:
+    """用户设置了弃用配置（SET-09）：发 DeprecationWarning，并在日志中提示一次"""
+    replacement = DEPRECATED.get(key)
+    if key in ALIASES:
+        message = f"配置项 {key} 已更名为 {replacement}（SET-09）：旧名仍生效，请改用新名，计划 2.0 删除"
+    elif replacement:
+        message = f"配置项 {key} 已弃用，请改用 {replacement}（SET-09）：设置仍生效，计划 2.0 删除"
+    else:
+        message = f"配置项 {key} 已弃用（SET-09），计划 2.0 删除"
+    warnings.warn(message, DeprecationWarning, stacklevel=4)
+    if key not in _logged_deprecations:
+        _logged_deprecations.add(key)
+        from crawlo.logging import get_logger
+
+        get_logger(__name__).warning(message)
+
+
+# 监控扩展的旧开关（SET-09 弃用）：是否启用扩展只由 EXTENSIONS 决定；旧开关只在显式设置时
+# 生效——True 把扩展加入列表，False 从列表移除。键为旧开关，值为扩展类名
+_LEGACY_EXTENSION_SWITCHES = (
+    ('MEMORY_MONITOR_ENABLED', 'MemoryMonitorExtension'),
+    ('MYSQL_MONITOR_ENABLED', 'MySQLMonitorExtension'),
+    ('REDIS_MONITOR_ENABLED', 'RedisMonitorExtension'),
+    ('HEALTH_CHECK_ENABLED', 'HealthCheckExtension'),
+    ('EVENTLOOP_LAG_PROBE_ENABLED', 'EventloopLagProbe'),
+)
+
+
+def is_set(settings: Any, key: str) -> bool:
+    """配置中是否显式设置了 ``key``（弃用配置不再有生成的默认值，出现即为用户设置）
+
+    ``settings`` 不支持 ``in``（测试替身等）时视为未设置。
+    """
+    if settings is None:
+        return False
+    try:
+        return key in settings
+    except TypeError:
+        return False
+
+
+def enabled_extensions(settings: Any) -> List[str]:
+    """实际启用的扩展路径列表：``EXTENSIONS``，再应用显式设置的旧 ``*_ENABLED`` 开关
+
+    ``settings`` 可以是 SettingManager 或普通 dict；顺序与 ``get_list('EXTENSIONS')`` 一致。
+    """
+    from crawlo.settings.coerce import parse_bool
+
+    get_list = getattr(settings, 'get_list', None)
+    if callable(get_list):
+        paths = list(get_list('EXTENSIONS') or [])
+    else:
+        raw = settings.get('EXTENSIONS') or []
+        if isinstance(raw, str):
+            paths = [p.strip() for p in raw.split(',') if p.strip()]
+        else:
+            paths = list(raw)
+    for key, class_name in _LEGACY_EXTENSION_SWITCHES:
+        if not is_set(settings, key):
+            continue
+        enabled = parse_bool(settings.get(key))
+        listed = [
+            p
+            for p in paths
+            if isinstance(p, str) and p.rsplit('.', 1)[-1] == class_name
+        ]
+        if enabled and not listed:
+            paths.append(f'crawlo.extensions.{class_name}')
+        elif enabled is False and listed:
+            paths = [p for p in paths if p not in listed]
+    return paths
+
+
 class SettingManager(MutableMapping):
     """
     配置管理器
@@ -182,8 +259,17 @@ class SettingManager(MutableMapping):
 
         # 处理其他配置
         for key, value in user_config.items():
-            if key not in self._COMPONENT_KEYS:
-                self.attributes[key] = value
+            if key in self._COMPONENT_KEYS:
+                continue
+            if key in DEPRECATED:
+                _warn_deprecated(key)
+                target = ALIASES.get(key)
+                if target is not None:
+                    # 旧名别名：值转交给新名（同一份配置里同时写了新名时以新名为准），旧名不保存
+                    if target not in user_config:
+                        self.attributes[target] = value
+                    continue
+            self.attributes[key] = value
 
         # 特殊处理：确保去重管道在最前面
         self._ensure_dedup_pipeline()
@@ -295,6 +381,11 @@ class SettingManager(MutableMapping):
         if key in self.attributes:
             return self.attributes[key]
 
+        # 旧名别名（SET-09）：读取旧名时返回新名的值
+        target = ALIASES.get(key)
+        if target is not None:
+            return self.get(target, default)
+
         # 提供了 default 参数，返回默认值
         if default is not self._SENTINEL:
             return default
@@ -398,6 +489,9 @@ class SettingManager(MutableMapping):
             key: 配置键名
             value: 配置值
         """
+        if key in DEPRECATED:
+            _warn_deprecated(key)
+            key = ALIASES.get(key, key)
         self.attributes[key] = value
 
     def setdefault(self, key: str, default: Any = None) -> Any:

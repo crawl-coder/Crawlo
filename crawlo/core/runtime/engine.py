@@ -225,12 +225,13 @@ class RuntimeEngine(Engine):
             lifecycle = getattr(self, "lifecycle", None)
             if lifecycle is not None and self._spider_closed:
                 await lifecycle.aclose()
-        try:
-            from crawlo.logging import LogManager
+        if self.days is not None:  # 只在显式设置 LOG_RETENTION_DAYS 时清理（SET-09）
+            try:
+                from crawlo.logging import LogManager
 
-            LogManager().cleanup_old_logs(days=self.days)
-        except Exception as e:
-            self.logger.error(f"Failed to clean up expired log files: {e}")
+                LogManager().cleanup_old_logs(days=self.days)
+            except Exception as e:
+                self.logger.error(f"Failed to clean up expired log files: {e}")
 
     # ------------------------------------------------------------------
     # 输出处理（CORE-06）：回调 / errback 输出当场处理，不经 Processor 队列
@@ -359,13 +360,13 @@ class RuntimeEngine(Engine):
     @staticmethod
     def _warn_ignored_generation_settings(settings) -> None:
         """现有引擎的生成设置在新运行时下不生效（1.8 弃用，CORE-05）"""
-        from crawlo.settings import default_settings
+        # 这些键已弃用、不再生成到 default_settings（SET-09），与 schema 默认值比较
+        from crawlo.settings.schema import default_of
 
         ignored = [
             key
             for key in _IGNORED_GENERATION_SETTINGS
-            if key in settings
-            and settings.get(key) != getattr(default_settings, key, None)
+            if key in settings and settings.get(key) != default_of(key)
         ]
         if ignored:
             warnings.warn(
