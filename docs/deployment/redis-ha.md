@@ -8,18 +8,20 @@
 ### 架构
 
 ```text
- +------------------+
+                +------------------+
                 |  Crawlo Worker   |
-                |  (redis_stream)  |
- +--------+---------+
-                         | Sentinel 感知 master
- +----------------+-----------------+
+                |  (distributed)   |
+                +--------+---------+
+                         | 经 Sentinel 获取当前 master
+        +----------------+-----------------+
         |                |                 |
- sentinel-1 sentinel-2 sentinel-3 (26379, 法定 2/3)
+   sentinel-1       sentinel-2        sentinel-3     (26379，法定 2/3)
         |                |                 |
- +-----v-----+ +-----v-----+
-  |   master  |<---|  replica  |          (6379, 主从复制)
- +-----------+ +-----------+
+        +-------+--------+--------+--------+
+                |                 |
+          +-----v-----+     +-----v-----+
+          |  master   |<----|  replica  |          (6379，主从复制)
+          +-----------+     +-----------+
 ```
 
 ### 启动与演练
@@ -53,7 +55,7 @@ python scripts/redis_ha/failover_test.py # 终端 2
 ```python
 REDIS_SENTINEL_URLS = ["redis://10.0.0.1:26379", "redis://10.0.0.2:26379", "redis://10.0.0.3:26379"]
 REDIS_SENTINEL_SERVICE = "mymaster"
-QUEUE_TYPE = "redis_stream"
+RUN_MODE = "distributed"  # 预设 QUEUE_TYPE='redis_stream'
 ```
 
 ## 2. 24 小时长跑稳定性
@@ -89,9 +91,9 @@ python scripts/failure_inject.py --scenario network-partition --recover 5
 
 | 故障 | 预期 | 验证点 |
 |---|---|---|
-| Redis 宕机 | 单机模式自动回退内存队列，任务不丢 | crawl 完成 |
+| Redis 宕机 | Redis 停止期间启动的单机爬虫照常完成（`auto` 模式启动时探测不到 Redis 则用内存队列）；分布式 worker 运行中遇到 Redis 不可用会告警并退避重试，恢复后继续 | crawl 完成 |
 | 网络分区 | 下载重试（默认 3 次），恢复后继续 | 统计 retry_count |
-| Worker 崩溃 | 任务 XCLAIM/XAUTOCLAIM 回收 | 分布式演练 |
+| Worker 崩溃 | leader 心跳超时确认后回收其未确认消息（XPENDING + XCLAIM，原子重新入队），见[分布式可靠性](../concepts/distributed-reliability.md) | 分布式演练 |
 | 磁盘写满 | 管道写失败 → DLQ / 错误日志（需容器环境） | 文档记录 |
 
 ## 5. 演练记录模板

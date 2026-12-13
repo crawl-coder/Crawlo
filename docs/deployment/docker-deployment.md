@@ -40,72 +40,77 @@ COPY --chown=crawler:crawler crawlo.cfg .
 COPY --chown=crawler:crawler myproject/ myproject/
 COPY --chown=crawler:crawler run.py .
 
-# 默认命令：单机爬虫（分布式模式用 --distributed / 环境变量切换）
+# 默认命令：单机爬虫（分布式模式用环境变量 CRAWLO_MODE=distributed 或 crawlo run <spider> --mode distributed）
 CMD ["python", "run.py"]
 ```
 
 构建：
 
 ```bash
-docker build -t my-crawler:1.7.3 .
+docker build -t my-crawler:1.8.0 .
 ```
 
 ## 2. docker-compose 编排
 
 ```yaml
 services:
- crawler:
- build: .
- image: my-crawler:1.7.3
- environment:
- CRAWLO_MODE: standalone # standalone | distributed
- LOG_LEVEL: INFO
- REDIS_HOST: redis
- # 分布式模式：
- # QUEUE_TYPE: redis_stream
- # REDIS_SENTINEL_URLS: redis://sentinel-1:26379,redis://sentinel-2:26379
- # REDIS_SENTINEL_SERVICE: mymaster
- volumes:
+  crawler:
+    build: .
+    image: my-crawler:1.8.0
+    environment:
+      CRAWLO_MODE: standalone   # standalone | auto | distributed（框架直接读取）
+      # 以下变量需在 settings.py 中用 os.environ 读取（见下方说明）
+      LOG_LEVEL: INFO
+      REDIS_HOST: redis
+      # 分布式 + Sentinel：
+      # REDIS_SENTINEL_URLS: redis://sentinel-1:26379,redis://sentinel-2:26379
+      # REDIS_SENTINEL_SERVICE: mymaster
+    volumes:
       - ./output:/app/output           # 抓取结果
       - ./logs:/app/logs               # 日志
       - ./jobs:/app/jobs               # 检查点/断点续爬
- depends_on:
- redis:
- condition: service_healthy
- restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
 
- redis:
- image: redis:7-alpine
- command: ["redis-server", "--appendonly", "yes"]
- healthcheck:
- test: ["CMD", "redis-cli", "ping"]
- interval: 5s
- timeout: 3s
- retries: 10
- volumes:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
       - redis-data:/data
 
- # 可选：MySQL 存储管道
- mysql:
- image: mysql:8.0
- environment:
- MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-me}
- MYSQL_DATABASE: crawlo
- volumes:
+  # 可选：MySQL 存储管道
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-me}
+      MYSQL_DATABASE: crawlo
+    volumes:
       - mysql-data:/var/lib/mysql
 
- # 可选：Prometheus 指标采集
- prometheus:
- image: prom/prometheus
- volumes:
+  # 可选：Prometheus 指标采集
+  prometheus:
+    image: prom/prometheus
+    volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
- ports:
+    ports:
       - "9090:9090"
 
 volumes:
- redis-data:
- mysql-data:
+  redis-data:
+  mysql-data:
 ```
+
+框架只直接读取 `CRAWLO_MODE`（`RUN_MODE` 的默认值）、`CRAWLO_PROJECT_NAME`、`CRAWLO_CONCURRENCY` 与
+`CRAWLO_SETTINGS_MODULE` 这几个环境变量；`REDIS_HOST`、`LOG_LEVEL`、`CHECKPOINT_ENABLED` 等配置不会从同名环境变量自动读取，
+需要在 settings.py 中显式读取，例如 `REDIS_HOST = os.environ.get('REDIS_HOST', '127.0.0.1')`
+（完整写法见 [Kubernetes 部署 · 用环境变量配置 worker](kubernetes-deployment.md#3-用环境变量配置-worker)）。
 
 启动：
 
@@ -120,11 +125,11 @@ Crawlo 支持 Ctrl+C 优雅保存检查点（`CHECKPOINT_ENABLED=True`）：
 
 ```yaml
 services:
- crawler:
- stop_grace_period: 60s # 给在途请求排空时间
- environment:
- CHECKPOINT_ENABLED: "True"
- CHECKPOINT_DIR: /app/jobs
+  crawler:
+    stop_grace_period: 60s   # 给在途请求排空时间
+    environment:
+      CHECKPOINT_ENABLED: "True"   # 需在 settings.py 中读取
+      CHECKPOINT_DIR: /app/jobs
 ```
 
 `docker stop` 会发 SIGTERM → 爬虫排空在途请求并保存检查点 → 下次启动
@@ -139,11 +144,12 @@ services:
 
 ```yaml
 services:
- crawler:
- environment:
- QUEUE_TYPE: redis_stream
- REDIS_SENTINEL_URLS: redis://sentinel-1:26379,redis://sentinel-2:26379,redis://sentinel-3:26379
- REDIS_SENTINEL_SERVICE: mymaster
+  crawler:
+    environment:
+      CRAWLO_MODE: distributed   # 预设 QUEUE_TYPE='redis_stream'
+      # 以下两项需在 settings.py 中读取
+      REDIS_SENTINEL_URLS: redis://sentinel-1:26379,redis://sentinel-2:26379,redis://sentinel-3:26379
+      REDIS_SENTINEL_SERVICE: mymaster
 ```
 
 Sentinel 集群容器可直接复用 `scripts/redis_ha/docker-compose.yml`
@@ -166,7 +172,7 @@ Sentinel 集群容器可直接复用 `scripts/redis_ha/docker-compose.yml`
 分布式多 Worker + 定时任务：
 
 ```bash
-# 3 个 Worker 组成集群（种子由 Leader 生成）
+# 3 个 Worker 组成集群（CRAWLO_MODE=distributed；只有抢到种子锁的 Worker 运行 start_requests）
 docker compose up -d --scale crawler=3
 
 # 定时任务模式（--schedule 入口，需单独镜像或入口参数）

@@ -10,9 +10,9 @@
 redis-cli ping
 
 # 进入示例项目
-cd examples/ofweek_districted
+cd examples/ofweek_distributed
 
-# 确认 max_page 配置（分布在式模式使用 Redis Streams，自动创建 Consumer Group）
+# 确认 max_page 配置（分布式模式使用 Redis Streams，自动创建 Consumer Group）
 ```
 
 ## 启动脚本
@@ -96,8 +96,9 @@ Total: 3994 items, 3994 unique 零重复 ```
 
 ### 协调退出
 
-Leader Worker（启动最早的 Worker 通过 SETNX 选举产生）
-在检测到队列空 + 所有 Worker 空闲后自动广播 shutdown：
+leader（持有 `lock:leader` 的 Worker，SET NX PX 抢锁，锁过期后由其他 Worker 接任）
+在确认种子已生成完毕、队列为空、所有 Worker 无在途请求后，把 `control:state` 设为 `shutdown`，
+其他 Worker 读到后依次退出（见[分布式 Worker 生命周期](../concepts/distributed-worker-lifecycle.md)）：
 
 ```
 [Engine] WARNING: Coordinated shutdown: all tasks complete,
@@ -141,8 +142,8 @@ redis-cli xinfo groups crawlo:ofweek_distributed:of_week_distributed:stream:task
 # 查看已注册 Worker
 redis-cli hgetall crawlo:ofweek_distributed:of_week_distributed:registry:workers
 
-# 查看 Leader
-redis-cli get crawlo:ofweek_distributed:of_week_distributed:cluster:leader
+# 查看 Leader（leader 锁，值为持有者 ID）
+redis-cli get crawlo:ofweek_distributed:of_week_distributed:lock:leader
 ```
 
 ## 参数调整
@@ -152,6 +153,6 @@ redis-cli get crawlo:ofweek_distributed:of_week_distributed:cluster:leader
 WORKER_COUNT = 10 # 增加到 10 个 Worker
 time.sleep(3) # 间隔改为 3 秒
 
-# 蜘蛛本中调整任务量（of_week_distriduted.py）
+# 蜘蛛本中调整任务量（of_week_distributed.py）
 max_page = 500 # 增加到 500 页
 ```

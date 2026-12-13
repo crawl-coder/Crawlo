@@ -8,13 +8,14 @@
 
 ## 1. 选用哪个后端
 
-队列类型由运行模式决定（`RUN_MODE` 预设会覆盖 settings.py 中单独写的 `QUEUE_TYPE`）：
+队列类型由运行模式决定（`RUN_MODE` 的预设只填补未显式设置的 `QUEUE_TYPE` / `FILTER_CLASS` / `DEFAULT_DEDUP_PIPELINE`，
+settings.py 中显式写出的值保留；`LEGACY_RUN_MODE_OVERRIDES = True` 恢复 1.7 的无条件覆盖）：
 
 | `RUN_MODE` | 队列 | 去重过滤器 | 说明 |
 |---|---|---|---|
 | `standalone`（默认） | 内存 | `MemoryFilter` | 单进程 |
 | `auto` | Redis 可达时 Redis ZSET，否则内存 | Redis 可达时 `AioRedisFilter` | 多进程共用一个 Redis 队列，无 ACK |
-| `distributed` | Redis Stream | `AioRedisFilter` | 消费组 + ACK + 故障回收；Redis 不可用时启动失败 |
+| `distributed` | Redis Stream | `AioRedisFilter` | 消费组 + ACK + 故障回收；Redis 不可用时启动失败。集群组件只在 `RUN_MODE='distributed'` 时启用，`auto` 下显式设 `QUEUE_TYPE='redis_stream'` 不会启用 ACK 与回收 |
 
 `QUEUE_TYPE` 的取值：`memory`、`redis`（ZSET；distributed 模式下自动升级为 Stream）、`redis_stream`、`auto`。
 

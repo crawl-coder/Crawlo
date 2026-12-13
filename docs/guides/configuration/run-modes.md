@@ -1,87 +1,82 @@
 # 三种部署模式详解
 
-Crawlo 提供三种部署模式，覆盖从单机调试到生产级大规模分布式爬取的全场景需求。
+Crawlo 提供三种部署模式，覆盖从单机调试到生产级分布式爬取。模式由 `RUN_MODE` 决定，
+切换模式无需修改爬虫代码。设计层面的说明见[三种部署模式详解（架构）](../../architecture-overview.md)。
 
 ## 模式对比
 
-| 特性 | 内存模式 | 多节点协作 | 分布式系统 ⭐ |
-|------|---------|-----------|-------------|
-| **配置**| `RUN_MODE='standalone'` `QUEUE_TYPE='memory'` | `RUN_MODE='auto'` `QUEUE_TYPE='redis'` | `RUN_MODE='distributed'` `QUEUE_TYPE='redis_stream'` |
-| **队列**| in-memory PriorityQueue | Redis ZSET | Redis Stream + Consumer Group |
-| **去重**| 内存 SET | Redis SET | Redis SET |
-| **协调机制**| 无（单进程） | 竞争消费（BZPOPMIN） | ACK + 心跳 + 故障转移 + Leader 协调退出 |
-| **Redis 要求**| ❌ 不需要 | ✅ 必需 | ✅ 必需 |
-| **退出方式**| 队列空 + 组件空闲，自动退出 | 队列空 + 组件空闲，自动退出 | Leader 检测全空闲后 broadcast shutdown |
-| **适用场景**| 开发调试、小规模单机 | 多机并发，可接受任务丢失 | 生产环境，任务可靠性要求高 |
+| 特性 | 单机 | 多进程共享队列 | 分布式 ⭐ |
+|------|------|---------------|----------|
+| **配置** | `RUN_MODE='standalone'`（默认） | `RUN_MODE='auto'` | `RUN_MODE='distributed'` |
+| **队列** | 内存优先级队列 | Redis ZSET（Redis 不可达时退回内存） | Redis Stream + 消费组 |
+| **去重** | 进程内 | Redis SET | Redis SET |
+| **投递语义** | 进程内 | 至多一次（出队即完成） | 至少一次（ACK / NACK / 回收 / 死信） |
+| **协调机制** | 无（单进程） | 竞争消费 | 注册心跳 + 种子锁 + leader（failover、协调退出） |
+| **Redis** | ❌ 不需要 | 需要（不可达时退回内存） | ✅ 必需，不可用时启动失败 |
+| **退出方式** | 种子耗尽、无在途请求且队列为空 | 每个进程各自判断后退出 | leader 确认全部空闲后协调退出；兜底为空闲超时 |
+| **适用场景** | 开发调试、单机抓取 | 多进程分担，可接受崩溃时丢失在途请求 | 生产环境，可靠性要求高 |
 
-> 三种模式的优先级模型完全一致（数值越小越优先），切换模式无需修改爬虫代码。
+> 三种模式的优先级含义一致：`Request(priority=...)` 数值越大越优先。差异在出队顺序细节
+> （Stream 只分高优 / 普通两档），见[队列后端与投递语义](../../concepts/queues.md)。
+
+`RUN_MODE` 的预设只填补未显式设置的 `QUEUE_TYPE` / `FILTER_CLASS` / `DEFAULT_DEDUP_PIPELINE`，一般只写 `RUN_MODE` 即可；
+settings.py 中显式写出的这三项会保留（`LEGACY_RUN_MODE_OVERRIDES = True` 恢复 1.7 的无条件覆盖）。
+命令行可临时覆盖：`crawlo run my_spider --mode distributed`；也可用环境变量 `CRAWLO_MODE`。
 
 ---
 
-## 1. 内存模式
+## 1. 单机模式
 
 ### 适用场景
 
-- ✅ 本地开发调试
-- ✅ 学习框架特性
-- ✅ 小规模数据采集（< 1万条）
+- ✅ 本地开发调试、学习框架
+- ✅ 单机抓取
 - ✅ 不想安装 Redis
 
 ### 配置
 
 ```python
 # settings.py
-RUN_MODE = 'standalone'
-QUEUE_TYPE = 'memory'
+RUN_MODE = 'standalone'   # 默认值，可不写
 CONCURRENCY = 8
-DOWNLOAD_DELAY = 1.0
+DOWNLOAD_DELAY = 0.5
 ```
 
 ### 运行机制
 
 ```
-Spider → Scheduler(in-memory queue) → Engine → Downloader → Processor → Pipeline
+start_requests → SeedFeeder → Scheduler(内存队列 + MemoryFilter)
+  → RuntimeDispatcher → Limiter → 中间件 → Downloader → callback → Pipeline
 ```
 
-- 使用 `MemoryQueue`（`asyncio.PriorityQueue`）
-- 使用 `MemoryFilter`（内存 `set()` 去重）
-- 所有组件空闲 + 队列空 → 自动退出
-
-### 优势
-
-- ✅ 无需任何外部依赖
-- ✅ 启动速度快
-- ✅ 适合快速开发调试
-
-### 限制
-
-- ❌ 不支持多机扩展
-- ❌ 重启后队列数据丢失
-- ❌ 不适合大规模数据采集
+- 队列：`SpiderPriorityQueue`（基于 `asyncio.PriorityQueue`），同优先级按入队顺序，支持按域名感知出队；
+- 去重：`MemoryFilter`（进程内）；
+- 种子耗尽、无在途请求且队列为空时自动退出。
 
 ### 注意事项
 
-1. **内存占用**：队列中所有等待的 Request 都存储在内存中。大规模爬取时请关注内存使用，可通过 `SCHEDULER_MAX_QUEUE_SIZE` 限制队列大小。
-2. **进程崩溃**：进程异常退出会导致所有未处理的请求丢失。如需可靠性，请启用检查点（`CHECKPOINT_ENABLED=True`）。
-3. **适用粒度**：建议 1 万条以内的采集任务使用内存模式，超过此规模请考虑使用多节点协作或分布式系统模式。
-4. **并发控制**：单进程内并发数（`CONCURRENCY`）建议不超过 32，过高会导致事件循环调度开销增加。
+1. **内存占用**：等待中的请求都在内存中。`SCHEDULER_MAX_QUEUE_SIZE`（默认 50000）与 `SEED_QUEUE_WATERMARK`
+   只节流种子；回调产出的子请求不受上限阻塞，"每页产出大量子请求"的爬虫可能超过上限（超过 2 倍时 WARNING），
+   见[队列后端 · 容量控制](../../concepts/queues.md#4-容量控制队列上限与种子水位)。
+2. **进程崩溃**：未开启检查点时，进程异常退出会丢失队列。需要续爬时设 `CHECKPOINT_ENABLED = True`。
+3. **并发**：`CONCURRENCY` 由 Limiter 严格执行；同一域名还受 `CONCURRENCY_PER_DOMAIN` 与 `DOWNLOAD_DELAY` 约束，
+   见[并发与限流模型](../../concepts/concurrency.md)。
 
 ---
 
-## 2. 多节点协作模式
+## 2. 多进程共享队列模式
 
 ### 适用场景
 
-- ✅ 多机并发爬取
-- ✅ 已有 Redis 环境
-- ✅ 能接受 Worker 崩溃导致任务丢失
+- ✅ 多个进程（可在多台机器上）分担抓取
+- ✅ 已有 Redis
+- ✅ 能接受进程崩溃时丢失正在处理的请求
 
 ### 配置
 
 ```python
 # settings.py
 RUN_MODE = 'auto'
-QUEUE_TYPE = 'redis'
 CONCURRENCY = 16
 
 # Redis 配置
@@ -92,137 +87,133 @@ REDIS_PORT = 6379
 ### 运行机制
 
 ```
- ┌──────────────────────┐
- │ Redis │
- │ ZSET + SET 去重 │
- └──────────────────────┘
- ▲ ▲
- 竞争消费 共享去重
- ┌──┴──┐ ┌──┴──┐
- Worker 1 ... Worker N
+ ┌──────────────────────────┐
+ │ Redis                    │
+ │ ZSET 队列 + SET 去重      │
+ └──────────────────────────┘
+     ▲ 竞争出队    ▲ 共享去重
+ ┌───┴──────┐  ┌───┴──────┐
+ │ Worker 1 │..│ Worker N │
+ └──────────┘  └──────────┘
 ```
 
-多个 Worker 通过共享 Redis 实现并行爬取，Worker 之间通过 `BZPOPMIN` 竞争消费，无直接通信。
+启动时探测 Redis：可达时用 Redis ZSET 队列（`RedisPriorityQueue`）与 `AioRedisFilter`，否则退回内存队列与
+`MemoryFilter`。多个进程从同一个 ZSET 竞争出队（Lua 原子弹出），进程之间不通信。
 
 ### 退出条件
 
-每个 Worker 独立判断：队列空 + 所有组件空闲 → 自动退出。各 Worker 不协调，跑完即停。
-
-### 优势
-
-- ✅ 支持多机并发
-- ✅ 全局去重
-- ✅ 代码与分布式系统模式兼容
+每个进程独立判断：种子耗尽、无在途请求且队列为空 → 退出。进程之间不协调。
 
 ### 局限性
 
-| 缺陷 | 影响 | 严重度 |
-|------|------|--------|
-| 无 ACK 机制 | Worker 崩溃后已出队的任务丢失 | 🔴 |
-| 无节点注册/心跳 | 无法感知在线节点 | 🔴 |
-| 无故障转移 | 崩溃 Worker 的任务永久丢失 | 🔴 |
-| 无进度聚合 | 无法查询全局爬取进度 | 🟡 |
+| 缺陷 | 影响 |
+|------|------|
+| 无 ACK | 进程在处理中崩溃时，已出队的请求丢失（队列中的请求仍在 Redis 中） |
+| 无注册 / 心跳 / 故障转移 | 无法感知在线进程，也无人接管崩溃进程的请求 |
+| 每个进程都运行 `start_requests` | 种子靠去重过滤避免重复入队 |
+| 无集群控制 | 不能统一暂停、限速或停止 |
 
 ### 注意事项
 
-1. **任务丢失风险**：Worker 出队后尚未处理完成就崩溃，该任务将永久丢失（无 ACK 机制）。适合对任务完整性要求不高的场景。
-2. **Worker 独立退出**：各 Worker 独立检测空闲状态并退出。Worker A 可能先于 Worker B 退出，导致队尾部分任务集中到剩余 Worker 上。建议各 Worker 的并发数和配置保持一致。
-3. **Redis 是硬依赖**：所有 Worker 必须能访问同一个 Redis 实例/集群。Redis 故障时，队列操作会抛出异常，爬虫需自行处理重连逻辑。
-4. **队列大小限制**：ZSET 队列的请求数量受 Redis 内存限制。大量请求积压时，建议监控 Redis 内存使用，或通过 `backpressure` 控制入队速率。
+1. **任务丢失风险**：请求出队即视为完成。需要"失败或崩溃后重投"时用分布式模式。
+2. **各进程独立退出**：先跑完的进程先退出，队尾的请求集中到剩余进程上。建议各进程配置一致。
+3. **Redis 故障**：运行中 Redis 不可用时队列操作报错；需要高可用时见 [Redis 高可用](../../deployment/redis-ha.md)。
+4. **队列大小**：`SCHEDULER_MAX_QUEUE_SIZE` 按 `ZCARD` 节流种子；积压很大时关注 Redis 内存。
 
 ---
 
-## 3. 分布式系统模式 
+## 3. 分布式模式
 
 ### 适用场景
 
-- ✅ 生产环境部署
-- ✅ 任务可靠性要求高
-- ✅ 需要自动故障转移
-- ✅ 多节点大规模爬取
+- ✅ 生产环境，任务可靠性要求高
+- ✅ 需要自动故障转移、统一暂停 / 停止
+- ✅ 多节点大规模抓取
 
 ### 配置
 
 ```python
 # settings.py
-RUN_MODE = 'distributed'
-QUEUE_TYPE = 'redis_stream'
+RUN_MODE = 'distributed'   # 预设 QUEUE_TYPE='redis_stream'、AioRedisFilter、RedisDedupPipeline
 
 # Redis 配置
 REDIS_HOST = 'localhost'
 REDIS_PORT = 6379
 
-# 并发控制
+# 并发控制（每个 worker 各自生效）
 CONCURRENCY = 16
 DOWNLOAD_DELAY = 0.5
 
-# 集群配置（可选，默认启用）
-CLUSTER_HEARTBEAT_INTERVAL = 15 # 心跳间隔（秒）
-CLUSTER_WORKER_TIMEOUT = 90 # Worker 超时（秒）
-CLUSTER_FAILOVER_CHECK_INTERVAL = 30 # 故障检测间隔（秒）
-DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED = True # Leader 协调退出
+# 集群配置（以下为默认值，一般无需设置）
+CLUSTER_HEARTBEAT_INTERVAL = 15                  # 心跳间隔（秒）
+CLUSTER_WORKER_TIMEOUT = 90                      # 心跳超时（秒）
+CLUSTER_FAILOVER_CHECK_INTERVAL = 15             # 故障检测间隔（秒）
+DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED = True  # leader 协调退出
+DISTRIBUTED_WORKER_IDLE_TIMEOUT = 120            # 连续空闲多久后退出（0 = 不按空闲退出）
 ```
 
 ### 运行机制
 
 ```
-┌─────────────────────────────────────────────────────┐
-│ Redis Cluster │
-│ Streams | Registry | Locks | Filters | Config │
-└─────────────────────────────────────────────────────┘
- ▲ ▲ ▲
- Worker 1 Worker 2 Worker N (各内嵌 Coordinator)
+┌───────────────────────── Redis ─────────────────────────┐
+│ Stream + 消费组 | 注册表 / 心跳 | 锁 | 去重 | 控制状态     │
+└──────────────────────────────────────────────────────────┘
+      ▲                  ▲                   ▲
+   Worker 1           Worker 2            Worker N（各持有一个 ClusterNode）
 ```
 
 #### 任务状态流转
 
 ```
-XADD → PENDING → XREADGROUP → PROCESSING → XACK → DONE
- ↘ 崩溃/超时
- XCLAIM → 其他 Worker 回收
- ↘ 重试耗尽 → 死信队列
+XADD → XREADGROUP（进入 PEL）→ 处理
+  → 成功：XACK + XDEL
+  → 下载失败：NACK，重新入队（retry_count + 1）
+  → 达到 STREAM_DELIVERY_COUNT_LIMIT（默认 5）：转入死信 stream:failed
+  → worker 崩溃：未确认消息由 failover / 空闲扫描 / 启动孤儿回收重新入队
 ```
 
 #### 核心能力
 
 | 能力 | 实现方式 |
 |------|---------|
-| **ACK 确认**| XACK 确认完成，NACK 重试或进死信 |
-| **节点注册**| Redis HASH 注册表，ZSET 心跳 |
-| **故障转移**| 心跳超时 → suspect 二次确认（30s）→ XCLAIM 回收任务 |
-| **Leader 协调退出**| SETNX 选举，检测全空闲后 broadcast shutdown |
-| **分布式限流**| Lua 令牌桶，跨 Worker 共享配额 |
-| **动态配置**| Pub/Sub + 持久化 Key 双通道 |
+| **ACK 确认** | Lua 原子 XACK + XDEL；失败按错误分类 NACK 重投或直接确认 |
+| **节点注册** | `registry:workers`（HASH）+ `registry:heartbeats`（ZSET），心跳携带在途请求数 |
+| **种子锁** | `seed:generator`：只有一个 worker 运行 `start_requests` |
+| **故障转移** | 心跳超时 → suspect → 30 秒后再次确认 → 只回收死亡 worker 的 PEL |
+| **leader** | `lock:leader`（SET NX PX + 持有者校验续期）：执行 failover 检测与协调退出 |
+| **分布式限流** | `DISTRIBUTED_RATE_LIMIT_ENABLED = True` 时 Lua 令牌桶，跨 worker 共享域名配额 |
+| **控制** | `crawlo cluster pause / resume / shutdown`，持久化 `control:state` + Pub/Sub |
 
 ### 退出方式
 
 ```
-Leader 每 10s 检查:
- 种子已全部生成完毕
- + Stream 队列为空
- + 所有 Worker 空闲 (tasks_processing == 0)
- + 2s 后重检（防瞬态误判）
- → 全部满足 → broadcast shutdown → 所有 Worker 优雅退出
+leader 每 10 秒检查：
+  本 worker 的种子已生成完毕
+  + 队列为空、本 worker 无在途请求（2 秒后再确认一次）
+  + 其他 worker 的心跳都报告在途请求数为 0
+  → 把 control:state 设为 shutdown → 各 worker 读到后优雅退出
 ```
 
-兜底：`DISTRIBUTED_WORKER_IDLE_TIMEOUT`（默认 120s，设为 0 禁用）。
+兜底：每个 worker 连续空闲 `DISTRIBUTED_WORKER_IDLE_TIMEOUT` 秒（默认 120，设为 0 禁用）后自行退出。
 
 ### Redis Key 一览
 
+`{ns}` = `crawlo:{PROJECT_NAME}:{爬虫名}`
+
 | Key | 类型 | 用途 |
 |-----|------|------|
-| `{ns}:stream:tasks` | Stream | 任务队列 |
-| `{ns}:stream:failed` | Stream | 死信队列 |
-| `{ns}:group:workers` | CG | Consumer Group |
-| `{ns}:registry:workers` | HASH | Worker 注册表 |
-| `{ns}:registry:heartbeats` | ZSET | 心跳记录 |
-| `{ns}:lock:failover` | String | 故障检测锁 |
-| `{ns}:filter:fingerprint` | SET | 请求去重 |
-| `{ns}:item:fingerprint` | SET | 数据项去重 |
-| `{ns}:control:state` | String | 控制状态 |
-| `{ns}:cluster:leader` | String | Leader 选举锁 |
+| `{ns}:stream:tasks` / `{ns}:stream:tasks:high` | Stream | 普通 / 高优任务流 |
+| `{ns}:stream:failed` | Stream | 死信流 |
+| `{ns}:group:workers` | 消费组 | Consumer Group 名 |
+| `{ns}:registry:workers` | HASH | worker 注册表 |
+| `{ns}:registry:heartbeats` | ZSET | 心跳 |
+| `{ns}:lock:leader` | STRING | leader 锁 |
+| `{ns}:seed:generator` | STRING | 种子锁 |
+| `{ns}:dedup:request` | SET | 请求去重 |
+| `{ns}:dedup:item` | SET | 数据项去重 |
+| `{ns}:control:state` | STRING | 控制状态 |
 
-> 详细说明见：[Redis Key 说明](../../concepts/redis-keys.md)
+> 完整列表见：[Redis Key 说明](../../concepts/redis-keys.md)
 
 ### 5 Worker 测试结果
 
@@ -235,18 +226,22 @@ Leader 每 10s 检查:
 | Worker 5 | 303s | 810 | 161 |
 | **合计**| **~5.3min**| **3,994**| **avg 161**|
 
-跨 5 个 Worker 零重复，Leader 自动协调退出。
+跨 5 个 Worker 零重复，leader 自动协调退出。
 
-> 详细测试步骤见：[5 Worker 分布式测试](../../guides/distributed-test.md)
+> 详细测试步骤见：[5 Worker 分布式测试](../distributed-test.md)
 
 ### 注意事项
 
-1. **Redis 版本要求**：基础功能需要 Redis 5.0+（Consumer Group + XREADGROUP/XACK）。XAUTOCLAIM（6.2+）用于故障转移，Redes 5.0~6.1 自动降级为 XPENDING + XCLAIM。
-2. **Redis 不可用**：分布式系统模式严格要求 Redis，Redis 不可用时爬虫会报错退出（不会降级到内存模式）。请确保 Redis 的高可用（主从/集群/哨兵）。
-3. **Leader 协调退出依赖 Redis**：Leader 通过 Redis SETNX 选举，检测到全空闲后通过 Pub/Sub + 持久化 Key 广播 shutdown。若 Redis 故障导致广播失败，Worker 会在 `DISTRIBUTED_WORKER_IDLE_TIMEOUT`（默认 120s）后自行退出。
-4. **种子 URL 幂等**：多个 Worker 启动时各自调用 `start_requests()` 入队种子 URL。去重过滤器保证相同 URL 只入队一次，无需额外协调。
-5. **Worker 数量**：Redis Stream 的 Consumer Group 对消费者数量没有硬限制，但过多 Worker 可能导致 XPENDING 查询和 XCLAIM 操作的开销增加。建议单任务不超过 20 个 Worker。
-6. **时间同步**：故障检测依赖心跳时间戳（Redis ZSET score）。各 Worker 的系统时间偏差过大可能导致心跳误判。建议所有 Worker 使用 NTP 同步时间。
+1. **Redis 版本**：需要 Redis 5.0+（Stream 与消费组）。故障回收只用 XPENDING + XCLAIM，各版本行为一致；生产推荐 7.x。
+2. **Redis 不可用**：分布式模式严格要求 Redis，启动时不可用会报错退出（不降级到内存）。运行中 Redis 短暂不可用时
+   worker 告警并退避重试，不计入空闲超时。生产环境请用 Sentinel / Cluster，见 [Redis 高可用](../../deployment/redis-ha.md)。
+3. **至少一次**：同一请求可能被执行多次（ACK 前崩溃、NACK 重投），存储端请做幂等，见
+   [分布式可靠性](../../concepts/distributed-reliability.md#3-重复处理与幂等)。
+4. **限速按 worker 生效**：`CONCURRENCY`、`DOWNLOAD_DELAY` 在每个 worker 上各自执行，N 个 worker 的总速率约为 N 倍；
+   控制集群总速率用分布式全局限速。
+5. **Worker 数量**：消费组对消费者数量没有硬限制，但 worker 越多，XPENDING 扫描与心跳检查的开销越大。
+6. **时间同步**：故障检测依赖心跳时间戳，各 worker 的系统时间偏差过大可能导致误判。建议所有 worker 使用 NTP 同步时间。
+7. **从 1.7 升级**：滚动升级与混跑注意事项见[迁移指南](../../migration/1.7-to-1.8.md)。
 
 ---
 
@@ -258,22 +253,22 @@ Leader 每 10s 检查:
 你的需求是什么？
 │
 ├─ 本地开发调试、快速验证
-│ └─> 内存模式
+│ └─> 单机模式
 │
-├─ 多机并发，可接受任务丢失
-│ └─> 多节点协作模式
+├─ 多进程分担，可接受崩溃时丢失在途请求
+│ └─> 多进程共享队列模式
 │
 └─ 生产环境，任务可靠性要求高
- └─> 分布式系统模式 
+  └─> 分布式模式
 ```
 
 ### 快速选择表
 
 | 你的情况 | 推荐模式 |
 |---------|---------|
-| 第一次学习 Crawlo | 内存模式 |
-| 本地开发测试 | 内存模式 |
-| 有 Redis，需要多机并发 | 多节点协作 |
-| 有 Redis，生产环境 | 分布式系统 ⭐ |
-| 需要 ACK/故障转移/协调退出 | 分布式系统 ⭐ |
-| 需要分布式限流/动态配置 | 分布式系统 ⭐ |
+| 第一次学习 Crawlo | 单机 |
+| 本地开发测试 | 单机 |
+| 有 Redis，需要多进程分担 | 多进程共享队列 |
+| 有 Redis，生产环境 | 分布式 ⭐ |
+| 需要 ACK / 故障转移 / 协调退出 | 分布式 ⭐ |
+| 需要分布式限流 / 统一暂停与停止 | 分布式 ⭐ |

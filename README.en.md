@@ -81,12 +81,10 @@ crawlo run example
 - Browser singleton pool: stealth/max-stealth modes reuse instances
 - Structured error responses: distinguish `TIMEOUT` / `CONNECTION_ERROR` / `STEALTH_UNAVAILABLE`, with suggestions
 
-### 📊 Four-Level Backpressure Defense
-- **Engine** layer: request generation control (enqueue + TaskManager dual checks)
-- **QueueManager** layer: strategy-driven (`QueueSizeStrategy` / `AdaptiveStrategy` / `CompositeStrategy`)
-- **MemoryQueue** layer: Mixin delegation + fallback logic
-- **Hard limit**: direct rejection when queue is full
-- Smart enhancement: `IntelligentBackpressureCalculator` + `BackpressureMonitor` optional integration
+### 📊 Concurrency & Capacity Control
+- **Single limiter**: global / per-domain concurrency (`CONCURRENCY` / `CONCURRENCY_PER_DOMAIN`); `DOWNLOAD_DELAY` is queued per domain outside the concurrency slots
+- **Capacity applies to seeds only**: hard limit `SCHEDULER_MAX_QUEUE_SIZE` + seed watermark `SEED_QUEUE_WATERMARK`; child requests from callbacks never block
+- **Distributed global rate limit**: Redis token bucket shared by all workers — [Concurrency model →](docs/concepts/concurrency.md)
 
 ### 📬 Multi-Channel Notification
 - **5 Channels**: DingTalk / Feishu / WeCom / Email / SMS
@@ -98,9 +96,9 @@ crawlo run example
 
 | Mode | Config | Coordination | Use Case |
 |------|-------|-------------|----------|
-| **Memory Mode** | `RUN_MODE='standalone'` `QUEUE_TYPE='memory'` | None (auto exit) | Dev/debug, quick validation |
-| **Multi-Node** ⭐ | `RUN_MODE='auto'` `QUEUE_TYPE='redis'` | Competing consumption (BZPOPMIN) | Multi-machine, task loss acceptable |
-| **Distributed** | `RUN_MODE='distributed'` `QUEUE_TYPE='redis_stream'` | ACK + heartbeat + failover | Production, high reliability |
+| **Memory Mode** | `RUN_MODE='standalone'` (default) | None (auto exit) | Dev/debug, quick validation |
+| **Multi-Node** ⭐ | `RUN_MODE='auto'` (Redis ZSET queue) | Competing consumption, no ACK | Multi-machine, task loss acceptable |
+| **Distributed** | `RUN_MODE='distributed'` (Redis Stream + consumer group) | ACK + heartbeat + failover + coordinated shutdown | Production, high reliability |
 
 > All three modes share the same priority model — switch without modifying spider code.
 > [Learn More →](docs/architecture-overview.md) · [Production Deployment →](docs/deployment.md)

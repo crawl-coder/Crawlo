@@ -81,9 +81,10 @@ crawlo run example
 - 浏览器单例池：stealth/max-stealth 模式复用实例
 - 结构化错误返回：区分 `TIMEOUT` / `CONNECTION_ERROR` 等，含建议提示
 
-### 📊 四级背压防线
-- Engine 层请求生成控制 + QueueManager 策略驱动
-- 智能增强：`IntelligentBackpressureCalculator` + `BackpressureMonitor`
+### 📊 并发与容量控制
+- 唯一限流点 Limiter：全局 / 按域名并发（`CONCURRENCY` / `CONCURRENCY_PER_DOMAIN`），`DOWNLOAD_DELAY` 在槽外按域名排队
+- 容量只约束种子：`SCHEDULER_MAX_QUEUE_SIZE` 硬上限 + `SEED_QUEUE_WATERMARK` 种子水位，回调产出的子请求不阻塞
+- 分布式全局限速：Redis 令牌桶跨 worker 共享域名配额 — [并发与限流模型 →](docs/concepts/concurrency.md)
 
 ### 📬 多渠道通知系统
 - 5 种渠道：钉钉 / 飞书 / 企业微信 / 邮件 / 短信
@@ -93,9 +94,9 @@ crawlo run example
 
 | 模式 | 配置 | 协调机制 | 适用场景 |
 |------|------|---------|---------|
-| **内存模式** | `RUN_MODE='standalone'` `QUEUE_TYPE='memory'` | 无（单机自动退出） | 开发调试、快速验证 |
-| **多节点协作** ⭐ | `RUN_MODE='auto'` `QUEUE_TYPE='redis'` | 竞争消费（BZPOPMIN） | 多机并发，可接受任务丢失 |
-| **分布式系统** | `RUN_MODE='distributed'` `QUEUE_TYPE='redis_stream'` | ACK + 心跳 + 故障转移 | 生产环境，任务可靠性高 |
+| **内存模式** | `RUN_MODE='standalone'`（默认） | 无（单机自动退出） | 开发调试、快速验证 |
+| **多节点协作** ⭐ | `RUN_MODE='auto'`（Redis ZSET 队列） | 竞争消费，无 ACK | 多机并发，可接受任务丢失 |
+| **分布式系统** | `RUN_MODE='distributed'`（Redis Stream + 消费组） | ACK + 心跳 + 故障转移 + 协调退出 | 生产环境，任务可靠性高 |
 
 > 三种模式的优先级模型完全一致，切换模式无需修改爬虫代码。
 > [详细了解 →](docs/architecture-overview.md) · [生产部署指南 →](docs/deployment.md)

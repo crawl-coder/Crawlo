@@ -16,9 +16,12 @@ python run.py                         # 终端 2：跑爬虫（JSONL 输出）
 
 ```bash
 docker compose up -d redis
-python run.py --distributed           # 终端 1（Leader，生成种子）
-python run.py --distributed           # 终端 2+（Worker）
+python run.py --distributed           # 终端 1
+python run.py --distributed           # 终端 2+
 ```
+
+注意：`--distributed` 目前只把队列切换为 Redis Stream，`RUN_MODE` 仍为 `auto`，不会启用集群组件
+（种子锁、ACK、故障回收、协调退出）。完整的分布式语义需要 `RUN_MODE='distributed'`，见教程第 7 节。
 
 ## MySQL 存储（可选）
 
