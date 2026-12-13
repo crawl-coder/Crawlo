@@ -18,7 +18,8 @@ TaskManager 自适应信号量、派发在途上限、协议下载器自己的 `
 
 ```
 acquire(request)
-  ① 分布式令牌（仅 DISTRIBUTED_RATE_LIMIT_ENABLED=True）：向 Redis 令牌桶取该域名的令牌
+  ① 分布式令牌（仅 DISTRIBUTED_RATE_LIMIT_ENABLED=True）：向 Redis 令牌桶取该域名的令牌——不占槽，
+     与②一样按"等待延迟"计（不占就绪窗口、计入该域名的等待数）
   ② 域名间隔：now < max(next_allowed[域名], meta['_not_before']) 时睡到该时刻——不占槽
   ③ 全局槽（CONCURRENCY）或域名槽（CONCURRENCY_PER_DOMAIN）已满：排队等待释放
   ④ 占槽：计数 +1，next_allowed[域名] = now + delay(域名)
@@ -55,10 +56,11 @@ release(slot)
 
 | 预算 | 统计对象 | 上限 |
 |---|---|---|
-| 就绪窗口 | 已出队、域名间隔已到、只差并发槽的请求 | `2 × CONCURRENCY` |
-| 等待总量 | 已出队、尚未开始下载的全部请求（含正在等域名间隔的） | `max(LIMITER_MAX_WAITING, 2 × CONCURRENCY)` |
+| 就绪窗口 | 已出队、域名间隔已到（且已取得分布式令牌）、只差并发槽的请求 | `2 × CONCURRENCY` |
+| 等待总量 | 已出队、尚未开始下载的全部请求（含正在等域名间隔或分布式令牌的） | `max(LIMITER_MAX_WAITING, 2 × CONCURRENCY)` |
 
-正在等域名间隔的请求不占就绪窗口：多域名抓取时，慢域名的请求不会挡住其他域名的出队。
+正在等域名间隔或分布式令牌的请求不占就绪窗口：多域名抓取时，慢域名（或被分布式限速的热点域名）的请求
+不会挡住其他域名的出队。
 窗口满时主循环等待 Limiter 的状态变化通知，不轮询。
 
 ---
@@ -130,8 +132,11 @@ Limiter 只管本进程。N 个 worker 抓同一个域名时，总速率约为�
 | `DISTRIBUTED_RATE_LIMIT_DEFAULT_RATE` | 0 | 未单独设置的域名的速率（req/s）；**0 = 不限**，只打开开关而不设速率时没有效果 |
 | `DISTRIBUTED_RATE_LIMIT_CAPACITY` | 10 | 令牌桶容量（允许的突发数） |
 
-- 单个域名的速率可在运行中经集群配置消息调整（`DynamicConfig.set_rate_limit(domain, rate)`），
-  只影响当时在线、收到该消息的 worker。
+- 单个域名的速率可在运行中调整：`DynamicConfig.set_rate_limit(domain, rate, capacity=None)` 写入
+  `config:rate_limits` 并经 Pub/Sub `config` 频道通知在线 worker（含 `capacity`；未给 `capacity`
+  时用 `DISTRIBUTED_RATE_LIMIT_CAPACITY`）；`remove_rate_limit(domain)` 撤销覆盖、回到默认速率。
+  之后启动的 worker 在加入集群时加载 `config:rate_limits` 中已有的速率。发布方的
+  `DYNAMIC_CONFIG_ENABLED = False` 时不发 Pub/Sub，在线 worker 不会即时收到（只有新启动的 worker 生效）。
 - Redis 不可用时令牌桶降级放行。
 - 本地 `DOWNLOAD_DELAY` 仍然生效：两者同时设置时，取更严格的那个。
 - 仅新运行时接入；现有引擎下该开关不起作用。

@@ -117,6 +117,10 @@ class EngineHooks(Protocol):
         """本 Worker 的并发上限（注册信息用）"""
         ...
 
+    def set_concurrency(self, concurrency: int) -> bool:
+        """运行中调整本 Worker 的并发上限（集群 ``set_concurrency`` 下发）；不支持时返回 False"""
+        ...
+
 
 class EngineClusterHooks:
     """:class:`EngineHooks` 的引擎实现（Engine / RuntimeEngine 共用）"""
@@ -177,6 +181,29 @@ class EngineClusterHooks:
     def concurrency(self) -> int:
         task_manager = getattr(self._engine, 'task_manager', None)
         return task_manager._concurrency_limit if task_manager else 0
+
+    def set_concurrency(self, concurrency: int) -> bool:
+        # 新运行时：并发只由 Limiter 决定，直接调整其全局并发与就绪窗口。
+        # 现有引擎（LEGACY_ENGINE=True）的并发分散在 TaskManager 动态信号量（按响应时间自调）、
+        # 派发在途上限与下载器等多处，无法在运行中一致地调整：返回 False 由调用方告警
+        engine: Any = self._engine
+        limiter = getattr(engine, 'limiter', None)
+        resize = getattr(limiter, '_resize', None)
+        if not callable(resize):
+            return False
+        concurrency = max(1, int(concurrency))
+        settings = getattr(engine, 'settings', None)
+        per_domain = safe_get_config(settings, 'CONCURRENCY_PER_DOMAIN', 0, int) or 0
+        resize(concurrency, per_domain or concurrency)
+        engine._ready_window = 2 * concurrency
+        engine._max_waiting = max(
+            engine._ready_window,
+            safe_get_config(settings, 'LIMITER_MAX_WAITING', 1000, int),
+        )
+        task_manager = getattr(engine, 'task_manager', None)
+        if task_manager is not None:
+            task_manager._concurrency_limit = concurrency
+        return True
 
 
 class ClusterNode:
@@ -468,6 +495,10 @@ class ClusterNode:
                 rate_limiter=state.rate_limiter,
                 enabled=dynamic_config_enabled,
             )
+            # 加载已持久化的域名级速率（set_rate_limit 写入 config:rate_limits；
+            # 此前只有收到 Pub/Sub 时在线的 worker 才生效，后加入的 worker 不限速）
+            if state.rate_limiter is not None:
+                await self._load_rate_limits()
 
             self.logger.info(
                 f"Cluster initialized: worker={state.worker_id}, "
@@ -846,32 +877,115 @@ class ClusterNode:
             processing = 0
         return {'tasks_processing': processing, 'paused': bool(self.state.paused)}
 
+    def _set_paused(self, paused: bool) -> None:
+        """切换暂停状态；恢复时暂停期间不计入空闲时间（否则恢复后可能立即按空闲超时退出）。
+
+        暂停不打断正在进行的空闲阻塞出队：取消阻塞中的 XREADGROUP 可能让消息留在本 Worker
+        （存活 consumer）的 PEL 中、不被 stale 回收；空闲等待本身不超过
+        ``CLUSTER_CONTROL_POLL_INTERVAL``，这一轮读到的请求照常派发，之后主循环即停止出队。
+        """
+        was_paused = self.state.paused
+        self.state.paused = paused
+        if was_paused and not paused:
+            self.idle_since = None
+            self.idle_scan_counter = 0.0
+
     async def on_control_message(self, message: dict) -> None:
         """处理控制消息（暂停/恢复/停止）"""
         action = message.get("action", "")
         if action == "pause":
-            self.state.paused = True
+            self._set_paused(True)
             self.logger.info("Cluster control: PAUSED")
         elif action == "resume":
-            self.state.paused = False
+            self._set_paused(False)
             self.logger.info("Cluster control: RESUMED")
         elif action == "shutdown":
             self.logger.warning("Cluster control: SHUTDOWN received")
             self._stop_worker()
 
+    async def _apply_rate_limit(self, domain: str, rate: Any, capacity: Any) -> None:
+        """把一条域名速率配置应用到本 Worker 的限流器（与 config:rate_limits 中的值一致）"""
+        limiter = self.state.rate_limiter
+        if limiter is None or not domain:
+            return
+        try:
+            rate = float(rate or 0)
+            capacity = int(capacity) if capacity else None
+        except (TypeError, ValueError):
+            self.logger.warning(
+                "Ignored invalid rate limit for %s: rate=%r capacity=%r",
+                domain,
+                rate,
+                capacity,
+            )
+            return
+        # 先清掉旧覆盖：未带 capacity 时回到默认桶容量（与 HASH 中不含 capacity 的语义一致）
+        await limiter.remove_rate(domain)
+        await limiter.set_rate(domain, rate, capacity)
+
+    async def _load_rate_limits(self) -> None:
+        """启动时加载 config:rate_limits 中已有的域名级速率"""
+        dynamic_config = self.state.dynamic_config
+        if dynamic_config is None or self.state.rate_limiter is None:
+            return
+        try:
+            limits = await dynamic_config.get_rate_limits()
+        except Exception as e:
+            self.logger.warning("Failed to load persisted rate limits: %s", e)
+            return
+        for domain, data in limits.items():
+            if not isinstance(data, dict):
+                data = {"rate": data}
+            await self._apply_rate_limit(domain, data.get("rate"), data.get("capacity"))
+        if limits:
+            self.logger.info("Loaded %d persisted rate limit(s)", len(limits))
+
     async def on_config_message(self, message: dict) -> None:
-        """处理配置变更消息"""
+        """处理配置变更消息（rate_limit / rate_limit_remove / concurrency / seed_urls）"""
         action = message.get("action", "")
         if action == "rate_limit" and self.state.rate_limiter:
+            await self._apply_rate_limit(
+                message.get("domain", ""),
+                message.get("rate", 0),
+                message.get("capacity"),
+            )
+        elif action == "rate_limit_remove" and self.state.rate_limiter:
             domain = message.get("domain", "")
-            rate = message.get("rate", 0)
-            await self.state.rate_limiter.set_rate(domain, rate)
+            if domain:
+                await self.state.rate_limiter.remove_rate(domain)
+                self.logger.info(f"Rate limit removed: {domain}")
+        elif action == "concurrency":
+            self._apply_concurrency(message)
         elif action == "seed_urls" and self.state.dynamic_config:
             urls = await self.state.dynamic_config.pop_seed_urls(count=100)
             for url in urls:
                 from crawlo.http.request import Request
 
                 await self.hooks.enqueue(Request(url=url))
+
+    def _apply_concurrency(self, message: dict) -> None:
+        """``set_concurrency(worker_id, n)``：只作用于 worker_id 匹配的本 Worker"""
+        worker_id = self.state.worker_id
+        if not worker_id or str(message.get("worker_id", "")) != str(worker_id):
+            return
+        try:
+            concurrency = int(message.get("concurrency") or 0)
+        except (TypeError, ValueError):
+            concurrency = 0
+        if concurrency <= 0:
+            self.logger.warning(
+                "Ignored invalid concurrency: %r", message.get("concurrency")
+            )
+            return
+        set_concurrency = getattr(self.hooks, 'set_concurrency', None)
+        if callable(set_concurrency) and set_concurrency(concurrency):
+            self.logger.info(f"Concurrency updated: {concurrency}")
+        else:
+            self.logger.warning(
+                "Dynamic concurrency change (%d) is not supported by the legacy engine "
+                "(LEGACY_ENGINE=True); restart the worker with a new CONCURRENCY",
+                concurrency,
+            )
 
     async def failover_loop(self) -> None:
         """故障检测后台循环（自取 ``lock:failover``；默认由 :meth:`maintenance_loop` 承担）"""
@@ -1149,9 +1263,9 @@ class ClusterNode:
             at_startup = not self._startup_state_checked
             self._startup_state_checked = True
             if control_state == "paused":
-                state.paused = True
+                self._set_paused(True)
             elif control_state == "running":
-                state.paused = False
+                self._set_paused(False)
             elif control_state == "shutdown":
                 auto_clear = safe_get_config(
                     self.settings, 'CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START', True, bool

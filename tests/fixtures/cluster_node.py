@@ -21,6 +21,9 @@ class FakeHooks:
         self.stop_reasons: List[Optional[str]] = []
         self.wake_count = 0
         self.max_concurrency = 8
+        self.supports_set_concurrency = (
+            True  # False 模拟现有引擎（不支持运行中调整并发）
+        )
 
     def is_running(self) -> bool:
         return self.running
@@ -60,6 +63,12 @@ class FakeHooks:
 
     def concurrency(self) -> int:
         return self.max_concurrency
+
+    def set_concurrency(self, concurrency: int) -> bool:
+        if not self.supports_set_concurrency:
+            return False
+        self.max_concurrency = concurrency
+        return True
 
 
 def make_node(settings=None, **hook_kwargs) -> ClusterNode:

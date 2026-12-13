@@ -7,6 +7,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **分布式动态配置下发不完整**：`DynamicConfig.set_rate_limit` 写入 `config:rate_limits` 的域名速率，现在在 worker 加入集群时加载（此前只有收到 Pub/Sub 时在线的 worker 生效）；worker 应用 `rate_limit` 消息中的 `capacity`，并处理 `rate_limit_remove`（`remove_rate_limit`）与 `concurrency`（`set_concurrency`）消息——新运行时调整该 worker 的 Limiter 全局并发与就绪窗口，现有引擎（`LEGACY_ENGINE=True`）不支持运行中调整并发，记录告警并忽略。
+- **被分布式限速的热点域名堵住其他域名**（新运行时）：等待分布式令牌的请求按"等待延迟"计，不再占用 2×CONCURRENCY 就绪窗口，并计入域名饱和判断。
+- **`crawlo cluster pause` / `resume` 实际不发布消息**：此前只写 `control:state`、输出却称已发布，worker 要等 `CLUSTER_CONTROL_POLL_INTERVAL` 轮询；现在同时发出 Pub/Sub，在线 worker 立即暂停 / 恢复，恢复后暂停期间不计入空闲超时。
+
 ## [1.8.0b1] - 2026-12-13
 
 1.8 的第一个 beta（不发布到 PyPI，从 Git tag `v1.8.0b1` 安装）：**新运行时成为默认引擎**（`LEGACY_ENGINE` 默认 False），分布式协调改为 ClusterNode（故障回收、全局限速、协调退出），引入 `Application` 运行上下文，配置命名空间收敛；**公开 API 自本版冻结**，此后到 1.8.0 只修缺陷。升级说明见 [docs/migration/1.7-to-1.8.md](docs/migration/1.7-to-1.8.md)，发布说明见 [docs/releases/v1.8.0b1.md](docs/releases/v1.8.0b1.md)。

@@ -13,7 +13,8 @@ DownloadDelayMiddleware 占槽睡眠）：
 2. 全局槽（``CONCURRENCY``）或域名槽（``CONCURRENCY_PER_DOMAIN``）已满 → 等待释放；
 3. 占槽：计数 +1，``next_allowed[d] = now + delay_fn(d)``——语义与 1.7 的
    ``DOWNLOAD_DELAY`` 相同："同域名两次请求开始的最小间隔"；
-4. 可选 ``token_source``（分布式全局限速）在占槽之前等待令牌。
+4. 可选 ``token_source``（分布式全局限速）在占槽之前等待令牌；等令牌期间与等域名延迟一样
+   计入 ``waiting`` / ``delayed`` 与该域名的等待数（不占就绪窗口，域名饱和时出队跳过它）。
 
 "域名"= ``request.meta['download_slot']``（若设置），否则 URL 主机名（小写，不含端口），
 与 1.7 ``DownloadDelayMiddleware`` 的取法一致。
@@ -85,7 +86,7 @@ class Limiter:
         self.in_use = 0
         #: 正在 acquire 中的请求数（等域名延迟 + 等槽）
         self.waiting = 0
-        #: 其中正在等待域名延迟（不占就绪窗口）的请求数
+        #: 其中正在等待域名延迟或分布式令牌（不占就绪窗口）的请求数
         self.delayed = 0
 
     @property
@@ -129,13 +130,22 @@ class Limiter:
             if wall:
                 # _not_before 是墙钟时间（可随请求跨进程传递），换算到本 Limiter 的时钟
                 not_before = self._clock() + (wall - time.time())
-        if self._token_source is not None:
-            await self._token_source.acquire(domain)
         self.waiting += 1
         domain_state = self._state(domain)
         domain_state.waiting += 1
         woken = False  # 被 release 唤醒、尚未用掉这次机会
         try:
+            token_source = self._token_source
+            if token_source is not None:
+                # 等分布式令牌与等域名延迟同样按"延迟"计：不占就绪窗口、计入域名等待数，
+                # 派发器据此继续为其他域名出队（此前等令牌的请求被当成就绪，热点域名被限速时
+                # 会占满 2×CONCURRENCY 窗口、堵住其他域名的派发）
+                self.delayed += 1
+                self._changed()
+                try:
+                    await token_source.acquire(domain)
+                finally:
+                    self.delayed -= 1
             while True:
                 state = self._state(domain)
                 now = self._clock()
@@ -179,6 +189,17 @@ class Limiter:
             if woken:  # 被唤醒后取消：机会不能丢
                 self._wake_next()
             self._changed()
+
+    def _resize(self, concurrency: int, per_domain: Optional[int] = None) -> None:
+        """运行中调整全局并发（与按域名并发）上限（集群 ``set_concurrency`` 下发，内部使用）
+
+        调大时立即唤醒可运行的等待者；调小时已占用的槽不回收，随请求结束自然收敛。
+        """
+        self.capacity = max(1, int(concurrency))
+        self.per_domain = max(1, int(per_domain)) if per_domain else self.capacity
+        for _ in range(min(len(self._waiters), max(0, self.capacity - self.in_use))):
+            self._wake_next()
+        self._changed()
 
     def _wake_next(self) -> None:
         """有空闲全局槽时，唤醒第一个域名槽未满的等待者（FIFO）"""

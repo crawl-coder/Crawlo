@@ -271,14 +271,18 @@ async def _pause(project, spider, redis_url):
     print(f"[cluster pause] {project}/{spider} ...")
     try:
         from crawlo.cluster.config import DynamicConfig
+        from crawlo.cluster.messaging import ClusterMessenger
         import redis.asyncio as aioredis
 
         r = aioredis.from_url(redis_url, socket_connect_timeout=3)
+        namespace = ClusterKeys(project, spider).base
+        # 除持久化 control:state 外同时 PUBLISH：在线 Worker 立即暂停 / 恢复（含空闲阻塞出队中的），
+        # 不必等 CLUSTER_CONTROL_POLL_INTERVAL 轮询（此前只写键，输出却称已 PUBLISH）
         dc = DynamicConfig(
             r,
-            messenger=None,
-            namespace=ClusterKeys(project, spider).base,
-            enabled=False,
+            messenger=ClusterMessenger(r, namespace),
+            namespace=namespace,
+            enabled=True,
         )
         await dc.pause_spider()
         print("✓ pause 成功：SET control:state = paused + PUBLISH control:pause 发出")
@@ -292,14 +296,18 @@ async def _resume(project, spider, redis_url):
     print(f"[cluster resume] {project}/{spider} ...")
     try:
         from crawlo.cluster.config import DynamicConfig
+        from crawlo.cluster.messaging import ClusterMessenger
         import redis.asyncio as aioredis
 
         r = aioredis.from_url(redis_url, socket_connect_timeout=3)
+        namespace = ClusterKeys(project, spider).base
+        # 除持久化 control:state 外同时 PUBLISH：在线 Worker 立即暂停 / 恢复（含空闲阻塞出队中的），
+        # 不必等 CLUSTER_CONTROL_POLL_INTERVAL 轮询（此前只写键，输出却称已 PUBLISH）
         dc = DynamicConfig(
             r,
-            messenger=None,
-            namespace=ClusterKeys(project, spider).base,
-            enabled=False,
+            messenger=ClusterMessenger(r, namespace),
+            namespace=namespace,
+            enabled=True,
         )
         await dc.resume_spider()
         print(

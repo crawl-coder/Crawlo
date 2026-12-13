@@ -99,10 +99,18 @@ Engine.crawl
 |---|---|
 | `control:state`（持久化 STRING） | `running` / `paused` / `shutdown` |
 | Pub/Sub `control` 频道 | `pause`、`resume`、`shutdown` |
-| Pub/Sub `config` 频道 | `rate_limit`（调整某域名的分布式限速）、`seed_urls`（从 `config:seed_urls` 取出 URL 入队） |
+| Pub/Sub `config` 频道 | `rate_limit` / `rate_limit_remove`（调整 / 撤销某域名的分布式限速，含桶容量 `capacity`）、`concurrency`（调整 `worker_id` 匹配的那个 worker 的并发）、`seed_urls`（从 `config:seed_urls` 取出 URL 入队） |
+| `config:rate_limits`（持久化 HASH） | 域名级速率；worker 加入集群时加载 |
 
-命令行：`crawlo cluster state|pause|resume|shutdown|reset <project> <spider>`。命令行只写持久化状态，
-各 worker 在兜底轮询时生效。
+`DynamicConfig.set_concurrency(worker_id, n)` 在新运行时调整该 worker 的 Limiter 全局并发（未设置
+`CONCURRENCY_PER_DOMAIN` 时按域名并发随之变化）与就绪窗口：调大立即生效，调小时已在下载的请求不中断、
+随其结束收敛。现有引擎（`LEGACY_ENGINE = True`）不支持运行中调整并发，收到后记录告警并忽略。
+`worker_id` 每次启动重新生成，该设置不跨重启保留。
+
+命令行：`crawlo cluster state|pause|resume|shutdown|reset <project> <spider>`。`pause` / `resume`
+写持久化状态并发 Pub/Sub，在线 worker 立即生效（暂停中的 worker 每 0.5 秒复查，恢复延迟不超过 0.5 秒；
+正处于空闲阻塞出队的 worker 在这一轮出队结束后停止出队，这一轮至多等 `CLUSTER_CONTROL_POLL_INTERVAL`）；
+`shutdown` / `reset` 只写持久化状态，各 worker 在兜底轮询时生效。恢复后，暂停期间不计入空闲超时。
 
 启动时读到残留的 `shutdown` 状态、且注册表中没有其他活跃 worker 时（上一轮异常退出），
 `CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START = True`（默认）会把它重置为 `running`；否则本 worker 以关闭原因 `shutdown` 退出。

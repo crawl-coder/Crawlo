@@ -174,3 +174,73 @@ def test_block_ordered_domains_not_blocked_by_window(site):
     预取窗口不被一个域名占满。等待总量上限压到 40 以复现队头阻塞（不跳过时约 8 req/s）"""
     rate = _block_rate(site, CONCURRENCY_PER_DOMAIN=1, LIMITER_MAX_WAITING=40)
     assert rate >= 30, f"{rate:.1f} req/s"
+
+
+def test_rate_limited_hot_domain_does_not_block_other_domains(site):
+    """热点域名被分布式限速（假令牌源：放行闸门在其他域名全部完成后才打开）时，
+    等令牌的请求按"延迟"计（不占 2×CONCURRENCY 就绪窗口、计入域名饱和），派发器继续为
+    其他域名出队。修复前等令牌的请求被当成就绪，热点域名占满窗口，其他域名要等闸门超时"""
+    hot = [(i, "hot") for i in range(40)]
+    others = [(100 + i, f"o{i % 4}") for i in range(40)]
+    state = {"other_done": 0, "gate": None, "timed_out": False}
+
+    def gate():
+        if state["gate"] is None:
+            state["gate"] = asyncio.Event()
+        return state["gate"]
+
+    class HotDomainTokens:
+        async def acquire(self, domain):
+            if domain != "hot":
+                return
+            try:
+                await asyncio.wait_for(gate().wait(), 8)
+            except asyncio.TimeoutError:
+                state["timed_out"] = True
+                gate().set()
+
+    class HotSpider(Spider):
+        name = "core04_hot_domain"
+
+        def start_requests(self):
+            self.crawler.engine.limiter.set_token_source(HotDomainTokens())
+            yield Request(f"{site.base}/p/0?slot=seed", meta={"download_slot": "seed"})
+
+        def parse(self, response):
+            # 队列中热点域名的请求排在前面（成片），其他域名在后
+            for i, slot in hot + others:
+                yield Request(
+                    f"{site.base}/p/{i}?slot={slot}",
+                    meta={"download_slot": slot},
+                    dont_filter=True,
+                    callback=self.parse_leaf,
+                )
+
+        def parse_leaf(self, response):
+            if "slot=hot" not in response.url:
+                state["other_done"] += 1
+                if state["other_done"] == len(others):
+                    gate().set()
+
+    asyncio.run(
+        CrawlerProcess_crawl(
+            HotSpider,
+            {
+                "LEGACY_ENGINE": False,
+                "LOG_LEVEL": "ERROR",
+                "LOG_FILE": None,
+                "QUEUE_TYPE": "memory",
+                "FILTER_CLASS": "crawlo.filters.memory_filter.MemoryFilter",
+                "DOWNLOAD_DELAY": 0,
+                "CONCURRENCY": 4,
+            },
+        )
+    )
+    assert state["other_done"] == len(others)
+    assert len(site.starts["hot"]) == len(hot)
+    assert not state["timed_out"], "其他域名被等令牌的热点域名请求堵住"
+    # 其他域名全部开始于热点域名的第一个请求之前（热点域名在闸门打开前一个都没下载）
+    other_starts = [
+        t for slot, v in site.starts.items() if slot.startswith("o") for t in v
+    ]
+    assert max(other_starts) < min(site.starts["hot"])

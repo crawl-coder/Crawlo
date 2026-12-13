@@ -87,12 +87,23 @@ def _timed_spider(base, pages):
     return RateProbeSpider
 
 
-async def _parse_span(site, pages, **extra):
-    """首末两次解析的时间跨度（不含启动与空闲退出等待）"""
+async def _parse_span(site, pages, persisted_rate=None, **extra):
+    """首末两次解析的时间跨度（不含启动与空闲退出等待）
+
+    ``persisted_rate=(rate, capacity)``：启动前经 ``DynamicConfig.set_rate_limit`` 写入
+    ``config:rate_limits``（模拟 worker 加入前已下发的域名级速率）
+    """
     project = f"clu07_{uuid.uuid4().hex[:8]}"
     client = aioredis.from_url(REDIS_URL)
     try:
         spider_cls = _timed_spider(site, pages)
+        if persisted_rate is not None:
+            from crawlo.cluster.config import DynamicConfig
+
+            rate, capacity = persisted_rate
+            await DynamicConfig(
+                client, None, f"crawlo:{project}:{spider_cls.name}", enabled=False
+            ).set_rate_limit("127.0.0.1", rate, capacity=capacity)
         await asyncio.wait_for(
             # 分布式限速只接入新运行时（旧引擎测试轮里也显式使用新运行时）
             _start(
@@ -123,3 +134,16 @@ async def test_distributed_crawl_is_rate_limited(site):
     )
     assert slow >= 2.75 * 0.9, (fast, slow)
     assert fast < slow / 2, (fast, slow)
+
+
+async def test_persisted_domain_rate_applies_to_late_joining_worker(site):
+    """set_rate_limit 写入 config:rate_limits 的域名级速率：之后启动的 worker 加载并生效
+    （此前只在收到 Pub/Sub 时在线的 worker 上生效）。默认速率为 0（不限）"""
+    slow = await _parse_span(
+        site,
+        12,
+        persisted_rate=(4, 1),
+        DISTRIBUTED_RATE_LIMIT_ENABLED=True,
+        DISTRIBUTED_RATE_LIMIT_DEFAULT_RATE=0,
+    )
+    assert slow >= 2.75 * 0.9, slow

@@ -97,7 +97,9 @@ class TestControlAndConfigMessages:
         await node.on_config_message(
             {'action': 'rate_limit', 'domain': 'x.com', 'rate': 5}
         )
-        node.state.rate_limiter.set_rate.assert_awaited_once_with('x.com', 5)
+        # 先清旧覆盖再设置（未带 capacity 时回到默认桶容量）
+        node.state.rate_limiter.remove_rate.assert_awaited_once_with('x.com')
+        node.state.rate_limiter.set_rate.assert_awaited_once_with('x.com', 5.0, None)
 
     @pytest.mark.asyncio
     async def test_seed_urls_message(self):
