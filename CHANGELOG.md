@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- **浏览器下载器并发缺陷**（DL-B10 / DL-B12 / DL-B13，最小修复；完整重构 DL-05/06/07 在 1.8.x）：PlaywrightDownloader 与 CloakBrowserDownloader 在代理切换重建 context 时新建页面信号量并清空占用集合，页面池占满时排在旧信号量上的请求永久挂起，现在沿用原信号量并按清空前的占用数归还名额；DrissionPageDownloader 所有请求共用一个标签页却没有并发控制，并发请求的响应会串到别的请求上，现在用 `asyncio.Lock` 串行执行下载（该下载器不再并发）；CamoufoxDownloader 在 `asyncio.to_thread` 的随机线程里创建和使用 Playwright 同步 API 对象，违反线程亲和性，现在浏览器的创建、下载、关闭都在一个专用单线程 executor 中执行。
 - `CloudflareBypassMiddleware` 绕过次数或降级链用尽时 `process_response` 返回 None，被中间件管理器判为 `InvalidOutputError`（"must return Request or Response"），请求以异常结束。现在用尽时放行原响应，交给后续中间件 / callback 处理。
 - 浏览器下载器缺少依赖时的安装提示指向不存在的 extras（`crawlo[playwright]` / `crawlo[camoufox]` / `crawlo[drission]` / `crawlo[cloakbrowser]`）：改为 setup.cfg 中实际的 `crawlo[render]`（Playwright / Camoufox / DrissionPage）与 `crawlo[stealth]`（CloakBrowser）。
 - **分布式下有意放弃的请求被反复重投**：Stream 失败确认此前按异常名与消息文本分类，认不出的一律重投，Offsite 过滤、`HttpError`（`LEGACY_RESPONSE_PASSTHROUGH=False` 时的 403 等）与所有 callback 异常都会被重新投递到 `STREAM_DELIVERY_COUNT_LIMIT`（默认 5）次后才进死信，每次重新下载并再调 errback。现在 `IgnoreRequestError` 及其子类、以及新运行时中 callback / 输出处理抛出的异常直接确认，不再重投；下载异常的分类不变。

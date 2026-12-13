@@ -12,6 +12,9 @@ DrissionPage 下载器
 - 内存安全的资源管理
 - 单浏览器多标签页模式
 - 异步非阻塞操作（通过 asyncio.to_thread）
+
+注意：所有请求共用同一个标签页，下载以 asyncio.Lock 串行执行
+（同一时刻只有一个请求在浏览器中进行），CONCURRENCY 对本下载器不提升吞吐。
 """
 
 import asyncio
@@ -79,6 +82,9 @@ class DrissionPageDownloader(DownloaderBase):
         # 标签页管理
         self._tabs: List[ChromiumPage] = []
         self._used_pages: set = set()
+        # DL-B12：所有请求共用 self.page（单标签页），同步下载必须串行，
+        # 否则并发 get/html 会把响应串到别的请求上。代价：本下载器不再并发。
+        self._page_lock = asyncio.Lock()
 
     @staticmethod
     def _cleanup_orphan_processes():
@@ -98,7 +104,9 @@ class DrissionPageDownloader(DownloaderBase):
     def open(self):
         """初始化浏览器"""
         super().open()
-        self.logger.info("Opening DrissionPageDownloader")
+        self.logger.info(
+            "Opening DrissionPageDownloader (single shared tab, downloads are serialized)"
+        )
 
         # 清理可能的残留进程
         self._cleanup_orphan_processes()
@@ -208,8 +216,9 @@ class DrissionPageDownloader(DownloaderBase):
             start_time = time.time()
 
         try:
-            # 使用 to_thread 避免阻塞事件循环
-            response = await asyncio.to_thread(self._download_sync, request)
+            # 使用 to_thread 避免阻塞事件循环；_page_lock 串行化共用标签页（DL-B12）
+            async with self._page_lock:
+                response = await asyncio.to_thread(self._download_sync, request)
 
             # 记录统计
             if start_time and response:

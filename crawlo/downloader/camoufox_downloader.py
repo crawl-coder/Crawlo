@@ -6,7 +6,9 @@ Camoufox 下载器 (v0.4+ 同步 API)
 基于 Camoufox 的隐身浏览器下载器。
 
 Camoufox v0.4+ 变更为同步 API（camoufox.sync_api），
-所有浏览器调用通过 `asyncio.to_thread()` 在后台线程执行。
+所有浏览器调用（创建、下载、关闭）提交到同一个专用后台线程执行：
+Playwright 同步 API 对象有线程亲和性，不能跨线程使用（DL-B13）；
+单线程同时也让共用页面的下载串行执行。
 
 Camoufox 特性:
 - 基于 Firefox 的隐身浏览器
@@ -24,6 +26,9 @@ Camoufox 特性:
 """
 
 import asyncio
+import contextvars
+import functools
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional, Set
 
 from crawlo.downloader import DownloaderBase, _utf8_content_type_headers
@@ -54,6 +59,8 @@ class CamoufoxDownloader(DownloaderBase):
         self._page = None
         self._init_lock = asyncio.Lock()
         self._current_proxy = None
+        # DL-B13：浏览器专用线程（同步 API 对象只能在创建它的线程中使用）
+        self._executor: Optional[ThreadPoolExecutor] = None
 
         s = crawler.settings
         self.headless = get_browser_config_bool(s, "CAMOUFOX", "HEADLESS", True)
@@ -78,6 +85,18 @@ class CamoufoxDownloader(DownloaderBase):
         self.wait_timeout = get_browser_config_int(s, "CAMOUFOX", "WAIT_TIMEOUT", 10000)
         self.wait_for_element = get_browser_config(
             s, "CAMOUFOX", "WAIT_FOR_ELEMENT", None
+        )
+
+    async def _run_in_browser_thread(self, fn, *args):
+        """在浏览器专用线程中执行同步调用（创建、下载、关闭共用同一线程）"""
+        if self._executor is None:
+            self._executor = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="crawlo-camoufox"
+            )
+        ctx = contextvars.copy_context()
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            self._executor, functools.partial(ctx.run, fn, *args)
         )
 
     def open(self):
@@ -121,7 +140,7 @@ class CamoufoxDownloader(DownloaderBase):
             page = browser_instance.new_page()
             return browser, page
 
-        self._browser, self._page = await asyncio.to_thread(_create)
+        self._browser, self._page = await self._run_in_browser_thread(_create)
         self._current_proxy = effective_proxy
         self.logger.info(
             f"Camoufox initialized (headless={self.headless}, "
@@ -131,7 +150,7 @@ class CamoufoxDownloader(DownloaderBase):
     # ---- 同步下载核心（在后台线程运行）----
 
     def _sync_download(self, request) -> Optional[Response]:
-        """同步执行下载（在 asyncio.to_thread 中运行）"""
+        """同步执行下载（在浏览器专用线程中运行）"""
         page = self._page
         if page is None:
             return None
@@ -178,7 +197,7 @@ class CamoufoxDownloader(DownloaderBase):
 
         # 后台线程执行同步下载
         try:
-            return await asyncio.to_thread(self._sync_download, request)
+            return await self._run_in_browser_thread(self._sync_download, request)
         except Exception as e:
             self.logger.debug(
                 "Download error for %s: %s: %s", request.url, type(e).__name__, e
@@ -225,12 +244,20 @@ class CamoufoxDownloader(DownloaderBase):
 
     async def _restart_browser(self, proxy=None):
         """重启浏览器：关闭旧实例，用新代理重新初始化"""
-        await self.close()
+        await self._close_browser()
         await self._initialize_browser(proxy=proxy)
 
     async def close(self) -> None:
         """关闭浏览器资源"""
         self.logger.info("Closing CamoufoxDownloader...")
+        await self._close_browser()
+        if self._executor is not None:
+            self._executor.shutdown(wait=False)
+            self._executor = None
+        self.logger.info("CamoufoxDownloader closed successfully")
+
+    async def _close_browser(self) -> None:
+        """关闭浏览器与页面（在浏览器专用线程中执行），保留线程供重启复用"""
 
         def _close():
             if self._page:
@@ -245,9 +272,8 @@ class CamoufoxDownloader(DownloaderBase):
                     self.logger.debug("Suppressed exception: %s", e)
 
         if self._browser or self._page:
-            await asyncio.to_thread(_close)
+            await self._run_in_browser_thread(_close)
 
         self._page = None
         self._browser = None
         self._current_proxy = None
-        self.logger.info("CamoufoxDownloader closed successfully")

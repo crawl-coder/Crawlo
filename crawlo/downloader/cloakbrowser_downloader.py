@@ -561,7 +561,6 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
             except Exception as e:
                 self.logger.debug("Suppressed exception: %s", e)
         self._page_pool.clear()
-        self._used_pages.clear()
 
         # 2. 关闭旧 Context
         if self._context:
@@ -574,8 +573,16 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
         # 3. 创建新 Context
         self._context = await self._create_context(new_proxy)
 
-        # 4. 重置信号量
-        self._page_semaphore = asyncio.Semaphore(self.max_pages)
+        # 4. 归还旧页面占用的信号量名额（DL-B10）：保留原信号量而非新建，
+        #    否则旧信号量上的等待者永远等不到 release 而挂起
+        async with self._page_semaphore_lock:
+            stale = len(self._used_pages)
+            self._used_pages.clear()
+            if self._page_semaphore is not None:
+                for _ in range(stale):
+                    self._page_semaphore.release()
+            else:
+                self._page_semaphore = asyncio.Semaphore(self.max_pages)
 
         self.logger.info(f"Context rebuilt with proxy: {new_proxy or 'direct'}")
 
