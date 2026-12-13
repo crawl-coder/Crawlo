@@ -16,7 +16,7 @@ from crawlo.extensions.notifications.channels.dingtalk import get_dingtalk_chann
 from crawlo.extensions.notifications.channels.feishu import get_feishu_channel
 from crawlo.extensions.notifications.channels.wecom import get_wecom_channel
 from crawlo.extensions.notifications.channels.email import get_email_channel
-from crawlo.extensions.notifications.channels.sms import get_sms_channel
+from crawlo.extensions.notifications.channels.sms import _sms_channel
 
 logger = get_logger(__name__)
 
@@ -120,7 +120,7 @@ def load_notification_config(settings: Optional[dict] = None):
 
         # 加载短信配置
         if settings.get('SMS_PROVIDER') and settings.get('SMS_ACCESS_KEY_ID'):
-            sms_channel = get_sms_channel()
+            sms_channel = _sms_channel()
             sms_channel.set_config(
                 provider=settings.get('SMS_PROVIDER'),
                 access_key_id=settings.get('SMS_ACCESS_KEY_ID'),

@@ -5,6 +5,7 @@ ApplicationContext 完整迁移验证测试
 验证 Phase 0-4 所有改动
 """
 
+import dataclasses
 import threading
 import pytest
 from crawlo.core.application import (
@@ -70,7 +71,8 @@ class TestPhase0_Infrastructure:
         assert hasattr(ctx.registries, 'component_registry')
         assert hasattr(ctx.registries, 'initializer_registry')
         assert hasattr(ctx.registries, 'spider_registry')
-        assert hasattr(ctx.registries, 'job_registry')
+        # job_registry 字段保留但已弃用（b1 核对补警告），只核对字段存在、不读取
+        assert 'job_registry' in {f.name for f in dataclasses.fields(ctx.registries)}
         assert hasattr(ctx.registries, 'framework')
 
         # Phase 2: 框架管理器（RuntimeContext）
@@ -156,13 +158,16 @@ class TestPhase2_FrameworkManagers:
 
     def test_error_handler(self):
         """测试 ErrorHandler 迁移"""
-        from crawlo.utils.errors import _get_global_error_handler
+        from crawlo.utils.errors.error_handler import _get_global_error_handler
 
         reset_global_context()
         handler = _get_global_error_handler()
         assert handler is not None
         assert hasattr(handler, 'handle_error')
 
+    @pytest.mark.filterwarnings(
+        r"ignore:PerformanceMonitor 已弃用:DeprecationWarning"
+    )  # PerformanceMonitor 已弃用（b1 核对补警告），状态落点照测
     def test_performance_monitor(self):
         """测试 PerformanceMonitor 迁移"""
         from crawlo.extensions.monitor.performance_monitor import (
@@ -230,7 +235,9 @@ class TestPhase4_MCPTools:
         from crawlo.utils.redis.pool import get_redis_manager
 
         reset_global_context()
-        manager = get_redis_manager()
+        # get_redis_manager 已弃用（b1 核对补警告），状态仍存于 RuntimeContext
+        with pytest.warns(DeprecationWarning, match='get_redis_manager'):
+            manager = get_redis_manager()
         assert manager is not None
 
 

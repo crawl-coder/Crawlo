@@ -10,7 +10,7 @@ sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 
 import threading
 import time
-from crawlo.utils.resource_manager import get_resource_manager, ResourceType
+from crawlo.utils.resource_manager import ResourceManager, ResourceType
 
 
 class BackgroundWorker:
@@ -19,7 +19,7 @@ class BackgroundWorker:
     def __init__(self):
         self._stop_event = threading.Event()
         self._thread = None
-        self.resource_manager = get_resource_manager("thread_worker")
+        self.resource_manager = ResourceManager("thread_worker")
         self.resource_manager.register(
             self, self._cleanup, ResourceType.OTHER, "background_worker"
         )

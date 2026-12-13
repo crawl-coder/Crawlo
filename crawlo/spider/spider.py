@@ -219,7 +219,17 @@ class Spider(metaclass=SpiderMeta):
 
         Returns:
             Spider: 爬虫实例
+
+        .. deprecated:: 1.8
+            框架不再调用（Crawler 直接构造 ``Spider()``，``custom_settings`` 由 CrawlerProcess
+            合并），计划 2.0 删除。
         """
+        warnings.warn(
+            "Spider.create_instance() 已弃用（计划 2.0 删除）：请直接构造 Spider()；"
+            "custom_settings 由 CrawlerProcess 自动合并",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         spider = cls()
         spider.crawler = crawler
         spider.stats = getattr(crawler, 'stats', None)
@@ -233,7 +243,17 @@ class Spider(metaclass=SpiderMeta):
         return spider
 
     def apply_pending_settings(self) -> None:
-        """应用待处理的设置（在初始化完成后调用）"""
+        """应用待处理的设置（在初始化完成后调用）
+
+        .. deprecated:: 1.8
+            只配合已弃用的 ``create_instance()`` 使用，计划 2.0 删除。
+        """
+        warnings.warn(
+            "Spider.apply_pending_settings() 已弃用（计划 2.0 删除）：custom_settings "
+            "由 CrawlerProcess 自动合并，无需手动应用",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         if self._pending_settings:
             for key, value in self._pending_settings.items():
                 if self.crawler and self.crawler.settings:

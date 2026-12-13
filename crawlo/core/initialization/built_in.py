@@ -22,7 +22,7 @@ from crawlo.core.initialization.phases import InitializationPhase
 from crawlo.core.initialization.registry import BaseInitializer, register_initializer
 from crawlo.logging import configure_logging, get_logger, LogConfig, LoggerFactory
 from crawlo.logging.manager import get_config as get_log_config
-from crawlo.utils.misc import ConfigUtils, load_object
+from crawlo.utils.misc import _ConfigUtils as ConfigUtils, load_object
 
 
 class LoggingInitializer(BaseInitializer):

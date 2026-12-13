@@ -222,9 +222,9 @@ async def test_connection_pool_utils():
         print(f"aiomysql 连接池获取成功: {pool2}")
 
         # 测试连接池统计
-        from crawlo.utils.db.database_connection_pool import get_database_pool_stats
+        from crawlo.utils.db import get_mysql_pool_stats
 
-        stats = get_database_pool_stats()
+        stats = get_mysql_pool_stats()
         print(f"连接池统计信息: {stats}")
 
         print("连接池工具类测试完成")

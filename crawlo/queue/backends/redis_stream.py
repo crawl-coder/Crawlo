@@ -31,7 +31,7 @@ from crawlo.logging import get_logger
 from crawlo.queue.exceptions import QueueBackendUnavailable
 from crawlo.queue.task_tracker import TaskResult
 from crawlo.utils.redis.keys import ClusterKeys
-from crawlo.utils.redis.stream_utils import (
+from crawlo.utils.redis._stream import (
     detect_redis_version,
     supports_xautoclaim,
     create_consumer_group_safe,

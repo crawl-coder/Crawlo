@@ -20,8 +20,10 @@ Engine 模块 — 爬虫引擎核心（拆分后主骨架）
 """
 
 import asyncio
+import importlib
 import inspect
 import time
+import warnings
 from typing import Any, Dict, Optional, Union
 
 from crawlo.spider import Spider
@@ -45,36 +47,55 @@ from crawlo.cluster.coordinator import (
 )
 from crawlo.core.cluster_node import ClusterNode, EngineClusterHooks
 
-# P1：Mixin + 辅助组件
-from crawlo.core.engine_generation import RequestGenerationMixin
+# P1：Mixin + 辅助组件（b1 起以私有别名导入；公开名经模块 __getattr__ 访问时弃用告警）
+from crawlo.core.engine_generation import (
+    RequestGenerationMixin as _RequestGenerationMixin,
+)
 from crawlo.core.engine_helpers import (
-    safe_queue_size,
-    has_pending_enqueues,
-    GenerationStats,
-    EngineBackpressureAdapter,
+    safe_queue_size as _safe_queue_size,
+    GenerationStats as _GenerationStats,
+    EngineBackpressureAdapter as _EngineBackpressureAdapter,
     resolve_start_requests,
     process_callback_output,
 )
 
-# 组合模式的 Dispatcher；DistributedCoordinator 已并入 ClusterNode，仅为兼容保留导出
-from crawlo.core.engine_distributed import DistributedCoordinator
-from crawlo.core.engine_dispatch import RequestDispatcher
+# 组合模式的 Dispatcher；DistributedCoordinator 已并入 ClusterNode
+from crawlo.core.engine_dispatch import RequestDispatcher as _RequestDispatcher
 
 __all__ = [
     'Engine',
-    'RequestGenerationMixin',
-    'DistributedCoordinator',
-    'RequestDispatcher',
     'resolve_start_requests',
     'process_callback_output',
-    'GenerationStats',
-    'EngineBackpressureAdapter',
-    'safe_queue_size',
-    'has_pending_enqueues',
+    # 现有引擎的内部组件（b1 核对补警告）：不再列入 __all__，仍可经 __getattr__ 访问
 ]
 
+# 弃用名 -> 定义所在的子模块（现有引擎内部组件，随 LEGACY_ENGINE 在 2.0 删除）
+_DEPRECATED_ENGINE_NAMES = {
+    'RequestGenerationMixin': 'crawlo.core.engine_generation',
+    'RequestDispatcher': 'crawlo.core.engine_dispatch',
+    'DistributedCoordinator': 'crawlo.core.engine_distributed',
+    'EngineBackpressureAdapter': 'crawlo.core.engine_helpers',
+    'GenerationStats': 'crawlo.core.engine_helpers',
+    'safe_queue_size': 'crawlo.core.engine_helpers',
+    'has_pending_enqueues': 'crawlo.core.engine_helpers',
+}
 
-class Engine(RequestGenerationMixin):
+
+def __getattr__(name: str) -> Any:
+    module = _DEPRECATED_ENGINE_NAMES.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    warnings.warn(
+        f"crawlo.core.engine.{name} 已弃用（计划 2.0 随 LEGACY_ENGINE 删除）：它是现有引擎的"
+        "内部组件，新运行时对应 crawlo.core.runtime（seeds / dispatch）与 "
+        "crawlo.core.cluster_node.ClusterNode",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return getattr(importlib.import_module(module), name)
+
+
+class Engine(_RequestGenerationMixin):
     CRITICAL_EXCEPTIONS = ErrorClassifier.CRITICAL_EXCEPTIONS
     #: 已派发、尚未登记为请求任务的请求数（等并发槽 / 派发窗口），计入集群在途（[01 B4]）
     _crawl_pending: int = 0
@@ -87,6 +108,21 @@ class Engine(RequestGenerationMixin):
         dispatcher_cls=None,
         distributed_cls=None,
     ):
+        if dispatcher is not None or distributed is not None:
+            # b1 核对补警告：参数照常生效（行为不变），2.0 签名变更时删除
+            passed = [
+                n
+                for n, v in (('dispatcher', dispatcher), ('distributed', distributed))
+                if v is not None
+            ]
+            warnings.warn(
+                f"Engine(...) 的 {' / '.join(p + '=' for p in passed)} 参数已弃用（计划 2.0 删除）："
+                "派发器请改用 ENGINE_DISPATCHER_CLASS 配置或 dispatcher_cls 参数；"
+                "分布式协调已由 ClusterNode 承担（engine._cluster_node）",
+                DeprecationWarning,
+                # 用户直接构造 Engine 时指向调用方；经子类（RuntimeEngine）透传时多跳一层
+                stacklevel=2 if type(self).__init__ is Engine.__init__ else 3,
+            )
         self.running = False
         self.normal = True
         self.crawler = crawler
@@ -108,8 +144,8 @@ class Engine(RequestGenerationMixin):
         self._init_configs()
 
         # P1 辅助组件
-        self._generation_stats = GenerationStats()
-        self._backpressure_ctrl = EngineBackpressureAdapter(
+        self._generation_stats = _GenerationStats()
+        self._backpressure_ctrl = _EngineBackpressureAdapter(
             max_queue_size=self.max_queue_size,
             backpressure_ratio=self.backpressure_ratio,
             strategy=self.backpressure_strategy,
@@ -140,7 +176,7 @@ class Engine(RequestGenerationMixin):
         # ENGINE_DISPATCHER_CLASS 配置类路径。
         if dispatcher_cls is None:
             dispatcher_cls = self._resolve_engine_component(
-                'ENGINE_DISPATCHER_CLASS', RequestDispatcher
+                'ENGINE_DISPATCHER_CLASS', _RequestDispatcher
             )
         self._dispatcher = dispatcher or dispatcher_cls(self)
 
@@ -755,7 +791,7 @@ class Engine(RequestGenerationMixin):
     def get_generation_stats(self) -> dict:
         return {
             **self._generation_stats.to_dict(),
-            'queue_size': safe_queue_size(self.scheduler),
+            'queue_size': _safe_queue_size(self.scheduler),
             'active_tasks': len(self.task_manager.current_task)
             if self.task_manager
             else 0,

@@ -131,7 +131,12 @@ def test_all_five_channels_lazy_singletons_in_notification_context():
         FeishuChannel,
         get_feishu_channel,
     )
-    from crawlo.extensions.notifications.channels.sms import SmsChannel, get_sms_channel
+    from crawlo.extensions.notifications.channels.sms import SmsChannel
+    from crawlo.extensions.notifications.channels.sms import (
+        _sms_channel as get_sms_channel,
+    )
+
+    # get_sms_channel() 已弃用（b1 核对补警告）；这里核对状态落点，用不告警的内部取值函数
     from crawlo.extensions.notifications.channels.wecom import (
         WeComChannel,
         get_wecom_channel,
@@ -211,7 +216,9 @@ def test_notifier_built_lazy_registers_five_channels():
         get_feishu_channel,
         get_wecom_channel,
         get_email_channel,
-        get_sms_channel,
+    )
+    from crawlo.extensions.notifications.channels.sms import (
+        _sms_channel as get_sms_channel,
     )
 
     dispatcher = get_notifier()

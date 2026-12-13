@@ -22,7 +22,8 @@ def test_inject_instances():
     crawler = _make_crawler()
     dispatcher = DummyDispatcher(crawler)
     distributed = DummyDistributed(crawler)
-    engine = Engine(crawler, dispatcher=dispatcher, distributed=distributed)
+    with pytest.warns(DeprecationWarning, match='dispatcher= / distributed='):
+        engine = Engine(crawler, dispatcher=dispatcher, distributed=distributed)
     assert engine._dispatcher is dispatcher
     assert engine._distributed is distributed
 
@@ -70,7 +71,8 @@ def test_injected_distributed_becomes_legacy_coordinator():
     """注入的 1.x 协调器交给 ClusterNode：实现了旧方法时优先调用"""
     crawler = _make_crawler()
     distributed = DummyDistributed(crawler)
-    engine = Engine(crawler, distributed=distributed)
+    with pytest.warns(DeprecationWarning, match='distributed='):
+        engine = Engine(crawler, distributed=distributed)
     assert engine._cluster_node.legacy_coordinator is distributed
 
 

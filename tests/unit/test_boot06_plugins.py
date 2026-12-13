@@ -89,6 +89,7 @@ def test_iter_spider_classes_forwarded():
     from crawlo.spider.loader import iter_spider_classes
     from crawlo.utils import misc
 
-    assert misc.iter_spider_classes is iter_spider_classes
+    with pytest.warns(DeprecationWarning, match='iter_spider_classes'):
+        assert misc.iter_spider_classes is iter_spider_classes
     with pytest.raises(AttributeError):
         misc.no_such_name  # noqa: B018

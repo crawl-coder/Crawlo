@@ -3,6 +3,7 @@
 
 #!/usr/bin/python
 # -*- coding: UTF-8 -*-
+import pytest
 import sys
 import os
 
@@ -30,6 +31,9 @@ from crawlo.extensions.monitor.performance_monitor import PerformanceMonitor
 from crawlo.logging.config import LogConfig
 
 
+@pytest.mark.filterwarnings(
+    r"ignore:PerformanceMonitor 已弃用:DeprecationWarning"
+)  # PerformanceMonitor 已弃用（b1 核对补警告），这里只验证日志集成
 def test_all_features():
     """测试所有功能"""
     print("=== 测试所有功能 ===")

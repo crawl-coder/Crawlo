@@ -6,6 +6,7 @@ Redis Key 管理
 提供 Redis Key 管理器、Key 验证器和相关便利函数
 """
 
+import warnings
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from crawlo.logging import get_logger
@@ -188,6 +189,16 @@ class ClusterKeys:
         return {n: getattr(self, n) for n in sorted(names)}
 
 
+def _warn_validator_deprecated(name: str) -> None:
+    """Key 校验工具的弃用警告（b1 核对补警告，方案 5.5）"""
+    warnings.warn(
+        f"{name} 已弃用（计划 2.0 删除）：Key 请经 ClusterKeys / RedisKeyManager 生成"
+        "（生成即符合命名规范），无需事后校验",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+
+
 def validate_redis_key_naming(key: str, project_name: Optional[str] = None) -> bool:
     """
     验证Redis Key是否符合命名规范
@@ -198,9 +209,12 @@ def validate_redis_key_naming(key: str, project_name: Optional[str] = None) -> b
 
     Returns:
         bool: 是否符合命名规范
+
+    .. deprecated:: 1.8
+        计划 2.0 删除；Key 经 ``ClusterKeys`` / ``RedisKeyManager`` 生成即合规。
     """
-    validator = RedisKeyValidator()
-    return validator.validate_key_naming(key, project_name)
+    _warn_validator_deprecated('validate_redis_key_naming()')
+    return _KeyValidator().validate_key_naming(key, project_name)
 
 
 class RedisKeyManager:
@@ -238,7 +252,7 @@ class RedisKeyManager:
             return key
         key = self.keys.key(component, sub_component)
 
-        if not validate_redis_key_naming(key, self.project_name):
+        if not _KeyValidator().validate_key_naming(key, self.project_name):
             self.logger.warning(f"生成的 Redis Key 不符合命名规范: {key}")
 
         self._key_cache[cache_key] = key
@@ -341,8 +355,8 @@ def get_redis_key_manager_from_settings(settings: Any) -> RedisKeyManager:
     return RedisKeyManager.from_settings(settings)
 
 
-class RedisKeyValidator:
-    """Redis Key 验证器"""
+class _KeyValidator:
+    """Redis Key 校验实现（框架内部使用；公开名 ``RedisKeyValidator`` 已弃用）"""
 
     def __init__(self):
         self.logger = None
@@ -417,25 +431,37 @@ class RedisKeyValidator:
         return info
 
 
+class RedisKeyValidator(_KeyValidator):
+    """Redis Key 验证器
+
+    .. deprecated:: 1.8
+        计划 2.0 删除；Key 经 ``ClusterKeys`` / ``RedisKeyManager`` 生成即合规。
+    """
+
+    def __init__(self):
+        _warn_validator_deprecated('RedisKeyValidator')
+        super().__init__()
+
+
 def validate_multiple_redis_keys(
     keys: List[str], project_name: Optional[str] = None
 ) -> Tuple[bool, List[str]]:
-    """验证多个Redis Key"""
-    validator = RedisKeyValidator()
-    return validator.validate_multiple_keys(keys, project_name)
+    """验证多个Redis Key（已弃用，计划 2.0 删除）"""
+    _warn_validator_deprecated('validate_multiple_redis_keys()')
+    return _KeyValidator().validate_multiple_keys(keys, project_name)
 
 
 def get_redis_key_info(key: str) -> dict:
     """获取Redis Key的信息"""
-    validator = RedisKeyValidator()
-    return validator.get_key_info(key)
+    return _KeyValidator().get_key_info(key)
 
 
 def print_validation_report(keys: List[str], project_name: Optional[str] = None):
-    """打印Redis Key验证报告"""
+    """打印Redis Key验证报告（已弃用，计划 2.0 删除）"""
+    _warn_validator_deprecated('print_validation_report()')
     logger = get_logger('RedisKeyValidator')
 
-    validator = RedisKeyValidator()
+    validator = _KeyValidator()
     is_valid, invalid_keys = validator.validate_multiple_keys(keys, project_name)
 
     logger.info("=" * 50)

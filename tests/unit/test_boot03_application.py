@@ -172,7 +172,7 @@ async def test_close_releases_resources_lifo_and_is_idempotent(monkeypatch):
     async def _fake_force_close():
         calls.append("pools")
 
-    from crawlo.core.resource_scope import ResourceScope
+    from crawlo.core._resource_scope import ResourceScope
 
     monkeypatch.setattr(ResourceScope, "_force_close_all_pools", _fake_force_close)
 
@@ -198,7 +198,7 @@ async def test_default_close_cleans_context_and_pools(monkeypatch):
     async def _fake_force_close():
         calls.append("pools")
 
-    from crawlo.core.resource_scope import ResourceScope
+    from crawlo.core._resource_scope import ResourceScope
 
     monkeypatch.setattr(ResourceScope, "_force_close_all_pools", _fake_force_close)
 
@@ -245,9 +245,7 @@ def test_star_import_and_framework_import_do_not_warn():
         import crawlo
         from crawlo.crawler import CrawlerProcess
         from crawlo.extensions.notifications.channels import get_dingtalk_channel
-        from crawlo.utils.redis.pool import get_redis_manager
         get_dingtalk_channel()
-        get_redis_manager()
         CrawlerProcess()
         print("OK")
         """

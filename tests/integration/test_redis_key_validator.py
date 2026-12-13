@@ -14,6 +14,8 @@ import sys
 import os
 import unittest
 
+import pytest
+
 # 添加项目根目录到路径
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
@@ -23,6 +25,12 @@ from crawlo.utils.redis import (
     validate_multiple_redis_keys,
     get_redis_key_info,
     print_validation_report,
+)
+
+# Key 校验工具已弃用（b1 核对补警告，弃用测试见 tests/unit/test_b1_deprecation_backfill.py）；
+# 这里继续验证校验规则本身
+pytestmark = pytest.mark.filterwarnings(
+    r"ignore:(RedisKeyValidator|validate_redis_key_naming\(\)|validate_multiple_redis_keys\(\)|print_validation_report\(\)) 已弃用:DeprecationWarning"
 )
 
 

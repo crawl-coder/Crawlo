@@ -6,6 +6,7 @@ Monitor Redis connection pool and performance
 """
 
 import asyncio
+import warnings
 from typing import Any, Optional, Tuple
 
 from .base import BaseMonitorExtension
@@ -22,6 +23,14 @@ class RedisMonitorExtension(BaseMonitorExtension):
     default_enabled = True
 
     def __init__(self, crawler: Any):
+        # b1 核对补警告：它读取的 redis/connections_used、redis/pool_size 统计键框架从不写入，
+        # 监控从未生效（方案 5.4）
+        warnings.warn(
+            "RedisMonitorExtension 已弃用（计划 2.0 删除）：它读取的 redis/connections_used / "
+            "redis/pool_size 统计键框架从不写入，监控从未生效；请从 EXTENSIONS 中移除",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         super().__init__(crawler)
 
         self.interval = self.settings.get_int('REDIS_MONITOR_INTERVAL', 300)

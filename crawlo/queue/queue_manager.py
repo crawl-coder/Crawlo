@@ -24,7 +24,7 @@ from crawlo.queue.backends.memory import SpiderPriorityQueue
 from crawlo.queue.queue_types import QueueType
 from crawlo.queue.config import QueueConfig
 from crawlo.queue.priority_calculator import PriorityCalculator
-from crawlo.utils.errors import ErrorHandler
+from crawlo.utils.errors.error_handler import ErrorHandler
 from crawlo.logging import get_logger
 from crawlo.utils.misc import safe_get_config
 from crawlo.queue.exceptions import QueueFullTimeout

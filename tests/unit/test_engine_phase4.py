@@ -17,7 +17,8 @@ import asyncio
 import pytest
 from unittest.mock import Mock, AsyncMock, MagicMock, patch, PropertyMock
 
-from crawlo.core.engine import Engine, has_pending_enqueues, safe_queue_size
+from crawlo.core.engine import Engine
+from crawlo.core.engine_helpers import has_pending_enqueues, safe_queue_size
 from crawlo.core.cluster_node import ClusterNode, EngineClusterHooks
 from crawlo.core.engine_dispatch import RequestDispatcher
 from crawlo.core.errors import Failure

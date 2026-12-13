@@ -44,6 +44,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import time
+import warnings
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Optional, Any, Callable
@@ -86,7 +87,17 @@ class BasePipeline(ABC):
 
     @classmethod
     def create_instance(cls, crawler):
-        """兼容旧版本的创建方法，内部调用from_crawler"""
+        """兼容旧版本的创建方法，内部调用from_crawler
+
+        .. deprecated:: 1.8
+            PipelineManager 只调用 ``from_crawler``，计划 2.0 删除。
+        """
+        warnings.warn(
+            f"{cls.__name__}.create_instance() 已弃用（计划 2.0 删除）：请改用 "
+            "from_crawler(crawler)（PipelineManager 只调用 from_crawler）",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         return cls.from_crawler(crawler)
 
 
@@ -233,7 +244,17 @@ class ResourceManagedPipeline(BasePipeline):
             item: 数据项
             spider: 爬虫对象
             insert_func: 执行批量插入的异步函数，接收 list[dict]
+
+        .. deprecated:: 1.8
+            框架内置管道不使用它，计划 2.0 删除。
         """
+        warnings.warn(
+            "ResourceManagedPipeline.process_item_batched() 已弃用（计划 2.0 删除）：批量写入请继承 "
+            "GenericSQLPipeline / GenericDocumentPipeline（内置缓冲与刷新），"
+            "或在 process_item 中自行缓冲",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         if not self.use_batch:
             # 如果没开启批量，直接处理（需要子类自己实现单条逻辑，或者这里抛异常）
             return item

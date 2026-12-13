@@ -69,11 +69,15 @@ def build_parser():
             description=help_text,
             allow_abbrev=False,
         )
+        # 省略时取 default 并提示（方案 5.6，b1 核对补提示），2.0 起恢复必填
         sub.add_argument(
-            "project", nargs="?", default="default", help="项目名（默认 default）"
+            "project",
+            nargs="?",
+            default=None,
+            help="项目名（省略时取 default，已弃用）",
         )
         sub.add_argument(
-            "spider", nargs="?", default="default", help="爬虫名（默认 default）"
+            "spider", nargs="?", default=None, help="爬虫名（省略时取 default，已弃用）"
         )
         # 数值选项按字符串接收，非法值沿用"无效的 --x 值"提示并以 1 退出
         if name == "list":
@@ -117,8 +121,7 @@ def main(args):
         return
 
     ns = parse_command_args(sub, rest)
-    project = ns.project
-    spider = ns.spider
+    project, spider = _resolve_target(ns.project, ns.spider)
     redis_url = resolve_redis_url(["--redis-url", ns.redis_url] if ns.redis_url else [])
 
     if action == "list":
@@ -153,6 +156,22 @@ def main(args):
         )
     elif action == "stats":
         asyncio.run(_show_stats(project, spider, redis_url))
+
+
+def _resolve_target(project, spider):
+    """省略的 <project> / <spider> 取 default，并在 stderr 提示该写法已弃用（2.0 起必填）。"""
+    missing = [
+        name
+        for name, value in (("<project>", project), ("<spider>", spider))
+        if not value
+    ]
+    if missing:
+        print(
+            f"警告: 省略 {' '.join(missing)} 已弃用，当前按 default 处理；"
+            "计划 2.0 起必须写明，例如 crawlo dead-letter list my_project my_spider",
+            file=sys.stderr,
+        )
+    return project or "default", spider or "default"
 
 
 def _to_number(kind, raw, flag, default):

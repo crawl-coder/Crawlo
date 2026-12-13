@@ -21,7 +21,8 @@ from unittest.mock import patch, MagicMock
 # 添加项目根目录到Python路径
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from crawlo.utils.errors import ErrorHandler, error_handler, handle_exception
+from crawlo.utils.errors import error_handler, handle_exception
+from crawlo.utils.errors.error_handler import ErrorHandler  # 包级名已弃用（b1 核对）
 
 import pytest
 

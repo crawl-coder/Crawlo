@@ -18,6 +18,21 @@ import asyncio
 
 import pytest
 
+# 本文件核对的 get_redis_manager / get_resource_manager / cleanup_all_managers /
+# ErrorHandler / _get_global_error_handler 已弃用（b1 核对补警告，弃用测试见
+# tests/unit/test_b1_deprecation_backfill.py）；这里只验证状态落点，忽略这些警告
+pytestmark = [
+    pytest.mark.filterwarnings(
+        r"ignore:get_redis_manager\(\) 已弃用:DeprecationWarning"
+    ),
+    pytest.mark.filterwarnings(
+        r"ignore:crawlo\.utils\.resource_manager\.\w+ 已弃用:DeprecationWarning"
+    ),
+    pytest.mark.filterwarnings(
+        r"ignore:crawlo\.utils\.errors\.\w+ 已弃用:DeprecationWarning"
+    ),
+]
+
 
 @pytest.fixture(autouse=True)
 def _clean_global_ctx():

@@ -9,6 +9,7 @@ Spider 统计模块（P2-6 拆分）
 from __future__ import annotations
 
 import time
+import warnings
 from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
@@ -26,6 +27,12 @@ class SpiderStatsTracker:
         Args:
             spider_name: 爬虫名称
         """
+        warnings.warn(
+            "SpiderStatsTracker 已弃用（计划 2.0 删除）：框架从不使用它，运行统计请读 "
+            "crawler.stats（StatsCollector）",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         self.spider_name: str = spider_name
         self.start_time: Optional[float] = None
         self.end_time: Optional[float] = None

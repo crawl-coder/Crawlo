@@ -12,7 +12,7 @@ sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 
 import weakref
 import gc
-from crawlo.utils.resource_manager import get_resource_manager, ResourceType
+from crawlo.utils.resource_manager import ResourceManager, ResourceType
 
 
 class Parent:
@@ -21,7 +21,7 @@ class Parent:
     def __init__(self, name):
         self.name = name
         self.children = []
-        self.resource_manager = get_resource_manager(f"parent_{name}")
+        self.resource_manager = ResourceManager(f"parent_{name}")
         self.resource_manager.register(
             self, self._cleanup, ResourceType.OTHER, f"parent_{name}"
         )

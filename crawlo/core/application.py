@@ -218,7 +218,7 @@ class ApplicationContext(AppState):
         r = self.runtime
         if r.error_handler_instance is not None:
             try:
-                from crawlo.utils.errors import ErrorHandler  # noqa: WPS433
+                from crawlo.utils.errors.error_handler import ErrorHandler  # noqa: WPS433
 
                 default_container.register_instance(
                     ErrorHandler, r.error_handler_instance
@@ -583,7 +583,7 @@ class Application:
             return
         if self._context is not None:
             await self._context.cleanup()
-        from crawlo.core.resource_scope import ResourceScope  # noqa: WPS433
+        from crawlo.core._resource_scope import ResourceScope  # noqa: WPS433
 
         await ResourceScope._force_close_all_pools()  # noqa: SLF001
 

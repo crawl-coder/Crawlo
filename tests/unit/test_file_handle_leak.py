@@ -10,7 +10,7 @@ sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 
 import tempfile
 import os
-from crawlo.utils.resource_manager import get_resource_manager, ResourceType
+from crawlo.utils.resource_manager import ResourceManager, ResourceType
 
 
 class FileManager:
@@ -18,7 +18,7 @@ class FileManager:
 
     def __init__(self):
         self.files = []
-        self.resource_manager = get_resource_manager("file_test")
+        self.resource_manager = ResourceManager("file_test")
         self.resource_manager.register(
             self, self._cleanup, ResourceType.OTHER, "file_manager"
         )

@@ -50,7 +50,7 @@ async def _run_all_tests():
     passed += 1
 
     # 3. Engine EngineBackpressureAdapter delegates to unified module
-    from crawlo.core.engine import EngineBackpressureAdapter as EngineBC
+    from crawlo.core.engine_helpers import EngineBackpressureAdapter as EngineBC
 
     ebc = EngineBC(max_queue_size=200, backpressure_ratio=0.9)
     assert hasattr(ebc, "_unified")

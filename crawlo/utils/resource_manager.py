@@ -14,6 +14,7 @@
 import asyncio
 import inspect
 import time
+import warnings
 from typing import Any, Callable, List, Tuple, Optional, Dict
 from enum import Enum
 
@@ -499,7 +500,17 @@ def get_resource_manager(name: str = "default") -> ResourceManager:
 
     Returns:
         资源管理器实例
+
+    .. deprecated:: 1.8
+        进程级具名管理器不随 crawler 关闭释放，计划 2.0 删除。
     """
+    warnings.warn(
+        "crawlo.utils.resource_manager.get_resource_manager 已弃用（计划 2.0 删除）："
+        "请把资源登记到 crawler 持有的 ResourceManager（crawler 关闭时按 LIFO 释放），"
+        "或自行构造 ResourceManager(name) 并在用完后 await cleanup_all()",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     runtime_ctx = runtime_state()
     managers = runtime_ctx.resource_managers
     if name not in managers:
@@ -508,7 +519,17 @@ def get_resource_manager(name: str = "default") -> ResourceManager:
 
 
 async def cleanup_all_managers():
-    """清理所有资源管理器（读 RuntimeContext.resource_managers）"""
+    """清理所有资源管理器（读 RuntimeContext.resource_managers）
+
+    .. deprecated:: 1.8
+        与 ``get_resource_manager`` 配套，计划 2.0 删除。
+    """
+    warnings.warn(
+        "crawlo.utils.resource_manager.cleanup_all_managers 已弃用（计划 2.0 删除）："
+        "crawler 持有的 ResourceManager 在 crawler 关闭时自动清理",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     logger = get_logger("ResourceManager")
     runtime_ctx = runtime_state()
     managers = runtime_ctx.resource_managers

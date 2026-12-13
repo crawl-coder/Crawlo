@@ -18,8 +18,12 @@
             await pool.wait_closed()
 
 设计文档：docs/internal/db-pipelines-design.md §4.3
+
+1.8 起弃用（框架内没有任何子类，方案 5.5，b1 核对补警告）：定义子类时发出
+DeprecationWarning，计划 2.0 删除。内置 MySQL / Mongo 连接池管理器各自实现引用计数。
 """
 
+import warnings
 from typing import Dict, Any
 from crawlo.logging import get_logger
 from crawlo.utils.concurrency.async_lock import PerLoopLock
@@ -37,6 +41,17 @@ class BasePoolManager:
     """
 
     _POOL_TYPE: str = 'base'  # 子类覆盖
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        warnings.warn(
+            f"{cls.__name__} 继承的 crawlo.utils.db.BasePoolManager 已弃用（计划 2.0 删除）："
+            "框架内没有任何子类；内置 MySQLConnectionPoolManager / MongoConnectionPoolManager "
+            "各自管理连接池，自定义连接池请自行实现引用计数",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+
     _pool_lock = PerLoopLock()  # 按事件循环惰性创建，避免跨 asyncio.run 复用报错
 
     @classmethod

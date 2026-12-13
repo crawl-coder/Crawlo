@@ -19,12 +19,9 @@ import traceback
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from crawlo.utils.errors import (
-    ErrorHandler,
-    ErrorContext,
-    DetailedException,
-    handle_exception,
-)
+# 测试对象为实现子模块（crawlo.utils.errors 包级 ErrorHandler 已弃用，b1 核对补警告）
+from crawlo.utils.errors import ErrorContext, DetailedException, handle_exception
+from crawlo.utils.errors.error_handler import ErrorHandler
 
 pytestmark = pytest.mark.filterwarnings(
     "ignore:crawlo.utils.errors.handle_exception:DeprecationWarning"

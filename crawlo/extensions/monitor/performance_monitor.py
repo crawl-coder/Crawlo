@@ -8,6 +8,7 @@
 import asyncio
 import inspect
 import time
+import warnings
 from functools import wraps
 from typing import Dict, Any
 
@@ -16,7 +17,8 @@ try:
 except ImportError:  # psutil 属于 monitoring extra
     psutil = None  # type: ignore[assignment]
 
-from crawlo.utils.errors import ErrorHandler
+# 内部从实现子模块导入（crawlo.utils.errors 包级的 ErrorHandler 已弃用）
+from crawlo.utils.errors.error_handler import ErrorHandler
 from crawlo.utils.app_state import runtime_state
 from crawlo.logging import get_logger
 
@@ -25,6 +27,12 @@ class PerformanceMonitor:
     """性能监控器"""
 
     def __init__(self, logger_name: str = __name__):
+        warnings.warn(
+            "PerformanceMonitor 已弃用（计划 2.0 删除）：内存 / 资源监控请改用 "
+            "MemoryMonitorExtension（列入 EXTENSIONS 即启用）",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         self.logger = get_logger(logger_name)
         self.error_handler = ErrorHandler(logger_name)
         self.process = psutil.Process() if psutil is not None else None

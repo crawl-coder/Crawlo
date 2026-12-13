@@ -20,6 +20,7 @@ Pipeline 管理器
     ]
 """
 
+import warnings
 from typing import List, Dict, Union
 
 from crawlo.logging import get_logger
@@ -60,8 +61,17 @@ def get_all_dedup_pipeline_classes():
     return get_builtin_dedup_pipeline_classes() + get_manual_dedup_pipeline_classes()
 
 
-# 向后兼容别名
-get_dedup_pipeline_classes = get_all_dedup_pipeline_classes
+def __getattr__(name: str):
+    # 向后兼容别名（b1 核对补警告）：经模块 __getattr__ 提供，访问时发 DeprecationWarning
+    if name == 'get_dedup_pipeline_classes':
+        warnings.warn(
+            "crawlo.pipelines.manager.get_dedup_pipeline_classes 已弃用（计划 2.0 删除）："
+            "请改用 get_all_dedup_pipeline_classes()",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return get_all_dedup_pipeline_classes
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def normalize_pipelines_config(config: Union[Dict, List, None]) -> List[tuple]:

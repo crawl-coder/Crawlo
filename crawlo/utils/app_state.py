@@ -27,6 +27,7 @@ from __future__ import annotations
 import importlib
 import threading
 import uuid
+import warnings
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Optional, Set
 
@@ -56,10 +57,43 @@ class RegistryContext:
     spider_registry: Dict[str, Any] = field(default_factory=dict)  # name -> Spider 类
     component_registry: Optional[Any] = None  # ComponentRegistry（1.8 弃用）
     initializer_registry: Optional[Any] = None  # InitializerRegistry
-    # 1.8 起不再使用（CLI-09：定时任务注册表由 crawlo.commands.registry 自管），保留字段兼容
-    job_registry: Optional[Any] = None
+    # 1.8 起不再使用（CLI-09：定时任务注册表由 crawlo.commands.registry 自管），保留字段兼容；
+    # 读写时发 DeprecationWarning（b1 核对补警告，见类定义后的 _DeprecatedField）
+    job_registry: Optional[Any] = field(default=None, repr=False, compare=False)
     framework: Optional[Any] = None  # CrawloFramework
     components_registered: bool = False
+
+
+class _DeprecatedField:
+    """dataclass 字段的弃用描述符：读写照常（值存实例 ``__dict__`` 的私有键），并发 DeprecationWarning。
+
+    在 ``@dataclass`` 生成 ``__init__`` 之后再挂到类上，构造签名与默认值不变；字段须声明
+    ``repr=False, compare=False``，避免 ``repr`` / ``==`` 触发警告。
+    """
+
+    def __init__(self, name: str, message: str) -> None:
+        self._name = name
+        self._slot = f'_deprecated_{name}'
+        self._message = message
+
+    def __get__(self, obj: Any, owner: Any = None) -> Any:
+        if obj is None:
+            return None  # 类属性访问返回字段默认值（dataclass 默认值为 None）
+        warnings.warn(self._message, DeprecationWarning, stacklevel=2)
+        return obj.__dict__.get(self._slot)
+
+    def __set__(self, obj: Any, value: Any) -> None:
+        # dataclass __init__ 写入默认值 None 时不告警；用户显式写入非 None 值才告警
+        if value is not None:
+            warnings.warn(self._message, DeprecationWarning, stacklevel=2)
+        obj.__dict__[self._slot] = value
+
+
+RegistryContext.job_registry = _DeprecatedField(  # type: ignore[assignment]
+    'job_registry',
+    'RegistryContext.job_registry 已弃用（计划 2.0 删除）：框架不再读写该字段，'
+    '定时任务注册表请用 crawlo.commands.registry.default_job_registry()',
+)
 
 
 @dataclass

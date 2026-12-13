@@ -150,7 +150,23 @@ BUILTIN = [
 ]
 
 
-@pytest.mark.parametrize("path", BUILTIN, ids=[p.rsplit(".", 1)[1] for p in BUILTIN])
+# 已弃用的内置扩展（b1 核对补警告）：契约照常检查，构造时的弃用警告在此忽略
+_DEPRECATED_BUILTIN = {"crawlo.extensions.RedisMonitorExtension"}
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param(
+            p,
+            id=p.rsplit(".", 1)[1],
+            marks=[pytest.mark.filterwarnings("ignore::DeprecationWarning")]
+            if p in _DEPRECATED_BUILTIN
+            else [],
+        )
+        for p in BUILTIN
+    ],
+)
 async def test_builtin_extensions_handle_opened_and_closed(path, tmp_path):
     from crawlo.stats.collector import StatsCollector
     from crawlo.utils.misc import load_object

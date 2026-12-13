@@ -21,9 +21,14 @@ import warnings
 import asyncio
 from typing import Any, Dict, List
 
-pytestmark = pytest.mark.filterwarnings(
-    "ignore:crawlo\\.core\\..*已弃用:DeprecationWarning"
-)  # 本文件测试的就是已弃用的组件注册表（BOOT-04）
+pytestmark = [
+    pytest.mark.filterwarnings(
+        "ignore:crawlo\\.core\\..*已弃用:DeprecationWarning"
+    ),  # 本文件测试的就是已弃用的组件注册表（BOOT-04）
+    pytest.mark.filterwarnings(
+        "ignore:crawlo\\.utils\\.misc\\.ConfigUtils 已弃用:DeprecationWarning"
+    ),  # ConfigUtils 已弃用（b1 核对补警告），功能照测
+]
 
 
 # 添加项目根目录
@@ -41,7 +46,7 @@ class TestImportCorrectness(unittest.TestCase):
         from crawlo.utils.misc import ConfigUtils
 
         self.assertTrue(isinstance(ConfigUtils, type))
-        self.assertEqual(ConfigUtils.__name__, 'ConfigUtils')
+        self.assertTrue(ConfigUtils.__name__.endswith('ConfigUtils'))
         self.assertTrue(hasattr(ConfigUtils, 'get_config_value'))
         self.assertTrue(hasattr(ConfigUtils, 'has_config_prefix'))
         self.assertTrue(hasattr(ConfigUtils, 'merge_config_sources'))
@@ -553,7 +558,10 @@ class TestCrossModuleImportVerification(unittest.TestCase):
         # 检查模块源码中的 import 语句（不实际运行，避免上下文依赖）
         source = open(bu.__file__, encoding='utf-8').read()
         self.assertNotIn('from crawlo.utils.config_manager import ConfigUtils', source)
-        self.assertIn('from crawlo.utils.misc import ConfigUtils', source)
+        # b1 核对起公开名 ConfigUtils 已弃用，框架内部导入私有实现
+        self.assertIn(
+            'from crawlo.utils.misc import _ConfigUtils as ConfigUtils', source
+        )
 
     def test_help_imports_envconfigmanager_from_setting_manager(self):
         """help.py 从 crawlo.settings.setting_manager 导入 EnvConfigManager"""

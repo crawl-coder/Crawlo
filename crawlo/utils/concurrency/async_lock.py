@@ -14,13 +14,28 @@
 解决方案：
 提供 AsyncRLock（可重入）和 AsyncLock（不可重入），
 使用 asyncio.Lock 替代 threading.Lock，支持协程级别的锁操作
+
+``AsyncLock`` / ``AsyncSemaphore`` / ``AsyncEvent`` / ``AsyncCondition`` 只是 asyncio 原语的薄包装，
+1.8 起弃用（方案 5.5，b1 核对补警告；构造时发 DeprecationWarning），计划 2.0 删除，
+请直接使用 ``asyncio.Lock`` / ``asyncio.Semaphore`` / ``asyncio.Event`` / ``asyncio.Condition``。
+``AsyncRLock`` 与 ``PerLoopLock`` 不受影响。
 """
 
 import asyncio
+import warnings
 import weakref
 from contextlib import asynccontextmanager
 from typing import Optional
 from collections import deque
+
+
+def _warn_wrapper_deprecated(name: str) -> None:
+    """AsyncLock 等薄包装的弃用警告（stacklevel 指向构造它的用户代码）"""
+    warnings.warn(
+        f"crawlo.utils.concurrency.{name} 已弃用（计划 2.0 删除）：请直接使用 asyncio.{name[5:]}",
+        DeprecationWarning,
+        stacklevel=3,
+    )
 
 
 class AsyncRLock:
@@ -123,6 +138,7 @@ class AsyncLock:
     """
 
     def __init__(self):
+        _warn_wrapper_deprecated('AsyncLock')
         self._lock = asyncio.Lock()
 
     @property
@@ -219,6 +235,7 @@ class AsyncSemaphore:
         Args:
             value: 最大并发数
         """
+        _warn_wrapper_deprecated('AsyncSemaphore')
         if value < 1:
             raise ValueError("Semaphore value must be >= 1")
         self._semaphore = asyncio.Semaphore(value)
@@ -268,6 +285,7 @@ class AsyncEvent:
     """
 
     def __init__(self):
+        _warn_wrapper_deprecated('AsyncEvent')
         self._event = asyncio.Event()
 
     async def wait(self) -> None:
@@ -309,7 +327,12 @@ class AsyncCondition:
     """
 
     def __init__(self, lock: AsyncLock = None):
-        self._lock = lock or AsyncLock()
+        _warn_wrapper_deprecated('AsyncCondition')
+        if lock is None:
+            # 内部创建的锁不再重复告警
+            lock = AsyncLock.__new__(AsyncLock)
+            lock._lock = asyncio.Lock()
+        self._lock = lock
         # Use the underlying_lock property to maintain encapsulation
         self._condition = asyncio.Condition(self._lock.underlying_lock)
 

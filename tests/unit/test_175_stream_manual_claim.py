@@ -15,7 +15,7 @@ fakeredis = pytest.importorskip("fakeredis")
 
 @pytest.mark.asyncio
 async def test_claim_pending_manual_claims_idle_messages():
-    from crawlo.utils.redis.stream_utils import claim_pending_manual
+    from crawlo.utils.redis._stream import claim_pending_manual
 
     r = fakeredis.aioredis.FakeRedis()
     await r.xgroup_create("s", "g", id="0", mkstream=True)
@@ -34,7 +34,7 @@ async def test_claim_pending_manual_claims_idle_messages():
 
 @pytest.mark.asyncio
 async def test_claim_pending_manual_respects_min_idle():
-    from crawlo.utils.redis.stream_utils import claim_pending_manual
+    from crawlo.utils.redis._stream import claim_pending_manual
 
     r = fakeredis.aioredis.FakeRedis()
     await r.xgroup_create("s", "g", id="0", mkstream=True)

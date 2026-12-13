@@ -252,7 +252,7 @@ class TestEngineHelpersTypeAnnotations:
 
     def test_to_dict_return_type(self):
         """Verify to_dict() returns Dict[str, Any]"""
-        from crawlo.core.engine import GenerationStats
+        from crawlo.core.engine_helpers import GenerationStats
         import inspect
 
         # Get the method
@@ -280,7 +280,10 @@ class TestCoreModuleImports:
         from crawlo.core.engine import Engine
         from crawlo.core.scheduling.task_scheduler import Scheduler
         from crawlo.core.processor import Processor
-        from crawlo.core.engine import GenerationStats, EngineBackpressureAdapter
+        from crawlo.core.engine_helpers import (
+            GenerationStats,
+            EngineBackpressureAdapter,
+        )
 
         # All imports successful
         assert ApplicationContext is not None

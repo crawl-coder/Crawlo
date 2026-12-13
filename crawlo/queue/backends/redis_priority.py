@@ -20,7 +20,8 @@ from crawlo.queue.legacy_pickle import is_legacy_pickle, legacy_queue_hint
 
 from crawlo.http.request import Request
 from crawlo.logging import get_logger
-from crawlo.utils.errors import ErrorHandler, ErrorContext
+from crawlo.errors import ErrorContext
+from crawlo.utils.errors.error_handler import ErrorHandler
 from crawlo.utils.request.request_serializer import RequestSerializer
 from crawlo.utils.redis import get_redis_pool, RedisConnectionPool, RedisKeyManager
 

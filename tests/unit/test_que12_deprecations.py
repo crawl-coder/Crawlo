@@ -119,7 +119,7 @@ def test_queue_manager_intelligent_calculator_no_warning():
     [
         ('crawlo.queue.backends.redis_priority', 'get_module_error_handler'),
         ('crawlo.queue.backends.redis_priority', '_QueueErrorHandlerTag'),
-        ('crawlo.utils.redis.stream_utils', 'dual_stream_read'),
+        ('crawlo.utils.redis._stream', 'dual_stream_read'),
     ],
 )
 def test_dead_module_functions_removed(module, attr):

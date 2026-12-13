@@ -86,6 +86,9 @@ class TestAsyncRLock:
             lock.release()
 
 
+@pytest.mark.filterwarnings(
+    r"ignore:crawlo\.utils\.concurrency\.Async\w+ 已弃用:DeprecationWarning"
+)  # 薄包装已弃用（b1 核对补警告），行为照测
 class TestAsyncLock:
     """测试异步互斥锁"""
 
@@ -135,6 +138,9 @@ class TestAsyncLock:
         assert order.index(3) > order.index(2)
 
 
+@pytest.mark.filterwarnings(
+    r"ignore:crawlo\.utils\.concurrency\.Async\w+ 已弃用:DeprecationWarning"
+)  # 薄包装已弃用（b1 核对补警告），行为照测
 class TestAsyncSemaphore:
     """测试异步信号量"""
 

@@ -19,7 +19,7 @@ from inspect import isasyncgen, iscoroutine, isgenerator
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from crawlo import Request, Item
-from crawlo.utils.func_tools import transform
+from crawlo.utils.func_tools import _transform as transform
 from crawlo.queue.backpressure.interfaces import BackpressureStrategyConfig
 from crawlo.queue.backpressure.strategies import QueueSizeStrategy, AdaptiveStrategy
 from crawlo.queue.backpressure import BackpressureController as _UnifiedController

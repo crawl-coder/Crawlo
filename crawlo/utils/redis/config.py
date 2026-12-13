@@ -7,6 +7,7 @@ Redis 配置管理器
 """
 
 import threading
+import warnings
 from typing import Dict, Any, Optional
 from urllib.parse import urlparse, parse_qs, quote, unquote
 
@@ -69,7 +70,30 @@ class RedisConfig:
 
         Returns:
             RedisConfig: 配置实例
+
+        .. deprecated:: 1.8
+            进程级缓存实例（含密码）不会释放，计划 2.0 删除；行为不变（仍返回缓存实例）。
         """
+        warnings.warn(
+            "RedisConfig.get_instance() 已弃用（计划 2.0 删除）：请直接构造 RedisConfig(...)"
+            " 或用 RedisConfig.from_url(url)",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return cls._cached_instance(host, port, password, username, db, ssl, **kwargs)
+
+    @classmethod
+    def _cached_instance(
+        cls,
+        host: str = 'localhost',
+        port: int = 6379,
+        password: Optional[str] = None,
+        username: Optional[str] = None,
+        db: int = 0,
+        ssl: bool = False,
+        **kwargs,
+    ) -> 'RedisConfig':
+        """``get_instance`` 的实现（不告警，供弃用的便利函数复用）"""
         # 创建临时实例来生成key
         temp_config = cls(host, port, password, username, db, ssl, **kwargs)
         key = temp_config._instance_key
@@ -241,13 +265,23 @@ def parse_redis_url(url: str) -> Dict[str, Any]:
 
 # 便利函数
 def create_redis_config(**kwargs) -> RedisConfig:
-    """创建 Redis 配置对象的便利函数（支持单例）"""
-    return RedisConfig.get_instance(**kwargs)
+    """创建 Redis 配置对象的便利函数（支持单例；已弃用，计划 2.0 删除）"""
+    warnings.warn(
+        "create_redis_config() 已弃用（计划 2.0 删除）：请直接构造 RedisConfig(...)",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return RedisConfig._cached_instance(**kwargs)
 
 
 def redis_url_to_config(url: str) -> RedisConfig:
-    """从 URL 创建 Redis 配置对象（支持单例）"""
-    return RedisConfig.get_instance(**parse_redis_url(url))
+    """从 URL 创建 Redis 配置对象（支持单例；已弃用，计划 2.0 删除）"""
+    warnings.warn(
+        "redis_url_to_config() 已弃用（计划 2.0 删除）：请改用 RedisConfig.from_url(url)",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return RedisConfig._cached_instance(**parse_redis_url(url))
 
 
 def config_to_redis_url(config: RedisConfig) -> str:

@@ -118,6 +118,9 @@ class TestGlobalRedisManager:
             mock_get_pool.assert_called_once()
 
 
+@pytest.mark.filterwarnings(
+    r"ignore:RedisConfig\.get_instance\(\) 已弃用:DeprecationWarning"
+)  # get_instance 已弃用（b1 核对补警告），缓存语义不变，照测
 class TestRedisConfigThreadSafety:
     """Test thread safety of RedisConfig singleton"""
 

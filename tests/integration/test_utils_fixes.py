@@ -12,7 +12,8 @@ import asyncio
 import pytest
 from datetime import datetime
 
-from crawlo.utils.errors import ErrorHandler, error_handler, handle_exception
+from crawlo.utils.errors import error_handler, handle_exception
+from crawlo.utils.errors.error_handler import ErrorHandler  # 包级名已弃用（b1 核对）
 from crawlo.utils.resource_manager import ResourceManager, ResourceType
 from crawlo.utils.concurrency import AsyncLock, AsyncCondition
 from crawlo.utils.misc import safe_get_config
@@ -81,6 +82,9 @@ class TestResourceManagerFixes:
         assert cleanup_order[1] == "pool_resource"
 
 
+@pytest.mark.filterwarnings(
+    r"ignore:crawlo\.utils\.concurrency\.Async\w+ 已弃用:DeprecationWarning"
+)  # 薄包装已弃用（b1 核对补警告），行为照测
 class TestAsyncLockFixes:
     """Test async_lock.py encapsulation fix"""
 
@@ -153,6 +157,9 @@ class TestIntegration:
         assert result['errors'] == 1
         assert result['success'] == 0
 
+    @pytest.mark.filterwarnings(
+        "ignore::DeprecationWarning"
+    )  # 其中 ErrorHandler / ConfigUtils 等已弃用（b1 核对补警告），这里只验证仍可导入
     def test_all_imports_work(self):
         """Verify all optimized modules can be imported"""
         from crawlo.utils.errors import ErrorHandler, handle_exception

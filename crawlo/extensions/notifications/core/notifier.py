@@ -148,14 +148,14 @@ def get_notifier() -> NotificationDispatcher:
                     get_feishu_channel,
                     get_wecom_channel,
                     get_email_channel,
-                    get_sms_channel,
                 )
+                from crawlo.extensions.notifications.channels.sms import _sms_channel
 
                 inst.register_channel(get_dingtalk_channel())
                 inst.register_channel(get_feishu_channel())
                 inst.register_channel(get_wecom_channel())
                 inst.register_channel(get_email_channel())
-                inst.register_channel(get_sms_channel())
+                inst.register_channel(_sms_channel())
                 nctx.notifier = inst
 
     return nctx.notifier

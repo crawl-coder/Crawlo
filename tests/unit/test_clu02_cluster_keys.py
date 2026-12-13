@@ -5,6 +5,8 @@ RedisKeyManager 键缓存；修 extract_spider_name_from_key / get_key_info（[0
 
 from unittest.mock import MagicMock
 
+import pytest
+
 from crawlo.cluster.keys import ClusterKeys
 from crawlo.utils.redis.keys import (
     RedisKeyManager,
@@ -36,6 +38,12 @@ SNAPSHOT = {
     "stream_tasks": "crawlo:P:S:stream:tasks",
     "stream_tasks_high": "crawlo:P:S:stream:tasks:high",
 }
+
+# Key 校验工具已弃用（b1 核对补警告，弃用测试见 tests/unit/test_b1_deprecation_backfill.py）；
+# 这里继续验证校验规则本身
+pytestmark = pytest.mark.filterwarnings(
+    r"ignore:(RedisKeyValidator|validate_redis_key_naming\(\)|validate_multiple_redis_keys\(\)|print_validation_report\(\)) 已弃用:DeprecationWarning"
+)
 
 
 def test_key_snapshot():

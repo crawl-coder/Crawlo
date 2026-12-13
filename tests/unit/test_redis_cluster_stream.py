@@ -50,7 +50,7 @@ async def test_connect_creates_cluster_client():
 
 @pytest.mark.asyncio
 async def test_stream_read_cluster_polls():
-    from crawlo.utils.redis.stream_utils import stream_read
+    from crawlo.utils.redis._stream import stream_read
 
     client = AsyncMock()
     # 前两次空，第三次有消息

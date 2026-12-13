@@ -8,15 +8,27 @@
 实际的连接池管理器位于专用模块中：
 - MySQL 连接池: crawlo.utils.mysql_connection_pool
 - MongoDB 连接池: crawlo.utils.mongo_connection_pool
+
+1.8 起弃用（框架内 0 处引用，方案 5.5），计划 2.0 删除。
 """
 
+import warnings
 from typing import Dict, Any
+
 from crawlo.logging import get_logger
 
 # 导入已拆分的连接池管理器
 from .mysql_connection_pool import close_all_mysql_pools, get_mysql_pool_stats
 
 from .mongo_connection_pool import close_all_mongo_clients, get_mongo_pool_stats
+
+warnings.warn(
+    "crawlo.utils.db.database_connection_pool 已弃用（框架内未使用），计划 2.0 删除；"
+    "请直接使用 crawlo.utils.db 的 close_all_mysql_pools / get_mysql_pool_stats 与 "
+    "crawlo.utils.db.mongo_connection_pool 的 close_all_mongo_clients / get_mongo_pool_stats",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 
 # 保留向后兼容性的便捷函数

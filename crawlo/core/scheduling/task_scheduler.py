@@ -13,7 +13,8 @@ from crawlo.logging import get_logger
 from crawlo.utils.aio import common_call
 from crawlo.utils.misc import load_object, safe_get_config
 from crawlo.utils.request import set_request
-from crawlo.utils.errors import ErrorHandler, ErrorContext
+from crawlo.errors import ErrorContext
+from crawlo.utils.errors.error_handler import ErrorHandler
 from crawlo.utils.request.request_serializer import RequestSerializer
 from crawlo.queue.queue_manager import QueueManager
 from crawlo.queue.config import QueueConfig

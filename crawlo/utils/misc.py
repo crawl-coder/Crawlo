@@ -4,10 +4,16 @@
 
 - walk_modules / iter_spider_classes / load_object：真正的杂项，保留原位
 - safe_get_config / get_browser_config* / ConfigUtils：配置主题，v2.0 迁入 settings/ 或 config/
+
+b1 核对补警告（方案 5.5）：``walk_modules``（框架内 0 引用）调用时、``iter_spider_classes``
+（已迁至 ``crawlo.spider.loader``）与 ``ConfigUtils``（框架内部改用私有 ``_ConfigUtils``）
+经本模块访问时发出 DeprecationWarning，计划 2.0 删除。``safe_get_config`` /
+``get_browser_config*`` 框架内部仍广泛使用、替代接口尚未提供，1.8 不弃用。
 """
 
 import importlib
 import pkgutil
+import warnings
 from typing import Iterator, Any, List, Union, Dict, TypeVar, overload, Optional
 
 
@@ -23,7 +29,20 @@ def walk_modules(module_path: str) -> Iterator[Any]:
 
     Raises:
         ImportError: 如果模块无法导入
+
+    .. deprecated:: 1.8
+        框架内未使用，计划 2.0 删除。
     """
+    warnings.warn(
+        "crawlo.utils.misc.walk_modules 已弃用（框架内未使用），计划 2.0 删除；"
+        "请直接使用 pkgutil.walk_packages + importlib.import_module",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return _walk_modules(module_path)
+
+
+def _walk_modules(module_path: str) -> Iterator[Any]:
     # 导入模块
     module = importlib.import_module(module_path)
     yield module
@@ -38,7 +57,7 @@ def walk_modules(module_path: str) -> Iterator[Any]:
 
                 # 如果子模块也是包，递归遍历
                 if is_pkg:
-                    yield from walk_modules(submodule_path)
+                    yield from _walk_modules(submodule_path)
             except ImportError:
                 # 跳过无法导入的子模块
                 continue
@@ -252,8 +271,8 @@ def get_browser_config_list(
         return [value]
 
 
-class ConfigUtils:
-    """通用配置工具类"""
+class _ConfigUtils:
+    """通用配置工具类（公开名 ``ConfigUtils`` 已弃用，框架内部使用本私有名）"""
 
     @staticmethod
     def get_config_value(
@@ -360,7 +379,21 @@ class ConfigUtils:
 
 def __getattr__(name):
     # iter_spider_classes 已迁至 crawlo.spider.loader（BOOT-06）：按名称懒转发，
-    # utils 层不在导入期依赖 spider 层
+    # utils 层不在导入期依赖 spider 层；b1 核对起访问时告警
     if name == 'iter_spider_classes':
+        warnings.warn(
+            "crawlo.utils.misc.iter_spider_classes 已弃用（计划 2.0 删除）：请改用 "
+            "crawlo.spider.loader.iter_spider_classes",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         return importlib.import_module('crawlo.spider.loader').iter_spider_classes
+    if name == 'ConfigUtils':
+        warnings.warn(
+            "crawlo.utils.misc.ConfigUtils 已弃用（计划 2.0 删除）：读取配置请用 "
+            "SettingManager.get / get_int / get_bool 等",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return _ConfigUtils
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

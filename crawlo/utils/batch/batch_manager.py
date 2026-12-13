@@ -16,7 +16,8 @@ import concurrent.futures
 from functools import wraps
 from typing import List, Callable, Any, Optional, Dict
 
-from crawlo.utils.errors import ErrorHandler, ErrorContext
+from crawlo.errors import ErrorContext
+from crawlo.utils.errors.error_handler import ErrorHandler
 from crawlo.logging import get_logger
 
 # 1.8（UTIL-05）：去掉顶层 ``import aioredis``——已废弃的第三方包，Py3.12 下导入即抛

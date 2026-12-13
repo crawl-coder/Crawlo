@@ -8,7 +8,8 @@ from crawlo.settings._env_config import EnvConfigManager
 from crawlo.settings.setting_manager import SettingManager
 from crawlo.settings.validation import _BOOL_STRINGS
 from crawlo.utils.coerce import BOOL_STRINGS, parse_bool
-from crawlo.utils.misc import ConfigUtils, get_browser_config_bool, safe_get_config
+from crawlo.utils.misc import _ConfigUtils as ConfigUtils  # 公开名已弃用（b1 核对）
+from crawlo.utils.misc import get_browser_config_bool, safe_get_config
 
 OLD_TRUE = [True, 1, "1", "true", "True", " TRUE "]
 OLD_FALSE = [False, 0, "0", "false", "False"]

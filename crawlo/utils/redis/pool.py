@@ -6,6 +6,7 @@ Redis 连接池管理
 提供 Redis 连接池、连接池管理器和全局连接池管理功能
 """
 
+import warnings
 from contextlib import asynccontextmanager
 from typing import Dict, Any, Optional, List, TYPE_CHECKING
 
@@ -27,7 +28,18 @@ if TYPE_CHECKING:
 
 from crawlo.utils.redact import redact_url
 from crawlo.utils.app_state import runtime_state
-from crawlo.utils.errors import ErrorHandler, ErrorContext
+from crawlo.errors import ErrorContext
+from crawlo.utils.errors.error_handler import ErrorHandler
+
+
+def _warn_pool_api_deprecated(name: str) -> None:
+    """CrawloRedisManager 等旧连接池入口的弃用警告（b1 核对补警告，方案 5.5）"""
+    warnings.warn(
+        f"{name} 已弃用（计划 2.0 删除）：请改用 crawlo.utils.redis.get_redis_pool(url)"
+        "（独立连接池传 shared=False，用完 await pool.close()）",
+        DeprecationWarning,
+        stacklevel=3,
+    )
 
 
 class RedisConnectionPool:
@@ -356,7 +368,14 @@ class RedisConnectionPool:
 
     @asynccontextmanager
     async def connection_context(self):
-        """连接上下文管理器"""
+        """连接上下文管理器（已弃用：直接 ``await pool.get_connection()``，计划 2.0 删除）"""
+        warnings.warn(
+            "RedisConnectionPool.connection_context() 已弃用（计划 2.0 删除）：它只是返回"
+            " get_connection() 的结果，请直接 await pool.get_connection()",
+            DeprecationWarning,
+            # asynccontextmanager 在 __aenter__ 中驱动生成器：跳过 contextlib 帧指向 async with 所在行
+            stacklevel=3,
+        )
         connection = await self.get_connection()
         yield connection
 
@@ -410,6 +429,7 @@ class CrawloRedisManager:
         Args:
             crawler_id: 爬虫实例ID，用于连接隔离
         """
+        _warn_pool_api_deprecated('CrawloRedisManager')
         self.crawler_id = crawler_id
         self._connection_pools: Dict[str, RedisConnectionPool] = {}
         self._is_closed = False
@@ -460,6 +480,7 @@ def get_isolated_redis_pool(
     Returns:
         Redis连接池实例
     """
+    _warn_pool_api_deprecated('get_isolated_redis_pool()')
     return get_redis_pool(redis_url, shared=False, **kwargs)
 
 
@@ -500,6 +521,7 @@ class GlobalRedisManager:
 
 def get_redis_manager() -> GlobalRedisManager:
     """获取全局 Redis 管理器单例（实例存于 RuntimeContext）。"""
+    _warn_pool_api_deprecated('get_redis_manager()')
     rctx = runtime_state()
     if rctx.redis_manager is None:
         inst = GlobalRedisManager()

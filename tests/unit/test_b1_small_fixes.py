@@ -45,7 +45,7 @@ def test_utila_b20_msgpack_available_reflects_import(monkeypatch):
 
 # ---------------------------------------------------------------- UTILA-B13
 def test_utila_b13_mongo_stats_keys_match_resource_scope(monkeypatch):
-    from crawlo.core.resource_scope import capture_pool_snapshot
+    from crawlo.core._resource_scope import capture_pool_snapshot
     from crawlo.utils.db.mongo_connection_pool import MongoConnectionPoolManager
 
     with_client = MongoConnectionPoolManager("a")

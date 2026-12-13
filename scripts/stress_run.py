@@ -244,7 +244,7 @@ async def run_process(args) -> dict:
     distributed = args.mode == "distributed"
     _prepare_env(args.base_url, distributed, args.redis_url, args.role)
 
-    from crawlo.core.resource_scope import ResourceScope
+    from crawlo.core._resource_scope import ResourceScope
 
     scope = ResourceScope(
         mode="scheduler",

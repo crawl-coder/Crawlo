@@ -155,7 +155,7 @@ DI 容器 `default_container` / `Container` / `inject` / `Scope` / `create_conte
 | 符号 | 状态 |
 |---|---|
 | `Spider` / `SpiderMeta` | frozen |
-| `SpiderStatsTracker` / `SpiderDiscoveryState` | frozen |
+| `SpiderStatsTracker` / `SpiderDiscoveryState` | frozen（`SpiderStatsTracker` 1.8 起 deprecated，见 DEPRECATION.md） |
 | `SpiderLoader` / `SpiderResolver` | frozen |
 | `create_spider_from_template` | frozen |
 | `get_global_spider_registry` / `get_spider_by_name` / `get_all_spider_classes` / `get_spider_names` / `is_spider_registered` / `unregister_spider` / `reset_spider_registry` | frozen |
@@ -332,7 +332,7 @@ DI 容器 `default_container` / `Container` / `inject` / `Scope` / `create_conte
 |---|---|---|
 | `ExtensionManager` | frozen | 扩展管理器（按 `EXTENSIONS` 设置加载） |
 | `LogIntervalExtension` / `LogStats` / `CustomLoggerExtension` / `HealthCheckExtension` / `RequestRecorderExtension` / `EventloopLagProbe` | frozen | 内置扩展 |
-| `MemoryMonitorExtension` / `MySQLMonitorExtension` / `RedisMonitorExtension` | frozen | 监控扩展 |
+| `MemoryMonitorExtension` / `MySQLMonitorExtension` / `RedisMonitorExtension` | frozen（`RedisMonitorExtension` 1.8 起 deprecated，见 DEPRECATION.md：从未生效） | 监控扩展 |
 
 ### 11.1 通知系统（`crawlo.extensions.notifications`）
 
@@ -365,8 +365,8 @@ DI 容器 `default_container` / `Container` / `inject` / `Scope` / `create_conte
 | 符号 | 状态 |
 |---|---|
 | `NotificationChannel`（抽象基类） | frozen |
-| `DingTalkChannel` / `FeishuChannel` / `WeComChannel` / `EmailChannel` / `SmsChannel` | frozen |
-| `get_dingtalk_channel` / `get_feishu_channel` / `get_wecom_channel` / `get_email_channel` / `get_sms_channel` / `ALL_CHANNELS` | frozen |
+| `DingTalkChannel` / `FeishuChannel` / `WeComChannel` / `EmailChannel` / `SmsChannel` | frozen（`SmsChannel.send()` 1.8 起 deprecated，见 DEPRECATION.md：短信从未实现） |
+| `get_dingtalk_channel` / `get_feishu_channel` / `get_wecom_channel` / `get_email_channel` / `get_sms_channel` / `ALL_CHANNELS` | frozen（`get_sms_channel` 1.8 起 deprecated，见 DEPRECATION.md） |
 
 设置键：`NOTIFICATION_ENABLED` / `NOTIFICATION_CHANNELS` / `DINGTALK_*` / `FEISHU_*` / `WECOM_*`。
 
@@ -431,15 +431,15 @@ MCP 工具（`crawlo-mcp` 暴露，frozen）：
 | `crawlo.utils.text` | `TextCleaner` + 10 个文本清理函数 | frozen |
 | `crawlo.utils.text`（完整符号） | `TextCleaner` / `remove_html_tags` / `decode_html_entities` / `remove_extra_whitespace` / `remove_special_chars` / `normalize_unicode` / `clean_text` / `extract_numbers` / `extract_emails` / `extract_urls` / `extract_phones` / `strip_control_chars` / `truncate` | frozen |
 | `crawlo.utils.parsing` | `CurlParser` / `SelectorConverter` / `PageActionHandler` / `format_datetime` / `format_duration` / `get_time_until_next` | frozen |
-| `crawlo.utils.db` | `MySQLHelper` / `get_mysql_helper` / `check_exists` / `SQLBuilder` / `MySQLConnectionPoolManager` / `get_mysql_pool` / `close_all_mysql_pools` / `is_pool_active` / `get_mysql_pool_stats` / `SQLDialect` / `MySQLDialect` / `PostgreSQLDialect` / `SQLiteDialect` / `ClickHouseDialect` / `BasePoolManager` / `MySQLExistsChecker` | frozen（MySQL 相关 optional；`get_mysql_helper` / `check_exists` 1.7.x 起 deprecated，见 DEPRECATION.md） |
+| `crawlo.utils.db` | `MySQLHelper` / `get_mysql_helper` / `check_exists` / `SQLBuilder` / `MySQLConnectionPoolManager` / `get_mysql_pool` / `close_all_mysql_pools` / `is_pool_active` / `get_mysql_pool_stats` / `SQLDialect` / `MySQLDialect` / `PostgreSQLDialect` / `SQLiteDialect` / `ClickHouseDialect` / `BasePoolManager` / `MySQLExistsChecker` | frozen（MySQL 相关 optional；`get_mysql_helper` / `check_exists` 1.7.x 起 deprecated，`BasePoolManager`（定义子类时）1.8 起 deprecated，见 DEPRECATION.md） |
 | `crawlo.utils.db.pipeline_utils` | `MySQLErrorClassifier`（1.8；旧名 `ErrorClassifier` 为别名，不告警） | experimental |
 | `crawlo.commands.registry` | `default_job_registry()`（1.8，取代已弃用的 `get_job_registry()`） | experimental |
-| `crawlo.utils.redis` | `RedisConfig` / `generate_redis_url` / `parse_redis_url` / `create_redis_config` / `redis_url_to_config` / `config_to_redis_url` / `RedisConnectionPool` / `get_redis_pool` / `close_all_pools` / `CrawloRedisManager` / `get_isolated_redis_pool` / `get_redis_manager` / `RedisKeyManager` / `RedisKeyValidator` / `validate_redis_key_naming` / `validate_multiple_redis_keys` / `get_redis_key_info` / `print_validation_report` / `create_redis_key_manager` / `get_redis_key_manager_from_settings` | frozen |
-| `crawlo.utils.concurrency` | `AsyncRLock` / `AsyncLock` / `AsyncSemaphore` / `AsyncEvent` / `AsyncCondition` / `apply_windows_patches` / `run_with_cleanup` / `ProcessSignalHandler` / `SpiderDiscoveryUtils` / `SettingsUtils` | frozen |
+| `crawlo.utils.redis` | `RedisConfig` / `generate_redis_url` / `parse_redis_url` / `create_redis_config` / `redis_url_to_config` / `config_to_redis_url` / `RedisConnectionPool` / `get_redis_pool` / `close_all_pools` / `CrawloRedisManager` / `get_isolated_redis_pool` / `get_redis_manager` / `RedisKeyManager` / `RedisKeyValidator` / `validate_redis_key_naming` / `validate_multiple_redis_keys` / `get_redis_key_info` / `print_validation_report` / `create_redis_key_manager` / `get_redis_key_manager_from_settings` | frozen（`create_redis_config` / `redis_url_to_config` / `RedisConfig.get_instance`、`CrawloRedisManager` / `get_isolated_redis_pool` / `get_redis_manager` / `RedisConnectionPool.connection_context`、`RedisKeyValidator` / `validate_redis_key_naming` / `validate_multiple_redis_keys` / `print_validation_report` 1.8 起 deprecated，见 DEPRECATION.md） |
+| `crawlo.utils.concurrency` | `AsyncRLock` / `AsyncLock` / `AsyncSemaphore` / `AsyncEvent` / `AsyncCondition` / `apply_windows_patches` / `run_with_cleanup` / `ProcessSignalHandler` / `SpiderDiscoveryUtils` / `SettingsUtils` | frozen（`AsyncLock` / `AsyncSemaphore` / `AsyncEvent` / `AsyncCondition` 1.8 起 deprecated，见 DEPRECATION.md，改用 `asyncio.*`） |
 | `crawlo.utils.adaptive_selector` | `ElementFingerprint` / `SimilarityMatcher` / `FingerprintStorage` / `SqliteStorage` / `RedisStorage` | frozen |
 | `crawlo.utils.encoding` | `EncodingDetector` / `detect_encoding` / `decode_body` | frozen |
 | `crawlo.utils.request` | `set_request` / `request_to_dict` / `request_from_dict` / `FingerprintGenerator` / `parse_cookies` / `regex_search` / `regex_findall` / `regex_findone` / `get_header_value` | frozen |
-| `crawlo.utils.errors` | `ErrorHandler` / `handle_exception` / `_get_global_error_handler` / `ErrorContext` / `DetailedException` | frozen（`_get_global_error_handler` 为 internal） |
+| `crawlo.utils.errors` | `ErrorHandler` / `handle_exception` / `_get_global_error_handler` / `ErrorContext` / `DetailedException` | frozen（`_get_global_error_handler` 为 internal；`ErrorHandler` / `_get_global_error_handler`（包级访问）/ `handle_exception` 1.8 起 deprecated，见 DEPRECATION.md） |
 | `crawlo.utils._compat` | `HAS_SUBINTERPRETERS` / `InterpreterPoolExecutor` / `get_executor` / `get_task_info` / `render_template` | internal（Python 版本兼容层，不承诺） |
 
 `crawlo.settings` 模块（frozen，配置加载）：`default_settings`（默认值字典；1.8 起由 `scripts/gen_default_settings.py` 从 `schema` 生成，模块属性不变）/ `schema`（1.8 起，experimental：配置项唯一来源 `SCHEMA` / `ENTRIES` / `Setting` / `Section` / `UNSET` / `default_of`，字段可能随 SET-07 / SET-09 扩充）/ `setting_manager`（`EnvConfigManager`）/ `validation`（1.7.5 起，配置校验：`validate_settings` / `collect_issues` / `settings_validation_mode` / `format_issues` / `SettingIssue` / `INEFFECTIVE_SETTINGS` / `EXTRA_KNOWN_SETTINGS`）/ `coerce`（1.8 起，stable：配置值转换唯一规则 `parse_bool` / `to_int` / `to_float`，布尔接受 1/0、true/false、yes/no、on/off）/ `loader`（1.8 起，stable：项目定位与 settings 模块解析 `find_project_root` / `read_crawlo_cfg` / `settings_module_from_env`；环境变量 `CRAWLO_SETTINGS_MODULE`、`CRAWLO_LEGACY_PROJECT_ROOT_SEARCH`）。

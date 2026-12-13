@@ -25,7 +25,7 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 from crawlo.core.scheduling.task_scheduler import Scheduler
 from crawlo.queue.backends.redis_stream import RedisStreamQueue
 from crawlo.queue.exceptions import QueueBackendUnavailable
-from crawlo.utils.redis.stream_utils import is_read_timeout, stream_read
+from crawlo.utils.redis._stream import is_read_timeout, stream_read
 from tests.fixtures.cluster_node import make_node
 
 # ----------------------------------------------------------------------

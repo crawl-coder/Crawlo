@@ -171,7 +171,9 @@ def test_ext_b7_sms_reports_failure_not_fake_success():
 
     ch = SmsChannel()
     ch.set_config("aliyun", "id", "secret", "sign")
-    resp = ch.send(_email_message(["13800000000"]))
+    # SmsChannel 已弃用（b1 核对补警告）：仍如实返回失败
+    with pytest.warns(DeprecationWarning, match="SmsChannel"):
+        resp = ch.send(_email_message(["13800000000"]))
     assert resp.success is False
     assert resp.error
 

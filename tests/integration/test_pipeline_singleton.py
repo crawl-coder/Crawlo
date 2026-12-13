@@ -1160,7 +1160,10 @@ class TestResourceManagedPipeline:
         item1 = MockItem(a=1)
         item2 = MockItem(a=2)
 
-        await pipe.process_item_batched(item1, crawler.spider, insert_func)
-        await pipe.process_item_batched(item2, crawler.spider, insert_func)
+        # process_item_batched 已弃用（b1 核对补警告），行为不变
+        with pytest.warns(DeprecationWarning, match='process_item_batched'):
+            await pipe.process_item_batched(item1, crawler.spider, insert_func)
+        with pytest.warns(DeprecationWarning, match='process_item_batched'):
+            await pipe.process_item_batched(item2, crawler.spider, insert_func)
 
         assert insert_func.called

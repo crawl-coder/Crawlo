@@ -4,9 +4,20 @@
 中间件层接口定义
 ================
 IMiddleware（中间件接口）。
+
+1.8 起弃用（框架内 0 处引用，签名与实际中间件约定不符，方案 5.2 / MW-07），计划 2.0 删除；
+自定义中间件请继承 ``crawlo.middleware.BaseMiddleware``。
 """
 
+import warnings
 from typing import Optional, Protocol, runtime_checkable, TYPE_CHECKING
+
+warnings.warn(
+    "crawlo.middleware.interfaces 已弃用（框架内未使用），计划 2.0 删除；"
+    "自定义中间件请继承 crawlo.middleware.BaseMiddleware",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 if TYPE_CHECKING:
     from crawlo.http.request import Request

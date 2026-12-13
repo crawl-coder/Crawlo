@@ -3,6 +3,7 @@
 
 #!/usr/bin/python
 # -*- coding: UTF-8 -*-
+import pytest
 import sys
 import os
 
@@ -99,6 +100,9 @@ def test_log_configuration():
         shutil.rmtree(temp_dir, ignore_errors=True)
 
 
+@pytest.mark.filterwarnings(
+    r"ignore:PerformanceMonitor 已弃用:DeprecationWarning"
+)  # PerformanceMonitor 已弃用（b1 核对补警告），这里只验证日志集成
 def test_log_performance_monitoring():
     """测试日志性能监控功能"""
     print("\n=== 测试日志性能监控功能 ===")
