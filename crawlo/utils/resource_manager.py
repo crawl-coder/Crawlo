@@ -18,6 +18,7 @@ from typing import Any, Callable, List, Tuple, Optional, Dict
 from enum import Enum
 
 from crawlo.logging import get_logger
+from crawlo.utils.app_state import runtime_state
 
 
 class ResourceType(Enum):
@@ -489,13 +490,6 @@ class ResourceManager:
         return False
 
 
-def _resolve_runtime_context():
-    """取 Application.default() 兼容上下文中的 RuntimeContext（BOOT-03 起不再经 DI 容器）。"""
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().runtime
-
-
 def get_resource_manager(name: str = "default") -> ResourceManager:
     """
     获取资源管理器实例（单例，存储于 RuntimeContext.resource_managers）
@@ -506,7 +500,7 @@ def get_resource_manager(name: str = "default") -> ResourceManager:
     Returns:
         资源管理器实例
     """
-    runtime_ctx = _resolve_runtime_context()
+    runtime_ctx = runtime_state()
     managers = runtime_ctx.resource_managers
     if name not in managers:
         managers[name] = ResourceManager(name)
@@ -516,7 +510,7 @@ def get_resource_manager(name: str = "default") -> ResourceManager:
 async def cleanup_all_managers():
     """清理所有资源管理器（读 RuntimeContext.resource_managers）"""
     logger = get_logger("ResourceManager")
-    runtime_ctx = _resolve_runtime_context()
+    runtime_ctx = runtime_state()
     managers = runtime_ctx.resource_managers
 
     for name, manager in list(managers.items()):

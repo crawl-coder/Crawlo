@@ -152,9 +152,9 @@ class TestNoImportTimeSideEffects:
                 print(f"FAIL: fallback not synced to ctx: {reg!r}", file=sys.stderr)
                 sys.exit(1)
 
-            # fallback 应已清空（同步完成后）
-            if _DEFAULT_SPIDER_REGISTRY._fallback:
-                print(f"FAIL: fallback not cleared after sync: {_DEFAULT_SPIDER_REGISTRY._fallback!r}", file=sys.stderr)
+            # 同步完成后 proxy 直接转发到 ctx（BOOT-05：待接管状态已并入 ctx）
+            if _DEFAULT_SPIDER_REGISTRY._target() is not reg:
+                print("FAIL: proxy does not forward to ctx after sync", file=sys.stderr)
                 sys.exit(1)
 
             print("OK: fallback synced to ctx on first get_global_context()")

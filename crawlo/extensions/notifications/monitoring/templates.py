@@ -11,6 +11,7 @@ import re
 
 from typing import Dict, Optional
 from crawlo.extensions.notifications.templates.manager import MessageTemplateManager
+from crawlo.utils.app_state import notification_state
 
 # 标题去掉开头的 emoji / 空白 / 标点即为模板描述（描述不再单独维护一份）
 _TITLE_PREFIX = re.compile(r'^[^\w]+')
@@ -144,16 +145,9 @@ class ResourceMonitorTemplateManager:
         return {k: v for k, v in self.list_resource_templates().items() if 'leak' in k}
 
 
-def _resolve_notification_context():
-    """取 Application.default() 兼容上下文中的 NotificationContext（BOOT-03 起不再经 DI 容器）。"""
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().notifications
-
-
 def get_resource_monitor_manager() -> ResourceMonitorTemplateManager:
     """获取全局资源监控模板管理器实例（实例存于 NotificationContext）。"""
-    nctx = _resolve_notification_context()
+    nctx = notification_state()
     if nctx.resource_monitor_manager is None:
         inst = ResourceMonitorTemplateManager()
         nctx.resource_monitor_manager = inst

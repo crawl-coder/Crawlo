@@ -17,6 +17,7 @@ import threading
 from typing import TYPE_CHECKING, Any, Dict, List, Type, Union
 
 from crawlo.logging import get_logger
+from crawlo.utils.app_state import registry_state
 from crawlo.core.application import initialize_framework, is_framework_ready
 from crawlo.settings.setting_manager import EnvConfigManager
 
@@ -174,7 +175,7 @@ _framework_lock = threading.Lock()
 
 def get_framework(settings=None, **kwargs) -> CrawloFramework:
     """获取全局框架实例（DCL 线程安全）"""
-    reg_ctx = _resolve_registry_context()
+    reg_ctx = registry_state()
     if reg_ctx.framework is None:
         with _framework_lock:
             if reg_ctx.framework is None:
@@ -183,16 +184,9 @@ def get_framework(settings=None, **kwargs) -> CrawloFramework:
     return reg_ctx.framework
 
 
-def _resolve_registry_context():
-    """取 Application.default() 兼容上下文中的 RegistryContext（BOOT-03 起不再经 DI 容器）。"""
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().registries
-
-
 def reset_framework():
     """重置全局框架实例"""
-    reg_ctx = _resolve_registry_context()
+    reg_ctx = registry_state()
     reg_ctx.framework = None
     try:
         from crawlo.core.application import CoreInitializer

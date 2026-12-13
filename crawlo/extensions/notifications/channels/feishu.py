@@ -11,6 +11,7 @@ import hashlib
 import time
 from typing import Dict, Any, Optional
 from crawlo.utils.optional_deps import lazy_module, lazy_object
+from crawlo.utils.app_state import notification_state
 
 
 from crawlo.logging import get_logger
@@ -211,16 +212,9 @@ class FeishuChannel(NotificationChannel):
             return {"msg_type": "text", "content": {"text": content}}
 
 
-def _resolve_notification_context():
-    """取 Application.default() 兼容上下文中的 NotificationContext（BOOT-03 起不再经 DI 容器）。"""
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().notifications
-
-
 def get_feishu_channel() -> FeishuChannel:
     """获取飞书通知渠道实例（实例存于 NotificationContext）。"""
-    nctx = _resolve_notification_context()
+    nctx = notification_state()
     if nctx.feishu_channel is None:
         inst = FeishuChannel()
         nctx.feishu_channel = inst

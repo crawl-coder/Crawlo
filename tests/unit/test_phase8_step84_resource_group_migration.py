@@ -156,14 +156,16 @@ def test_runtime_context_is_default_ctx_runtime():
     """C 组函数取的 RuntimeContext 即默认上下文的 runtime；另行构造的 ctx 不会顶替（[02 BUG-4]）。"""
     from crawlo.core import application as app_mod
     from crawlo.core.application import ApplicationContext
-    from crawlo.utils.redis.pool import _resolve_runtime_context as _pool_ctx
-    from crawlo.utils.resource_manager import (
-        _resolve_runtime_context as _rm_ctx,
-    )
+    from crawlo.utils.app_state import runtime_state
+    from crawlo.utils.redis.pool import get_redis_manager
+    from crawlo.utils.resource_manager import get_resource_manager
 
     ctx = ApplicationContext()
     app_mod.set_global_context(ctx)
     other = ApplicationContext()
-    assert _pool_ctx() is ctx.runtime
-    assert _rm_ctx() is ctx.runtime
-    assert _pool_ctx() is not other.runtime
+    assert runtime_state() is ctx.runtime
+    assert runtime_state() is not other.runtime
+    # BOOT-05：各模块经 app_state 取默认上下文的 runtime，实例落在 ctx.runtime
+    assert get_redis_manager() is ctx.runtime.redis_manager
+    assert get_resource_manager('boot05') is ctx.runtime.resource_managers['boot05']
+    assert other.runtime.redis_manager is None

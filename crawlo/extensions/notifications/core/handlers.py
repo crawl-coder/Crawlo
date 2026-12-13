@@ -10,6 +10,7 @@
 from typing import Dict, Optional, List
 
 from crawlo.logging import get_logger
+from crawlo.utils.app_state import notification_state
 from crawlo.extensions.notifications.core.models import (
     NotificationMessage,
     NotificationResponse,
@@ -298,18 +299,11 @@ class CrawlerNotificationHandler:
         logger.info(f"[Handler] 添加自定义模板: {name}")
 
 
-def _resolve_notification_context():
-    """取 Application.default() 兼容上下文中的 NotificationContext（BOOT-03 起不再经 DI 容器）。"""
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().notifications
-
-
 def get_notification_handler() -> CrawlerNotificationHandler:
     """
     获取全局通知处理器实例（DCL，实例存于 NotificationContext）
     """
-    nctx = _resolve_notification_context()
+    nctx = notification_state()
 
     if nctx.notification_handler is None:
         with nctx.notification_handler_lock:

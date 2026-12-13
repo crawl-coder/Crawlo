@@ -10,6 +10,7 @@
 from typing import Optional
 
 from crawlo.logging import get_logger
+from crawlo.utils.app_state import notification_state
 from crawlo.extensions.notifications.core.notifier import get_notifier
 from crawlo.extensions.notifications.channels.dingtalk import get_dingtalk_channel
 from crawlo.extensions.notifications.channels.feishu import get_feishu_channel
@@ -20,18 +21,11 @@ from crawlo.extensions.notifications.channels.sms import get_sms_channel
 logger = get_logger(__name__)
 
 
-def _resolve_notification_context():
-    """取 Application.default() 兼容上下文中的 NotificationContext（BOOT-03 起不再经 DI 容器）。"""
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().notifications
-
-
 def ensure_config_loaded():
     """
-    确保配置已加载，如果未加载则立即加载（统一走 _resolve_notification_context()）。
+    确保配置已加载，如果未加载则立即加载（统一走 notification_state()）。
     """
-    notif_ctx = _resolve_notification_context()
+    notif_ctx = notification_state()
 
     if notif_ctx.bot_config_loaded:
         logger.debug("[ConfigLoader] 配置已加载，跳过")

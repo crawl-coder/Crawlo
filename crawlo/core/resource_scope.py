@@ -165,10 +165,9 @@ def capture_pool_snapshot() -> PoolSnapshot:
     except Exception as e:
         get_logger(__name__).debug("Suppressed exception: %s", e)
     try:
-        from crawlo.utils.redis.pool import _resolve_runtime_context
+        from crawlo.utils.app_state import runtime_state
 
-        ctx = _resolve_runtime_context()
-        snap.redis_pools = len(ctx.connection_pools)
+        snap.redis_pools = len(runtime_state().connection_pools)
     except Exception as e:
         get_logger(__name__).debug("Suppressed exception: %s", e)
     try:

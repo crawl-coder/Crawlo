@@ -13,6 +13,7 @@ from collections import OrderedDict
 from threading import Lock
 
 from crawlo.logging import get_logger
+from crawlo.utils.app_state import notification_state
 
 
 class MessageDeduplicator:
@@ -161,18 +162,11 @@ class MessageDeduplicator:
             self._seen_messages.clear()
 
 
-def _resolve_notification_context():
-    """取 Application.default() 兼容上下文中的 NotificationContext（BOOT-03 起不再经 DI 容器）。"""
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().notifications
-
-
 def get_deduplicator(time_window: int = 300) -> MessageDeduplicator:
     """
     获取全局去重器实例（DCL，实例存于 NotificationContext）。
     """
-    nctx = _resolve_notification_context()
+    nctx = notification_state()
 
     if nctx.deduplicator is None:
         with nctx.deduplicator_lock:
@@ -185,5 +179,5 @@ def get_deduplicator(time_window: int = 300) -> MessageDeduplicator:
 
 def reset_deduplicator() -> None:
     """重置全局去重器（通过 NotificationContext 属性操作）。"""
-    nctx = _resolve_notification_context()
+    nctx = notification_state()
     nctx.deduplicator = None

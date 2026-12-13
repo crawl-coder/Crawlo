@@ -32,21 +32,15 @@ from typing import Optional, Dict, List, Sequence
 from mcp.server.fastmcp import FastMCP
 
 from crawlo.mcp.quick_fetcher import QuickFetcher, FetchResult
+from crawlo.utils.app_state import runtime_state
 
 # 创建 FastMCP 实例
 mcp = FastMCP("Crawlo", json_response=True)
 
 
-def _resolve_runtime_context():
-    """取 Application.default() 兼容上下文中的 RuntimeContext（BOOT-03 起不再经 DI 容器）。"""
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().runtime
-
-
 async def _get_fetcher() -> QuickFetcher:
     """获取全局 Fetcher 实例（实例存于 RuntimeContext；实例在 mcp_fetcher 与 quick_fetcher 间共享）。"""
-    rctx = _resolve_runtime_context()
+    rctx = runtime_state()
     if rctx.mcp_fetcher is not None:
         return rctx.mcp_fetcher
     with rctx.mcp_fetcher_lock:

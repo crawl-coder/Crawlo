@@ -13,11 +13,14 @@ Application / ApplicationContext — 一次运行的上下文
     - ``initialize_framework()`` → ``Application.default().settings`` 的来源（框架初始化得到的全局配置）
     - ``reset_global_context()`` / ``set_global_context()`` 用于测试隔离和高级用例
 
-``ApplicationContext`` 由三个内聚子上下文组合而成（扩展 / 通知 / 监控 / Redis 池等私有状态，
-迁出见 BOOT-05）：
+``ApplicationContext`` 由三个内聚子上下文组合而成（类型与访问入口 1.8 起在
+``crawlo.utils.app_state``，BOOT-05；本模块 re-export 保持旧导入路径）：
     - RegistryContext      核心注册表
     - NotificationContext  Bot 通知
     - RuntimeContext       框架管理器 + MCP/工具 + 通用
+扩展 / 通知 / 监控 / MCP / Redis 池 / 爬虫注册表经 ``app_state.registry_state()`` /
+``notification_state()`` / ``runtime_state()`` 取默认上下文的子状态（本模块导入时登记取值
+函数），不再反向导入本模块。
 
 DI 容器 ``default_container`` / ``Container`` / ``inject`` / ``Scope`` / ``create_context``
 1.8 起弃用（访问时发出 DeprecationWarning，2.0 删除），框架内部不再读写容器；
@@ -30,9 +33,9 @@ import asyncio
 import enum
 import functools
 import inspect
+import sys
 import threading
 import traceback
-import uuid
 import warnings
 from dataclasses import dataclass, field
 from typing import (
@@ -42,7 +45,6 @@ from typing import (
     Iterable,
     List,
     Optional,
-    Set,
     Type,
     TypeVar,
     TYPE_CHECKING,
@@ -51,29 +53,18 @@ from typing import (
 
 from crawlo.logging import get_logger
 
+from crawlo.utils.app_state import (
+    AppState,
+    NotificationContext,
+    RegistryContext,
+    RuntimeContext,
+    bind_settings_provider,
+    bind_state_provider,
+    merge_pending_spiders,
+)
+
 if TYPE_CHECKING:
     from crawlo.spider.spider import Spider
-    from crawlo.core.component_registry import ComponentRegistry
-    from crawlo.core.initialization.registry import InitializerRegistry
-    from crawlo.crawler._framework import CrawloFramework
-    from crawlo.extensions.notifications.core.notifier import NotificationDispatcher
-    from crawlo.extensions.notifications.core.handlers import CrawlerNotificationHandler
-    from crawlo.extensions.notifications.templates.manager import MessageTemplateManager
-    from crawlo.extensions.notifications.monitoring.templates import (
-        ResourceMonitorTemplateManager,
-    )
-    from crawlo.extensions.notifications.utils.deduplicator import MessageDeduplicator
-    from crawlo.extensions.notifications.channels.dingtalk import DingTalkChannel
-    from crawlo.extensions.notifications.channels.feishu import FeishuChannel
-    from crawlo.extensions.notifications.channels.wecom import WeComChannel
-    from crawlo.extensions.notifications.channels.email import EmailChannel
-    from crawlo.extensions.notifications.channels.sms import SmsChannel
-    from crawlo.extensions.monitor.monitor_manager import MonitorManager
-    from crawlo.extensions.monitor.performance_monitor import PerformanceMonitor
-    from crawlo.mcp.quick_fetcher import QuickFetcher
-    from crawlo.utils.errors.error_handler import ErrorHandler
-    from crawlo.utils.redis.pool import GlobalRedisManager
-    from crawlo.core.initialization.core import CoreInitializer
     from crawlo.settings.setting_manager import SettingManager
 
 
@@ -158,71 +149,14 @@ def __getattr__(name: str):
     raise AttributeError(f"module 'crawlo.core.application' has no attribute {name!r}")
 
 
-@dataclass
-class RegistryContext:
-    """核心注册表子上下文。"""
-
-    spider_registry: Dict[str, Type['Spider']] = field(default_factory=dict)
-    component_registry: Optional['ComponentRegistry'] = None
-    initializer_registry: Optional['InitializerRegistry'] = None
-    # 1.8 起不再使用（CLI-09：定时任务注册表由 crawlo.commands.registry 自管），保留字段兼容
-    job_registry: Optional[Any] = None
-    framework: Optional['CrawloFramework'] = None
-    components_registered: bool = False
-
-
-@dataclass
-class NotificationContext:
-    """Bot 通知子上下文。"""
-
-    notifier: Optional['NotificationDispatcher'] = None
-    notifier_lock: Any = field(default_factory=threading.Lock)
-    notification_handler: Optional['CrawlerNotificationHandler'] = None
-    notification_handler_lock: Any = field(default_factory=threading.Lock)
-    template_manager: Optional['MessageTemplateManager'] = None
-    resource_monitor_manager: Optional['ResourceMonitorTemplateManager'] = None
-    deduplicator: Optional['MessageDeduplicator'] = None
-    deduplicator_lock: Any = field(default_factory=threading.Lock)
-    bot_config_loaded: bool = False
-    dingtalk_channel: Optional['DingTalkChannel'] = None
-    feishu_channel: Optional['FeishuChannel'] = None
-    wecom_channel: Optional['WeComChannel'] = None
-    email_channel: Optional['EmailChannel'] = None
-    sms_channel: Optional['SmsChannel'] = None
-
-
-@dataclass
-class RuntimeContext:
-    """框架管理器 + MCP/工具 + 通用子上下文。"""
-
-    error_handler_instance: Optional['ErrorHandler'] = None
-    performance_monitor: Optional['PerformanceMonitor'] = None
-    resource_managers: Dict[str, Any] = field(default_factory=dict)
-    _monitor_manager: Optional['MonitorManager'] = None
-    quick_fetcher: Optional['QuickFetcher'] = None
-    mcp_fetcher: Optional['QuickFetcher'] = None
-    mcp_fetcher_lock: Any = field(default_factory=threading.Lock)
-    redis_manager: Optional['GlobalRedisManager'] = None
-    connection_pools: Dict[str, Any] = field(default_factory=dict)
-    queue_error_handler: Optional['ErrorHandler'] = None
-    resources: Set[Any] = field(default_factory=set)
-    crawlers: Dict[str, Any] = field(default_factory=dict)
-    # CoreInitializer 实例挂 ctx（facade 走 ctx，SingletonMeta 兜底）
-    initializer: Optional['CoreInitializer'] = None
-
-
-@dataclass
-class ApplicationContext:
+class ApplicationContext(AppState):
     """框架全局状态容器，持有所有组件单例引用，支持上下文隔离。
 
-    组合三个内聚子上下文，旧字段名通过 @property 委托
-    保持 100% 向后兼容（外部代码无需修改）。
+    数据部分（``id`` / ``registries`` / ``notifications`` / ``runtime`` 及三个子状态类型）
+    1.8 起定义在 ``crawlo.utils.app_state.AppState``（BOOT-05）：扩展 / 通知 / 监控 / MCP /
+    Redis 池 / 爬虫注册表经 ``app_state.registry_state()`` 等取默认上下文的子状态，
+    不再反向导入本模块。本类继承其字段（字段名与构造签名不变），只保留注册 / 资源 / 清理方法。
     """
-
-    id: str = field(default_factory=lambda: str(uuid.uuid4()))
-    registries: RegistryContext = field(default_factory=RegistryContext)
-    notifications: NotificationContext = field(default_factory=NotificationContext)
-    runtime: RuntimeContext = field(default_factory=RuntimeContext)
 
     def _bind_to_container(self) -> None:
         """把三个子上下文实例 + 已创建的常用单例注册进（已弃用的）DI 容器。
@@ -484,8 +418,8 @@ class Application:
       （``get_global_context`` / ``initialize_framework`` / ``reset_global_context``）
       都是它的兼容视图。
     - **独立实例** ``Application(settings)``：``CrawlerProcess`` 每实例创建一个，配置互不共享
-      （修 [02 BUG-12]）。扩展 / 通知 / 监控 / Redis 池等私有状态迁出 ``ApplicationContext``
-      之前（BOOT-05），``context`` 仍指向默认上下文。
+      （修 [02 BUG-12]）。扩展 / 通知 / 监控 / Redis 池等状态由默认实例持有
+      （经 ``crawlo.utils.app_state`` 访问，BOOT-05），独立实例的 ``context`` 指向默认上下文。
 
     资源：``add_resource(obj)`` 登记的对象在 ``close()`` 时按登记的逆序释放
     （``aclose`` / ``close`` / ``cleanup`` 任一，同步异步均可）；默认实例的 ``close()``
@@ -524,10 +458,12 @@ class Application:
             with _context_lock:
                 if _default_application is None:
                     created = ApplicationContext()
+                    # import 期（默认上下文创建前）登记的爬虫并入
+                    merge_pending_spiders(created)
                     _default_application = cls._make_default(created)
                 app = _default_application
             if created is not None:
-                # 锁外通知注册的回调：ctx 已就绪（如 _SpiderRegistryProxy 同步 fallback）
+                # 锁外通知注册的回调：ctx 已就绪
                 _sync_legacy_container(created, replace=False)
                 _notify_context_ready(created)
         return app
@@ -593,7 +529,7 @@ class Application:
 
     @property
     def context(self) -> ApplicationContext:
-        """兼容上下文：默认实例即全局 ``ApplicationContext``；独立实例在 BOOT-05 之前也指向它。"""
+        """兼容上下文：默认实例即全局 ``ApplicationContext``；独立实例也指向它。"""
         if self._context is not None:
             return self._context
         ctx = get_global_context()
@@ -743,6 +679,7 @@ def reset_global_context() -> None:
     global _default_application
     with _context_lock:
         ctx = ApplicationContext()
+        merge_pending_spiders(ctx)
         _default_application = Application._make_default(ctx)  # noqa: SLF001
     # 同时重置初始化器单例，避免 settings 缓存跨测试/跨项目泄漏
     # （否则 reset 后 CrawlerProcess() 会拿到上一个项目的 SPIDER_MODULES 等配置）。
@@ -762,10 +699,29 @@ def set_global_context(ctx: ApplicationContext) -> None:
     """设置指定上下文（线程安全，高级用例）：默认 Application 换成包装该上下文的新实例"""
     global _default_application
     with _context_lock:
+        merge_pending_spiders(ctx)
         _default_application = Application._make_default(ctx)  # noqa: SLF001
     # 触发回调，让 proxy 同步 fallback 到新 ctx
     _sync_legacy_container(ctx, replace=True)
     _notify_context_ready(ctx)
+
+
+def _current_state(create: bool) -> Optional[AppState]:
+    """``crawlo.utils.app_state`` 的取值函数：默认 Application 的上下文（BOOT-05）。"""
+    return get_global_context(create_if_missing=create)
+
+
+def _framework_settings(custom_settings: Optional[dict] = None) -> 'SettingManager':
+    """``crawlo.utils.app_state.framework_settings`` 的取值函数。
+
+    经模块属性调用 ``initialize_framework``（延迟 re-export），便于测试替换
+    ``crawlo.core.application.initialize_framework``。
+    """
+    return sys.modules[__name__].initialize_framework(custom_settings)
+
+
+bind_state_provider(_current_state)
+bind_settings_provider(_framework_settings)
 
 
 async def _create_context() -> ApplicationContext:

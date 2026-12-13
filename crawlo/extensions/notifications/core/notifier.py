@@ -10,6 +10,7 @@
 from typing import TYPE_CHECKING, Dict, Optional
 
 from crawlo.logging import get_logger
+from crawlo.utils.app_state import notification_state
 from crawlo.extensions.notifications.core.models import (
     NotificationMessage,
     NotificationResponse,
@@ -131,18 +132,11 @@ class NotificationDispatcher:
         return await loop.run_in_executor(None, self.send_notification, message)
 
 
-def _resolve_notification_context():
-    """取 Application.default() 兼容上下文中的 NotificationContext（BOOT-03 起不再经 DI 容器）。"""
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().notifications
-
-
 def get_notifier() -> NotificationDispatcher:
     """
     获取全局通知器实例（DCL，实例存于 NotificationContext）。
     """
-    nctx = _resolve_notification_context()
+    nctx = notification_state()
 
     if nctx.notifier is None:
         with nctx.notifier_lock:
@@ -169,5 +163,5 @@ def get_notifier() -> NotificationDispatcher:
 
 def reset_notifier() -> None:
     """重置全局通知器（通过 NotificationContext 属性操作）。"""
-    nctx = _resolve_notification_context()
+    nctx = notification_state()
     nctx.notifier = None

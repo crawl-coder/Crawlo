@@ -12,6 +12,7 @@ import threading
 from typing import Any, Callable, Dict, List, Optional
 
 from crawlo.core.initialization.phases import InitializationPhase, PhaseResult
+from crawlo.utils.app_state import registry_state
 from crawlo.core.initialization.context import InitializationContext
 from crawlo.core.initialization.utils import create_initialization_result
 
@@ -114,17 +115,10 @@ class InitializerRegistry:
             return PhaseResult(phase=phase, success=False, error=e)
 
 
-def _resolve_registry_context():
-    """取 Application.default() 兼容上下文中的 RegistryContext（BOOT-03 起不再经 DI 容器）。"""
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().registries
-
-
 def get_global_registry() -> InitializerRegistry:
     """获取全局初始化器注册表（实例存于 RegistryContext）。"""
 
-    rctx = _resolve_registry_context()
+    rctx = registry_state()
     if rctx.initializer_registry is None:
         inst = InitializerRegistry()
         rctx.initializer_registry = inst

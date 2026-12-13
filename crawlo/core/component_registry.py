@@ -13,6 +13,7 @@ Crawlo 组件注册表（从 factories.py 迁出）
 
 from __future__ import annotations
 from crawlo.core._module_deprecation import warn_module_deprecated
+from crawlo.utils.app_state import registry_state
 
 
 from typing import Any, Dict, List, Optional, Type
@@ -137,20 +138,13 @@ class ComponentRegistry:
         self._default_factory.clear_singletons()
 
 
-def _resolve_registry_context():
-    """取 Application.default() 兼容上下文中的 RegistryContext（BOOT-03 起不再经 DI 容器）。"""
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().registries
-
-
 def get_component_registry() -> ComponentRegistry:
     """Get the global component registry（实例存于 RegistryContext）。
 
     首次调用懒创建并存进 ``RegistryContext.component_registry``；BOOT-03 起
     不再读写 DI 容器 ``default_container``。
     """
-    rctx = _resolve_registry_context()
+    rctx = registry_state()
     if rctx.component_registry is None:
         inst = ComponentRegistry()
         rctx.component_registry = inst

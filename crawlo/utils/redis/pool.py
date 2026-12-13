@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     pass
 
 from crawlo.utils.redact import redact_url
+from crawlo.utils.app_state import runtime_state
 from crawlo.utils.errors import ErrorHandler, ErrorContext
 
 
@@ -360,13 +361,6 @@ class RedisConnectionPool:
         yield connection
 
 
-def _resolve_runtime_context():
-    """取 Application.default() 兼容上下文中的 RuntimeContext（BOOT-03 起不再经 DI 容器）。"""
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().runtime
-
-
 def get_redis_pool(
     redis_url: str,
     is_cluster: bool = False,
@@ -376,7 +370,7 @@ def get_redis_pool(
 ) -> RedisConnectionPool:
     """获取Redis连接池实例（通过 RuntimeContext.connection_pools 管理）"""
     if shared:
-        runtime_ctx = _resolve_runtime_context()
+        runtime_ctx = runtime_state()
         pools = runtime_ctx.connection_pools
         pool_key = (
             f"{redis_url}:{is_cluster}:{cluster_nodes}"
@@ -396,7 +390,7 @@ def get_redis_pool(
 
 async def close_all_pools():
     """关闭所有共享连接池（通过 RuntimeContext.connection_pools 清理）"""
-    runtime_ctx = _resolve_runtime_context()
+    runtime_ctx = runtime_state()
     pools = runtime_ctx.connection_pools
     for pool in list(pools.values()):
         await pool.close()
@@ -506,7 +500,7 @@ class GlobalRedisManager:
 
 def get_redis_manager() -> GlobalRedisManager:
     """获取全局 Redis 管理器单例（实例存于 RuntimeContext）。"""
-    rctx = _resolve_runtime_context()
+    rctx = runtime_state()
     if rctx.redis_manager is None:
         inst = GlobalRedisManager()
         rctx.redis_manager = inst

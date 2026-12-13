@@ -14,6 +14,7 @@ from crawlo.extensions.notifications.templates.enums import (
     TemplateName,
     TemplateVariable,
 )
+from crawlo.utils.app_state import notification_state
 from crawlo.logging import get_logger
 
 logger = get_logger(__name__)
@@ -240,20 +241,13 @@ class MessageTemplateManager:
         return all_params
 
 
-def _resolve_notification_context():
-    """取 Application.default() 兼容上下文中的 NotificationContext（BOOT-03 起不再经 DI 容器）。"""
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().notifications
-
-
 def get_template_manager(
     custom_templates: Optional[Dict] = None,
 ) -> MessageTemplateManager:
     """
     获取全局模板管理器实例（实例存于 NotificationContext）。
     """
-    nctx = _resolve_notification_context()
+    nctx = notification_state()
     if nctx.template_manager is None:
         inst = MessageTemplateManager(custom_templates)
         nctx.template_manager = inst

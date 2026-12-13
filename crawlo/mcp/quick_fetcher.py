@@ -26,6 +26,7 @@ from typing import Optional, Dict, Any, List
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 from crawlo.http.response import Response
+from crawlo.utils.app_state import runtime_state
 
 import aiohttp
 from aiohttp import ClientSession
@@ -726,16 +727,9 @@ class QuickFetcher:
         self._cookies.clear()
 
 
-def _resolve_runtime_context():
-    """取 Application.default() 兼容上下文中的 RuntimeContext（BOOT-03 起不再经 DI 容器）。"""
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().runtime
-
-
 def _cleanup_fetcher():
     """清理全局 Fetcher 实例（通过 RuntimeContext 写位）。"""
-    rctx = _resolve_runtime_context()
+    rctx = runtime_state()
     fetcher = rctx.mcp_fetcher or rctx.quick_fetcher  # 共用时只需关一次
     if fetcher is not None:
         try:
@@ -756,7 +750,7 @@ atexit.register(_cleanup_fetcher)
 
 async def get_fetcher(custom_settings: Optional[Dict[str, Any]] = None) -> QuickFetcher:
     """获取全局 QuickFetcher 实例（实例存于 RuntimeContext）。"""
-    rctx = _resolve_runtime_context()
+    rctx = runtime_state()
     if rctx.quick_fetcher is None:
         inst = QuickFetcher(custom_settings)
         rctx.quick_fetcher = inst

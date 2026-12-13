@@ -13,6 +13,7 @@ from email.mime.multipart import MIMEMultipart
 from email.header import Header
 
 from crawlo.logging import get_logger
+from crawlo.utils.app_state import notification_state
 from crawlo.extensions.notifications.channels.base import NotificationChannel
 from crawlo.extensions.notifications.core.models import (
     NotificationMessage,
@@ -146,16 +147,9 @@ class EmailChannel(NotificationChannel):
             return NotificationResponse.error_response(error_msg)
 
 
-def _resolve_notification_context():
-    """取 Application.default() 兼容上下文中的 NotificationContext（BOOT-03 起不再经 DI 容器）。"""
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().notifications
-
-
 def get_email_channel() -> EmailChannel:
     """获取邮件通知渠道实例（实例存于 NotificationContext）。"""
-    nctx = _resolve_notification_context()
+    nctx = notification_state()
     if nctx.email_channel is None:
         inst = EmailChannel()
         nctx.email_channel = inst

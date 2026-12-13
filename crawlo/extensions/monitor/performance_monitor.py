@@ -17,6 +17,7 @@ except ImportError:  # psutil 属于 monitoring extra
     psutil = None  # type: ignore[assignment]
 
 from crawlo.utils.errors import ErrorHandler
+from crawlo.utils.app_state import runtime_state
 from crawlo.logging import get_logger
 
 
@@ -269,16 +270,9 @@ def performance_monitor_decorator(name: str = None, log_level: str = "INFO"):
     return decorator
 
 
-def _resolve_runtime_context():
-    """取 Application.default() 兼容上下文中的 RuntimeContext（BOOT-03 起不再经 DI 容器）。"""
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().runtime
-
-
 def _get_performance_monitor() -> PerformanceMonitor:
     """获取全局 PerformanceMonitor 单例（实例存于 RuntimeContext）。"""
-    rctx = _resolve_runtime_context()
+    rctx = runtime_state()
     if rctx.performance_monitor is None:
         inst = PerformanceMonitor()
         rctx.performance_monitor = inst

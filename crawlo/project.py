@@ -459,7 +459,8 @@ def get_settings(custom_settings: Optional[dict] = None) -> SettingManager:
     Returns:
         SettingManager: 已加载配置的实例
     """
-    # 使用新的统一初始化管理器
-    from crawlo.core.application import initialize_framework
+    # 转发到 Application 的配置来源（即 crawlo.core.application.initialize_framework）；
+    # 经 utils.app_state 登记的取值函数获取，本模块不再静态依赖 core（BOOT-05）
+    from crawlo.utils.app_state import framework_settings
 
-    return initialize_framework(custom_settings)
+    return framework_settings(custom_settings)

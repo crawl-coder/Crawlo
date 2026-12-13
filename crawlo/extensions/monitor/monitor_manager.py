@@ -7,6 +7,7 @@ import threading
 from typing import Dict, Optional, Any
 
 from crawlo.logging import get_logger
+from crawlo.utils.app_state import runtime_state
 
 
 class MonitorManager:
@@ -108,13 +109,6 @@ class MonitorManager:
                     get_logger(__name__).debug("Suppressed exception: %s", e)
 
 
-def _resolve_runtime_context():
-    """取 Application.default() 兼容上下文中的 RuntimeContext（BOOT-03 起不再经 DI 容器）。"""
-    from crawlo.core.application import get_global_context
-
-    return get_global_context().runtime
-
-
 def get_monitor_manager() -> MonitorManager:
     """获取全局 MonitorManager 单例（实例存于 RuntimeContext）。
 
@@ -128,7 +122,7 @@ def get_monitor_manager() -> MonitorManager:
         DeprecationWarning,
         stacklevel=2,
     )
-    rctx = _resolve_runtime_context()
+    rctx = runtime_state()
     if rctx._monitor_manager is None:
         inst = MonitorManager()
         rctx._monitor_manager = inst
