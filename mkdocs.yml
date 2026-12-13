@@ -139,6 +139,8 @@ nav:
     - 核心组件: concepts/core-components.md
     - 请求生命周期: concepts/request-lifecycle.md
     - 爬虫生命周期: concepts/spider-lifecycle.md
+    - 并发与限流模型: concepts/concurrency.md
+    - 队列后端与投递语义: concepts/queues.md
     - 中间件链: concepts/middleware-chain.md
     - 错误处理机制: concepts/error-handling.md
     - 检查点系统: concepts/checkpoint-guide.md

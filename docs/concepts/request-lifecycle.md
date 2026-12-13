@@ -1,473 +1,189 @@
 # 请求生命周期
 
-理解请求的完整生命周期对于调试和优化爬虫至关重要。
+> 本文描述 1.8 默认的新运行时（`LEGACY_ENGINE = False`，实现位于 `crawlo/core/runtime/`）。
+> 只适用于现有引擎（`LEGACY_ENGINE = True`）的行为在文末单独列出。
 
 ---
 
-## 请求生命周期概览
+## 全链路
 
 ```
-创建请求 → 中间件处理 → 下载 → 响应解析 → 数据输出
- ↓ ↓ ↓ ↓ ↓
- Request Middleware Response Spider Pipeline
+start_requests ──SeedFeeder（种子水位）──┐
+callback / errback 的输出 ──OutputHandler┤──RequestSink(origin)──► Scheduler：去重 → 容量 → 入队
+中间件返回的 Request ────────────────────┘                                │
+                                                                          ▼
+RuntimeDispatcher：按域名感知出队、预取预算 ──► 每个请求一个任务 run_one：
+    Limiter.acquire              （分布式令牌 → 域名间隔 → 全局 / 域名并发槽）
+    MiddlewareManager.download   （process_request → 下载器 → process_response / process_exception）
+    callback 或 errback          （输出当场交给 OutputHandler：Request 入队，Item 进管道）
+    ACK / NACK                   （仅 Redis Stream）
+    Limiter.release
 ```
+
+- 并发、域名间隔与出队顺序见[并发与限流模型](concurrency.md)；
+- 队列后端、容量与投递语义见[队列后端与投递语义](queues.md)。
 
 ---
 
-## 1 请求创建阶段
+## 1. 入队
 
-### 1.1 起始请求
+框架内部的所有入队都经过 `RequestSink`（`crawlo.utils.request.sink`），按来源（origin）决定策略：
 
-爬虫启动时，从 `start_urls` 创建初始请求：
+| origin | 来源 | 去重 | 容量 |
+|---|---|---|---|
+| `seed` | `start_requests`；公开的 `engine.enqueue_request()` | 是 | 受种子水位与 `SCHEDULER_MAX_QUEUE_SIZE` / `ENQUEUE_FULL_POLICY` 约束 |
+| `child` | callback / errback 产出的 Request | 是 | 不阻塞 |
+| `reschedule` | 中间件返回的新 Request（重定向、Cloudflare 绕过等） | 否（强制 `dont_filter=True`） | 不阻塞 |
+| `retry` | `RETRY_QUEUE_MODE='requeue'` 的重试副本 | 否（强制 `dont_filter=True`） | 不阻塞 |
 
-```python
-class MySpider(Spider):
- start_urls = ['https://example.com']
- 
- # 框架内部会自动创建请求
- # Request(url='https://example.com', callback=self.parse)
-```
+入队时 Scheduler 依次：用去重过滤器检查指纹（`dont_filter=True` 跳过）→ 设置 depth 与优先级 → 写入队列。
 
-### 1.2 手动创建请求
+**depth 与优先级**：
 
-```python
-from crawlo import Request
+- 种子没有 `meta['depth']` 时入队时设为 1；callback / errback 产出的子请求在 `meta` 中没有 `depth` 时设为
+  `父请求 depth + 1`（已设置的不覆盖）。中间件不要提前写入 `depth`，否则传播会被跳过。
+- `Request(priority=...)` 使用"数值越大越优先"的用户标度（`RequestPriority.URGENT=200` … `BACKGROUND=-200`），
+  内部取反存储。入队时再按深度调整：`内部优先级 = -用户优先级 - depth × DEPTH_PRIORITY`。
 
-# 基础请求
-request = Request(url='https://example.com')
+| `DEPTH_PRIORITY` | 效果 |
+|---|---|
+| `1`（默认） | 越深越先出队（详情页优先） |
+| `-1` | 越浅越先出队（广度优先） |
+| `0` | 只看用户优先级 |
 
-# 带回调的请求
-request = Request(
- url='https://example.com/page/1',
- callback=self.parse_detail,
-)
-
-# 带元数据的请求
-request = Request(
- url='https://example.com/api',
- callback=self.parse_api,
- meta={
- 'proxy': 'http://proxy:8080',
- 'timeout': 30,
- 'retry_times': 3,
- }
-)
-```
-
-### 1.3 跟进请求
-
-```python
-async def parse(self, response):
- # 方式1: 使用 response.follow()
- yield response.follow('/page/2', callback=self.parse)
- 
- # 方式2: 使用 Request
- yield Request(
- url=response.urljoin('/page/2'),
- callback=self.parse
- )
-```
-
-### 1.4 Depth 自动传播
-
-框架自动为子请求传播 `depth`，无需手动设置：
-
-```
-start_requests 产生的请求 → depth = 1（默认）
- ↓ Spider 回调产出
-子请求 → depth = 父请求.depth + 1（框架自动注入）
- ↓ Spider 回调产出
-孙请求 → depth = 父请求.depth + 1（框架自动注入）
-```
-
-- **自动传播**：Engine 在处理 Spider 回调输出时，自动将 `depth` 注入到子 Request 的 `meta` 中
-- **手动覆盖**：如果用户在 `meta` 中手动设置了 `depth`，框架不会覆盖
-- **Errback 支持**：errback 产生的请求同样自动传播 `depth`
-
-```python
-async def parse(self, response):
- # 无需手动设置 depth，框架自动传播
- # response.meta['depth'] = 1（来自 start_requests）
- 
- yield Request(url="http://example.com/detail")
- # 此请求的 depth 自动设为 2
- 
- # 如果需要手动指定 depth（框架不会覆盖）
- yield Request(url="http://example.com/custom", meta={'depth': 10})
- # 此请求的 depth 保持为 10
-```
-
-> **重要**：`depth` 传播由 Engine 层（`_handle_spider_output`）统一管理。中间件或工具函数**不应提前注入**`depth` 到 `request.meta`，否则会导致 Engine 的 depth 传播逻辑被跳过，造成子请求 depth 值错误，进而使 `DEPTH_PRIORITY` 调度策略失效。 
-配合 `DEPTH_PRIORITY` 配置，depth 会影响请求的出队优先级：
-
-| `DEPTH_PRIORITY` | 策略 | 效果 |
-|------------------|------|------|
-| `1`（默认） | 深度优先 | depth 越大越先出队（详情页优先） |
-| `-1` | 广度优先 | depth 越小越先出队（列表页优先） |
-| `0` | 不调整 | depth 不影响出队顺序 |
+Redis Stream 只区分高优 / 普通两档，深度调整对其出队顺序基本无影响，见[队列后端](queues.md#2-三个后端的语义)。
 
 ---
 
-## 2 中间件处理阶段
+## 2. 中间件链
 
-### 2.1 请求中间件（Downloader Middleware）
+只有一个 `MiddlewareManager`：由组合根 `RuntimeBuilder` 在下载器之后创建，赋给 `crawler.middleware_manager`，
+中间件的 `open()` / `close()` 由引擎在固定时点调用。`MIDDLEWARES` 中的数值越大，请求阶段越先执行：
 
-请求在下载前会经过中间件链：
+| 钩子 | 执行顺序 | 返回 None | 返回 Response | 返回 Request | 抛出异常 |
+|---|---|---|---|---|---|
+| `process_request(request, spider)` | 数值从大到小 | 交给下一个；全部通过后调用下载器 | 跳过其余 `process_request` 与下载，进入 `process_response` 链 | 见下文"中间件返回 Request" | 进入 `process_exception` 链 |
+| `process_response(request, response, spider)` | 数值从小到大 | 不允许（`InvalidOutputError`） | 交给下一个 | 见下文 | `IgnoreRequestError` 按第 4 节路由；其他异常直接作为请求失败，**不经过** `process_exception` |
+| `process_exception(request, exc, spider)` | 数值从大到小 | 交给下一个；全部返回 None 时原异常继续抛出 | 进入 `process_response` 链 | 见下文 | 新异常作为请求失败 |
 
-```
-Request
- ↓
-[Middleware 1] → process_request()
- ↓
-[Middleware 2] → process_request()
- ↓
-[Middleware 3] → process_request()
- ↓
-Downloader
-```
+`process_exception` 返回 Request / Response 以外的真值，表示中间件已处理该异常：请求**静默结束**，
+不调用 callback 与 errback。下载器抛出的异常、`process_request` 抛出的异常都进入 `process_exception` 链。
 
-**常见中间件**：
+**中间件返回 Request**：
 
-1. **ProxyMiddleware**- 代理处理
-```python
-def process_request(self, request, spider):
- # 为请求添加代理
- request.meta['proxy'] = 'http://proxy:8080'
-```
+- `meta['retry_times'] > 0`（`RetryMiddleware` 产出的重试副本）：按 `RETRY_QUEUE_MODE` 重试，见第 5 节；
+- 其他：新请求以 `origin='reschedule'`（`dont_filter=True`）入队；**原请求静默结束**，不调用 callback 与 errback。
 
-2. **UserAgentMiddleware**- User-Agent 设置
-```python
-def process_request(self, request, spider):
- # 设置 User-Agent
- request.headers['User-Agent'] = 'Mozilla/5.0...'
-```
-
-3. **RetryMiddleware**- 重试处理
-```python
-def process_request(self, request, spider):
- # 检查是否需要重试
- if request.meta.get('retry_times', 0) > 0:
- spider.logger.info(f"重试: {request.url}")
-```
-
-### 2.2 中间件优先级
-
-```python
-# settings.py（与默认 MIDDLEWARES 合并）
-MIDDLEWARES = {
- 'crawlo.middleware.ProxyMiddleware': 500, # 请求阶段先于 OffsiteMiddleware(400) 执行
-}
-```
-
-**请求阶段数值越大越先执行，响应阶段数值越小越先执行**（洋葱模型，详见 [中间件链](middleware-chain.md)）。
+默认中间件栈的响应阶段顺序为 Retry(600) → ResponseCode(650) → ResponseFilter(700)：可重试的状态码先被
+`RetryMiddleware` 截获，重试耗尽后才由 `ResponseFilterMiddleware` 过滤。详见[中间件链](middleware-chain.md)。
 
 ---
 
-## 3 下载阶段
+## 3. callback 与输出处理
 
-### 3.1 选择下载器
+拿到响应后调用 `request.callback`（未设置时为 `spider.parse`），参数为 `(response, **request.cb_kwargs)`。
 
-根据请求特性，框架自动选择下载器：
+callback（以及 errback）可以返回：生成器、异步生成器、协程、单个 Request 或 Item、dict（自动包装为 Item）、
+list / tuple（其中非 Request、非 Item 的元素被忽略）或 None。输出在请求自己的任务里**当场处理**：
+
+- Request → 注入 depth → `origin='child'` 入队；
+- Item → 依次经过管道 `process_item`；管道抛 `ItemDiscard` 属于正常丢弃；
+- 生成器产出其他类型 → `OutputError`，按 callback 异常处理（直接返回一个无法识别的对象只记 WARNING 并忽略）。
+
+单个输出的入队或管道处理出错只记 ERROR 日志并继续处理下一个输出，不算 callback 失败。
+callback 抛出异常之前已经产出的 Request 和 Item 不会撤回。
+
+---
+
+## 4. callback / errback 路由规则
+
+| 情形 | 去向 | 统计与日志 | Redis Stream |
+|---|---|---|---|
+| 状态码 2xx；或在 `ALLOWED_RESPONSE_CODES`、`Spider.handle_httpstatus_list`、`meta['handle_httpstatus_list']` 中；或 `meta['handle_httpstatus_all']=True`（`DENIED_RESPONSE_CODES` 优先于以上各项） | callback | — | ACK |
+| 其他状态码（含重试耗尽的 503、404、410 等），`LEGACY_RESPONSE_PASSTHROUGH = True`（1.8 默认） | **callback**（1.7 行为），每个状态码一次 WARNING 提示 2.0 将改走 errback | `request_ignore_count` 等 | ACK |
+| 同上，`LEGACY_RESPONSE_PASSTHROUGH = False`（2.0 默认） | errback(`Failure(HttpError)`)，`failure.value.response` 为原响应 | `response_filtered/<状态码>`，DEBUG | NACK |
+| 中间件抛 `IgnoreRequestError`（如 `OffsiteMiddleware`） | errback(`Failure(IgnoreRequestError)`) | `request_ignore_count`，DEBUG | NACK |
+| 下载异常，不可重试或重试耗尽 | errback | `downloader/exception_count`、`downloader/exception_type_count/<类型>`，ERROR | NACK |
+| 下载器返回空响应（且不是中间件改派） | errback(`Failure(RuntimeError)`) | 同上 | NACK |
+| 中间件返回非重试的 Request | 新请求入队；原请求静默结束 | — | ACK |
+| `process_exception` 返回其他真值 | 静默结束 | DEBUG | ACK |
+| callback 抛异常（含迭代生成器时抛出、生成器产出非法类型） | errback | `spider_exceptions/count`、`spider_exceptions/<类型>`，ERROR | NACK |
+
+- **errback** 以 `Failure` 为唯一参数（`crawlo.errors.Failure`：`value` 原异常、`type`、`request`、
+  `getErrorMessage()`），同步或异步函数均可；它的返回值与 callback 一样处理（可以产出新请求或 Item）。
+  errback 自身抛出的异常只记 ERROR 日志。请求没有 errback 时只做统计与日志。
+- callback 在**迭代输出时**抛出的异常会先发出 `SPIDER_ERROR` 事件；普通函数或协程 callback 直接抛出的异常不发该事件。
+- `MemoryError`、`RecursionError`、`SystemError` 等关键错误在 errback 之后停止整个爬取（关闭原因 `error`）。
+- 分布式下 NACK 会让 Stream 重新投递该请求（至多 `STREAM_DELIVERY_COUNT_LIMIT` 次），每次投递都会重新执行
+  callback / errback，见[队列后端](queues.md#3-stream-的确认重投与回收)。
 
 ```python
-# 方式1: 自动选择（默认）
-# 根据域名 / URL 模式配置
-DYNAMIC_RENDER_DOMAINS = ['www.example.com'] # 使用浏览器
-DYNAMIC_RENDER_URL_PATTERNS = [r'/spa/'] # 正则，search 匹配 URL
+from crawlo import Request, Spider
+from crawlo.http.exceptions import HttpError
 
-# 方式2: 请求中指定
-yield Request(
- url='https://example.com',
- meta={'use_dynamic_loader': True} # 使用浏览器
-)
-```
 
-### 3.2 下载器类型
+class ProductSpider(Spider):
+    name = 'product'
+    handle_httpstatus_list = [404]  # 404 交给 callback 自行处理
 
-| 下载器 | 适用场景 | 速度 | 通过率 |
-|--------|---------|------|--------|
-| **AioHttpDownloader**| 静态页面 | ⚡⚡⚡⚡⚡ | ⭐⭐⭐ |
-| **HttpXDownloader**| API 请求 | ⚡⚡⚡⚡⚡ | ⭐⭐⭐ |
-| **PlaywrightDownloader**| 动态页面 | ⚡⚡ | ⭐⭐⭐⭐⭐ |
-| **CurlCffiDownloader**| 反爬网站 | ⚡⚡⚡ | ⭐⭐⭐⭐ |
+    def start_requests(self):
+        yield Request('https://example.com/p/1', callback=self.parse_item, errback=self.on_error)
 
-### 3.3 下载过程
+    async def parse_item(self, response):
+        if response.status == 404:
+            return
+        yield {'title': response.css('h1::text').get()}
 
-```python
-# 伪代码
-async def download(request):
- # 1. 应用超时
- timeout = request.meta.get('timeout', 30)
- 
- # 2. 应用代理
- proxy = request.meta.get('proxy')
- 
- # 3. 发送请求
- response = await downloader.fetch(
- url=request.url,
- method=request.method,
- headers=request.headers,
- body=request.body,
- timeout=timeout,
- proxy=proxy,
- )
- 
- # 4. 返回响应
- return response
+    async def on_error(self, failure):
+        if failure.check(HttpError):
+            self.logger.info("filtered %s: HTTP %s", failure.request.url, failure.value.status)
 ```
 
 ---
 
-## 4 响应解析阶段
+## 5. 重试
 
-### 4.1 响应对象
+`RetryMiddleware` 在以下情况产出重试副本（`meta['retry_times'] + 1`），超过 `MAX_RETRY_TIMES`（默认 3）后放弃：
 
-下载完成后，创建 Response 对象：
+- 响应状态码在 `RETRY_HTTP_CODES`（默认 500/502/503/504/408/429）且不在 `IGNORE_HTTP_CODES` 中；
+- 下载异常属于内置可重试类型（超时、`DownloadError`、aiohttp / httpx 的连接类异常）或 `RETRY_EXCEPTIONS`；
+- `meta['dont_retry']=True` 的请求不重试；爬虫正在关闭时不再重试。
 
-```python
-class Response:
- url: str # 响应 URL
- status: int # HTTP 状态码
- headers: dict # 响应头
- body: bytes # 响应体（原始字节）
- text: str # 响应体（文本）
- metadata: dict # 元数据
-```
+退避只在 `RetryMiddleware` 一处计算：第 n 次重试等待 `min(2^(n-1), 30)` 秒。重试方式由 `RETRY_QUEUE_MODE` 决定：
 
-### 4.2 中间件处理（响应）
+| | `'inline'`（1.8 默认） | `'requeue'`（2.0 默认） |
+|---|---|---|
+| 在哪里重新下载 | 同一个请求任务内重新走中间件链 | 副本以 `origin='retry'`（`dont_filter=True`）重新入队，任意 worker 可取 |
+| 退避期间 | 先释放并发槽，到点后按 `meta['_not_before']` 重新占槽 | `meta['_not_before']` 随请求写入队列，出队后由 Limiter 等到该时刻 |
+| `RETRY_PRIORITY`（默认 -100） | 不起作用（不重新入队） | 作用于副本的出队优先级 |
+| 原请求 | — | 静默结束（Stream 上 ACK） |
 
-响应返回给 Spider 前，也会经过中间件：
-
-```
-Response
- ↓
-[Middleware 3] → process_response()
- ↓
-[Middleware 2] → process_response()
- ↓
-[Middleware 1] → process_response()
- ↓
-Spider.parse()
-```
-
-**处理逻辑**：
-
-```python
-def process_response(self, request, response, spider):
- # 检查状态码
- if response.status == 403:
- # 触发 Cloudflare 绕过
- request.meta['use_dynamic_loader'] = True
- return request # 返回 Request 会重新下载
- 
- # 正常响应
- return response
-```
-
-### 4.3 Spider 解析
-
-Spider 的 `parse()` 方法处理响应：
-
-```python
-async def parse(self, response):
- # 1. 提取数据
- items = []
- for item in response.css('div.item'):
- data = {
- 'title': item.css('h2::text').get(),
- 'link': item.css('a::attr(href)').get(),
- }
- items.append(data)
- 
- # 2. 返回数据（交给 Pipeline）
- for item in items:
- yield item
- 
- # 3. 提取下一页链接（生成新请求）
- next_page = response.css('a.next::attr(href)').get()
- if next_page:
- yield response.follow(next_page, callback=self.parse)
-```
+`inline` 模式保留一个递归深度保护：同一请求的重试链超过 `max(5, MAX_RETRY_TIMES + 1)` 次时以 `RuntimeError` 进入 errback，
+防止第三方中间件无限产出重试请求。
 
 ---
 
-## 5 数据输出阶段
+## 6. 跨进程传递
 
-### 5.1 Pipeline 处理
+内存队列保存请求对象本身；Redis 队列与检查点经 `Request.to_dict()` 序列化。跨进程时：
 
-Item 数据会经过 Pipeline 链：
-
-```
-Spider yield Item
- ↓
-[Pipeline 1] → process_item()
- ↓
-[Pipeline 2] → process_item()
- ↓
-[Pipeline 3] → process_item()
- ↓
-输出（文件/数据库）
-```
-
-**Pipeline 示例**：
-
-```python
-# 1. 数据验证 Pipeline
-class ValidationPipeline:
- def process_item(self, item, spider):
- if not item.get('title'):
- raise DropItem(f"缺少 title: {item}")
- return item
-
-# 2. 去重 Pipeline
-class DeduplicationPipeline:
- def __init__(self):
- self.seen = set()
- 
- def process_item(self, item, spider):
- item_id = item.get('url')
- if item_id in self.seen:
- raise DropItem(f"重复 item: {item_id}")
- self.seen.add(item_id)
- return item
-
-# 3. 存储 Pipeline
-class MySQLPipeline:
- async def process_item(self, item, spider):
- await db.insert('items', dict(item))
- return item
-```
-
-### 5.2 Pipeline 优先级
-
-```python
-# settings.py
-PIPELINES = {
- 'myproject.pipelines.ValidationPipeline': 100, # 先验证
- 'myproject.pipelines.DeduplicationPipeline': 200, # 再去重
- 'myproject.pipelines.MySQLPipeline': 300, # 最后存储
-}
-```
-
-### 5.3 输出方式
-
-**Pipeline 输出**```python
-PIPELINES = {
- 'crawlo.pipelines.MySQLPipeline': 300,
-}
-```
-
-**方式3: 同时输出**```bash
-# 文件 + Pipeline
-crawlo run myspider -o output.json
-```
+- callback / errback 只保留**爬虫实例的方法名**，lambda 与普通函数会丢失（callback 退回 `spider.parse`）；
+- `meta`、`cb_kwargs` 必须可序列化；`Request.meta` 在构造与 `copy()` 时深拷贝，子请求修改 `meta` 中的对象不会影响父请求；
+- `QUEUE_SERIALIZATION_COMPAT='v1'`（滚动升级用）不保存 errback。
 
 ---
 
-## 请求生命周期调试
+## 现有引擎（仅 `LEGACY_ENGINE = True`）
 
-### 1. 查看请求详情
-
-```python
-async def parse(self, response):
- # 打印请求信息
- self.logger.info(f"URL: {response.url}")
- self.logger.info(f"Status: {response.status}")
- self.logger.info(f"Headers: {response.headers}")
-```
-
-### 2. 跟踪请求链路
-
-```python
-# settings.py
-LOG_LEVEL = 'DEBUG' # 查看详细日志
-```
-
-日志输出：
-```
-DEBUG: Crawled (200) <GET https://example.com>
-DEBUG: Scraped data: {'title': '...', 'url': '...'}
-DEBUG: Scheduled new request: <GET https://example.com/page/2>
-```
-
-### 3. 使用事件系统
-
-```python
-# 监听请求完成事件
-from crawlo.event import CrawlerEvent
-
-async def spider_opened(self):
- # 注册事件订阅者
- async def on_response_received(response, spider):
- self.logger.info(f"收到响应: {response.url}")
- 
- self.crawler.subscriber.subscribe(
- CrawlerEvent.RESPONSE_RECEIVED,
- on_response_received
- )
-```
-
-**注意**：Crawlo 使用事件系统（`CrawlerEvent` + `subscriber`），而不是 Scrapy 的 signals。
-
----
-
-## 常见问题
-
-### Q1: 请求没有发起？
-
-**原因**：
-- `start_urls` 为空
-- `parse()` 没有 yield 新请求
-
-**解决方案**：
-```python
-# 检查 start_urls
-start_urls = ['https://example.com'] # 确保不为空
-
-# 检查 yield
-yield Request(url, callback=self.parse) # 确保有 yield
-```
-
-### Q2: 请求被过滤了？
-
-**原因**：
-- URL 已爬取过（去重）
-- OffsiteMiddleware 拦截（域名不在允许列表）
-
-**解决方案**：
-```python
-# 单个请求跳过去重（调试用）
-yield Request(url, dont_filter=True)
-
-# 添加允许域名
-allowed_domains = ['example.com', 'api.example.com']
-```
-
-### Q3: 响应状态码 403？
-
-**原因**：
-- 被反爬机制拦截
-- 缺少 User-Agent
-- IP 被封禁
-
-**解决方案**：
-```python
-# 使用浏览器渲染
-yield Request(url, meta={'use_dynamic_loader': True})
-
-# 使用代理
-yield Request(url, meta={'proxy': 'http://proxy:8080'})
-```
-
----
+- 回调输出经 Processor 的共享队列处理；子请求经 `engine.enqueue_request()` 入队，受队列上限约束。
+- 请求失败一律按下载异常记 ERROR 日志并计入 `downloader/exception_*`（不区分 `IgnoreRequestError` 与 callback 异常）。
+- `RETRY_QUEUE_MODE='requeue'` 退回 `'inline'` 并给出一次 WARNING；`inline` 的退避在并发槽内等待。
+- `LEGACY_RESPONSE_PASSTHROUGH` 与上表的中间件规则由共享的 `MiddlewareManager` 实现，两种引擎相同。
 
 ## 相关文档
 
 - [爬虫生命周期](spider-lifecycle.md)
-- [中间件链](middleware-chain.md)
 - [错误处理机制](error-handling.md)
-- [配置指南](../guides/configuration/)
-
----
-
-**需要更多帮助？**查看 [常见问题](../faq/) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)。
+- [中间件链](middleware-chain.md)
+- [并发与限流模型](concurrency.md)
+- [队列后端与投递语义](queues.md)

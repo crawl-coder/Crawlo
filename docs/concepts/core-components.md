@@ -31,8 +31,7 @@
 
 ### 关键配置
 - `DOWNLOAD_TIMEOUT`: 请求超时时间。
-- `CONCURRENCY`: 并发连接数限制。
-- `DOWNLOAD_DELAY`: 请求间隔延迟（用于限速）。
+- `CONCURRENCY` / `DOWNLOAD_DELAY`: 并发与同域名请求间隔。新运行时由 Limiter 统一执行，协议下载器不再自带并发信号量，见[并发与限流模型](concurrency.md)。
 - `HYBRID_DEFAULT_DYNAMIC_DOWNLOADER`: 默认动态下载器（`playwright` / `camoufox` / `cloakbrowser`）。
 
 ---
@@ -45,17 +44,17 @@
 - **优先级 (Priority)**：支持设置请求优先级，紧急数据优先获取。用户设置 `priority` 时数值越大越优先，框架内部自动取反存储（min-heap 机制）。
 - **Depth 自动传播**：框架自动为子请求传播 `depth`（`子请求.depth = 父请求.depth + 1`），无需用户手动管理。
 - **调度策略**：通过 `DEPTH_PRIORITY` 配置项控制深度优先/广度优先策略。
-- **存储后端**：支持内存（Memory）和 Redis 后端。
+- **存储后端**：内存、Redis ZSET、Redis Stream 三种，投递语义不同，见[队列后端与投递语义](queues.md)。
 
 ### Depth 自动传播机制
 
 框架在 Engine 层面自动传播请求深度，无需用户在 Spider 中手动设置 `meta['depth']`：
 
-1. `start_requests` 产生的请求：`depth` 默认为 1
+1. `start_requests` 产生的请求：入队时 `depth` 默认为 1
 2. Spider 回调产生的子请求：`depth` 自动设为 `parent_request.depth + 1`
 3. Errback 产生的请求：同样自动传播 `depth`
 
-> **设计原则**：`depth` 传播由 Engine 的 `_handle_spider_output` 方法统一管理。中间件或工具函数不应提前向 `request.meta` 注入 `depth`，否则会导致 Engine 的 `if 'depth' not in spider_output.meta` 检查被跳过，造成子请求 depth 值错误（如子请求 depth=1 而非 parent_depth+1=2），使 `DEPTH_PRIORITY` 调度策略完全失效。
+> **设计原则**：`depth` 由处理回调输出的一处代码统一注入（新运行时为 `OutputHandler`），只在子请求 `meta` 中没有 `depth` 时设置。中间件或工具函数不应提前向 `request.meta` 注入 `depth`，否则传播会被跳过，造成子请求 depth 值错误，使 `DEPTH_PRIORITY` 调度策略失效。
 
 ### 优先级与调度策略
 
@@ -76,14 +75,17 @@
 中间件采用**洋葱模型**设计，具有明确的优先级执行顺序。
 
 ### 执行顺序
-- **请求阶段**：按优先级数值从小到大执行。
-- **响应阶段**：按优先级数值从大到小执行（LIFO）。
+- **请求阶段**（`process_request`）：按优先级数值从大到小执行。
+- **响应阶段**（`process_response`）：按优先级数值从小到大执行。
+- **异常阶段**（`process_exception`）：与请求阶段相同，从大到小。
+
+各钩子返回值的语义与 callback / errback 路由规则见[请求生命周期](request-lifecycle.md#2-中间件链)。
 
 ### 内置中间件
 - `RetryMiddleware`: 自动错误重试。
-- `ProxyMiddleware`: 动态代理切换。
-- `UserAgentMiddleware`: 随机 UA 注入。
-- `CloudflareBypass`: 自动检测并绕过 Cloudflare 挑战。
+- `ProxyMiddleware`: 动态代理切换（默认不启用，需加入 `MIDDLEWARES`）。
+- `DefaultHeaderMiddleware`: 默认请求头与 User-Agent。
+- `CloudflareBypassMiddleware`: 检测并绕过 Cloudflare 挑战（1.8 起默认不启用，需加入 `MIDDLEWARES`）。
 
 ---
 
@@ -139,4 +141,4 @@ pip install crawlo[db-all] # 全部数据库管道
 ### 生命周期
 - `start_requests()`: 生成初始请求。
 - `parse(response)`: 默认回调函数，解析网页并提取数据。
-- `closed(reason)`: 爬虫关闭时的清理回调。
+- `spider_opened()` / `spider_closed()`: 爬虫开启 / 关闭时的钩子（无参数；需要关闭原因时订阅 `SPIDER_CLOSED` 事件），见[爬虫生命周期](spider-lifecycle.md)。

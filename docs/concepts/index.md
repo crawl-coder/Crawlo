@@ -1,79 +1,72 @@
 # 核心概念
 
-深入理解 Crawlo 框架的设计理念和核心机制。
+深入理解 Crawlo 的设计与运行规则。以下文档描述 1.8 默认的新运行时（`LEGACY_ENGINE = False`）；
+只适用于现有引擎（`LEGACY_ENGINE = True`）的行为在各文档中单独标注。
 
-## 核心概念
+## 架构与运行时
 
 ### [架构设计](architecture.md)
-- 模块化设计
-- 核心组件交互
-- 数据流转
-
-### [三种部署模式详解](../architecture-overview.md) 
-- 单机模式 / 多节点协作 / 分布式系统三种模式对比
-- 每种模式的设计原理、架构图、适用场景
-- 模式切换：零代码改动
-
-### [分布式架构](../distributed_architecture.md)
-- Redis Key 命名空间
-- 任务/Worker 生命周期
-- 故障恢复与协调退出
-- 集群组件详解
+- 新运行时的组件与职责
+- 三种部署模式对比
+- 数据流
 
 ### [核心组件](core-components.md)
-- Engine（引擎）
-- Scheduler（调度器）
-- Downloader（下载器）
-- Spider（爬虫）
-- Pipeline（数据管道）
-- Middleware（中间件）
+- 下载器、调度器、中间件、管道、爬虫的功能与配置
 
-### [请求生命周期](request-lifecycle.md) 
-- 请求创建
-- 中间件处理
-- 下载执行
-- 响应解析
-- 数据输出
+### [请求生命周期](request-lifecycle.md)
+- 入队来源与去重、depth 与优先级
+- 中间件钩子的返回值语义
+- callback / errback 路由规则
+- 重试（inline / requeue）与跨进程传递
 
-### [爬虫生命周期](spider-lifecycle.md) 
-- 爬虫初始化
-- 打开爬虫
-- 爬取执行
-- 关闭爬虫
+### [爬虫生命周期](spider-lifecycle.md)
+- 爬虫钩子（`start_requests`、`spider_opened`、`spider_closed`）
+- 启动顺序、退出条件与关闭顺序
 
-### [中间件链](middleware-chain.md) 
-- 中间件类型
-- 执行顺序
-- 优先级设置
+### [并发与限流模型](concurrency.md)
+- Limiter：全局 / 按域名并发、槽外域名间隔
+- 预取预算与按域名感知出队
+- Redis 队列头阻塞（已知局限）
+- 分布式：每 worker 生效的间隔与全局限速
 
-### [错误处理机制](error-handling.md) 
-- 异常分类
-- 重试机制
-- 降级策略
+### [队列后端与投递语义](queues.md)
+- 内存 / Redis ZSET / Redis Stream 的语义对比
+- Stream 的确认、重投、死信与回收
+- 队列上限、种子水位与序列化兼容
+
+### [错误处理机制](error-handling.md)
+- 异常体系与各层职责
+- 统计键与日志级别
+- 在 errback 中处理失败
+
+### [中间件链](middleware-chain.md) · [中间件参考](middleware-reference.md)
+- 执行顺序与优先级
+- 内置中间件
 
 ### [检查点系统](checkpoint-guide.md)
-- 检查点原理
-- 断点续爬
-- 状态恢复
+- 断点续爬与状态恢复
 
-### [Redis Key 说明](redis-keys.md) 
-- 分布式模式下所有 Redis Key 的用途
-- Key 类型、数据格式、所属模块
+## 分布式
 
-## 学习建议
+### [分布式 Worker 生命周期](distributed-worker-lifecycle.md)
+- ClusterNode 的职责
+- 启动、运行、leader 与协调退出、关闭
 
-这些概念是理解 Crawlo 框架的基础，建议：
+### [分布式可靠性与故障恢复](distributed-reliability.md)
+- 至少一次投递
+- failover 与三条回收路径
+- 重复处理、网络分区与死信
 
-1. **先了解架构**- 阅读[架构设计](architecture.md)了解整体
-2. **理解组件**- 学习[核心组件](core-components.md)的作用
-3. **深入机制**- 根据需求深入各个生命周期和机制
+### [Redis Key 说明](redis-keys.md)
+- 分布式模式下各 Redis Key 的用途
 
-## 相关资源
+### 更多
+- [三种部署模式详解](../architecture-overview.md)
+- [分布式架构设计文档](../distributed_architecture.md)
 
-- 📚 [教程系列](../tutorials/) - 实践学习
-- 🎯 [使用指南](../guides/) - 解决具体问题
-- 🔧 [API参考](../reference/) - 技术文档
+## 阅读建议
 
----
-
-**想深入了解 Crawlo？**→ [架构设计](architecture.md)
+1. 先读[架构设计](architecture.md)了解整体；
+2. 写爬虫时重点看[请求生命周期](request-lifecycle.md)与[错误处理机制](error-handling.md)；
+3. 调优吞吐看[并发与限流模型](concurrency.md)与[队列后端](queues.md)；
+4. 部署分布式前读两篇分布式文档。
