@@ -258,15 +258,20 @@ class AdaptiveStrategy(IBackpressureStrategy):
                 ),
             )
         elif avg_delay < self._config.base_delay:
-            self._dynamic_threshold = max(
-                self._dynamic_threshold * (1 + self._adaptation_rate),
-                self._config.threshold * 0.8,
+            # 上限保护（QUE-B22）：利用率阈值超过 1.0 即背压永不触发
+            upper = max(self._config.threshold, 1.0)
+            self._dynamic_threshold = min(
+                upper,
+                max(
+                    self._dynamic_threshold * (1 + self._adaptation_rate),
+                    self._config.threshold * 0.8,
+                ),
             )
 
     async def _adjust_delay_based_on_history(self, base_delay: float) -> float:
         """根据历史数据调整延迟"""
-        if not self._delay_history:
-            return base_delay
+        if not self._delay_history or base_delay <= 0:
+            return base_delay  # base_delay<=0 时无从按比例放大（QUE-B22：避免除零）
 
         # 计算最近几次延迟的平均值
         recent_delays = self._delay_history[-min(10, len(self._delay_history)) :]

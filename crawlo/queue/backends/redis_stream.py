@@ -1266,10 +1266,7 @@ class RedisStreamQueue:
         此时用它回填（QUE-B30，1.7 → 1.8 数据兼容）。
         """
         try:
-            if self._serialization_format == "json":
-                data = json.loads(raw.decode("utf-8"))
-            else:
-                data = msgpack.unpackb(raw, raw=False, strict_map_key=False)
+            data = self._decode_payload(raw)
 
             if isinstance(data, dict):
                 if 'priority' not in data and message_priority is not None:
@@ -1287,6 +1284,29 @@ class RedisStreamQueue:
         except Exception as e:
             self.logger.error(f"Deserialization failed: {e}")
             return None
+
+    def _decode_payload(self, raw: bytes) -> Any:
+        """按配置格式解码；失败时回退另一种格式（QUE-B29：类默认 msgpack 与配置默认 json
+        不一致时，混用生产/消费的消息仍可解码）。两种都失败则抛出首个异常。"""
+
+        def _json(b: bytes) -> Any:
+            return json.loads(b.decode("utf-8"))
+
+        def _msgpack(b: bytes) -> Any:
+            return msgpack.unpackb(b, raw=False, strict_map_key=False)
+
+        primary, fallback = (
+            (_json, _msgpack)
+            if self._serialization_format == "json"
+            else (_msgpack, _json)
+        )
+        try:
+            return primary(raw)
+        except Exception as first:
+            try:
+                return fallback(raw)
+            except Exception:
+                raise first from None
 
     def _expand_compact_dict(self, data: dict) -> dict:
         """将精简 dict 还原为完整 dict（由 Request.from_dict() 补全默认值）"""

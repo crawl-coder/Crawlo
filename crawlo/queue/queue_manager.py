@@ -529,7 +529,9 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                 requests.append(request)
         return requests
 
-    async def _dequeue(self, saturated, *, nonblocking: bool) -> Optional["Request"]:
+    async def _dequeue(
+        self, saturated, *, nonblocking: bool, timeout: float = 0.01
+    ) -> Optional["Request"]:
         if not self._queue:
             raise RuntimeError("队列未初始化")
 
@@ -537,7 +539,7 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             if nonblocking:
                 result = await self._backend.try_get(saturated)
             else:
-                result = await self._backend.get(0.01, saturated)
+                result = await self._backend.get(timeout, saturated)
 
             # 修复信号量泄漏：只要从队列取出元素（无论后续校验是否通过），
             # 都必须释放信号量。原实现只在 result 真值时 release，
@@ -590,8 +592,8 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                 return result
             return None
 
-        # 内存队列 fallback（get 内部已处理 notify）
-        return await self.get()
+        # 无原生阻塞出队的后端（内存/磁盘）：按 timeout 等待（QUE-B33；_dequeue 内部已处理 notify）
+        return await self._dequeue(None, nonblocking=False, timeout=timeout)
 
     async def size(self) -> int:
         """Get queue size"""

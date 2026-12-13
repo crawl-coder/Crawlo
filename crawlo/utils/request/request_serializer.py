@@ -10,6 +10,8 @@ Serialization support for Request objects
 from typing import Any, Dict, Optional, TYPE_CHECKING, Literal
 
 try:
+    import msgpack  # noqa: F401  探测可用性；未安装时走 except 分支
+
     MSGPACK_AVAILABLE = True
 except ImportError:
     MSGPACK_AVAILABLE = False

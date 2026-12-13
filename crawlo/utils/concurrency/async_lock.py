@@ -17,6 +17,7 @@
 """
 
 import asyncio
+import weakref
 from contextlib import asynccontextmanager
 from typing import Optional
 from collections import deque
@@ -64,8 +65,8 @@ class AsyncRLock:
         """
         current_task = asyncio.current_task()
 
-        # 同一协程重入
-        if current_task == self._owner:
+        # 同一协程重入（current_task 为 None 时不视为重入，否则会跳过底层锁）
+        if current_task is not None and current_task == self._owner:
             self._count += 1
             return True
 
@@ -82,7 +83,7 @@ class AsyncRLock:
         Raises:
             RuntimeError: 如果尝试释放未持有的锁
         """
-        if self._owner != asyncio.current_task():
+        if self._owner is None or self._owner != asyncio.current_task():
             raise RuntimeError("Cannot release unheld lock")
 
         self._count -= 1
@@ -151,6 +152,48 @@ class AsyncLock:
     def locked(self) -> bool:
         """检查锁是否被持有"""
         return self._lock.locked()
+
+
+class PerLoopLock:
+    """
+    按事件循环惰性创建的 asyncio.Lock（用于类级/模块级锁）
+
+    类属性 ``_lock = asyncio.Lock()`` 在首次争用时绑定到当时的事件循环，
+    进程内第二次 ``asyncio.run`` 再争用会抛 "bound to a different event loop"。
+    本类为每个运行中的事件循环各建一把锁（弱引用，循环销毁后自动回收），
+    用法与 asyncio.Lock 相同：``async with cls._lock: ...``
+    """
+
+    def __init__(self) -> None:
+        self._locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = weakref.WeakKeyDictionary()
+
+    def _current(self) -> asyncio.Lock:
+        loop = asyncio.get_running_loop()
+        lock = self._locks.get(loop)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[loop] = lock
+        return lock
+
+    async def acquire(self) -> bool:
+        return await self._current().acquire()
+
+    def release(self) -> None:
+        self._current().release()
+
+    def locked(self) -> bool:
+        try:
+            return self._current().locked()
+        except RuntimeError:  # 无运行中的事件循环
+            return False
+
+    async def __aenter__(self):
+        await self.acquire()
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        self.release()
+        return False
 
 
 class AsyncSemaphore:

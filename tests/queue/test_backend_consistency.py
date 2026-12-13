@@ -277,7 +277,7 @@ async def test_priority_full_ordering(qm):
     "qm",
     backends(
         xfail={
-            "zset": "QUE-B3：ZSET 同分按 member（hash(url)）字典序出队，不保证 FIFO（QUE-B4 已随 QUE-03 修复）",
+            "zset": "ZSET member 为请求指纹 + 唯一随机后缀，同分按 member 字典序出队，不保证 FIFO",
         }
     ),
     indirect=True,
@@ -296,7 +296,7 @@ async def test_fifo_equal_priority_same_domain(qm):
     "qm",
     backends(
         xfail={
-            "zset": "QUE-B3：ZSET 同分按 member（hash(url)）字典序出队，不保证 FIFO",
+            "zset": "ZSET member 为请求指纹 + 唯一随机后缀，同分按 member 字典序出队，不保证 FIFO",
         }
     ),
     indirect=True,
@@ -370,14 +370,7 @@ async def test_get_on_empty_returns_none_promptly(qm):
     assert time.monotonic() - start < 0.5
 
 
-_MEMORY_NO_BLOCK = (
-    "QUE-B33：QueueManager.get_blocking 对内存队列退化为 10ms 的 get()，不阻塞等待"
-)
-
-
-@pytest.mark.parametrize(
-    "qm", backends(xfail={"memory": _MEMORY_NO_BLOCK}), indirect=True
-)
+@pytest.mark.parametrize("qm", backends(), indirect=True)
 async def test_blocking_get_receives_item_put_later(qm):
     async def late_put():
         await asyncio.sleep(0.3)
@@ -395,9 +388,7 @@ async def test_blocking_get_receives_item_put_later(qm):
     assert elapsed < 2.0
 
 
-@pytest.mark.parametrize(
-    "qm", backends(xfail={"memory": _MEMORY_NO_BLOCK}), indirect=True
-)
+@pytest.mark.parametrize("qm", backends(), indirect=True)
 async def test_blocking_get_times_out_with_none(qm):
     start = time.monotonic()
     got = await qm.get_blocking(timeout=1.0)

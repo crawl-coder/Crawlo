@@ -174,7 +174,7 @@ def capture_pool_snapshot() -> PoolSnapshot:
         from crawlo.utils.db.mongo_connection_pool import MongoConnectionPoolManager
 
         m_stats = MongoConnectionPoolManager.get_pool_stats()
-        snap.mongo_pools = m_stats.get('total_clients', 0)
+        snap.mongo_pools = m_stats.get('total_pools', 0)
         snap.mongo_clients = m_stats.get('total_clients', 0)
     except Exception as e:
         get_logger(__name__).debug("Suppressed exception: %s", e)

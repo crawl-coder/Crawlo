@@ -14,10 +14,10 @@ MongoDB连接池管理器
 4. 自动清理 - 支持资源清理和重置
 """
 
-import asyncio
 from typing import Dict, Any
 from crawlo.utils.redact import redact_url
 from crawlo.logging import get_logger
+from crawlo.utils.concurrency.async_lock import PerLoopLock
 
 
 # MongoDB 相关导入
@@ -34,7 +34,7 @@ class MongoConnectionPoolManager:
     """MongoDB连接池管理器（单例模式）"""
 
     _instances: Dict[str, 'MongoConnectionPoolManager'] = {}
-    _lock = asyncio.Lock()
+    _lock = PerLoopLock()  # 按事件循环惰性创建，避免跨 asyncio.run 复用报错
 
     def __init__(self, pool_key: str):
         """
@@ -45,7 +45,7 @@ class MongoConnectionPoolManager:
         """
         self.pool_key = pool_key
         self.client = None
-        self._pool_lock = asyncio.Lock()
+        self._pool_lock = PerLoopLock()
         self._pool_initialized = False
         self._config: Dict[str, Any] = {}
         self.logger = get_logger(f'MongoPool.{pool_key}')
@@ -152,7 +152,12 @@ class MongoConnectionPoolManager:
     @classmethod
     def get_pool_stats(cls) -> Dict[str, Any]:
         """获取所有MongoDB连接池的统计信息"""
-        stats = {'total_pools': len(cls._instances), 'pools': {}}
+        stats: Dict[str, Any] = {
+            'total_pools': len(cls._instances),
+            # 已真正建立 client 的连接池数（resource_scope 快照读取此键）
+            'total_clients': sum(1 for i in cls._instances.values() if i.client),
+            'pools': {},
+        }
 
         for pool_key, instance in cls._instances.items():
             if instance.client:

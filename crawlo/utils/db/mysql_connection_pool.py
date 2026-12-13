@@ -14,9 +14,9 @@ MySQL 连接池管理器
 4. 自动清理 - 支持资源清理和重置
 """
 
-import asyncio
 from typing import Dict, Any
 from crawlo.logging import get_logger
+from crawlo.utils.concurrency.async_lock import PerLoopLock
 
 
 def is_pool_active(pool) -> bool:
@@ -60,7 +60,7 @@ class MySQLConnectionPoolManager:
 
     _instances: Dict[str, 'MySQLConnectionPoolManager'] = {}
     _ref_counts: Dict[str, int] = {}
-    _lock = asyncio.Lock()
+    _lock = PerLoopLock()  # 按事件循环惰性创建，避免跨 asyncio.run 复用报错
 
     def __init__(self, pool_key: str, shared: bool = True):
         """
@@ -73,7 +73,7 @@ class MySQLConnectionPoolManager:
         self.pool_key = pool_key
         self.shared = shared  # 是否为共享模式
         self.pool = None
-        self._pool_lock = asyncio.Lock()
+        self._pool_lock = PerLoopLock()
         self._pool_initialized = False
         self._config: Dict[str, Any] = {}
         self.logger = get_logger(f'MySQLPool.{pool_key}')

@@ -15,7 +15,8 @@ import asyncio
 # 3.14 子解释器支持（PEP 734）
 # ============================================================
 try:
-    from concurrent.interpreters import InterpreterPoolExecutor
+    # 3.14 中 InterpreterPoolExecutor 位于 concurrent.futures（concurrent.interpreters 无此符号）
+    from concurrent.futures import InterpreterPoolExecutor  # type: ignore[attr-defined]
 
     HAS_SUBINTERPRETERS = True
 except ImportError:

@@ -20,9 +20,9 @@
 设计文档：docs/internal/db-pipelines-design.md §4.3
 """
 
-import asyncio
 from typing import Dict, Any
 from crawlo.logging import get_logger
+from crawlo.utils.concurrency.async_lock import PerLoopLock
 
 
 class BasePoolManager:
@@ -37,7 +37,7 @@ class BasePoolManager:
     """
 
     _POOL_TYPE: str = 'base'  # 子类覆盖
-    _pool_lock = asyncio.Lock()
+    _pool_lock = PerLoopLock()  # 按事件循环惰性创建，避免跨 asyncio.run 复用报错
 
     @classmethod
     def _config_key(cls, **config) -> str:
