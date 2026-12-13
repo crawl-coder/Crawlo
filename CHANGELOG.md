@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+## [1.8.0b1] - 2026-12-13
+
+1.8 的第一个 beta（不发布到 PyPI，从 Git tag `v1.8.0b1` 安装）：**新运行时成为默认引擎**（`LEGACY_ENGINE` 默认 False），分布式协调改为 ClusterNode（故障回收、全局限速、协调退出），引入 `Application` 运行上下文，配置命名空间收敛；**公开 API 自本版冻结**，此后到 1.8.0 只修缺陷。升级说明见 [docs/migration/1.7-to-1.8.md](docs/migration/1.7-to-1.8.md)，发布说明见 [docs/releases/v1.8.0b1.md](docs/releases/v1.8.0b1.md)。
+
 ### Added
 
 - `MYSQL_UPSERT_ALIAS`（默认 True，与原行为相同）：设为 False 改用 `ON DUPLICATE KEY UPDATE col=VALUES(col)`，适用于 MySQL 5.7 / MariaDB；`MySQLHelper.insert()` / `insert_many()` 新增 `prefer_alias` 参数。`LEGACY_RUN_MODE_OVERRIDES`、`LEGACY_SQL_MISSING_AS_EMPTY`（默认 False，计划 2.0 删除）。`crawlo.queue.exceptions.QueueBackendUnavailable`。
