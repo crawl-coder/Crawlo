@@ -59,7 +59,7 @@ python -m crawlo.cli run <你的爬虫>
 |---|---|
 | 中间件 | `create_instance(crawler)` + `process_request/process_response/process_exception` |
 | 管道 | `from_crawler(crawler)` + `process_item(item, spider)` |
-| 扩展 | `create_instance(crawler)`（可选 `spider_opened/spider_closed/item_successful/...` 事件钩子） |
+| 扩展 | `create_instance(crawler)`（可选 `spider_opened/spider_closed/item_successful/...` 事件钩子：按方法名订阅，只声明用到的参数，如 `spider_closed(self, reason)`；爬虫从 `self.crawler.spider` 取） |
 
 ## 解析优先级
 

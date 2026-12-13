@@ -3,6 +3,9 @@
 爬虫：of_week
 """
 
+import os
+from urllib.parse import urlparse
+
 from crawlo.spider import Spider
 from crawlo import Request, Response
 from crawlo.utils.db.mysql_exists_checker import MySQLExistsChecker
@@ -23,13 +26,18 @@ class OfWeekSpider(Spider):
         self.total_count = 0
         self.new_count = 0
         self.skip_count = 0
+        # 站点基址与列表页数：默认抓真实站点；本地 mock 站 / CI 冒烟时用环境变量
+        # OFWEEK_BASE_URL、OFWEEK_MAX_PAGES 覆盖（与 simple_quickstart 同一约定）
+        self.base_url = os.environ.get('OFWEEK_BASE_URL', 'https://ee.ofweek.com')
+        self.base_url = self.base_url.rstrip('/')
+        self.max_pages = int(os.environ.get('OFWEEK_MAX_PAGES', '2'))
+        self.allowed_domains = [urlparse(self.base_url).hostname]
 
     def start_requests(self):
         """生成初始请求"""
-        max_pages = 2
         start_urls = []
-        for page in range(1, max_pages + 1):
-            url = f'https://ee.ofweek.com/CATList-2800-8100-ee-{page}.html'
+        for page in range(1, self.max_pages + 1):
+            url = f'{self.base_url}/CATList-2800-8100-ee-{page}.html'
             start_urls.append(url)
         self.logger.info(f"生成了 {len(start_urls)} 个起始URL")
 

@@ -14,7 +14,13 @@ from crawlo import Request
 
 from utils.tools import get_v_params, generate_pmid, parse_tenure_dates
 from ..items import SeniorExecutivesItem
-from ..settings import HEADERS, STOCKS
+from ..settings import (
+    DATACENTER_BASE,
+    DATACENTER_DOMAIN,
+    DATAPC_DOMAIN,
+    HEADERS,
+    STOCKS,
+)
 
 
 class SeniorExecutivesSpider(Spider):
@@ -29,7 +35,7 @@ class SeniorExecutivesSpider(Spider):
     """
 
     name = 'senior_executives'
-    allowed_domains = ['datacenter.eastmoney.com', 'datapc.eastmoney.com']
+    allowed_domains = [DATACENTER_DOMAIN, DATAPC_DOMAIN]
     # start_urls = ['300080.SZ']
 
     # 高级配置（可选）
@@ -49,7 +55,7 @@ class SeniorExecutivesSpider(Spider):
 
         支持自定义请求头、代理、优先级等。
         """
-        url = "https://datacenter.eastmoney.com/securities/api/data/v1/get"
+        url = f"{DATACENTER_BASE}/securities/api/data/v1/get"
         for stock_code in STOCKS:
             params = {
                 "reportName": "RPT_F10_ORGINFO_MANAINTRO",

@@ -8,6 +8,9 @@ eastmoney_fin_report_crawler 项目配置文件
 框架会自动检测Redis可用性，可用则使用分布式模式，否则使用单机模式。
 """
 
+import os
+from urllib.parse import urlparse
+
 from crawlo.core.config import CrawloConfig
 
 # 使用自动检测模式配置工厂创建配置
@@ -111,6 +114,14 @@ MYSQL_USE_BATCH = False  # 是否启用批量插入
 # PROXY_API_URL = "http://your-proxy-api.com/get-proxy"
 
 # ============================== 自定义配置区域 ==============================
+# 接口基址：默认东方财富生产接口；本地 mock 站 / CI 冒烟时用环境变量
+# EASTMONEY_API_BASE（如 http://127.0.0.1:9200）把两个接口域名统一指向 mock 站
+_API_BASE = os.environ.get('EASTMONEY_API_BASE', '').rstrip('/')
+DATACENTER_BASE = _API_BASE or 'https://datacenter.eastmoney.com'
+DATAPC_BASE = _API_BASE or 'https://datapc.eastmoney.com'
+DATACENTER_DOMAIN = urlparse(DATACENTER_BASE).hostname
+DATAPC_DOMAIN = urlparse(DATAPC_BASE).hostname
+
 HEADERS = {
     "Accept": "*/*",
     "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
@@ -144,3 +155,7 @@ if loaded_stocks:
 else:
     # 如果数据库加载失败，使用默认的股票列表作为备选
     STOCKS = []
+
+# 只抓指定股票：环境变量 EASTMONEY_STOCKS（逗号分隔，如 "603129.SH,001298.SZ"）
+if os.environ.get('EASTMONEY_STOCKS'):
+    STOCKS = [s.strip() for s in os.environ['EASTMONEY_STOCKS'].split(',') if s.strip()]

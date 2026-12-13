@@ -16,7 +16,13 @@ from crawlo import Request
 
 from utils.tools import round_if_numeric
 from ..items import ListedExecutiveChangesItem
-from ..settings import HEADERS, STOCKS
+from ..settings import (
+    DATACENTER_DOMAIN,
+    DATAPC_BASE,
+    DATAPC_DOMAIN,
+    HEADERS,
+    STOCKS,
+)
 
 
 class ListedExecutiveChangesSpider(Spider):
@@ -31,7 +37,7 @@ class ListedExecutiveChangesSpider(Spider):
     """
 
     name = 'listed_executive_changes'
-    allowed_domains = ['datacenter.eastmoney.com', 'datapc.eastmoney.com']
+    allowed_domains = [DATACENTER_DOMAIN, DATAPC_DOMAIN]
     # start_urls = ['300080']
 
     # 高级配置（可选）
@@ -46,9 +52,7 @@ class ListedExecutiveChangesSpider(Spider):
         self.failed_stocks = set()
 
     def start_requests(self):
-        url = (
-            "https://datapc.eastmoney.com/emdatacenter/ggcg/detaillist"  # 去掉多余空格
-        )
+        url = f"{DATAPC_BASE}/emdatacenter/ggcg/detaillist"
         for stock_with_suffix in STOCKS:
             stock_with_suffix = stock_with_suffix.strip()
             if not stock_with_suffix:

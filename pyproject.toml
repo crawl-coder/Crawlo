@@ -24,6 +24,7 @@ filterwarnings = [
 markers = [
     "browser: heavy browser / live-network integration tests (skipped in CI)",
     "realsite: 依赖外网真实站点的测试（CI 跳过，本地可跑）",
+    "examples: examples/ 冒烟（DOC-05；子进程 -W error::DeprecationWarning 对本地 mock 站运行每个示例，并入 CI test job）",
     "mixed_version: 1.7.5 与当前分支混合集群（TEST-13；需 CRAWLO_MIXED_PY175 + CRAWLO_MIXED_REDIS_URL，CI 单独 job 运行）",
 ]
 

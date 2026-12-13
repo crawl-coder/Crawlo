@@ -14,7 +14,14 @@ from crawlo import Request
 
 from utils.tools import generate_pmid, get_v_params, round_if_numeric
 from ..items import CoreFinancialIndicatorsItem
-from ..settings import HEADERS, STOCKS, REPORT_DATE_FILTER
+from ..settings import (
+    DATACENTER_BASE,
+    DATACENTER_DOMAIN,
+    DATAPC_DOMAIN,
+    HEADERS,
+    STOCKS,
+    REPORT_DATE_FILTER,
+)
 from data.field_mapping import CORE_FIELD_MAPPING
 
 
@@ -31,7 +38,7 @@ class CoreFinancialIndicatorsSpider(Spider):
     """
 
     name = 'core_financial_indicators'
-    allowed_domains = ['datacenter.eastmoney.com', 'datapc.eastmoney.com']
+    allowed_domains = [DATACENTER_DOMAIN, DATAPC_DOMAIN]
     # start_urls = STOCKS
 
     # 高级配置（可选）
@@ -48,7 +55,7 @@ class CoreFinancialIndicatorsSpider(Spider):
         """
         生成初始请求。
         """
-        url = "https://datacenter.eastmoney.com/securities/api/data/get"
+        url = f"{DATACENTER_BASE}/securities/api/data/get"
         for stock_code in STOCKS:
             params = {
                 "type": "RPT_F10_FINANCE_MAINFINADATA",

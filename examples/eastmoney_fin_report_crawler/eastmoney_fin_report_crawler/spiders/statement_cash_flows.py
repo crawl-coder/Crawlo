@@ -15,7 +15,13 @@ from crawlo.spider import Spider
 from data.field_mapping import CASHFLOW_STATEMENT_FIELD_MAPPING
 from utils.tools import generate_pmid, get_v_params, round_if_numeric
 from ..items import CashflowStatementItem
-from ..settings import HEADERS, STOCKS, REPORT_DATE_FILTER
+from ..settings import (
+    DATACENTER_BASE,
+    DATACENTER_DOMAIN,
+    HEADERS,
+    STOCKS,
+    REPORT_DATE_FILTER,
+)
 
 
 class CashFlowStatementSpider(Spider):
@@ -30,7 +36,7 @@ class CashFlowStatementSpider(Spider):
     """
 
     name = 'cash_flow_statement'
-    allowed_domains = ['datacenter.eastmoney.com']
+    allowed_domains = [DATACENTER_DOMAIN]
     # start_urls = STOCKS
 
     # 高级配置（可选）
@@ -45,7 +51,7 @@ class CashFlowStatementSpider(Spider):
 
         支持自定义请求头、代理、优先级等。
         """
-        url = "https://datacenter.eastmoney.com/securities/api/data/get"
+        url = f"{DATACENTER_BASE}/securities/api/data/get"
         # dates_str = ",".join(f"'{d}'" for d in REPORT_DATES_ALL)
         for stock_code in STOCKS:
             filter_str = f"(SECUCODE=\"{stock_code}\")"

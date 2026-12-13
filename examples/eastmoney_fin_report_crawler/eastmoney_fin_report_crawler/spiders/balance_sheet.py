@@ -9,7 +9,13 @@ from crawlo.spider import Spider
 from data.field_mapping import BALANCE_SHEET_FIELD_MAPPING
 from utils.tools import generate_pmid, get_v_params, round_if_numeric
 from ..items import BalanceSheetItem
-from ..settings import HEADERS, STOCKS
+from ..settings import (
+    DATACENTER_BASE,
+    DATACENTER_DOMAIN,
+    DATAPC_DOMAIN,
+    HEADERS,
+    STOCKS,
+)
 
 
 class BalanceSheetSpider(Spider):
@@ -24,7 +30,7 @@ class BalanceSheetSpider(Spider):
     """
 
     name = 'bs'
-    allowed_domains = ['datacenter.eastmoney.com', 'datapc.eastmoney.com']
+    allowed_domains = [DATACENTER_DOMAIN, DATAPC_DOMAIN]
     start_urls = STOCKS
 
     # 高级配置（可选）
@@ -43,7 +49,7 @@ class BalanceSheetSpider(Spider):
 
         支持自定义请求头、代理、优先级等。
         """
-        url = "https://datacenter.eastmoney.com/securities/api/data/get"
+        url = f"{DATACENTER_BASE}/securities/api/data/get"
         # dates_str = ",".join(f"'{d}'" for d in REPORT_DATES)
         for stock_code in self.start_urls:
             filter_str = f"(SECUCODE=\"{stock_code}\")"

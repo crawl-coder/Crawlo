@@ -4,6 +4,9 @@
 分布式版本
 """
 
+import os
+from urllib.parse import urlparse
+
 from crawlo.spider import Spider
 from crawlo import Request
 from ..items import NewsItem
@@ -20,8 +23,17 @@ class OfWeekDistributedSpider(Spider):
     allowed_domains = ['ee.ofweek.com']
     start_urls = ['https://ee.ofweek.com/']
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # 站点基址与列表页数：默认抓真实站点；本地 mock 站 / CI 冒烟时用环境变量
+        # OFWEEK_BASE_URL、OFWEEK_MAX_PAGES 覆盖（与 simple_quickstart 同一约定）
+        self.base_url = os.environ.get('OFWEEK_BASE_URL', 'https://ee.ofweek.com')
+        self.base_url = self.base_url.rstrip('/')
+        self.max_page = int(os.environ.get('OFWEEK_MAX_PAGES', '50'))
+        self.allowed_domains = [urlparse(self.base_url).hostname]
+
     def start_requests(self):
-        """生成初始请求。支持环境变量 OFWEEK_TEST_MAX_PAGE 临时覆盖页数做 smoke test。"""
+        """生成初始请求（页数见 __init__ 的 OFWEEK_MAX_PAGES）。"""
         headers = {
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
@@ -56,11 +68,10 @@ class OfWeekDistributedSpider(Spider):
 
         # 生产环境：网站约 1851 页列表，每页约 10 个详情
         # 10 个 worker 可真正领到任务，验证 Redis Stream Consumer Group + ACK + 负载均衡
-        # OFWEEK_TEST_MAX_PAGE 环境变量可临时覆盖页数做 smoke test
-        max_page = 50
+        # OFWEEK_MAX_PAGES 环境变量可临时覆盖页数（默认 50）
         start_urls = []
-        for page in range(1, max_page + 1):
-            url = f'https://ee.ofweek.com/CATList-2800-8100-ee-{page}.html'
+        for page in range(1, self.max_page + 1):
+            url = f'{self.base_url}/CATList-2800-8100-ee-{page}.html'
             start_urls.append(url)
 
         self.logger.info(f"生成了 {len(start_urls)} 个起始URL")

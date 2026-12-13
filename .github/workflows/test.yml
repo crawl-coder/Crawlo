@@ -63,16 +63,20 @@ jobs:
           # 测试工具版本锁定在 requirements-ci.txt（可复现门禁）
           pip install -r requirements-ci.txt
 
-      - name: Run unit + arch tests
+      - name: Run unit + arch tests (+ examples smoke)
         env:
           COVERAGE: ${{ matrix.coverage }}
+          # DOC-05 examples 冒烟：分布式示例用 Redis service 的 15 号库（键带随机前缀，跑完删除）
+          CRAWLO_EXAMPLES_REDIS_URL: redis://127.0.0.1:6379/15
         run: |
           # coverage 门槛（tests/arch/test_coverage_gate.py）依赖实时覆盖率，
           # 仅 3.12 开启（matrix.coverage=true），其余版本跳过以节省时间
+          # tests/examples（DOC-05）：每个示例一条用例，子进程带 -W error::DeprecationWarning
+          # 对本地 mock 站运行（不访问外网、不装浏览器），全部约 20 秒，随各 Python 版本一起跑
           COV_FLAG=""
           if [ "$COVERAGE" = "true" ]; then COV_FLAG="--cov=crawlo"; fi
           python -m pytest \
-            tests/unit tests/arch tests/downloader tests/cli tests/legacy \
+            tests/unit tests/arch tests/downloader tests/cli tests/legacy tests/examples \
             -m "not browser" \
             $COV_FLAG \
             --timeout=300 \

@@ -8,6 +8,8 @@ ofweek_standalone 项目配置文件
 框架会自动检测Redis可用性，可用则使用分布式模式，否则使用单机模式。
 """
 
+import os
+
 from crawlo.core.config import CrawloConfig
 
 # 使用自动检测模式配置工厂创建配置
@@ -178,28 +180,20 @@ CRON_JOBS = [
 ]
 
 
-# 钉钉报警（旧配置 - 保留兼容性）
-DINGDING_WARNING_URL = "https://oapi.dingtalk.com/robot/send?access_token=f2b9ee74076d0525c392e9a4c2a021a0144d295ed7210f53fee402eb349e665f"  # 钉钉机器人api
-DINGDING_WARNING_PHONE = "15361276730"  # 被@的群成员手机号，支持列表，可指定多个。
-DINGDING_WARNING_USER_ID = ""  # 被@的群成员userId，支持列表，可指定多个
-DINGDING_WARNING_ALL = False  # 是否提示所有人， 默认为False
-DINGDING_WARNING_SECRET = (
-    "SEC46ca0b774d564cedebc4761e23f158c20f6558ebed94b1bd18e2ba77259b0c40"  # 加签密钥
-)
-
 # =================================== 通知系统配置 ===================================
-# Crawlo 通知系统配置（推荐使用）
+# Crawlo 通知系统配置。Webhook / 加签密钥属于凭据，不要写进代码仓库：
+# 从环境变量读取，未配置 DINGTALK_WEBHOOK 时不启用通知。
 
-# 启用通知系统
-NOTIFICATION_ENABLED = True  # 启用通知系统
-NOTIFICATION_CHANNELS = ['dingtalk']  # 启用的通知渠道列表
-
-# 钉钉通知配置（使用新的通知系统）
-DINGTALK_WEBHOOK = "https://oapi.dingtalk.com/robot/send?access_token=f2b9ee74076d0525c392e9a4c2a021a0144d295ed7210f53fee402eb349e665f"  # 钉钉机器人 Webhook 地址
-DINGTALK_SECRET = "SEC46ca0b774d564cedebc4761e23f158c20f6558ebed94b1bd18e2ba77259b0c40"  # 钉钉机器人密钥（用于加签）
+# 钉钉通知配置
+DINGTALK_WEBHOOK = os.environ.get('DINGTALK_WEBHOOK', '')  # 钉钉机器人 Webhook 地址
+DINGTALK_SECRET = os.environ.get('DINGTALK_SECRET', '')  # 钉钉机器人密钥（用于加签）
 DINGTALK_KEYWORDS = ["爬虫"]  # 钉钉机器人关键词（用于通过关键词验证）
-DINGTALK_AT_MOBILES = ["15361276731", "18361276730"]  # 需要@的手机号列表
+DINGTALK_AT_MOBILES = []  # 需要@的手机号列表，如 ["138xxxxxxxx"]
 DINGTALK_IS_AT_ALL = False  # 是否@所有人（默认False）
+
+# 启用通知系统（配置了 Webhook 才启用）
+NOTIFICATION_ENABLED = bool(DINGTALK_WEBHOOK)
+NOTIFICATION_CHANNELS = ['dingtalk']  # 启用的通知渠道列表
 
 # 通知系统高级配置
 NOTIFICATION_RETRY_ENABLED = True  # 启用通知发送失败重试

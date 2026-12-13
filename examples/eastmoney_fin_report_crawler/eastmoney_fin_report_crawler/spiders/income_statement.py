@@ -15,7 +15,14 @@ from crawlo.spider import Spider
 from data.field_mapping import INCOME_STATEMENT_FIELD_MAPPING
 from utils.tools import generate_pmid, get_v_params, round_if_numeric
 from ..items import IncomeStatementItem
-from ..settings import HEADERS, STOCKS, REPORT_DATE_FILTER
+from ..settings import (
+    DATACENTER_BASE,
+    DATACENTER_DOMAIN,
+    DATAPC_DOMAIN,
+    HEADERS,
+    STOCKS,
+    REPORT_DATE_FILTER,
+)
 
 
 class IncomeStatementSpider(Spider):
@@ -30,7 +37,7 @@ class IncomeStatementSpider(Spider):
     """
 
     name = 'income_statement'
-    allowed_domains = ['datacenter.eastmoney.com', 'datapc.eastmoney.com']
+    allowed_domains = [DATACENTER_DOMAIN, DATAPC_DOMAIN]
     # start_urls = STOCKS
 
     # 高级配置（可选）
@@ -45,7 +52,7 @@ class IncomeStatementSpider(Spider):
 
         支持自定义请求头、代理、优先级等。
         """
-        url = "https://datacenter.eastmoney.com/securities/api/data/get"
+        url = f"{DATACENTER_BASE}/securities/api/data/get"
         # dates_str = ",".join(f"'{d}'" for d in REPORT_DATES_ALL)
         for stock_code in STOCKS:
             filter_str = f"(SECUCODE=\"{stock_code}\")"

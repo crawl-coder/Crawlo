@@ -3,6 +3,9 @@
 爬虫：of_week
 """
 
+import os
+from urllib.parse import urlparse
+
 from crawlo.spider import Spider
 from crawlo import Request
 from ..items import NewsItem
@@ -43,6 +46,15 @@ class OfWeekSpider(Spider):
     name = 'of_week'
     allowed_domains = ['ee.ofweek.com']
     start_urls = ['https://ee.ofweek.com/']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # 站点基址与列表页数：默认抓真实站点；本地 mock 站 / CI 冒烟时用环境变量
+        # OFWEEK_BASE_URL、OFWEEK_MAX_PAGES 覆盖（与 simple_quickstart 同一约定）
+        self.base_url = os.environ.get('OFWEEK_BASE_URL', 'https://ee.ofweek.com')
+        self.base_url = self.base_url.rstrip('/')
+        self.max_page = int(os.environ.get('OFWEEK_MAX_PAGES', '100'))
+        self.allowed_domains = [urlparse(self.base_url).hostname]
 
     # 高级配置（可选）
     # custom_settings = {
@@ -87,10 +99,9 @@ class OfWeekSpider(Spider):
             "index_burying_point": "c64d6c31e69d560efe319cc9f8be279f",
         }
 
-        max_page = 100
         start_urls = []
-        for page in range(1, max_page + 1):
-            url = f'https://ee.ofweek.com/CATList-2800-8100-ee-{page}.html'
+        for page in range(1, self.max_page + 1):
+            url = f'{self.base_url}/CATList-2800-8100-ee-{page}.html'
             start_urls.append(url)
 
         self.logger.info(f"生成了 {len(start_urls)} 个起始URL")
