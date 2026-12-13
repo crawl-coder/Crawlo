@@ -1627,6 +1627,12 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Section('11. 通知系统配置'),
     Setting('NOTIFICATION_ENABLED', False, '是否启用通知系统'),
     Setting('NOTIFICATION_CHANNELS', [], '启用的通知渠道列表'),
+    Setting(
+        'NOTIFICATION_ALERT_CHANNELS',
+        ['dingtalk'],
+        '框架内置告警（Worker 心跳丢失、队列积压、事件循环延迟）发送的渠道列表'
+        '（dingtalk / feishu / wecom / email / sms；EXT-08，此前固定为钉钉）',
+    ),
     Section('钉钉', level=2),
     Setting('DINGTALK_WEBHOOK', '', '钉钉机器人 Webhook 地址'),
     Setting('DINGTALK_SECRET', '', '钉钉机器人密钥（加签验证）', secret=True),

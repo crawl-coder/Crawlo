@@ -62,14 +62,7 @@ except ImportError:  # pragma: no cover
     TaskTracker: Any = None  # type: ignore[no-redef]
     worker_consumer_matcher: Any = None  # type: ignore[no-redef]
 
-try:
-    from crawlo.extensions.notifications import async_send_crawler_alert, ChannelType
-
-    _NOTIFY_AVAILABLE = True
-except ImportError:  # pragma: no cover
-    async_send_crawler_alert: Any = None  # type: ignore[no-redef]
-    ChannelType: Any = None  # type: ignore[no-redef]
-    _NOTIFY_AVAILABLE = False
+from crawlo.utils.alerting import send_alert
 
 
 class EngineHooks(Protocol):
@@ -896,18 +889,17 @@ class ClusterNode:
             return
         self.inc_stats_counter("cluster/worker/heartbeat_lost", dead_n)
         # 告警规则 #3：HeartbeatLost — Worker 心跳丢失触发故障转移
-        if _NOTIFY_AVAILABLE:
-            try:
-                await async_send_crawler_alert(
-                    title="Worker 心跳丢失告警",
-                    content=(
-                        f"检测到 {dead_n} 个 Worker 心跳丢失，已触发故障转移。"
-                        f"请检查 Worker 是否崩溃或网络分区。"
-                    ),
-                    channel=ChannelType.DINGTALK,
-                )
-            except Exception as e:
-                self.logger.debug(f"Failed to send heartbeat lost alert: {e}")
+        try:
+            await send_alert(
+                title="Worker 心跳丢失告警",
+                content=(
+                    f"检测到 {dead_n} 个 Worker 心跳丢失，已触发故障转移。"
+                    f"请检查 Worker 是否崩溃或网络分区。"
+                ),
+                settings=self.settings,
+            )
+        except Exception as e:
+            self.logger.debug(f"Failed to send heartbeat lost alert: {e}")
 
     async def live_consumer_checker(self) -> Optional[Any]:
         """返回 ``is_live(consumer) -> bool``：consumer 属于心跳未超时的 worker（含本 Worker）。

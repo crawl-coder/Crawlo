@@ -12,12 +12,7 @@ from typing import Any, Optional, Tuple
 
 from crawlo.logging import get_logger
 
-try:
-    from crawlo.extensions.notifications import async_send_crawler_alert, ChannelType
-
-    _NOTIFY_AVAILABLE = True
-except ImportError:
-    _NOTIFY_AVAILABLE = False
+from crawlo.utils.alerting import send_alert
 
 
 class LogIntervalExtension:
@@ -323,7 +318,7 @@ class LogIntervalExtension:
                     self.logger.debug(f"write D-direction gauges skipped: {_e}")
 
                 # 队列积压告警：queue/backlog > 80% SCHEDULER_MAX_QUEUE_SIZE
-                if _NOTIFY_AVAILABLE and queue_size is not None:
+                if queue_size is not None:
                     max_queue = self.crawler.settings.get_int(
                         'SCHEDULER_MAX_QUEUE_SIZE', 50000
                     )
@@ -331,13 +326,13 @@ class LogIntervalExtension:
                         if not self._backlog_alert_sent:
                             self._backlog_alert_sent = True
                             try:
-                                await async_send_crawler_alert(
+                                await send_alert(
                                     title="队列积压告警",
                                     content=(
                                         f"队列积压 {queue_size} (>80% MaxQueueSize={max_queue}) "
                                         f"— 检查下游 Pipeline 是否阻塞或并发不足"
                                     ),
-                                    channel=ChannelType.DINGTALK,
+                                    settings=self.crawler.settings,
                                 )
                             except Exception as e:
                                 self.logger.debug(f"Failed to send backlog alert: {e}")

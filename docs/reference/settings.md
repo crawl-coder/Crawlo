@@ -2,7 +2,7 @@
 
 <!-- 本文件由 scripts/gen_settings_doc.py 根据 crawlo/settings/schema.py 生成，请勿手工编辑 -->
 
-共 463 个配置项：320 个有效配置（即 `crawlo/settings/default_settings.py` 中的模块属性），76 个已弃用或不生效（只保留在 schema 中，计划 2.0 删除），67 个只登记名字（框架会读取，但没有默认值）。
+共 464 个配置项：321 个有效配置（即 `crawlo/settings/default_settings.py` 中的模块属性），76 个已弃用或不生效（只保留在 schema 中，计划 2.0 删除），67 个只登记名字（框架会读取，但没有默认值）。
 
 - **类型**：配置校验（`SETTINGS_VALIDATION`）期望的类型；默认值为 `None` 的配置不做类型校验。
   与框架读取方式一致的写法视为合法，例如整数写成 `"8"`、列表写成逗号分隔字符串、布尔写成 `"true"`。
@@ -643,6 +643,7 @@
 |---|---|---|---|---|---|
 | `NOTIFICATION_ENABLED` | `False` | bool |  | 是否启用通知系统 |  |
 | `NOTIFICATION_CHANNELS` | `[]` | list |  | 启用的通知渠道列表 |  |
+| `NOTIFICATION_ALERT_CHANNELS` | `['dingtalk']` | list |  | 框架内置告警（Worker 心跳丢失、队列积压、事件循环延迟）发送的渠道列表（dingtalk / feishu / wecom / email / sms；EXT-08，此前固定为钉钉） |  |
 
 ### 钉钉
 

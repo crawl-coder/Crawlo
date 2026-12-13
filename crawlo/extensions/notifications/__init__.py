@@ -143,3 +143,23 @@ __all__ = [
     'apply_settings_config',
     'ensure_config_loaded',
 ]
+
+
+class NotificationAlertSink:
+    """EXT-08：通知系统作为 ``crawlo.utils.alerting.AlertSink`` 的实现（导入本包时注册）"""
+
+    async def send(self, title: str, content: str, *, channel: str):
+        return await async_send_crawler_alert(
+            title=title, content=content, channel=ChannelType(channel)
+        )
+
+
+def _register_alert_sink() -> None:
+    """用户已注册自己的出口时不覆盖"""
+    from crawlo.utils import alerting
+
+    if alerting._sink is None:
+        alerting.register_alert_sink(NotificationAlertSink())
+
+
+_register_alert_sink()

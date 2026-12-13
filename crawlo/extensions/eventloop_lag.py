@@ -31,12 +31,7 @@ from crawlo.utils.ring_buffer import RingBuffer
 from crawlo.logging import get_logger
 from .monitor.base import BaseMonitorExtension
 
-try:
-    from crawlo.extensions.notifications import async_send_crawler_alert, ChannelType
-
-    _NOTIFY_AVAILABLE = True
-except ImportError:
-    _NOTIFY_AVAILABLE = False
+from crawlo.utils.alerting import send_alert
 
 
 class EventloopLagProbe(BaseMonitorExtension):
@@ -223,19 +218,19 @@ class EventloopLagProbe(BaseMonitorExtension):
                             p95 if p95 is not None else float("nan"),
                         )
                         # P4 钉钉告警规则 #1：EventloopLagHigh — 仅首次触发时发送，恢复后重置
-                        if not self._alert_sent and _NOTIFY_AVAILABLE:
+                        if not self._alert_sent:
                             self._alert_sent = True
                             try:
-                                await async_send_crawler_alert(
+                                await send_alert(
                                     title="事件循环 Lag 告警",
                                     content=(
                                         f"P99={p99:.1f}ms (阈值={self._warn_threshold_ms}ms, "
                                         f"连续{self._consecutive_warn}次) — 可能存在 GC 压力/阻塞 IO/大同步函数"
                                     ),
-                                    channel=ChannelType.DINGTALK,
+                                    settings=getattr(self.crawler, "settings", None),
                                 )
                             except Exception as e:
-                                self.logger.debug(f"Failed to send DingTalk alert: {e}")
+                                self.logger.debug(f"Failed to send lag alert: {e}")
                     else:
                         self.logger.info(
                             "Event loop lag elevated: p99=%.1fms (>=%dms, %d/%d)",

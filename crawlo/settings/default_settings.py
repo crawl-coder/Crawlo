@@ -785,6 +785,8 @@ EXTENSIONS = [
 
 NOTIFICATION_ENABLED = False  # 是否启用通知系统
 NOTIFICATION_CHANNELS = []  # 启用的通知渠道列表
+# 框架内置告警（Worker 心跳丢失、队列积压、事件循环延迟）发送的渠道列表（dingtalk / feishu / wecom / email / sms；EXT-08，此前固定为钉钉）
+NOTIFICATION_ALERT_CHANNELS = ['dingtalk']
 
 # ---------------------------------------------------------------------------#
 # 钉钉
