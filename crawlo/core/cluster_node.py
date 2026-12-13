@@ -31,6 +31,7 @@ from crawlo.cluster.coordinator import ClusterState, ack_stream_message
 from crawlo.cluster.coordinator_seed import SEED_LOCK_LUA, SEED_UNLOCK_LUA
 from crawlo.logging import get_logger
 from crawlo.logging.manager import worker_log_path
+from crawlo.queue.exceptions import QueueBackendUnavailable
 from crawlo.utils.misc import safe_get_config
 from crawlo.utils.redis.keys import ClusterKeys
 
@@ -217,6 +218,8 @@ class ClusterNode:
         # idle 状态机
         self.idle_since: Optional[float] = None
         self.idle_scan_counter: float = 0.0
+        # 队列后端连续故障次数（UTILA-B19）：出队报连接类错误时退避重试、不计入空闲
+        self._queue_failures = 0
         # 种子角色
         self.seed_lock_key: Optional[str] = None
         self.seed_renewal_task: Optional[asyncio.Task] = None
@@ -1253,9 +1256,18 @@ class ClusterNode:
             wait_timeout = min(wait_timeout, max(1.0, self._control_poll_interval))
         scan_start = time.monotonic()
         scheduler = self.hooks.get_scheduler()
-        request = (
-            await self._blocking_get(scheduler, wait_timeout) if scheduler else None
-        )
+        try:
+            request = (
+                await self._blocking_get(scheduler, wait_timeout) if scheduler else None
+            )
+        except QueueBackendUnavailable as e:
+            await self._on_queue_unavailable(e, scan_start)
+            return bool(self._stop_signal.is_set())
+        if self._queue_failures:
+            self.logger.info(
+                "Queue backend recovered after %d failed reads", self._queue_failures
+            )
+            self._queue_failures = 0
         actual_wait = time.monotonic() - scan_start
         if self._stop_signal.is_set():
             return True
@@ -1284,6 +1296,40 @@ class ClusterNode:
                     )
                     return True
         return False
+
+    #: 队列后端故障时的首次退避（秒），之后翻倍，上限 30 秒（UTILA-B19）
+    _QUEUE_RETRY_BASE_DELAY = 1.0
+
+    async def _on_queue_unavailable(
+        self, error: QueueBackendUnavailable, started: float
+    ) -> None:
+        """出队时队列后端故障（UTILA-B19）：告警、退避后重试，故障时间不计入空闲。
+
+        此前 Redis 故障被当作"队列空"：worker 累计空闲直至 DISTRIBUTED_WORKER_IDLE_TIMEOUT
+        后退出，Redis 恢复时集群里已没有 worker。这里不崩溃、不退出，退避 1→2→4…≤30 秒
+        （收到停止信号立即返回），并把这段时间从空闲计时中扣除。
+        """
+        self._queue_failures += 1
+        self.inc_stats_counter('queue/backend_unavailable', 1)
+        delay = min(
+            30.0, self._QUEUE_RETRY_BASE_DELAY * 2 ** min(self._queue_failures - 1, 5)
+        )
+        # 前 3 次与之后每 20 次告警一次，其余降为 debug，避免长时间故障刷屏
+        noisy = self._queue_failures <= 3 or self._queue_failures % 20 == 0
+        log = self.logger.warning if noisy else self.logger.debug
+        log(
+            "Queue backend unavailable (attempt %d), retrying in %.0fs: %s",
+            self._queue_failures,
+            delay,
+            error,
+        )
+        try:
+            await asyncio.wait_for(self._stop_signal.wait(), timeout=delay)
+        except asyncio.TimeoutError:
+            pass
+        if self.idle_since is not None:
+            # 故障期间不计入空闲：把空闲起点后移这段时间
+            self.idle_since += time.monotonic() - started
 
     async def claim_stale_pending(self) -> int:
         """主动扫描并回收 stale pending 消息，返回重新入队的消息数。"""

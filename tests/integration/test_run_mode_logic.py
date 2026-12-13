@@ -239,13 +239,24 @@ class TestConfigurationPriority:
         assert settings.get("QUEUE_TYPE") == "redis"  # 运行时配置压过 RUN_MODE
         assert settings.get_int("CONCURRENCY") == 3
 
-    def test_run_mode_priority_keys_override(self, tmp_path, monkeypatch):
-        """QUEUE_TYPE 等优先键由 RUN_MODE 决定，覆盖 settings.py"""
+    def test_run_mode_keeps_explicit_queue_keys(self, tmp_path, monkeypatch):
+        """BOOT-B8：settings.py 显式写出的 QUEUE_TYPE / FILTER_CLASS 不被 RUN_MODE 预设覆盖"""
         settings = _load_with_project(
             tmp_path,
             monkeypatch,
             "RUN_MODE = 'standalone'\nQUEUE_TYPE = 'redis'\n"
             "FILTER_CLASS = 'x.Filter'\n",
+        )
+        assert settings.get("QUEUE_TYPE") == "redis"
+        assert settings.get("FILTER_CLASS") == "x.Filter"
+
+    def test_run_mode_priority_keys_override_legacy(self, tmp_path, monkeypatch):
+        """LEGACY_RUN_MODE_OVERRIDES=True：QUEUE_TYPE 等优先键由 RUN_MODE 决定，覆盖 settings.py"""
+        settings = _load_with_project(
+            tmp_path,
+            monkeypatch,
+            "RUN_MODE = 'standalone'\nQUEUE_TYPE = 'redis'\n"
+            "FILTER_CLASS = 'x.Filter'\nLEGACY_RUN_MODE_OVERRIDES = True\n",
         )
         assert settings.get("QUEUE_TYPE") == "memory"
         assert settings.get("FILTER_CLASS") != "x.Filter"

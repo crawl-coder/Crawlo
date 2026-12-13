@@ -140,7 +140,12 @@ class CrawloFramework:
             merged = SettingManager()
             if self._settings:
                 merged.update_attributes(self._settings_to_dict(self._settings))
-        merged.update_attributes(self._settings_to_dict(additional_settings))
+        overrides = self._settings_to_dict(additional_settings)
+        merged.update_attributes(overrides)
+        # RUN_MODE 在运行时被改写时补齐该模式预设（BOOT-B19）
+        from crawlo.project import _apply_runtime_run_mode
+
+        _apply_runtime_run_mode(self._settings, merged, overrides)
         return merged
 
     @staticmethod

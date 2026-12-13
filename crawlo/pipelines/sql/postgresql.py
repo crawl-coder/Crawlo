@@ -140,7 +140,6 @@ class PostgreSQLPipeline(GenericSQLPipeline):
         if not batch:
             return 0
 
-        list(batch[0].keys())
         total = 0
 
         async with self.pool.acquire() as conn:
@@ -167,7 +166,6 @@ class PostgreSQLPipeline(GenericSQLPipeline):
         if not batch:
             return 0
 
-        list(batch[0].keys())
         total = 0
 
         async with self.pool.acquire() as conn:

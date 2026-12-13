@@ -398,7 +398,13 @@ class CrawlerProcess:
             combined = dict(spider_settings)
             combined.update(additional_settings or {})
             additional_settings = combined
-        return SettingsUtils.merge_settings(self._settings, additional_settings)
+        merged = SettingsUtils.merge_settings(self._settings, additional_settings)
+        if additional_settings and isinstance(merged, SettingManager):
+            # RUN_MODE 在运行时被改写时补齐该模式预设（BOOT-B19）
+            from crawlo.project import _apply_runtime_run_mode
+
+            _apply_runtime_run_mode(self._settings, merged, additional_settings)
+        return merged
 
     def get_metrics(self) -> Dict[str, Any]:
         total_duration = 0.0

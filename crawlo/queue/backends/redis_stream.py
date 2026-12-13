@@ -28,6 +28,7 @@ import uuid
 from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
 
 from crawlo.logging import get_logger
+from crawlo.queue.exceptions import QueueBackendUnavailable
 from crawlo.queue.task_tracker import TaskResult
 from crawlo.utils.redis.keys import ClusterKeys
 from crawlo.utils.redis.stream_utils import (
@@ -37,6 +38,7 @@ from crawlo.utils.redis.stream_utils import (
     stream_read,
     claim_pending_manual,
     get_pending_count,
+    is_read_timeout,
 )
 
 
@@ -683,14 +685,15 @@ class RedisStreamQueue:
         """
         非阻塞出队（兼容 IQueue.get API）。
 
-        timeout 为 0 或负数时完全非阻塞。
+        timeout 为 0 或负数时完全非阻塞。读超时返回 None；Redis 连接类错误抛
+        :class:`QueueBackendUnavailable`（UTILA-B19，``get_blocking`` / ``get_with_receipt`` 同）。
         """
         self._ensure_connected()
         consumer = consumer_name or self._consumer_name
         block = int(timeout * 1000) if timeout and timeout > 0 else None
 
+        msgs = await self._read_or_raise(consumer, count=1, block=block)
         try:
-            msgs = await self._read(consumer, count=1, block=block)
             if not msgs:
                 return None
             if await self._quarantine_if_legacy(msgs[0]):
@@ -715,8 +718,8 @@ class RedisStreamQueue:
         consumer = self._consumer_name
         block = int(timeout * 1000)
 
+        msgs = await self._read_or_raise(consumer, count=1, block=block)
         try:
-            msgs = await self._read(consumer, count=1, block=block)
             if not msgs:
                 return None
             if await self._quarantine_if_legacy(msgs[0]):
@@ -747,8 +750,8 @@ class RedisStreamQueue:
         consumer = self._consumer_name
         block = int(timeout * 1000)
 
+        msgs = await self._read_or_raise(consumer, count=1, block=block)
         try:
-            msgs = await self._read(consumer, count=1, block=block)
             if not msgs:
                 return None
             if await self._quarantine_if_legacy(msgs[0]):
@@ -1317,6 +1320,36 @@ class RedisStreamQueue:
         data.setdefault('method', 'GET')  # 仅做保底，from_dict 也会处理
         return data
 
+    async def _read_or_raise(
+        self, consumer: str, count: int = 1, block: Optional[int] = None
+    ) -> Optional[List[Any]]:
+        """出队读取并对错误分类（UTILA-B19）。
+
+        - 读超时：返回 None（确实没有读到消息，与"队列空"同义）；
+        - NOGROUP（Redis 重启未持久化 / 流被删除导致消费组消失）：重建消费组后返回 None；
+        - 其余错误（连接断开、认证失败等）：抛 :class:`QueueBackendUnavailable`，
+          调用方据此重试退避，而不是当作"队列空"（此前一律吞掉返回 None，
+          分布式 worker 会在 Redis 故障期间累计空闲并提前退出）。
+        """
+        try:
+            return await self._read(consumer, count=count, block=block)
+        except Exception as e:
+            if is_read_timeout(e):
+                self.logger.debug("Stream read timed out: %s", e)
+                return None
+            if "NOGROUP" in str(e):
+                self.logger.warning(
+                    "Consumer group missing on stream read, recreating: %s", e
+                )
+                try:
+                    await self._ensure_consumer_groups()
+                except Exception as group_error:
+                    raise QueueBackendUnavailable(
+                        f"Redis Stream consumer group recreate failed: {group_error}"
+                    ) from group_error
+                return None
+            raise QueueBackendUnavailable(f"Redis Stream read failed: {e}") from e
+
     async def _read(
         self, consumer: str, count: int = 1, block: Optional[int] = None
     ) -> Optional[List[Any]]:
@@ -1359,8 +1392,10 @@ class RedisStreamQueue:
                     **kwargs,
                 )
             except Exception as e:
-                self.logger.debug("Suppressed exception: %s", e)
-                return None
+                if is_read_timeout(e):
+                    self.logger.debug("Stream read timed out: %s", e)
+                    return None
+                raise
             messages = [
                 (stream_key, message)
                 for stream_key, stream_messages in (result or [])
@@ -1386,7 +1421,10 @@ class RedisStreamQueue:
                 if high_msgs:
                     return high_msgs
             except Exception as e:
-                self.logger.debug("Suppressed exception: %s", e)
+                # 读超时 stream_read 已返回 None；其余错误（连接断开等）上抛，不当作"高优流为空"
+                if not is_read_timeout(e):
+                    raise
+                self.logger.debug("Stream read timed out: %s", e)
 
         return await stream_read(
             self._redis,

@@ -19,7 +19,7 @@ from crawlo.queue.queue_manager import QueueManager
 from crawlo.queue.config import QueueConfig
 from crawlo.queue.queue_types import QueueType
 from crawlo.queue.task_tracker import TaskResult
-from crawlo.queue.exceptions import QueueFullTimeout
+from crawlo.queue.exceptions import QueueBackendUnavailable, QueueFullTimeout
 
 # ---- 配置常量（统一管理，消除重复） ----
 _DEFAULT_QUEUE_TYPE = 'memory'
@@ -402,6 +402,9 @@ class Scheduler:
             # 与 next_request 一致地恢复回调：此前阻塞路径（分布式队列接近空时）跳过这一步，
             # 取到的请求 callback=None，被 spider.parse 处理
             return self._restore_request(request)
+        except QueueBackendUnavailable:
+            # 队列后端故障（UTILA-B19）：上抛给 ClusterNode 重试退避，不能当作"队列空"
+            raise
         except Exception as e:
             self.error_handler.handle_error(
                 e, context=ErrorContext(context="阻塞获取请求失败"), raise_error=False

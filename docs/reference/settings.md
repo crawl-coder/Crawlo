@@ -2,7 +2,7 @@
 
 <!-- 本文件由 scripts/gen_settings_doc.py 根据 crawlo/settings/schema.py 生成，请勿手工编辑 -->
 
-共 464 个配置项：321 个有效配置（即 `crawlo/settings/default_settings.py` 中的模块属性），76 个已弃用或不生效（只保留在 schema 中，计划 2.0 删除），67 个只登记名字（框架会读取，但没有默认值）。
+共 467 个配置项：324 个有效配置（即 `crawlo/settings/default_settings.py` 中的模块属性），76 个已弃用或不生效（只保留在 schema 中，计划 2.0 删除），67 个只登记名字（框架会读取，但没有默认值）。
 
 - **类型**：配置校验（`SETTINGS_VALIDATION`）期望的类型；默认值为 `None` 的配置不做类型校验。
   与框架读取方式一致的写法视为合法，例如整数写成 `"8"`、列表写成逗号分隔字符串、布尔写成 `"true"`。
@@ -346,6 +346,7 @@
 | `MYSQL_UPDATE_COLUMNS` | `()` | list |  | ON DUPLICATE KEY UPDATE 冲突处理策略（三者互斥，按优先级生效） |  |
 | `MYSQL_AUTO_UPDATE` | `False` | bool |  | REPLACE INTO（完全覆盖） |  |
 | `MYSQL_INSERT_IGNORE` | `True` | bool |  | INSERT IGNORE（忽略重复，最安全的默认行为） |  |
+| `MYSQL_UPSERT_ALIAS` | `True` | bool |  | MYSQL_UPDATE_COLUMNS 生成的 UPSERT 写法（UTIL-03）：True = VALUES (...) AS `excluded` ON DUPLICATE KEY UPDATE col=`excluded`.col（需 MySQL 8.0.19+）； False = ON DUPLICATE KEY UPDATE col=VALUES(col)（MySQL 5.7 / MariaDB 用这个） | 1.8.0 |
 | `MYSQL_POOL_MIN` | `2` | int |  | 最小连接数 连接池 |  |
 | `MYSQL_POOL_MAX` | `30` | int |  | 最大连接数 |  |
 | `MYSQL_POOL_SHARED_MODE` | `False` | bool |  | **不生效**（框架不读取）。 连接池共享模式 |  |
@@ -370,6 +371,7 @@
 | `SQLITE_INSERT_IGNORE` | `True` | bool |  | INSERT OR IGNORE |  |
 | `SQLITE_EXECUTE_MAX_RETRIES` | `3` | int |  | 重试次数 |  |
 | `SQLITE_EXECUTE_RETRY_DELAY` | `0.5` | float |  | 重试延迟 |  |
+| `LEGACY_SQL_MISSING_AS_EMPTY` | `False` | bool |  | SQL 管道批量写入（SQLite / ClickHouse，PIPE-06）：默认取整批列的并集、缺失列写 NULL； True 恢复 1.7 的只取首行列（其余行多出的列被静默丢弃）+ 缺失列写 ''（计划 2.0 删除） | 1.8.0 |
 
 ### 6.4 PostgreSQL
 
@@ -587,6 +589,7 @@
 | `LEGACY_REDIS_PRIORITY_MEMBER_HASH` | `False` | bool |  | Redis ZSET 队列 member：默认 = 请求指纹 + 唯一后缀（QUE-07）；True 时新写入仍用旧的 hash(url) & 0x7FFFFFFF（同 URL 不同 method/body 合并、31 位碰撞，[03 B3]）。读取两种都兼容 | 1.8.0 |
 | `LEGACY_ENGINE` | `False` | bool |  | 引擎选择（CORE-13，方案 3.15）：False 运行 1.8 新运行时（crawlo.core.runtime，1.8.0b1 起默认）； True 运行现有引擎（1.7 起的实现）。对外接口相同、无需修改用户代码；2.0 删除旧引擎与本开关 | 1.8.0 |
 | `LEGACY_SHARED_SETTINGS` | `False` | bool |  | 配置隔离（BOOT-03）：False 时每个未显式传 settings 的 CrawlerProcess() 持有框架全局配置的独立副本， 互不影响；True 恢复 1.7 行为——所有无参 CrawlerProcess() 共享并可互相改写同一 SettingManager 对象 （[02 BUG-12]）。在项目 settings.py 中设置，计划 2.0 删除 | 1.8.0 |
+| `LEGACY_RUN_MODE_OVERRIDES` | `False` | bool |  | RUN_MODE 预设（BOOT-B8）：False（1.8 默认）时 standalone / distributed 预设只填补未显式设置的 QUEUE_TYPE / FILTER_CLASS / DEFAULT_DEDUP_PIPELINE，settings.py 或运行时配置中写出的值保留； True 恢复 1.7 行为——预设无条件覆盖这三项。计划 2.0 删除 | 1.8.0 |
 | `CONCURRENCY_PER_DOMAIN` | `0` | int |  | 新运行时（LEGACY_ENGINE=False）的限流（CORE-04）：每个域名同时在途的请求数上限， 0 / None = 与 CONCURRENCY 相同（不额外限制）；现有引擎不读取本项 | 1.8.0 |
 | `LIMITER_MAX_WAITING` | `1000` | int |  | 新运行时：已出队、尚未开始下载的请求数上限（防止把整个队列拉进内存） | 1.8.0 |
 | `SEED_QUEUE_WATERMARK` | `0.5` | float |  | 新运行时的种子水位（CORE-05）：队列长度 < 队列上限 × 本值时才从 start_requests 拉取下一个种子。 回调产出的子请求不受队列上限阻塞（超过 2 倍上限时 WARNING 一次） | 1.8.0 |

@@ -216,6 +216,26 @@ class MySQLHelper:
 
     # ==================== 写入操作 ====================
 
+    def _resolve_prefer_alias(self, prefer_alias: Optional[bool] = None) -> bool:
+        """UPSERT 写法（UTILA-B21）：显式参数优先，否则读 ``MYSQL_UPSERT_ALIAS``（默认 True）。
+
+        True = ``VALUES (...) AS `excluded` ON DUPLICATE KEY UPDATE col=`excluded`.col``
+        （MySQL 8.0.19+）；False = ``ON DUPLICATE KEY UPDATE col=VALUES(col)``
+        （MySQL 5.7 / MariaDB 可用，MySQL 8.0.20+ 会给出弃用告警）。
+        """
+        if prefer_alias is not None:
+            return bool(prefer_alias)
+        settings = self.settings
+        if settings is None:
+            return True
+        get_bool = getattr(settings, 'get_bool', None)
+        if callable(get_bool):
+            return bool(get_bool('MYSQL_UPSERT_ALIAS', True))
+        value = settings.get('MYSQL_UPSERT_ALIAS', True)
+        if isinstance(value, str):
+            return value.strip().lower() not in ('0', 'false', 'no', 'off', '')
+        return bool(value)
+
     async def insert(
         self,
         table: str,
@@ -224,6 +244,7 @@ class MySQLHelper:
         update_columns: Tuple = (),
         insert_ignore: bool = False,
         db: Optional[str] = None,
+        prefer_alias: Optional[bool] = None,
     ) -> int:
         """
         插入数据
@@ -235,6 +256,9 @@ class MySQLHelper:
             update_columns: 冲突时更新的列
             insert_ignore: 是否忽略重复
             db: 数据库名
+            prefer_alias: ON DUPLICATE KEY UPDATE 是否用 ``AS `excluded``` 别名写法
+                （MySQL 8.0.19+）；False 用 ``VALUES(col)``（5.7 / MariaDB）。
+                None 时读配置 ``MYSQL_UPSERT_ALIAS``（默认 True）
 
         Returns:
             int: 影响的行数
@@ -248,6 +272,7 @@ class MySQLHelper:
             auto_update=auto_update,
             update_columns=update_columns,
             insert_ignore=insert_ignore,
+            prefer_alias=self._resolve_prefer_alias(prefer_alias),
         )
 
         return await self._execute_write(sql, params)
@@ -261,6 +286,7 @@ class MySQLHelper:
         insert_ignore: bool = False,
         batch_size: int = 100,
         db: Optional[str] = None,
+        prefer_alias: Optional[bool] = None,
     ) -> int:
         """
         批量插入数据
@@ -273,6 +299,7 @@ class MySQLHelper:
             insert_ignore: 是否忽略重复
             batch_size: 每批插入数量
             db: 数据库名
+            prefer_alias: 同 :meth:`insert`（None 时读 ``MYSQL_UPSERT_ALIAS``）
 
         Returns:
             int: 影响的行数
@@ -283,6 +310,7 @@ class MySQLHelper:
         table_name = f"`{db}`.`{table}`" if db else f"`{table}`"
         table_key = table_name.strip("`")  # SQLBuilder 不需要反引号
         total_affected = 0
+        prefer_alias = self._resolve_prefer_alias(prefer_alias)
 
         # 分批处理
         for i in range(0, len(datas), batch_size):
@@ -295,6 +323,7 @@ class MySQLHelper:
                 auto_update=auto_update,
                 update_columns=update_columns,
                 insert_ignore=insert_ignore,
+                prefer_alias=prefer_alias,
             )
 
             if result is None:

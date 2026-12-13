@@ -112,25 +112,29 @@ class SQLitePipeline(GenericSQLPipeline):
         await self.pool.commit()
         return cursor.rowcount
 
+    def _batch_sql(self, cols: List[str]) -> str:
+        """批量写入的 SQL（列为整批列的并集，见 GenericSQLPipeline._batch_columns）"""
+        template = dict.fromkeys(cols)
+        if self.auto_update:
+            sql, _ = SQLiteDialect.build_replace(self.table_name, template)
+        elif self.insert_ignore:
+            sql, _ = SQLiteDialect.build_insert_ignore(self.table_name, template)
+        else:
+            sql = SQLiteDialect.build_insert(self.table_name, cols)
+        return sql
+
     async def _do_batch_insert(self, batch: List[Dict]) -> int:
         """批量插入（带事务）"""
         if not batch:
             return 0
 
-        cols = list(batch[0].keys())
-
-        if self.auto_update:
-            sql, _ = SQLiteDialect.build_replace(self.table_name, batch[0])
-        elif self.insert_ignore:
-            sql, _ = SQLiteDialect.build_insert_ignore(self.table_name, batch[0])
-        else:
-            sql = SQLiteDialect.build_insert(self.table_name, cols)
+        cols = self._batch_columns(batch)
+        sql = self._batch_sql(cols)
 
         total = 0
         try:
             await self.pool.execute('BEGIN')
-            for row in batch:
-                params = tuple(row.get(col, '') for col in cols)
+            for params in self._batch_rows(batch, cols):
                 cursor = await self.pool.execute(sql, params)
                 total += cursor.rowcount
             await self.pool.commit()
@@ -144,16 +148,10 @@ class SQLitePipeline(GenericSQLPipeline):
         if not batch:
             return 0
 
-        cols = list(batch[0].keys())
+        cols = self._batch_columns(batch)
+        sql = self._batch_sql(cols)
 
-        if self.auto_update:
-            sql, _ = SQLiteDialect.build_replace(self.table_name, batch[0])
-        elif self.insert_ignore:
-            sql, _ = SQLiteDialect.build_insert_ignore(self.table_name, batch[0])
-        else:
-            sql = SQLiteDialect.build_insert(self.table_name, cols)
-
-        params_list = [tuple(row.get(col, '') for col in cols) for row in batch]
+        params_list = self._batch_rows(batch, cols)
         cursor = await self.pool.executemany(sql, params_list)
         await self.pool.commit()
         return cursor.rowcount

@@ -401,6 +401,11 @@ MYSQL_UPDATE_COLUMNS = ()  # ON DUPLICATE KEY UPDATE
 MYSQL_AUTO_UPDATE = False  # REPLACE INTO（完全覆盖）
 MYSQL_INSERT_IGNORE = True  # INSERT IGNORE（忽略重复，最安全的默认行为）
 
+# MYSQL_UPDATE_COLUMNS 生成的 UPSERT 写法（UTIL-03）：True = VALUES (...) AS `excluded`
+# ON DUPLICATE KEY UPDATE col=`excluded`.col（需 MySQL 8.0.19+）；
+# False = ON DUPLICATE KEY UPDATE col=VALUES(col)（MySQL 5.7 / MariaDB 用这个）
+MYSQL_UPSERT_ALIAS = True
+
 # 连接池
 MYSQL_POOL_MIN = 2  # 最小连接数
 MYSQL_POOL_MAX = 30  # 最大连接数
@@ -426,6 +431,10 @@ SQLITE_UPDATE_COLUMNS = ()  # 指定更新字段
 SQLITE_INSERT_IGNORE = True  # INSERT OR IGNORE
 SQLITE_EXECUTE_MAX_RETRIES = 3  # 重试次数
 SQLITE_EXECUTE_RETRY_DELAY = 0.5  # 重试延迟
+
+# SQL 管道批量写入（SQLite / ClickHouse，PIPE-06）：默认取整批列的并集、缺失列写 NULL；
+# True 恢复 1.7 的只取首行列（其余行多出的列被静默丢弃）+ 缺失列写 ''（计划 2.0 删除）
+LEGACY_SQL_MISSING_AS_EMPTY = False
 
 # ---------------------------------------------------------------------------#
 # 6.4 PostgreSQL
@@ -712,6 +721,11 @@ LEGACY_ENGINE = False
 # 互不影响；True 恢复 1.7 行为——所有无参 CrawlerProcess() 共享并可互相改写同一 SettingManager 对象
 # （[02 BUG-12]）。在项目 settings.py 中设置，计划 2.0 删除
 LEGACY_SHARED_SETTINGS = False
+
+# RUN_MODE 预设（BOOT-B8）：False（1.8 默认）时 standalone / distributed 预设只填补未显式设置的
+# QUEUE_TYPE / FILTER_CLASS / DEFAULT_DEDUP_PIPELINE，settings.py 或运行时配置中写出的值保留；
+# True 恢复 1.7 行为——预设无条件覆盖这三项。计划 2.0 删除
+LEGACY_RUN_MODE_OVERRIDES = False
 
 # 新运行时（LEGACY_ENGINE=False）的限流（CORE-04）：每个域名同时在途的请求数上限，
 # 0 / None = 与 CONCURRENCY 相同（不额外限制）；现有引擎不读取本项

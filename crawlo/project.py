@@ -1,7 +1,7 @@
 import os
 import sys
 import warnings
-from typing import Optional, Any
+from typing import Any, Callable, Dict, Optional, Set
 
 from crawlo.settings.setting_manager import SettingManager
 from crawlo.logging import get_logger
@@ -242,14 +242,8 @@ def _get_mode_settings(settings: SettingManager, run_mode: str) -> dict:
     else:
         config = CrawloConfig.standalone(project_name=project_name)
 
-    mode_settings = config.to_dict()
-
-    # 注意：不再保留用户的 QUEUE_TYPE 设置
-    # 原因：无法区分 default_settings.py 的默认值和用户显式设置
-    # 用户应通过修改 RUN_MODE 来切换模式，而不是单独设置 QUEUE_TYPE
-    # 这确保了模式配置的完整性和一致性
-
-    return mode_settings
+    # 只返回模式预设；是否保留用户显式设置的 QUEUE_TYPE 等由 _apply_mode_settings 决定（BOOT-B8）
+    return config.to_dict()
 
 
 def _update_queue_related_settings(
@@ -273,8 +267,10 @@ def _update_queue_related_settings(
             'DEFAULT_DEDUP_PIPELINE': 'crawlo.pipelines.MemoryDedupPipeline',
         },
     }
+    # Stream 队列与 ZSET 队列一样需要 Redis 去重（与 CrawloConfig.distributed 预设一致）
+    queue_config_map['redis_stream'] = queue_config_map['redis']
 
-    if queue_type in ('memory', 'redis'):
+    if queue_type in ('memory', 'redis', 'redis_stream'):
         mode_settings.update(queue_config_map[queue_type])
     elif queue_type == 'auto':
         # auto 模式：主动探测 Redis 可用性
@@ -340,6 +336,129 @@ def _is_redis_available(settings: SettingManager) -> bool:
     except Exception:
         _logger.debug("auto mode: Redis unavailable, using Memory filter & dedup")
         return False
+
+
+# 由 RUN_MODE 决定的组件键：预设只填补用户未显式设置的值（BOOT-B8）；
+# LEGACY_RUN_MODE_OVERRIDES=True 时恢复 1.7 的无条件覆盖
+_MODE_GOVERNED_KEYS = ('QUEUE_TYPE', 'FILTER_CLASS', 'DEFAULT_DEDUP_PIPELINE')
+
+
+def _legacy_run_mode_overrides(settings: Any) -> bool:
+    from crawlo.settings.coerce import parse_bool
+
+    return bool(parse_bool(settings.get('LEGACY_RUN_MODE_OVERRIDES', False)))
+
+
+def _apply_mode_settings(
+    settings: SettingManager,
+    run_mode: str,
+    is_explicit: Callable[[str], bool],
+) -> None:
+    """把 ``run_mode`` 的预设合并进 ``settings``（原地修改）。
+
+    - ``_MODE_GOVERNED_KEYS``：``is_explicit(key)`` 为真的键保留用户值，其余用预设值；
+      FILTER_CLASS / DEFAULT_DEDUP_PIPELINE 的预设按"实际生效的" QUEUE_TYPE 推导
+      （用户显式写了 QUEUE_TYPE 时去重组件与之匹配）；
+    - 其他预设键：只在 settings 中完全没有该键时补上（与 1.7 相同）。
+    """
+    queue_type = None
+    if is_explicit('QUEUE_TYPE'):
+        queue_type = str(settings.get('QUEUE_TYPE') or '').lower() or None
+    mode_settings = _get_mode_settings(settings, run_mode)
+    # schema-fallback: mode_settings 是运行模式预设字典，不是完整配置
+    preset_queue_type = mode_settings.get('QUEUE_TYPE', 'memory')
+    _update_queue_related_settings(
+        mode_settings, queue_type or preset_queue_type, settings
+    )
+    for key, value in mode_settings.items():
+        if key in _MODE_GOVERNED_KEYS:
+            if is_explicit(key):
+                _logger.debug(f"Kept user {key} = {settings.get(key)!r} ({run_mode})")
+                continue
+        elif key in settings.attributes:
+            continue
+        settings.set(key, value)
+        _logger.debug(f"Applied {run_mode} mode config: {key} = {value}")
+
+    if run_mode == 'distributed':
+        explicit_memory = [
+            key
+            for key, memory_value in (
+                ('QUEUE_TYPE', 'memory'),
+                ('FILTER_CLASS', 'crawlo.filters.MemoryFilter'),
+                ('DEFAULT_DEDUP_PIPELINE', 'crawlo.pipelines.MemoryDedupPipeline'),
+            )
+            if is_explicit(key) and settings.get(key) == memory_value
+        ]
+        if explicit_memory:
+            _logger.warning(
+                f"RUN_MODE='distributed' but {', '.join(explicit_memory)} explicitly "
+                f"set to in-memory component(s); kept as configured (1.8). Remove them "
+                f"to use the distributed preset, or set LEGACY_RUN_MODE_OVERRIDES=True "
+                f"to restore 1.7 behavior"
+            )
+
+
+def _explicit_module_keys(module_path: str) -> Set[str]:
+    """settings 模块中用户写出的大写配置键（BOOT-B8 判定"显式设置"的来源）。
+
+    ``from crawlo.settings.default_settings import *`` 带进来的、与默认值为同一对象的键不算。
+    """
+    from importlib import import_module
+
+    from crawlo.settings import default_settings
+
+    module = import_module(module_path)
+    keys = set()
+    for key in dir(module):
+        if not key.isupper():
+            continue
+        if getattr(module, key) is getattr(default_settings, key, object()):
+            continue
+        keys.add(key)
+    return keys
+
+
+def _apply_runtime_run_mode(
+    base: Optional[Any], merged: SettingManager, overrides: Dict[str, Any]
+) -> None:
+    """进程层合并 Spider.custom_settings / crawl(settings=...) 后，RUN_MODE 与基础配置不同时
+    按同样规则补齐新模式的预设（BOOT-B19）。
+
+    显式设置的判定：``overrides`` 中的键一定是显式的；其余键的值若等于框架默认值或基础配置
+    所在模式的预设值，视为框架提供的值（由新模式预设替换），否则视为用户在 settings.py 中显式
+    设置（保留）。LEGACY_RUN_MODE_OVERRIDES=True 时只有 ``overrides`` 中的键被保留。
+    """
+    new_mode = merged.get('RUN_MODE', 'standalone')
+    old_mode = base.get('RUN_MODE', 'standalone') if base is not None else 'standalone'
+    if not new_mode or new_mode == old_mode:
+        return
+
+    if _legacy_run_mode_overrides(merged):
+
+        def is_explicit(key: str) -> bool:
+            return key in overrides
+
+    else:
+        from crawlo.settings import default_settings
+
+        old_preset = _get_mode_settings(merged, old_mode)
+        framework_values: Dict[str, list] = {}
+        for key in _MODE_GOVERNED_KEYS:
+            candidates = [getattr(default_settings, key, None)]
+            if key in old_preset:
+                candidates.append(old_preset[key])
+            framework_values[key] = candidates
+
+        def is_explicit(key: str) -> bool:
+            if key in overrides:
+                return True
+            if key not in _MODE_GOVERNED_KEYS:
+                return False
+            return merged.get(key) not in framework_values[key]
+
+    _apply_mode_settings(merged, new_mode, is_explicit)
+    _logger.debug(f"Applied runtime {new_mode} mode configuration (was {old_mode})")
 
 
 class _ProjectNotFound(RuntimeError):
@@ -410,26 +529,24 @@ def _load_project_settings(custom_settings: Optional[dict] = None) -> SettingMan
         )
 
     # 5. Apply RUN_MODE configuration
-    # RUN_MODE priority: RUN_MODE config > user settings.py config
-    run_mode = settings.get('RUN_MODE', 'standalone')
-    if run_mode:
-        mode_settings = _get_mode_settings(settings, run_mode)
-
-        # auto 模式：在合并前先探测 Redis，同步 FILTER_CLASS / DEFAULT_DEDUP_PIPELINE
-        # schema-fallback: mode_settings 是运行模式预设字典，不是完整配置
-        queue_type = mode_settings.get('QUEUE_TYPE', 'memory')
-        _update_queue_related_settings(mode_settings, queue_type, settings)
-
-        # Merge mode configuration
-        # Priority rules:
-        # 1. priority_keys: RUN_MODE config takes precedence
-        # 2. Other keys: apply RUN_MODE config if not in settings
-        priority_keys = ['QUEUE_TYPE', 'FILTER_CLASS', 'DEFAULT_DEDUP_PIPELINE']
-        for key, value in mode_settings.items():
-            if key in priority_keys or key not in settings.attributes:
-                settings.set(key, value)
-                _logger.debug(f"Applied {run_mode} mode config: {key} = {value}")
-        _logger.debug(f"Applied {run_mode} mode configuration")
+    # 优先级：默认配置 < RUN_MODE 预设 < settings.py 显式设置 < custom_settings（BOOT-B8）
+    custom = custom_settings or {}
+    legacy_source = custom if 'LEGACY_RUN_MODE_OVERRIDES' in custom else settings
+    if _legacy_run_mode_overrides(legacy_source):
+        # 1.7 行为：QUEUE_TYPE / FILTER_CLASS / DEFAULT_DEDUP_PIPELINE 无条件取预设值
+        run_mode = settings.get('RUN_MODE', 'standalone')
+        if run_mode:
+            _apply_mode_settings(settings, run_mode, lambda key: False)
+            _logger.debug(f"Applied {run_mode} mode configuration (legacy overrides)")
+    else:
+        run_mode = custom.get('RUN_MODE') or settings.get('RUN_MODE', 'standalone')
+        if run_mode:
+            explicit_keys = _explicit_module_keys(settings_module_path) | set(custom)
+            if 'QUEUE_TYPE' in custom:
+                # 去重组件按实际生效的 QUEUE_TYPE 推导（custom_settings 在第 6 步正式合并）
+                settings.set('QUEUE_TYPE', custom['QUEUE_TYPE'])
+            _apply_mode_settings(settings, run_mode, explicit_keys.__contains__)
+            _logger.debug(f"Applied {run_mode} mode configuration")
 
     # 6. Merge runtime configuration
     # custom_settings has highest priority, overrides all previous configs

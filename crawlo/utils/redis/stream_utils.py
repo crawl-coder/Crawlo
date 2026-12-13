@@ -11,6 +11,21 @@ import asyncio
 import time as _time
 from typing import Optional, Tuple, List, Dict, Any
 
+try:  # redis 为可选依赖：未安装时只按内置 TimeoutError 判断
+    from redis.exceptions import TimeoutError as _RedisTimeoutError
+except ImportError:  # pragma: no cover
+    _RedisTimeoutError = TimeoutError  # type: ignore[misc,assignment]
+
+
+def is_read_timeout(exc: BaseException) -> bool:
+    """读超时（UTILA-B19）：只有这一类异常可以当作"本次没有消息"。
+
+    包括 redis-py 的 ``TimeoutError``（socket 读超时）与内置 ``TimeoutError`` /
+    ``asyncio.TimeoutError``。连接断开、认证失败、NOGROUP 等其余错误不属于此类，
+    调用方不得把它们当成"队列空"。
+    """
+    return isinstance(exc, (_RedisTimeoutError, TimeoutError, asyncio.TimeoutError))
+
 
 async def detect_redis_version(redis_client) -> Tuple[int, int, int]:
     """
@@ -134,7 +149,11 @@ async def stream_read(
         block: 阻塞超时（ms），None 或 0 表示非阻塞
 
     Returns:
-        读取到的消息列表，None 表示无消息
+        读取到的消息列表，None 表示无消息（含读超时）
+
+    Raises:
+        读超时以外的异常（连接断开、NOGROUP 等）原样上抛（UTILA-B19）：此前一律吞掉返回
+        None，Redis 故障被当成"队列空"，分布式 worker 可能误判空闲而提前退出。
 
     Note:
         Redis 的 BLOCK 0 表示"无限等待"而非"不等待"，
@@ -148,25 +167,23 @@ async def stream_read(
             msgs = await redis_client.xreadgroup(
                 group, consumer, {stream: ">"}, count=count, block=block
             )
-        else:
-            deadline = block / 1000.0 if block and block > 0 else 0.0
-            start = _time.monotonic()
-            while True:
-                msgs = await redis_client.xreadgroup(
-                    group, consumer, {stream: ">"}, count=count
-                )
-                if msgs:
-                    return msgs
-                if deadline <= 0 or _time.monotonic() - start >= deadline:
-                    return None
-                await asyncio.sleep(0.05)
+            return msgs or None
+        deadline = block / 1000.0 if block and block > 0 else 0.0
+        start = _time.monotonic()
+        while True:
+            msgs = await redis_client.xreadgroup(
+                group, consumer, {stream: ">"}, count=count
+            )
+            if msgs:
+                return msgs
+            if deadline <= 0 or _time.monotonic() - start >= deadline:
+                return None
+            await asyncio.sleep(0.05)
+    except Exception as exc:
+        if is_read_timeout(exc):
+            logging.getLogger(__name__).debug("Stream read timed out: %s", exc)
             return None
-        if msgs:
-            return msgs
-    except Exception as _exc:  # nosec B110
-        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
-
-    return None
+        raise
 
 
 async def claim_pending_manual(
@@ -241,5 +258,6 @@ __all__ = [
     "get_stream_info",
     "get_consumer_group_info",
     "stream_read",
+    "is_read_timeout",
     "claim_pending_manual",
 ]

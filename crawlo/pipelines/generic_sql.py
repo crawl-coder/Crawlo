@@ -72,6 +72,8 @@ class GenericSQLPipeline(ResourceManagedPipeline):
 
     # ── 子类必须覆盖的配置前缀 ──
     _PREFIX: str = 'SQL'  # 子类覆盖为 'MYSQL' | 'ORACLE' | 'PG'
+    #: LEGACY_SQL_MISSING_AS_EMPTY（_init_config 读取；类属性兜底绕过 __init__ 构造的实例）
+    legacy_missing_as_empty: bool = False
 
     def __init__(self, crawler):
         super().__init__(crawler)
@@ -148,6 +150,26 @@ class GenericSQLPipeline(ResourceManagedPipeline):
         self.fallback_threshold = self.settings.get_int(
             f'{prefix}_FALLBACK_THRESHOLD', 10
         )
+        # 批量写入的列与缺失值（PIPE-B13）：默认取整批列的并集、缺失列写 NULL；
+        # True 恢复 1.7 的只取首行列（多出的列被丢弃）+ 缺失列写 ''
+        self.legacy_missing_as_empty = self.settings.get_bool(
+            'LEGACY_SQL_MISSING_AS_EMPTY', False
+        )
+
+    def _batch_columns(self, batch: List[Dict]) -> List[str]:
+        """批量写入的列（PIPE-B13）：整批列的并集，按首次出现的顺序。
+
+        此前以首行的列为准，其余行多出的列被静默丢弃；``LEGACY_SQL_MISSING_AS_EMPTY=True``
+        时恢复该行为。
+        """
+        if self.legacy_missing_as_empty:
+            return list(batch[0].keys())
+        return list(dict.fromkeys(col for row in batch for col in row))
+
+    def _batch_rows(self, batch: List[Dict], cols: List[str]) -> List[tuple]:
+        """按 ``cols`` 取每行的值：缺失列写 None（NULL）；旧行为（开关）写 ''"""
+        missing = '' if self.legacy_missing_as_empty else None
+        return [tuple(row.get(col, missing) for col in cols) for row in batch]
 
     @staticmethod
     def _sanitize_table_name(name: str) -> str:

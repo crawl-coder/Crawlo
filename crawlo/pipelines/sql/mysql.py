@@ -25,6 +25,14 @@ class MySQLPipeline(GenericSQLPipeline):
     """MySQL 管道实现"""
 
     _PREFIX = 'MYSQL'
+    #: MYSQL_UPSERT_ALIAS（_init_config 读取；类属性兜底绕过 __init__ 构造的实例）
+    upsert_alias: bool = True
+
+    def _init_config(self):
+        """扩展配置 — MySQL 特有：UPSERT 写法（UTILA-B21）"""
+        super()._init_config()
+        # True：AS `excluded` 别名写法（MySQL 8.0.19+）；False：VALUES(col)（5.7 / MariaDB）
+        self.upsert_alias = self.settings.get_bool('MYSQL_UPSERT_ALIAS', True)
 
     # ═══════════════════════════════════════════════
     # 连接池
@@ -121,6 +129,7 @@ class MySQLPipeline(GenericSQLPipeline):
             auto_update=self.auto_update,
             update_columns=self.update_columns,
             insert_ignore=self.insert_ignore,
+            prefer_alias=self.upsert_alias,
         )
 
     async def _do_batch_insert(self, batch: List[Dict]) -> int:
@@ -132,6 +141,7 @@ class MySQLPipeline(GenericSQLPipeline):
                 auto_update=self.auto_update,
                 update_columns=self.update_columns,
                 insert_ignore=self.insert_ignore,
+                prefer_alias=self.upsert_alias,
             )
             if sql is None:
                 return 0
@@ -147,4 +157,5 @@ class MySQLPipeline(GenericSQLPipeline):
             update_columns=self.update_columns,
             insert_ignore=self.insert_ignore,
             batch_size=len(batch),
+            prefer_alias=self.upsert_alias,
         )

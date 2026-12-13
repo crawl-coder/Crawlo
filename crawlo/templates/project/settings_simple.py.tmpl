@@ -23,9 +23,11 @@ DOWNLOAD_DELAY = 1.0
 # #############################################################################
 
 DOWNLOADER = 'crawlo.downloader.AioHttpDownloader'
-QUEUE_TYPE = 'memory'
-FILTER_CLASS = 'crawlo.filters.MemoryFilter'
-DEFAULT_DEDUP_PIPELINE = 'crawlo.pipelines.MemoryDedupPipeline'
+# QUEUE_TYPE / FILTER_CLASS / DEFAULT_DEDUP_PIPELINE 由 RUN_MODE 决定（standalone：内存队列与内存去重，
+# distributed：Redis Stream 队列与 Redis 去重）；显式写出时以写出的值为准，例如：
+# QUEUE_TYPE = 'memory'
+# FILTER_CLASS = 'crawlo.filters.MemoryFilter'
+# DEFAULT_DEDUP_PIPELINE = 'crawlo.pipelines.MemoryDedupPipeline'
 
 
 # #############################################################################

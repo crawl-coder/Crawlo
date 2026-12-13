@@ -138,8 +138,8 @@ class ClickHousePipeline(GenericSQLPipeline):
         if not batch:
             return 0
 
-        cols = list(batch[0].keys())
-        rows = [[row.get(col, '') for col in cols] for row in batch]
+        cols = self._batch_columns(batch)
+        rows = [list(values) for values in self._batch_rows(batch, cols)]
 
         return await self._insert_rows(rows, cols)
 

@@ -346,12 +346,7 @@ class TestXclaimRecovery:
 
 
 class TestRuntimeRunMode:
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="BOOT-B19：crawl(settings=) 传入的 RUN_MODE=distributed 不套用分布式模式配置，"
-        "静默改用 ZSET 队列、不初始化集群组件",
-    )
+    # BOOT-B19：crawl(settings=) 传入的 RUN_MODE=distributed 补齐分布式模式预设（Stream 队列）
     @pytest.mark.asyncio
     async def test_runtime_run_mode_uses_stream_queue(self, site, cluster):
         project, client = cluster
