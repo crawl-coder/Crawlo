@@ -121,6 +121,57 @@ jobs:
             --timeout=300 \
             -q --tb=short
 
+  # TEST-13 混合版本集群：PyPI 上的 1.7.5 worker 与当前分支 worker 共用真实 Redis 队列
+  # （QUEUE_SERIALIZATION_COMPAT='v1'），验证滚动升级路径：无丢失、回调不错配、互相消费
+  mixed-version:
+    name: Mixed-version cluster (1.7.5 + current, real Redis)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      redis: *redis-service
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install current branch
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[cli,dates,monitoring,mcp,sqlite]"
+          pip install -r requirements-ci.txt
+
+      - name: Install crawlo 1.7.5 into a separate venv
+        # 单独 venv：两个版本不能装在同一环境；worker 子进程用这个解释器运行
+        run: |
+          python -m venv "$RUNNER_TEMP/crawlo-175"
+          "$RUNNER_TEMP/crawlo-175/bin/pip" install "crawlo==1.7.5"
+          "$RUNNER_TEMP/crawlo-175/bin/python" -c "import crawlo; assert crawlo.__version__ == '1.7.5', crawlo.__version__"
+
+      - name: Run mixed-version cluster tests (new runtime)
+        env:
+          CRAWLO_MIXED_PY175: ${{ runner.temp }}/crawlo-175/bin/python
+          CRAWLO_MIXED_REDIS_URL: redis://127.0.0.1:6379/0
+          CRAWLO_MIXED_REQUIRED: "1"
+        run: |
+          python -m pytest tests/integration/mixed_version \
+            -m mixed_version -rs --timeout=600 -q --tb=short
+
+      - name: Run mixed-version cluster tests (legacy engine)
+        env:
+          CRAWLO_MIXED_PY175: ${{ runner.temp }}/crawlo-175/bin/python
+          CRAWLO_MIXED_REDIS_URL: redis://127.0.0.1:6379/0
+          CRAWLO_MIXED_REQUIRED: "1"
+          CRAWLO_TEST_LEGACY_ENGINE: "1"
+        run: |
+          python -m pytest tests/integration/mixed_version \
+            -m mixed_version -rs --timeout=600 -q --tb=short
+
   lint:
     name: Lint / Type / Security
     runs-on: ubuntu-latest

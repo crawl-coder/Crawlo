@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- 混合版本集群测试（TEST-13）：`tests/integration/mixed_version/` 以子进程同时运行 crawlo 1.7.5 worker 与当前分支 worker（`QUEUE_SERIALIZATION_COMPAT='v1'`），共用真实 Redis 队列；Stream / ZSET 两种队列 × 种子由旧版或新版写入，断言无丢失、无重复、回调与 `cb_kwargs` 不错配、POST 请求体完整、双方都消费对方入队的请求，另有对照组证明默认 `'v2'` 下 1.7.5 会丢回调。新增 pytest marker `mixed_version`（需环境变量 `CRAWLO_MIXED_PY175`、`CRAWLO_MIXED_REDIS_URL`，否则 skip）与 CI job `mixed-version`（PyPI 的 1.7.5 装在单独 venv，新运行时与旧引擎各跑一遍）。结论：1.7 → 1.8 分布式滚动升级可行，迁移指南"分布式升级步骤"补充了注意事项（含 Stream 双流分流规则不同导致的调度偏斜）。
+
 ### Fixed
 
 - 分布式全局限速首次生效（CLU-07，修 [08 B19]）：`DISTRIBUTED_RATE_LIMIT_ENABLED=True` 此前完全无效（限流器创建后从未被调用）。现在 `DistributedRateLimiter` 经新增的 `DistributedTokenSource` 接入新运行时的 Limiter，请求占用并发槽之前先向 Redis 令牌桶取令牌，所有 worker 共享域名配额（两进程压测合计速率误差 < 10%）；令牌桶改用 Redis `TIME`（不依赖各 worker 本机时钟）、令牌数与时间戳合并为单个 HASH 并设置 TTL。仅新运行时生效（现有引擎不接入）。
