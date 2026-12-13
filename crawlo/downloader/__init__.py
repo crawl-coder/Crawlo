@@ -359,19 +359,20 @@ import importlib.util as _importlib_util  # noqa: E402
 from crawlo.utils import plugins as _plugins  # noqa: E402
 
 # 类名 -> (模块名, 需要的第三方包, pip extra)
+# 类名 -> (实现模块, 依赖包, setup.cfg 中的 extras 名；None = 随 crawlo 安装)
 _BUILTIN_DOWNLOADERS: Dict[str, tuple] = {
     'AioHttpDownloader': ('aiohttp_downloader', 'aiohttp', None),
     'HttpXDownloader': ('httpx_downloader', 'httpx', None),
     'CurlCffiDownloader': ('cffi_downloader', 'curl_cffi', None),
-    'DrissionPageDownloader': ('drissionpage_downloader', 'DrissionPage', 'drission'),
-    'PlaywrightDownloader': ('playwright_downloader', 'playwright', 'playwright'),
+    'DrissionPageDownloader': ('drissionpage_downloader', 'DrissionPage', 'render'),
+    'PlaywrightDownloader': ('playwright_downloader', 'playwright', 'render'),
     'HybridDownloader': ('hybrid_downloader', None, None),
     'CloakBrowserDownloader': (
         'cloakbrowser_downloader',
         'cloakbrowser',
-        'cloakbrowser',
+        'stealth',
     ),
-    'CamoufoxDownloader': ('camoufox_downloader', 'camoufox', 'camoufox'),
+    'CamoufoxDownloader': ('camoufox_downloader', 'camoufox', 'render'),
 }
 # 配置中可用的短名称
 _SHORT_NAMES: Dict[str, str] = {

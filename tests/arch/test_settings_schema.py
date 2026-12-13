@@ -80,12 +80,14 @@ def _load_script(name):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("script", ["gen_default_settings", "gen_settings_doc"])
+@pytest.mark.parametrize(
+    "script", ["gen_default_settings", "gen_settings_doc", "gen_downloader_doc"]
+)
 def test_generated_files_match_schema(script):
     module = _load_script(script)
     current = module.TARGET.read_text(encoding="utf-8")
     assert current == module.render(), (
-        f"{module.TARGET.relative_to(ROOT)} 与 crawlo/settings/schema.py 不一致："
+        f"{module.TARGET.relative_to(ROOT)} 与源码（schema / 下载器 capabilities）不一致："
         f"请运行 python scripts/{script}.py 重新生成（不要手工编辑生成物）"
     )
 

@@ -50,11 +50,11 @@ python run.py --schedule
 
 ## 冒烟测试（CI）
 
-每个示例在 [tests/examples/test_examples_smoke.py](../tests/examples/test_examples_smoke.py)
+每个示例在 [tests/examples_smoke/test_examples_smoke.py](../tests/examples_smoke/test_examples_smoke.py)
 中有一条冒烟用例：子进程以 `-W error::DeprecationWarning` 运行示例入口，目标站点指向本地
 mock 站，断言正常退出、没有弃用告警并产出数据（浏览器示例只检查可加载，Scrapy 示例只检查语法）。
 **新增示例时需在该文件的 `SMOKE_CASES` 中登记一条用例**，否则测试失败。
 
 ```bash
-python -m pytest tests/examples -q
+python -m pytest tests/examples_smoke -q
 ```

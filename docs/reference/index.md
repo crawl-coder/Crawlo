@@ -15,6 +15,9 @@
 ### [配置参考（全部配置项）](settings.md)
 - 由 `crawlo/settings/schema.py` 生成：默认值、类型、取值约束、说明、引入版本
 
+### [下载器能力表](downloaders.md)
+- 由各下载器类的 `capabilities` 声明生成：HTTP/2、TLS 指纹、JavaScript 支持与安装方式
+
 ### [配置项参考](../guides/configuration/index.md)
 - 完整配置项列表
 - 默认值说明

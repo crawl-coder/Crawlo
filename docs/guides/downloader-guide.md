@@ -6,6 +6,8 @@ Crawlo 提供了多种下载器，覆盖从简单静态页面到高强度反爬�
 
 ## 下载器总览
 
+各下载器声明的能力（HTTP/2、TLS 指纹、JavaScript）与安装方式见由源码生成的[下载器能力表](../reference/downloaders.md)。
+
 | 下载器 | 类型 | 反检测能力 | 速度 | 内存占用 | 适用场景 |
 |--------|------|-----------|------|---------|---------|
 | **AioHttpDownloader**| 协议 | 无 | 最快 | 极低 | 静态页面、API 接口 |
@@ -272,7 +274,7 @@ yield Request(
 基于 Firefox C++ 补丁的反检测浏览器，适合中度反爬站点。
 
 ```bash
-pip install crawlo[camoufox]
+pip install "crawlo[render]"
 ```
 
 ```python
