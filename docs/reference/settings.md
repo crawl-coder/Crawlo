@@ -2,7 +2,7 @@
 
 <!-- 本文件由 scripts/gen_settings_doc.py 根据 crawlo/settings/schema.py 生成，请勿手工编辑 -->
 
-共 467 个配置项：324 个有效配置（即 `crawlo/settings/default_settings.py` 中的模块属性），76 个已弃用或不生效（只保留在 schema 中，计划 2.0 删除），67 个只登记名字（框架会读取，但没有默认值）。
+共 467 个配置项：323 个有效配置（即 `crawlo/settings/default_settings.py` 中的模块属性），77 个已弃用或不生效（只保留在 schema 中，计划 2.0 删除），67 个只登记名字（框架会读取，但没有默认值）。
 
 - **类型**：配置校验（`SETTINGS_VALIDATION`）期望的类型；默认值为 `None` 的配置不做类型校验。
   与框架读取方式一致的写法视为合法，例如整数写成 `"8"`、列表写成逗号分隔字符串、布尔写成 `"true"`。
@@ -138,7 +138,7 @@
 | `DISTRIBUTED_LOCK_TIMEOUT` | `30` | int |  | **不生效**（框架不读取，请改用 `CLUSTER_FAILOVER_LOCK_TIMEOUT`）。 分布式锁默认超时（秒） 分布式锁配置 |  |
 | `DISTRIBUTED_LOCK_RETRY_COUNT` | `3` | int |  | 获取锁失败重试次数 |  |
 | `DISTRIBUTED_LOCK_RETRY_DELAY` | `0.5` | float |  | 获取锁重试间隔（秒） |  |
-| `PROGRESS_REPORT_INTERVAL` | `10` | int |  | 进度上报间隔（秒） 进度聚合 |  |
+| `PROGRESS_REPORT_INTERVAL` | `10` | int |  | **不生效**（框架不读取）。 进度上报间隔（秒）；ProgressAggregator.report 无调用者，从未生效 进度聚合 |  |
 | `DISTRIBUTED_RATE_LIMIT_ENABLED` | `False` | bool |  | 是否启用分布式全局限速（Redis 令牌桶，所有 worker 共享域名配额；需新运行时，CLU-07） 分布式限流 |  |
 | `DISTRIBUTED_RATE_LIMIT_DEFAULT_RATE` | `0` | int |  | 默认速率（0=不限，单位：req/s） |  |
 | `DISTRIBUTED_RATE_LIMIT_CAPACITY` | `10` | int |  | 令牌桶容量（允许突发） |  |

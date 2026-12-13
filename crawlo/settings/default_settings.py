@@ -148,9 +148,6 @@ CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT = 30  # 优雅关闭等待在途任务 drain �
 DISTRIBUTED_LOCK_RETRY_COUNT = 3  # 获取锁失败重试次数
 DISTRIBUTED_LOCK_RETRY_DELAY = 0.5  # 获取锁重试间隔（秒）
 
-# 进度聚合
-PROGRESS_REPORT_INTERVAL = 10  # 进度上报间隔（秒）
-
 # 分布式限流
 # 是否启用分布式全局限速（Redis 令牌桶，所有 worker 共享域名配额；需新运行时，CLU-07）
 DISTRIBUTED_RATE_LIMIT_ENABLED = False

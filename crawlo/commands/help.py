@@ -75,6 +75,42 @@ def _show_command_help(module_path):
     return result or 0
 
 
+# "可用命令"表：命令注册表中除弃用桩（release）外的每个命令都要列出
+# （tests/unit/test_cli_help_listing.py 守护）
+COMMAND_DESCRIPTIONS = {
+    'startproject': ('创建新项目', 'crawlo startproject <project_name> [template]'),
+    'genspider': ('生成爬虫模板', 'crawlo genspider <spider_name> [domain]'),
+    'run': (
+        '运行爬虫或定时调度',
+        'crawlo run <spider_name>|all|schedule [options]',
+    ),
+    'check': ('检查爬虫代码', 'crawlo check [spider_name] [options]'),
+    'list': ('列出所有爬虫', 'crawlo list [--json]'),
+    'stats': ('查看统计信息', 'crawlo stats [spider_name] [--all]'),
+    'help': ('显示帮助信息', 'crawlo -h|--help'),
+    'schedule': (
+        '启动定时任务守护进程 (也可用 crawlo run schedule)',
+        'crawlo schedule',
+    ),
+    'shell': ('交互式终端', 'crawlo shell [url] [--curl CMD]'),
+    'dead-letter': (
+        '死信队列管理（list / retry / replay / stats）',
+        'crawlo dead-letter <action> [project] [spider]',
+    ),
+    'cluster': (
+        '分布式集群管理（state / reset / pause / resume / shutdown）',
+        'crawlo cluster <action> [project] [spider]',
+    ),
+    'migrate-queue': (
+        '旧版 pickle 队列数据迁移',
+        'crawlo migrate-queue <project> <spider> [--dry-run]',
+    ),
+}
+
+# 不在"可用命令"表中列出的注册命令（弃用桩，2.0 删除）
+HIDDEN_COMMANDS = frozenset({'release'})
+
+
 def show_help():
     """显示完整的帮助信息"""
     # 显示框架标题和版本
@@ -103,26 +139,7 @@ def show_help():
     table.add_column("描述", style="white")
     table.add_column("用法", style="yellow")
 
-    # 动态添加命令
-    command_descriptions = {
-        'startproject': ('创建新项目', 'crawlo startproject <project_name>'),
-        'genspider': ('生成爬虫模板', 'crawlo genspider <spider_name> [domain]'),
-        'run': (
-            '运行爬虫或定时调度',
-            'crawlo run <spider_name>|all|schedule [options]',
-        ),
-        'check': ('检查爬虫代码', 'crawlo check [options]'),
-        'list': ('列出所有爬虫', 'crawlo list'),
-        'stats': ('查看统计信息', 'crawlo stats [spider_name]'),
-        'help': ('显示帮助信息', 'crawlo -h|--help'),
-        'schedule': (
-            '启动定时任务守护进程 (也可用 crawlo run schedule)',
-            'crawlo schedule',
-        ),
-        'shell': ('交互式终端', 'crawlo shell [url]'),
-    }
-
-    for cmd, (desc, usage) in command_descriptions.items():
+    for cmd, (desc, usage) in COMMAND_DESCRIPTIONS.items():
         if cmd in commands:
             table.add_row(cmd, desc, usage)
 

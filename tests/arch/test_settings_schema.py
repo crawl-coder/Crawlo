@@ -349,6 +349,83 @@ def test_ineffective_keys_have_no_readers():
 
 
 # ---------------------------------------------------------------------------
+# 4b. 未使用键：schema 中登记、未标 ineffective / deprecated，但源码中没有任何读取点
+#     （1.8.0b1 退出标准"未使用 / 未定义键 0"中的"未使用"一半；"未定义"由
+#     test_every_read_key_is_in_schema 守护）
+# ---------------------------------------------------------------------------
+
+
+def _referenced_keys():
+    """源码中可能读取的配置键（宽松判定，宁可漏报不误报）：
+
+    - 任意与键名完全相同的字符串常量（``settings.get('KEY')``、键名列表等）；
+    - ``get_browser_config*(settings, 'PREFIX', 'KEY')``：``PREFIX_KEY`` 与 ``BROWSER_KEY``；
+    - 存储管道按 ``_PREFIX`` 拼接的读取：类属性 ``_PREFIX = 'MYSQL'`` 与
+      ``f'{prefix}_SUFFIX'`` 的全部组合。
+    """
+    constants, prefixes, suffixes, layered = set(), set(), set(), set()
+    for path in _source_files():
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                constants.add(node.value)
+            elif isinstance(node, ast.JoinedStr):
+                parts = node.values
+                if (
+                    len(parts) == 2
+                    and isinstance(parts[0], ast.FormattedValue)
+                    and isinstance(parts[1], ast.Constant)
+                    and str(parts[1].value).startswith("_")
+                ):
+                    suffixes.add(parts[1].value)
+            elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant):
+                if any(
+                    isinstance(t, ast.Name) and t.id == "_PREFIX" for t in node.targets
+                ):
+                    prefixes.add(node.value.value)
+            elif isinstance(node, ast.Call):
+                name, _ = _func_name(node)
+                args = node.args
+                if (
+                    name
+                    and name.startswith("get_browser_config")
+                    and len(args) >= 3
+                    and all(isinstance(a, ast.Constant) for a in args[1:3])
+                ):
+                    layered.add(f"{args[1].value}_{args[2].value}")
+                    layered.add(f"BROWSER_{args[2].value}")
+    return constants | layered | {p + s for p in prefixes for s in suffixes}
+
+
+def test_no_unused_schema_keys():
+    referenced = _referenced_keys()
+    unused = sorted(
+        name
+        for name, setting in SCHEMA.items()
+        if not setting.ineffective
+        and not setting.deprecated
+        # 下划线开头为生成文件内部值（如 _BROTLI_AVAILABLE），不是用户配置
+        and not name.startswith("_")
+        and name not in referenced
+    )
+    assert not unused, (
+        "以下配置键登记在 schema 中，但源码中没有读取点："
+        "确实无人读取的标 ineffective=True（设置时提示不生效），否则补上读取点：\n"
+        + "\n".join(unused)
+    )
+
+
+def test_unused_key_scanner_finds_dynamic_reads():
+    """扫描逻辑自检：浏览器分层读取与存储管道前缀拼接读取都能识别"""
+    referenced = _referenced_keys()
+    assert {
+        "CAMOUFOX_HUMANIZE",
+        "BROWSER_TIMEOUT",
+        "MYSQL_TABLE",
+        "ELASTICSEARCH_FALLBACK_THRESHOLD",
+    } <= referenced
+
+
+# ---------------------------------------------------------------------------
 # 5. schema 自洽
 # ---------------------------------------------------------------------------
 

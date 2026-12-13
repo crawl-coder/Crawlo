@@ -17,6 +17,7 @@
 
 ### Fixed
 
+- `crawlo --help` 的"可用命令"表漏列 `dead-letter` / `cluster` / `migrate-queue`（命令本身可用）。现在列出命令注册表中除弃用桩 `release` 外的全部命令，测试守护帮助表与 api-surface.md §18 不再漏项。
 - **运行模式预设覆盖用户配置**（BOOT-B8）：`RUN_MODE = 'standalone'` / `'distributed'` 不再覆盖 settings.py 中显式写出的 `QUEUE_TYPE` / `FILTER_CLASS` / `DEFAULT_DEDUP_PIPELINE`，与 `auto` 一致；未写的键仍取模式预设，去重组件按实际生效的 `QUEUE_TYPE` 推导。`LEGACY_RUN_MODE_OVERRIDES = True` 恢复 1.7 的无条件覆盖。项目模板中这三行改为注释示例。
 - **运行时传入的 `RUN_MODE` 不套用预设**（BOOT-B19）：`crawl(settings={'RUN_MODE': 'distributed'})` 与 `Spider.custom_settings` 中写 `RUN_MODE` 时，此前静默使用 ZSET 队列与单机组件（至多一次投递、集群控制无效），现在套用该模式的预设（Redis Stream 队列、Redis 去重、集群组件）。
 - **SQL 批量写入丢列**（PIPE-B13）：SQLite / ClickHouse 管道批量写入以第一行的列为准，其余行多出的列被静默丢弃、缺失列写 `''`。现在取整批列的并集，缺失列写 NULL；`LEGACY_SQL_MISSING_AS_EMPTY = True` 恢复旧行为。MySQL / PostgreSQL 管道不受影响。
@@ -44,6 +45,8 @@
 - **引入 `Application`**（BOOT-03，[02 B-10]）：`crawlo.core.application.Application` 是一次运行的上下文，持有 `settings` 与需统一释放的资源（`add_resource()` / `async close()`；进程默认实例的 `close()` 另外清理默认上下文并强制关闭 MySQL / Redis / Mongo 共享池）。`Application.default()` 为进程默认实例，`get_global_context()` / `initialize_framework()` 成为它的兼容视图（行为不变）。DI 容器 `default_container` / `Container` / `inject` / `Scope` / `create_context` 弃用：访问时发出 DeprecationWarning（2.0 删除），框架内部 20 个模块不再读写容器，改为直接读写默认上下文的子上下文；用户代码访问 `default_container` 时仍会把默认上下文同步进去，旧的 `default_container.resolve(RuntimeContext)` 写法可用。
 - **扩展 / 通知 / 监控 / MCP / Redis 池 / 爬虫注册表不再反向依赖 `core.application`**（BOOT-05，[02 B-12][07 E12][09 UA-13][08 M1]）：三个子上下文 `RegistryContext` / `NotificationContext` / `RuntimeContext` 及其组合 `AppState` 迁到 `crawlo.utils.app_state`，各模块经 `registry_state()` / `notification_state()` / `runtime_state()` 取默认 Application 的子状态，删除 20 份 `_resolve_*_context()`；状态仍由默认 Application 持有，`reset_global_context()` / `set_global_context()` 的隔离语义不变。`ApplicationContext` 改为继承 `AppState`，字段名与构造签名不变，三个子上下文类仍可从 `crawlo.core.application` 导入；`crawlo.project.get_settings()` 经 `app_state.framework_settings()` 转发到 `initialize_framework()`。爬虫注册表 proxy 在默认上下文创建前写入 app_state 的待接管状态，不再注册 ctx 就绪回调。清除 20 条越层导入例外（40 → 20）。
 - 分布式空闲判断与关闭 drain（CLU-03，[01 B4]）：leader 协调退出时"本 Worker 无在途"与关闭前 drain 此前看 `engine._background_tasks`（派发包装任务 + 事件通知任务）加 `task_manager.current_task`；现在只看真实在途请求——已登记的请求任务加上已派发、正在等并发槽 / 派发窗口的请求（`hooks.inflight_count()`）。尚未完成的事件通知任务不再推迟 leader 的协调退出；drain 只等待请求任务。
+- `PROGRESS_REPORT_INTERVAL` 标为无效配置（SET-07，[08 S8]）：`ProgressAggregator.report()` 无调用者，该配置从未生效；不再生成到 `default_settings.py`，设置时配置校验提示"不生效"。arch 测试新增"未使用键"检查（schema 中登记、未标不生效 / 弃用但源码无读取点的键），1.8.0b1 起为 0。
+- 弃用记录与 API 清单定稿（1.8.0b1 退出核对）：`docs/reference/DEPRECATION.md` 按模块分组，每项写弃用版本 / 替代 / 计划删除 / 守护测试，补登此前漏登但已发警告的弃用项（`ClusterMixin` 与 Engine 集群下划线名、`DistributedCoordinator`、DI 容器、`DownloaderBase.idle` 覆盖、`MemoryFilter` 同步方法、`get_mysql_helper` / `check_exists` / `request_fingerprint`），新增 `LEGACY_*` 开关表；`tests/arch/test_deprecation_registry.py` 守护每个发 DeprecationWarning 的位置都已登记。`docs/reference/api-surface.md` 更新新运行时状态、`Application` / `app_state`、`TaskManager` 角色、新增公开符号、设置键数（323）与 CLI。
 - **默认引擎改为新运行时**（1.8.0b1）：`LEGACY_ENGINE` 默认值由 True 改为 False，新运行时（`crawlo.core.runtime`）成为默认引擎；设 `LEGACY_ENGINE = True` 回到现有引擎（2.0 删除）。CI 另以 `CRAWLO_TEST_LEGACY_ENGINE=1` 在旧引擎上跑一遍 unit / 集成测试；基准脚本显式指定引擎，`ci_bench.py` 与基线的比较改用默认引擎。
 
 ## [1.8.0a2] - 2026-12-12

@@ -630,7 +630,11 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting('DISTRIBUTED_LOCK_RETRY_COUNT', 3, '获取锁失败重试次数'),
     Setting('DISTRIBUTED_LOCK_RETRY_DELAY', 0.5, '获取锁重试间隔（秒）'),
     Setting(
-        'PROGRESS_REPORT_INTERVAL', 10, '进度上报间隔（秒）', comment=('进度聚合',)
+        'PROGRESS_REPORT_INTERVAL',
+        10,
+        '进度上报间隔（秒）；ProgressAggregator.report 无调用者，从未生效',
+        comment=('进度聚合',),
+        ineffective=True,
     ),
     Setting(
         'DISTRIBUTED_RATE_LIMIT_ENABLED',

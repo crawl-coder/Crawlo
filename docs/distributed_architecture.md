@@ -340,7 +340,7 @@ Leader 检测到完成条件
 | `DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED` | `True` | 启用 Leader 协调退出 |
 | `DISTRIBUTED_RATE_LIMIT_ENABLED` | `False` | 启用分布式限速 |
 | `DYNAMIC_CONFIG_ENABLED` | `False` | 启用动态配置 |
-| `PROGRESS_REPORT_INTERVAL` | `10` | 进度上报间隔（秒） |
+| `PROGRESS_REPORT_INTERVAL` | `10` | **不生效**（1.8.0b1 起标 ineffective：`ProgressAggregator.report` 无调用者） |
 
 ---
 
