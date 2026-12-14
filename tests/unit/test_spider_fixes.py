@@ -169,5 +169,25 @@ class TestSpiderResolverFix(unittest.TestCase):
         self.assertEqual(result, TestSpider3)
 
 
+class TestAllowedDomainWithPort(unittest.TestCase):
+    """start_urls 带端口时不应被 allowed_domains 误判为不允许（与 OffsiteMiddleware 一致比较主机名）"""
+
+    def test_port_and_subdomain(self):
+        class _PortProbeSpider(Spider):
+            name = 'allowed_domain_port_probe'
+            allowed_domains = ['127.0.0.1', 'example.com']
+
+        spider = _PortProbeSpider()
+        self.assertTrue(spider._is_allowed_domain('http://127.0.0.1:9178/'))
+        self.assertTrue(spider._is_allowed_domain('https://www.example.com:8443/a'))
+        self.assertTrue(spider._is_allowed_domain('http://user:pw@example.com/'))
+        self.assertFalse(spider._is_allowed_domain('http://evil.com:80/'))
+        self.assertFalse(spider._is_allowed_domain('http://notexample.com/'))
+
+        _PortProbeSpider.start_urls = ['http://127.0.0.1:9178/', 'http://evil.com/']
+        urls = [r.url for r in _PortProbeSpider().start_requests()]
+        self.assertEqual(urls, ['http://127.0.0.1:9178/'])
+
+
 if __name__ == '__main__':
     unittest.main()

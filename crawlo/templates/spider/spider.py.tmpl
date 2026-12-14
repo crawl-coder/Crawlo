@@ -1,59 +1,64 @@
 # -*- coding: UTF-8 -*-
 """
 爬虫：{{spider_name}}
+
+运行：crawlo run {{spider_name}}（或 python run.py {{spider_name}}）
 """
 
-from crawlo.spider import Spider
-from crawlo import Request, Response
+from crawlo import Response, Spider
+from crawlo.errors import Failure
+
 from ..items import {{item_class}}
 
 
 class {{class_name}}(Spider):
     """{{spider_name}} 爬虫"""
+
     name = '{{spider_name}}'
     allowed_domains = ['{{domain}}']
     start_urls = ['https://{{domain}}/']
 
-    # 自定义设置（可选）
+    # 爬虫级配置（可选，覆盖 settings.py 中的同名项），例如 {'CONCURRENCY': 4}
     custom_settings = {}
 
-    def start_requests(self):
-        """生成初始请求"""
-        for url in self.start_urls:
-            yield Request(url=url, callback=self.parse)
+    # 无需重写 start_requests()：基类按 start_urls 生成初始请求（跳过 allowed_domains
+    # 之外的地址），回调为 parse()。
 
-    def parse(self, response: Response):
-        """解析响应"""
-        self.logger.info(f'正在解析页面: {response.url}')
-
-        # ===== Response 选择器用法示例 =====
-
-        # 1. get() / getall() — 文本提取（推荐）
-        title = response.get('title')                   # 获取第一个匹配文本
-        titles = response.getall('.item')               # 获取所有匹配文本列表
-        title = response.get('title', '')               # 带默认值
-        titles = response.getall('//title')             # XPath 也支持
-
-        # 2. attr() / attrs() — 属性提取
-        href = response.attr('a', 'href')               # 获取第一个链接的 href
-        hrefs = response.attrs('a', 'href')             # 获取所有链接的 href 列表
-        src = response.attr('img', 'src', '')           # 带默认值
-
-        # 3. css() / xpath() — parsel 原生 API
-        title = response.css('title').get()             # CSS 选择器
-        title = response.xpath('//title').get()         # XPath 选择器
-        items = response.css('.item').getall()          # 获取多个
-
-        # 4. re_findone() / re_findall() — 正则提取
-        price = response.re_findone(r'\d+\.\d+')       # 第一个匹配
-        prices = response.re_findall(r'\d+')            # 所有匹配
-
-        # 5. get_outer() / getall_outer() — HTML 提取（保留标签）
-        content_html = response.get_outer('.content')   # 获取第一个匹配元素的完整 HTML
-
-        # ==============================
-
+    async def parse(self, response: Response):
+        """解析页面：yield 数据项（Item）或后续请求（Request）"""
         yield {{item_class}}(
             title=response.xpath('//title/text()').get(default=''),
             url=response.url,
+        )
+
+        # 翻页 / 跟进链接：response.follow() 自动拼接相对地址；
+        # errback 在下载失败、请求被过滤或回调出错时调用
+        next_page = response.css('a[rel="next"]::attr(href)').get()
+        if next_page:
+            yield response.follow(next_page, callback=self.parse, errback=self.on_error)
+
+        # ===== Response 选择器用法示例（按需取消注释） =====
+        #
+        # 1. get() / getall() — 文本提取（CSS 或 XPath）
+        # title = response.get('title', '')               # 第一个匹配的文本，带默认值
+        # texts = response.getall('.item')                # 所有匹配的文本列表
+        #
+        # 2. attr() / attrs() — 属性提取
+        # href = response.attr('a', 'href')               # 第一个链接的 href
+        # hrefs = response.attrs('a', 'href')             # 所有链接的 href 列表
+        #
+        # 3. css() / xpath() — parsel 原生 API
+        # for row in response.css('div.item'):
+        #     name = row.css('h2::text').get()
+        #
+        # 4. re_findone() / re_findall() — 正则提取
+        # price = response.re_findone(r'\d+\.\d+')        # 第一个匹配
+        #
+        # 5. get_outer() — 保留标签的 HTML
+        # content_html = response.get_outer('.content')
+
+    async def on_error(self, failure: Failure):
+        """请求失败时调用（规则见 docs/concepts/request-lifecycle.md 第 4 节）"""
+        self.logger.warning(
+            f'请求失败: {failure.request.url} - {failure.getErrorMessage()}'
         )

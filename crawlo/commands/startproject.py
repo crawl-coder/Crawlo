@@ -119,11 +119,7 @@ def _copytree_with_templates(
 
     for item in src_path.rglob('*'):
         rel_path = item.relative_to(src_path)
-        # 对于run.py.tmpl文件，需要特殊处理，将其放到项目根目录
-        if item.name == 'run.py.tmpl':
-            dst_item = dst_path.parent / rel_path  # 放到项目根目录
-        else:
-            dst_item = dst_path / rel_path
+        dst_item = dst_path / rel_path
 
         # 所有文件根据模块选择决定是否包含
         if not _should_include_file(rel_path, modules):
@@ -162,15 +158,9 @@ def _copytree_with_templates(
                 else:
                     rendered_content = _render_template(item, context)
 
-                # 确保设置文件始终命名为 settings.py
-                if item.name == 'settings.py.tmpl':
-                    # 特殊处理设置模板文件，统一生成为 settings.py
-                    final_dst = dst_item.parent / 'settings.py'
-                # 特殊处理run.py.tmpl文件
-                elif item.name == 'run.py.tmpl':
-                    final_dst = dst_item.with_suffix('')  # 去掉.tmpl后缀
-                else:
-                    final_dst = dst_item.with_suffix('')
+                # 去掉 .tmpl 后缀（settings.py.tmpl → settings.py；run.py.tmpl 不在
+                # project/ 下，由 main() 单独渲染到项目根目录）
+                final_dst = dst_item.with_suffix('')
 
                 final_dst.parent.mkdir(parents=True, exist_ok=True)
                 with open(final_dst, 'w', encoding='utf-8') as f:
@@ -179,52 +169,48 @@ def _copytree_with_templates(
                 shutil.copy2(item, dst_item)
 
 
+# 模块专属模板文件的识别关键字（路径中含关键字的文件只在选择了该模块时生成）
+_MODULE_KEYWORDS = {
+    'mysql': ('mysql',),
+    'mongodb': ('mongo',),
+    'redis': ('redis',),
+    'proxy': ('proxy',),
+    'monitoring': ('monitor', 'stats'),
+    'dedup': ('dedup',),
+    'httpx': ('httpx',),
+    'aiohttp': ('aiohttp',),
+    'curl': ('cffi',),
+}
+
+
+def _module_of(rel_path):
+    """模板文件所属的可选模块；不属于任何模块（基础文件）时返回 None"""
+    path_str = str(rel_path).replace('\\', '/')
+    for module, keywords in _MODULE_KEYWORDS.items():
+        if any(keyword in path_str for keyword in keywords):
+            return module
+    return None
+
+
 def _should_include_file(rel_path, modules: List[str]) -> bool:
     """
-    根据选择的模块决定是否包含文件
+    根据选择的模块决定是否包含文件：基础文件（不属于任何模块）始终包含，
+    模块专属文件只在选择了对应模块时包含。
     """
     if modules is None:
-        # 如果没有指定模块，则包含所有文件
         return True
+    module = _module_of(rel_path)
+    return module is None or module in modules
 
-    # 基础文件始终包含
-    basic_files = [
-        '__init__.py.tmpl',
-        'settings.py.tmpl',
-        'spiders/__init__.py.tmpl',
-        'items.py.tmpl',
-        'middlewares.py.tmpl',
-        # 移除了'run.py.tmpl'，因为它现在在模板根目录
-    ]
 
-    path_str = str(rel_path).replace('\\', '/')
-
-    # 始终包含基础文件
-    if path_str in basic_files:
-        return True
-
-    # 根据模块选择包含特定文件
-    if 'mysql' in modules and 'mysql' in path_str:
-        return True
-    if 'mongodb' in modules and 'mongo' in path_str:
-        return True
-    if 'redis' in modules and 'redis' in path_str:
-        return True
-    if 'proxy' in modules and 'proxy' in path_str:
-        return True
-    if 'monitoring' in modules and ('monitor' in path_str or 'stats' in path_str):
-        return True
-    if 'dedup' in modules and 'dedup' in path_str:
-        return True
-    if 'httpx' in modules and 'httpx' in path_str:
-        return True
-    if 'aiohttp' in modules and 'aiohttp' in path_str:
-        return True
-    if 'curl' in modules and 'cffi' in path_str:
-        return True
-
-    # 默认不包含特定模块文件
-    return False
+def _modules_without_files(template_dir, modules: List[str]) -> List[str]:
+    """选择的模块中没有任何专属模板文件的（--modules 对其不生成额外文件）"""
+    provided = {
+        _module_of(item.relative_to(template_dir))
+        for item in Path(template_dir).rglob('*')
+        if item.is_file()
+    }
+    return [m for m in modules if m not in provided]
 
 
 def validate_project_name(project_name: str) -> tuple[bool, str]:
@@ -480,6 +466,24 @@ def main(args):
         # 显示选择的模块
         if modules:
             console.print(f"选择的模块: [bold blue]{', '.join(modules)}[/bold blue]")
+            unknown = [m for m in modules if m not in OPTIONAL_MODULES]
+            if unknown:
+                console.print(
+                    f"[yellow]提示:[/yellow] 未知模块 {', '.join(unknown)}，已忽略"
+                    f"（可选: {', '.join(OPTIONAL_MODULES)}）"
+                )
+            no_files = [
+                m
+                for m in _modules_without_files(template_dir, modules)
+                if m in OPTIONAL_MODULES
+            ]
+            if no_files:
+                console.print(
+                    f"[yellow]提示:[/yellow] 模块 {', '.join(no_files)} 没有专属模板文件，"
+                    "--modules 未生成额外文件（项目文件与不加 --modules 时相同）；"
+                    "请在 settings.py 中按注释启用对应的管道 / 中间件 / 配置"
+                    "（如 MySQLPipeline、ProxyMiddleware、REDIS_*）。"
+                )
 
         # 下一步操作提示（对齐美观 + 语法高亮）
         next_steps = f"""

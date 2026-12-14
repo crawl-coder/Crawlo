@@ -289,7 +289,7 @@ class SpiderChangeHandler:
                 issues.append("'allowed_domains' 是字符串")
 
             try:
-                spider = cls.create_instance(None)
+                spider = cls()  # 与框架一致直接构造（create_instance 已弃用）
                 if not callable(getattr(spider, "parse", None)):
                     issues.append("缺少 'parse' 方法")
             except Exception:
@@ -495,7 +495,7 @@ def main(args):
 
             # 实例化并检查 parse 方法
             try:
-                spider = cls.create_instance(None)
+                spider = cls()  # 与框架一致直接构造（create_instance 已弃用）
                 if not callable(getattr(spider, "parse", None)):
                     issues.append("未定义 'parse' 方法（推荐）")
             except Exception as e:

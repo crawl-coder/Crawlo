@@ -398,7 +398,9 @@ class Spider(metaclass=SpiderMeta):
 
         # urlparse 已在顶部导入
         try:
-            domain = urlparse(url).netloc.lower()
+            # 比较主机名（不含端口与用户信息），与 OffsiteMiddleware 一致；
+            # 此前用 netloc，带端口的地址（如 127.0.0.1:8080）会被误判为不允许
+            domain = (urlparse(url).hostname or '').lower()
             return any(
                 domain == allowed.lower() or domain.endswith('.' + allowed.lower())
                 for allowed in self.allowed_domains

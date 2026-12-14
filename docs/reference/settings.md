@@ -691,7 +691,7 @@
 | 配置项 | 默认值 | 类型 | 约束 | 说明 | 引入版本 |
 |---|---|---|---|---|---|
 | `CRON_ENABLED` | `False` | bool |  | 是否启用定时任务 | 1.8.0 |
-| `CRON_JOBS` | `[…]`（1 项，见 default_settings.py） | list |  | 定时任务配置列表 每个任务的字段： spider      爬虫名称（对应 spider 的 name 属性） cron        Cron 表达式（示例 '*/2 * * * *' 为每 2 分钟执行一次） enabled     任务启用状态 priority    任务优先级 max_retries 最大重试次数 retry_delay 重试延迟（秒） args        传递给爬虫的参数（dict[str, Any]） | 1.8.0 |
+| `CRON_JOBS` | `[…]`（1 项，见 default_settings.py） | list |  | 定时任务配置列表 每个任务的字段： spider      爬虫名称（对应 spider 的 name 属性） cron        Cron 表达式（示例 '*/2 * * * *' 为每 2 分钟执行一次） enabled     任务启用状态 priority    任务优先级 max_retries 最大重试次数 retry_delay 重试延迟（秒） timeout     单次运行超时（秒，可选；未设置时用 CRON_JOB_TIMEOUT） args        本次运行的 settings 覆盖（dict，键为配置名，如 {'CONCURRENCY': 4}），作为 process.crawl(settings=...) 传入； 不是爬虫参数；不读取 kwargs 字段 | 1.8.0 |
 | `CRON_CHECK_INTERVAL` | `1` | int |  | 定时任务检查间隔（秒） | 1.8.0 |
 | `CRON_MAX_CONCURRENT` | `3` | int |  | 爬虫实例最大并发数（同时运行的不同爬虫数量，非单个爬虫内部并发） | 1.8.0 |
 | `CRON_JOB_TIMEOUT` | `7200` | int |  | 单个任务超时时间（秒），长任务请调大 | 1.8.0 |

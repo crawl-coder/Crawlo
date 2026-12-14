@@ -122,10 +122,10 @@ crawlo check # 检查项目配置
 
 ### 5. 使用 run.py
 
-项目模板自带 `run.py`，支持普通和定时两种模式：
+项目模板自带 `run.py`，支持普通和定时两种模式（选项与 `crawlo run` 相同）：
 
 ```bash
-python run.py # 运行默认爬虫
+python run.py <spider> # 运行指定爬虫（等价于 crawlo run <spider>；不带参数时列出可用爬虫）
 python run.py --schedule # 启动定时调度
 ```
 
@@ -305,18 +305,29 @@ LOG_FILE_ENABLED = True
 # 方式一：手动部署
 # 将项目复制到每个节点的 /opt/crawlo/projects/myproject
 cd /opt/crawlo/projects/myproject
-python run.py
+python run.py <spider>
 
-# 方式二：使用环境变量（推荐，无需修改 settings.py）
+# 方式二：使用环境变量（settings.py 需改用 CrawloConfig.from_env()，见下方说明）
 export CRAWLO_MODE=auto
 export CRAWLO_REDIS_HOST=10.0.0.1
 export CRAWLO_REDIS_PASSWORD=your_redis_password
 export CRAWLO_PROJECT_NAME=myproject
 export CRAWLO_CONCURRENCY=16
-python run.py
+python run.py <spider>
 ```
 
-> **环境变量支持**：`CrawloConfig.from_env()` 可读取所有 `CRAWLO_` 前缀的环境变量，适合容器化部署。
+> **环境变量只在 `CrawloConfig.from_env()` 中生效**：`startproject` 生成的 settings.py 使用
+> `CrawloConfig.auto()` / `distributed()`，它们**不读取** `CRAWLO_REDIS_HOST` 等环境变量——直接照方式二
+> 设置不会生效（仍连 settings.py 中填写的 Redis）。要用环境变量部署，把 settings.py 第 1 节改为：
+>
+> ```python
+> from crawlo.core.config import CrawloConfig
+>
+> config = CrawloConfig.from_env(default_mode='auto')  # 读取下方附录中的 CRAWLO_* 环境变量
+> locals().update(config.to_dict())
+> ```
+>
+> 支持的变量见[附录](#附录环境变量参考)。
 
 ### systemd 守护（多节点）
 
@@ -330,13 +341,13 @@ After=network.target
 Type=simple
 User=crawlo
 WorkingDirectory=/opt/crawlo/projects/myproject
-ExecStart=/opt/crawlo/venv/bin/python /opt/crawlo/projects/myproject/run.py
+ExecStart=/opt/crawlo/venv/bin/python /opt/crawlo/projects/myproject/run.py <spider>
 Restart=on-failure
 RestartSec=30
 StandardOutput=journal
 StandardError=journal
 
-# 环境变量方式（可选）
+# 环境变量方式（可选；settings.py 须使用 CrawloConfig.from_env()）
 # Environment=CRAWLO_MODE=auto
 # Environment=CRAWLO_REDIS_HOST=10.0.0.1
 # Environment=CRAWLO_REDIS_PASSWORD=your_redis_password
@@ -482,7 +493,7 @@ LOG_FILE_BACKUP_COUNT = 7
 
 ```bash
 cd /opt/crawlo/projects/myproject
-python run.py
+python run.py <spider>
 ```
 
 #### 单机多 Worker（推荐脚本）
@@ -522,7 +533,7 @@ After=network.target
 Type=simple
 User=crawlo
 WorkingDirectory=/opt/crawlo/projects/myproject
-ExecStart=/opt/crawlo/venv/bin/python /opt/crawlo/projects/myproject/run.py
+ExecStart=/opt/crawlo/venv/bin/python /opt/crawlo/projects/myproject/run.py <spider>
 Restart=on-failure
 RestartSec=30
 StandardOutput=journal
@@ -612,6 +623,9 @@ chmod 600 /opt/crawlo/projects/myproject/settings.py
 chown -R crawlo:crawlo /opt/crawlo/
 
 # 5. 使用环境变量管理敏感配置（避免密码硬编码）
+#    CRAWLO_REDIS_PASSWORD 需 settings.py 使用 CrawloConfig.from_env()；
+#    框架不直接读取 MYSQL_PASSWORD 环境变量，在 settings.py 中自行读取：
+#    MYSQL_PASSWORD = os.environ.get('MYSQL_PASSWORD', '')
 export CRAWLO_REDIS_PASSWORD=your_password
 export MYSQL_PASSWORD=your_password
 ```
@@ -636,7 +650,7 @@ export MYSQL_PASSWORD=your_password
 
 ## 附录：环境变量参考
 
-`CrawloConfig.from_env()` 支持以下环境变量，适合 Docker / Kubernetes 部署：
+settings.py 使用 `CrawloConfig.from_env()` 时读取以下环境变量（`CrawloConfig.auto()` / `distributed()` 与直接写大写配置的 settings.py **不读取**），适合 Docker / Kubernetes 部署：
 
 | 环境变量 | 对应配置 | 说明 |
 |---------|---------|------|

@@ -86,10 +86,14 @@ def cli_env():
     return env
 
 
-def run_crawlo(*args, cwd, timeout=60, check=True):
+# 子进程解释器参数：弃用告警视为错误（TEST-03：生成的项目不应触发框架的弃用路径）
+STRICT_WARNINGS = ('-W', 'error::DeprecationWarning')
+
+
+def run_crawlo(*args, cwd, timeout=60, check=True, pyflags=()):
     """以子进程运行 ``crawlo <args>``（sys.executable -m crawlo.cli），返回 CompletedProcess"""
     proc = subprocess.run(
-        [sys.executable, '-m', 'crawlo.cli', *args],
+        [sys.executable, *pyflags, '-m', 'crawlo.cli', *args],
         cwd=str(cwd),
         env=cli_env(),
         capture_output=True,
@@ -106,10 +110,10 @@ def run_crawlo(*args, cwd, timeout=60, check=True):
     return proc
 
 
-def run_python(code, *, cwd, timeout=60):
+def run_python(code, *args, cwd, timeout=60, pyflags=()):
     """在项目目录里用 sys.executable 运行一段 Python（项目根在 sys.path 上）"""
     proc = subprocess.run(
-        [sys.executable, '-c', code],
+        [sys.executable, *pyflags, '-c', code, *args],
         cwd=str(cwd),
         env=cli_env(),
         capture_output=True,

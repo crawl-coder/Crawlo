@@ -9,6 +9,9 @@
 
 ### Fixed
 
+- **项目模板缺陷**：新生成项目（default / distributed）在 settings.py 中修改 `REDIS_HOST` / `REDIS_PORT` 等不生效（`REDIS_URL` 已由工厂生成且优先），改为在 `CrawloConfig.auto()` / `distributed()` 中传 `redis_host` / `redis_port` / `redis_password` / `redis_db`，auto 模式按所填地址探测（`CrawloConfig.auto()` 也接受 `redis_username`）；生成的 `run.py` 把项目名当爬虫名、运行即报 Spider not found，改为 `python run.py <spider>`（CLI-B10）；`crawlo startproject --modules` 生成的项目缺 `pipelines.py`（CLI-B11）；模板中的错误或无效配置键 `DYNAMIC_RENDER_DOMAIN_PATTERNS`、`OUTPUT_DIR`、CRON_JOBS 示例的 `kwargs`（CLI-B17），minimal 模板关闭 `MYSQL_INSERT_IGNORE`（CLI-B16）。
+- `start_urls` 带端口时被 `allowed_domains` 误判为不允许（`Spider._is_allowed_domain` 改为比较主机名，与 OffsiteMiddleware 一致）。
+- `crawlo run --json` 在 Redis 模式下 stdout 混入连接检查信息，输出不是合法 JSON；`crawlo run` 的 Redis 连接检查在 redis-py 5.0.1+ 上触发 `close()` 弃用告警；`crawlo check` 调用已弃用的 `Spider.create_instance()`。
 - **设置了 `REDIS_URL` 时部分组件仍连默认 Redis**（rc1 长跑发现）：`RedisDedupPipeline`、auto 模式启动时的 Redis 可用性探测（`RUN_MODE='auto'` 与 `CrawloConfig.auto()`）、自适应选择器的 Redis 存储后端此前只按 `REDIS_HOST` / `REDIS_PORT` 等分项连接，设置了 `REDIS_URL` 的项目会把 item 指纹写到（或探测）默认的 127.0.0.1:6379。现在与队列、去重过滤器、统计后端一样以 `REDIS_URL` 为准，未设置时由分项拼出。
 - **`crawlo cluster shutdown` 默认（不加 `--no-cleanup`）不生效**：清理不再把刚写入的 `control:state=shutdown` 改回 `running`，只删除 leader 锁；命令行同时发布 Pub/Sub，在线 worker 即时停止。经 Pub/Sub 收到的人工 shutdown 关闭原因记为 `shutdown`，与轮询路径一致；leader 协调退出的广播带 `reason: finished`，仍按 `finished` 关闭。shutdown 后 `control:state` 保持 `shutdown`，下次启动由 `CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START` 清除或执行 `crawlo cluster reset`。
 - 项目 settings 模块导入失败（包括 `-W error` 把弃用告警变成异常）时直接报错：`crawlo run` 非零退出，API 抛出异常，不再记一条 ERROR 后改用默认配置继续爬取。
@@ -19,6 +22,11 @@
 - **分布式动态配置下发不完整**：`DynamicConfig.set_rate_limit` 写入 `config:rate_limits` 的域名速率，现在在 worker 加入集群时加载（此前只有收到 Pub/Sub 时在线的 worker 生效）；worker 应用 `rate_limit` 消息中的 `capacity`，并处理 `rate_limit_remove`（`remove_rate_limit`）与 `concurrency`（`set_concurrency`）消息——新运行时调整该 worker 的 Limiter 全局并发与就绪窗口，现有引擎（`LEGACY_ENGINE=True`）不支持运行中调整并发，记录告警并忽略。
 - **被分布式限速的热点域名堵住其他域名**（新运行时）：等待分布式令牌的请求按"等待延迟"计，不再占用 2×CONCURRENCY 就绪窗口，并计入域名饱和判断。
 - **`crawlo cluster pause` / `resume` 实际不发布消息**：此前只写 `control:state`、输出却称已发布，worker 要等 `CLUSTER_CONTROL_POLL_INTERVAL` 轮询；现在同时发出 Pub/Sub，在线 worker 立即暂停 / 恢复，恢复后暂停期间不计入空闲超时。
+
+### Changed
+
+- 项目模板：MySQL 示例改为注释、密码留空；注释示例中的类名改为项目实际生成的 Pipeline / Middleware；多段 `MIDDLEWARES` 示例合并为一个；删除与默认值相同或在默认下载器下不生效的显式键（`CURL_*` 等）；新增 JsonLinesPipeline / `JSON_FILE` 示例；生成的 pipeline / middleware 每条 item、每个请求的日志降为 DEBUG；删除未使用的 `templates/spiders_init.py.tmpl`。
+- spider 模板：不再重写 `start_requests`（保留基类的允许域名过滤与 `meta['spider_name']`）；`async def parse` 加上 `response.follow` 翻页与 errback 示例；选择器示例改为注释。default 模板与 genspider 提示说明 auto 模式在 Redis 可用时去重跨运行保留，重新抓取用 `crawlo run <spider> --mode standalone`（`--fresh` 只清检查点，不清去重指纹）。
 
 ### Removed
 

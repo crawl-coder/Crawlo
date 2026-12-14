@@ -128,7 +128,7 @@ def test_crawlo_config_auto_probes_redis_url(monkeypatch):
     monkeypatch.setattr(
         factories,
         "_probe_redis",
-        lambda host, port, password, db: (
+        lambda host, port, password, db, username=None: (
             seen.append((host, port, password, db)) or False
         ),
     )

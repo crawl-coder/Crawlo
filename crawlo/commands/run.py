@@ -45,8 +45,18 @@ def logger():
 console = Console()
 
 
-def check_redis_connection(settings):
-    """检查Redis连接（分布式模式下）"""
+def check_redis_connection(settings, quiet=False):
+    """检查Redis连接（分布式模式下）
+
+    quiet=True（--json）时进度信息不写 stdout（stdout 只留一个 JSON 对象），失败原因写 stderr。
+    """
+
+    def say(message, failure=False):
+        if not quiet:
+            console.print(message)
+        elif failure:
+            print(message, file=sys.stderr)
+
     try:
         # 检查是否为分布式模式
         run_mode = settings.get('RUN_MODE', 'standalone')
@@ -62,7 +72,7 @@ def check_redis_connection(settings):
                 settings
             )
 
-            console.print(f"检查 Redis 连接: {redact_url(redis_url)}")
+            say(f"检查 Redis 连接: {redact_url(redis_url)}")
 
             # 创建Redis连接进行测试
             async def _test_redis():
@@ -71,10 +81,12 @@ def check_redis_connection(settings):
                         redis_url, encoding="utf-8", decode_responses=True
                     )
                     await r.ping()
-                    await r.close()
+                    # redis-py 5.0.1+ 用 aclose()（close() 已弃用）；setup.cfg 允许 redis>=4.6
+                    _close = getattr(r, 'aclose', None) or r.close
+                    await _close()
                     return True
                 except Exception as e:
-                    console.print(f"Redis 连接失败: {e}")
+                    say(f"Redis 连接失败: {e}", failure=True)
                     return False
 
             # 运行异步测试
@@ -83,16 +95,16 @@ def check_redis_connection(settings):
                     f"无法连接到 Redis 服务器 {redact_url(redis_url)}"
                 )
 
-            console.print("Redis 连接正常")
+            say("Redis 连接正常")
             return True
         else:
             # 非分布式模式，跳过Redis检查
             return True
     except ImportError:
-        console.print("Redis 客户端未安装，跳过连接检查")
+        say("Redis 客户端未安装，跳过连接检查")
         return True
     except Exception as e:
-        console.print(f"Redis 连接检查失败: {e}")
+        say(f"Redis 连接检查失败: {e}", failure=True)
         return False
 
 
@@ -391,7 +403,7 @@ def main(args):
                 console.print(f"[yellow]清除检查点失败: {escape(str(e))}[/yellow]")
 
         # 检查Redis连接（如果是分布式模式）
-        if not check_redis_connection(settings):
+        if not check_redis_connection(settings, quiet=show_json):
             if show_json:
                 console.print_json(
                     data={"success": False, "error": "Redis连接检查失败"}

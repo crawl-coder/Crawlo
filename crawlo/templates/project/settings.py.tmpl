@@ -3,8 +3,14 @@
 {{project_name}} 项目配置文件
 基于 Crawlo 框架的爬虫项目配置。
 
-使用 CrawloConfig.auto() 自动检测模式：
-  如果 Redis 可用 → 多节点协作模式；否则 → 单机模式。
+使用 CrawloConfig.auto() 自动检测模式（启动时探测下面填写的 Redis）：
+  Redis 可用 → Redis 队列 + Redis 去重；否则 → 单机内存模式。
+
+注意：Redis 可用时请求去重指纹保存在 Redis 中、跨运行保留，同一爬虫再次运行会跳过
+上次抓过的页面（可能抓到 0 条）。需要重新抓取时：
+  crawlo run <spider> --mode standalone     # 本次改用内存队列与内存去重
+或删除 Redis 中的 crawlo:{{project_name}}:<spider>:dedup:* 键。
+（crawlo run --fresh 只清除检查点文件，不清除去重指纹。）
 """
 
 from crawlo.core.config import CrawloConfig
@@ -17,35 +23,44 @@ from crawlo.core.config import CrawloConfig
 # concurrency   : 单个爬虫并发请求数（开发8，生产16-32）
 # download_delay: 请求间隔延迟（秒），根据目标网站反爬强度调整
 # max_running_spiders: 同时运行的最大爬虫数（默认3，分布式模式默认10，一般无需指定）
+# redis_*       : Redis 连接参数。auto 模式按这里的地址探测 Redis 是否可用，并据此生成
+#                 REDIS_URL（框架连接 Redis 时 REDIS_URL 优先）。修改 Redis 地址请改这里；
+#                 在 locals().update() 之后再写 REDIS_HOST / REDIS_PORT 等分项不会生效。
 config = CrawloConfig.auto(
     project_name='{{project_name}}',
     concurrency=8,
     download_delay=1.0,
+    redis_host='127.0.0.1',
+    redis_port=6379,
+    redis_password='',
+    redis_db=0,
+    # redis_username='',                  # Redis 用户名（Redis 6.0+ ACL）
 )
 
 locals().update(config.to_dict())
 
 
 # #############################################################################
-# 2. 爬虫与管道配置
+# 2. 爬虫、管道与中间件配置
 # #############################################################################
 
 SPIDER_MODULES = ['{{project_name}}.spiders']
 
-# 如需自定义管道（MySQL 存储 等），取消注释并添加：
+# 如需启用管道，取消注释对应行（数字越小越先执行）：
 # PIPELINES = {
-#     'crawlo.pipelines.MySQLPipeline': 300,
-#     # '{{project_name}}.pipelines.CustomPipeline': 600,
+#     'crawlo.pipelines.JsonLinesPipeline': 300,          # 输出到 JSON Lines 文件（路径见第 10 节）
+#     'crawlo.pipelines.MySQLPipeline': 400,              # 存入 MySQL（连接参数见第 4 节）
+#     '{{project_name}}.pipelines.{{project_name|title}}Pipeline': 600,
 # }
 
-
-
-# 如需自定义中间件（优先级越小越先执行）：
+# 如需启用中间件，取消注释 MIDDLEWARES 及需要的行（优先级越小越先执行）：
 # MIDDLEWARES = {
-#     '{{project_name}}.middlewares.CustomMiddleware': 500,
+#     'crawlo.middleware.CloudflareBypassMiddleware': 355,  # Cloudflare 绕过（见第 6 节）
+#     'crawlo.middleware.ProxyMiddleware': 500,             # 代理（见第 7 节）
+#     '{{project_name}}.middlewares.{{project_name|title}}Middleware': 600,
 # }
 
-# 如需自定义扩展：
+# 如需自定义扩展（需自行创建 extensions.py）：
 # EXTENSIONS = [
 #     '{{project_name}}.extensions.CustomExtension',
 # ]
@@ -66,7 +81,6 @@ LOG_FILE_UTF8_BACKUP = True           # 日志与轮转备份统一 UTF-8（中�
 # 分布式模式：日志文件名自动追加 worker_id（多 Worker 各自独立日志）。
 # 切换 CrawloConfig.distributed() 即自动开启，无需手动设置；如需关闭取消注释设为 False：
 # LOG_FILE_WORKER_ID = False
-LOG_ENCODING = 'utf-8'
 
 
 # #############################################################################
@@ -74,31 +88,24 @@ LOG_ENCODING = 'utf-8'
 # #############################################################################
 
 # ---------------------------------------------------------------------------#
-# Redis（多节点协作 / 分布式模式必需）
+# Redis：连接参数见第 1 节 CrawloConfig.auto(redis_host=..., ...)
 # ---------------------------------------------------------------------------#
 
-REDIS_HOST = '127.0.0.1'                                # Redis 主机地址
-REDIS_PORT = 6379                                       # Redis 端口
-REDIS_PASSWORD = ''                                     # Redis 密码
-REDIS_USER = ''                                         # Redis 用户名（Redis 6.0+ ACL）
-REDIS_DB = 0                                            # Redis 数据库编号
-
 # Redis Sentinel 高可用
-# 优先级：REDIS_SENTINEL_URLS 非空 → 走 Sentinel 模式，忽略 REDIS_HOST/REDIS_PORT
-#          REDIS_SENTINEL_URLS 为空 → 走直连模式，使用 REDIS_HOST/REDIS_PORT
+# 优先级：REDIS_SENTINEL_URLS 非空 → 走 Sentinel 模式；为空 → 直连第 1 节填写的地址
 # REDIS_SENTINEL_URLS = ['redis://10.0.0.1:26379', 'redis://10.0.0.2:26379']
 # REDIS_SENTINEL_SERVICE = 'mymaster'                    # Sentinel 监控的 Master 名称
 
 # ---------------------------------------------------------------------------#
-# MySQL（如需入库）
+# MySQL（启用 MySQLPipeline 时取消注释并填写）
 # ---------------------------------------------------------------------------#
 
-MYSQL_HOST = '127.0.0.1'
-MYSQL_PORT = 3306
-MYSQL_USER = 'root'
-MYSQL_PASSWORD = '123456'
-MYSQL_DB = '{{project_name}}'
-MYSQL_TABLE = '{{project_name}}_data'
+# MYSQL_HOST = 'localhost'
+# MYSQL_PORT = 3306
+# MYSQL_USER = 'root'
+# MYSQL_PASSWORD = ''
+# MYSQL_DB = '{{project_name}}'
+# MYSQL_TABLE = '{{project_name}}_data'                   # 默认 {spider_name}_items
 
 # 冲突处理策略（三者互斥，按优先级生效，修改时取消注释）：
 # MYSQL_UPDATE_COLUMNS  >  MYSQL_AUTO_UPDATE  >  MYSQL_INSERT_IGNORE
@@ -127,7 +134,6 @@ MYSQL_TABLE = '{{project_name}}_data'
 # BROWSER_VIEWPORT_WIDTH = 1280        # 视口宽度
 # BROWSER_VIEWPORT_HEIGHT = 720        # 视口高度
 # BROWSER_MAX_PAGES = 10               # 单浏览器最大页面数
-# CLOAKBROWSER_PROXY = None            # 浏览器下载器代理
 # BROWSER_BLOCK_RESOURCES = ["image", "font", "media"]
 # BROWSER_AUTO_SCROLL = False          # 自动滚动
 # BROWSER_SCROLL_DELAY = 500           # 滚动延迟（毫秒）
@@ -146,6 +152,7 @@ MYSQL_TABLE = '{{project_name}}_data'
 # CloakBrowser 特有参数（基于 Chromium，C++ 层反检测）
 # CLOAKBROWSER_GEOIP = False
 # CLOAKBROWSER_FINGERPRINT = None          # 指纹种子（相同种子=相同指纹）
+# CLOAKBROWSER_PROXY = None                # CloakBrowser 使用的代理
 
 # 混合下载器（HybridDownloader）
 # HYBRID_DEFAULT_PROTOCOL_DOWNLOADER = "aiohttp"   # 默认 aiohttp；需要 HTTP/2 时改为 "httpx"
@@ -162,15 +169,15 @@ MYSQL_TABLE = '{{project_name}}_data'
 
 # 与 HybridDownloader 分层协作：中间件检测页面类型，下载器读取标记选择下载方式
 # DYNAMIC_RENDER_ENABLED = True
-# DYNAMIC_RENDER_DOMAIN_PATTERNS = ['spa.example.com']
+# DYNAMIC_RENDER_DOMAINS = ['spa.example.com']
 # DYNAMIC_RENDER_URL_PATTERNS = [r'/app/', r'/#/', r'/spa/']
 
 # ---------------------------------------------------------------------------#
 # Cloudflare 绕过
 # ---------------------------------------------------------------------------#
 
-# 1.8 起默认不启用；需要时加入中间件（降级用的隐身浏览器需 pip install 'crawlo[stealth]'）
-# MIDDLEWARES = {'crawlo.middleware.CloudflareBypassMiddleware': 355}
+# 1.8 起默认不启用；需要时在第 2 节 MIDDLEWARES 中启用 CloudflareBypassMiddleware
+# （降级用的隐身浏览器需 pip install 'crawlo[stealth]'）
 # CLOUDFLARE_BYPASS_MAX_RETRIES = 2
 # CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['cloakbrowser']   # 依次尝试；可加 camoufox / playwright
 
@@ -179,10 +186,8 @@ MYSQL_TABLE = '{{project_name}}_data'
 # 7. 代理配置
 # #############################################################################
 
-# 前置条件：注册 ProxyMiddleware 后代理配置才生效（见 docs/guides/proxy-guide.md）
-# MIDDLEWARES = {
-#     'crawlo.middleware.ProxyMiddleware': 500,
-# }
+# 前置条件：在第 2 节 MIDDLEWARES 中启用 ProxyMiddleware 后代理配置才生效
+# （见 docs/guides/proxy-guide.md）
 
 # 静态代理
 # PROXY_LIST = ["http://proxy1:8080", "http://proxy2:8080"]
@@ -193,11 +198,12 @@ MYSQL_TABLE = '{{project_name}}_data'
 
 
 # #############################################################################
-# 8. 定时任务配置
+# 8. 定时任务配置（crawlo run schedule 或 python run.py --schedule 启动）
 # #############################################################################
 
 CRON_ENABLED = False
 
+# args：本次运行的 settings 覆盖（键为配置名），不是爬虫参数
 CRON_JOBS = [
     {
         'spider': 'spider_name_1',
@@ -208,7 +214,6 @@ CRON_JOBS = [
         'max_retries': 3,
         'retry_delay': 60,
         'args': {},
-        'kwargs': {},
     },
     {
         'spider': 'spider_name_2',
@@ -218,8 +223,7 @@ CRON_JOBS = [
         'timeout': 7200,                # 单次超时（秒），不同爬虫可设不同值
         'max_retries': 2,
         'retry_delay': 120,
-        'args': {'daily': True},
-        'kwargs': {},
+        'args': {'CONCURRENCY': 4},     # 本次运行并发改为 4
     },
 ]
 
@@ -244,7 +248,9 @@ NOTIFICATION_CHANNELS = []              # 如 ['dingtalk', 'feishu', 'wecom']
 
 
 # #############################################################################
-# 10. 其他输出配置
+# 10. 文件输出配置
 # #############################################################################
 
-OUTPUT_DIR = 'output'
+# 启用第 2 节的 JsonLinesPipeline 后生效；未设置时写到
+# output/<爬虫名>_json_data_<时间戳>.jsonl（相对运行目录）
+# JSON_FILE = 'output/{{project_name}}.jsonl'

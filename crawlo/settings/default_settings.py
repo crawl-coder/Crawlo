@@ -849,7 +849,10 @@ CRON_ENABLED = False  # 是否启用定时任务
 #   priority    任务优先级
 #   max_retries 最大重试次数
 #   retry_delay 重试延迟（秒）
-#   args        传递给爬虫的参数（dict[str, Any]）
+#   timeout     单次运行超时（秒，可选；未设置时用 CRON_JOB_TIMEOUT）
+#   args        本次运行的 settings 覆盖（dict，键为配置名，如
+#               {'CONCURRENCY': 4}），作为 process.crawl(settings=...) 传入；
+#               不是爬虫参数；不读取 kwargs 字段
 CRON_JOBS = [
     {
         'spider': 'spider_name',

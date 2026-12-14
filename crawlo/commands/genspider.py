@@ -36,6 +36,19 @@ def _render_template(tmpl_path, context):
     return content
 
 
+def _uses_auto_mode(ctx) -> bool:
+    """项目 settings 是否使用 auto 模式（只读源码判断，不加载 settings、不探测 Redis）"""
+    try:
+        settings_file = ctx.root / (ctx.settings_module.replace('.', '/') + '.py')
+        text = settings_file.read_text(encoding='utf-8')
+    except (OSError, ValueError):
+        return False
+    return bool(
+        re.search(r'^[^#\n]*CrawloConfig\.auto\(', text, re.M)
+        or re.search(r'''^\s*RUN_MODE\s*=\s*['"]auto['"]''', text, re.M)
+    )
+
+
 def generate_class_name(spider_name):
     """
     根据爬虫名称生成类名
@@ -199,6 +212,13 @@ def main(args):
         console.print("\n[bold]下一步操作:[/bold]")
         console.print(f"  [blue]crawlo run[/blue] {spider_name}")
         console.print(f"  [blue]crawlo check[/blue] {spider_name}")
+        if _uses_auto_mode(ctx):
+            console.print(
+                "\n[yellow]提示:[/yellow] 本项目使用 auto 模式：Redis 可用时请求去重指纹保存在 Redis、"
+                "跨运行保留，再次运行可能抓到 0 条。\n"
+                f"  需要重新抓取时: [blue]crawlo run[/blue] {spider_name} --mode standalone"
+                "（本次改用内存去重；--fresh 只清除检查点，不清除去重指纹）"
+            )
 
         return 0
 

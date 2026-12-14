@@ -19,14 +19,20 @@ from crawlo.core.config import CrawloConfig
 
 # concurrency   : 单个爬虫并发请求数（生产推荐 16-32）
 # download_delay: 请求间隔延迟（秒），根据目标网站反爬强度调整
-# concurrency   : 单个爬虫并发请求数（生产推荐 16-32）
-# download_delay: 请求间隔延迟（秒），根据目标网站反爬强度调整
+# redis_*       : Redis 连接参数，据此生成 REDIS_URL（框架连接 Redis 时 REDIS_URL 优先）。
+#                 修改 Redis 地址请改这里；在 locals().update() 之后再写
+#                 REDIS_HOST / REDIS_PORT 等分项不会生效。
 # sentinel_urls : Sentinel 地址列表（非空时走 Sentinel 高可用，否则直连）
 # sentinel_service: Sentinel Master 名称（仅 sentinel_urls 非空时生效）
 config = CrawloConfig.distributed(
     project_name='{{project_name}}',
     concurrency=16,
     download_delay=1.0,
+    redis_host='127.0.0.1',
+    redis_port=6379,
+    redis_password='',
+    redis_db=0,
+    # redis_username='',                  # Redis 用户名（Redis 6.0+ ACL）
     # sentinel_urls=['redis://10.0.0.1:26379', 'redis://10.0.0.2:26379'],
     # sentinel_service='mymaster',
 )
@@ -35,23 +41,26 @@ locals().update(config.to_dict())
 
 
 # #############################################################################
-# 2. 爬虫与管道配置
+# 2. 爬虫、管道与中间件配置
 # #############################################################################
 
 SPIDER_MODULES = ['{{project_name}}.spiders']
 
-# 如需自定义管道（MySQL 存储 等），取消注释并添加：
+# 如需启用管道，取消注释对应行（数字越小越先执行）：
 # PIPELINES = {
-#     'crawlo.pipelines.MySQLPipeline': 300,
-#     # '{{project_name}}.pipelines.CustomPipeline': 600,
+#     'crawlo.pipelines.JsonLinesPipeline': 300,          # 输出到 JSON Lines 文件（路径见第 10 节）
+#     'crawlo.pipelines.MySQLPipeline': 400,              # 存入 MySQL（连接参数见第 4 节）
+#     '{{project_name}}.pipelines.{{project_name|title}}Pipeline': 600,
 # }
 
-# 如需自定义中间件（优先级越小越先执行）：
+# 如需启用中间件，取消注释 MIDDLEWARES 及需要的行（优先级越小越先执行）：
 # MIDDLEWARES = {
-#     '{{project_name}}.middlewares.CustomMiddleware': 500,
+#     'crawlo.middleware.CloudflareBypassMiddleware': 355,  # Cloudflare 绕过（见第 6 节）
+#     'crawlo.middleware.ProxyMiddleware': 500,             # 代理（见第 7 节）
+#     '{{project_name}}.middlewares.{{project_name|title}}Middleware': 600,
 # }
 
-# 如需自定义扩展：
+# 如需自定义扩展（需自行创建 extensions.py）：
 # EXTENSIONS = [
 #     '{{project_name}}.extensions.CustomExtension',
 # ]
@@ -71,27 +80,19 @@ LOG_ENCODING = 'utf-8'
 # #############################################################################
 
 # ---------------------------------------------------------------------------#
-# Redis（分布式模式依赖，已由 CrawloConfig.distributed() 设置）
+# Redis（分布式模式依赖）：连接参数见第 1 节 CrawloConfig.distributed(redis_host=..., ...)
 # ---------------------------------------------------------------------------#
 
-REDIS_HOST = '127.0.0.1'                                # Redis 主机地址
-REDIS_PORT = 6379                                       # Redis 端口
-REDIS_PASSWORD = ''                                     # Redis 密码
-REDIS_USER = ''                                         # Redis 用户名（Redis 6.0+ ACL）
-REDIS_DB = 0                                            # Redis 数据库编号
-
 # ---------------------------------------------------------------------------#
-# MySQL（如需入库）
+# MySQL（启用 MySQLPipeline 时取消注释并填写）
 # ---------------------------------------------------------------------------#
 
-MYSQL_HOST = '127.0.0.1'
-MYSQL_PORT = 3306
-MYSQL_USER = 'root'
-MYSQL_PASSWORD = '123456'
-MYSQL_DB = '{{project_name}}'
-MYSQL_TABLE = '{{project_name}}_data'
-MYSQL_BATCH_SIZE = 100
-MYSQL_USE_BATCH = True
+# MYSQL_HOST = 'localhost'
+# MYSQL_PORT = 3306
+# MYSQL_USER = 'root'
+# MYSQL_PASSWORD = ''
+# MYSQL_DB = '{{project_name}}'
+# MYSQL_TABLE = '{{project_name}}_data'                   # 默认 {spider_name}_items
 
 # 冲突处理策略（三者互斥，按优先级生效，修改时取消注释）：
 # MYSQL_UPDATE_COLUMNS  >  MYSQL_AUTO_UPDATE  >  MYSQL_INSERT_IGNORE
@@ -119,7 +120,6 @@ MYSQL_USE_BATCH = True
 # BROWSER_VIEWPORT_WIDTH = 1280        # 视口宽度
 # BROWSER_VIEWPORT_HEIGHT = 720        # 视口高度
 # BROWSER_MAX_PAGES = 10               # 单浏览器最大页面数
-# CLOAKBROWSER_PROXY = None            # 浏览器下载器代理
 # BROWSER_BLOCK_RESOURCES = ["image", "font", "media"]
 # BROWSER_AUTO_SCROLL = False          # 自动滚动
 # BROWSER_SCROLL_DELAY = 500           # 滚动延迟（毫秒）
@@ -127,15 +127,6 @@ MYSQL_USE_BATCH = True
 # BROWSER_WAIT_TIMEOUT = 10000         # 智能等待超时（毫秒）
 # BROWSER_WAIT_FOR_ELEMENT = None      # 等待特定元素选择器
 # BROWSER_STEALTH_LEVEL = 'basic'      # 反检测级别：none | basic | advanced
-
-# Curl-Cffi 指纹模拟（分布式推荐，消耗低）
-CURL_BROWSER_TYPE = "chrome"
-CURL_BROWSER_VERSION_MAP = {
-    "chrome": "chrome136",
-    "edge": "edge101",
-    "safari": "safari184",
-    "firefox": "firefox135",
-}
 
 # Playwright 特有参数
 # PLAYWRIGHT_BROWSER_TYPE = "chromium"     # chromium | firefox | webkit
@@ -147,10 +138,14 @@ CURL_BROWSER_VERSION_MAP = {
 # CloakBrowser 特有参数（基于 Chromium，C++ 层反检测）
 # CLOAKBROWSER_GEOIP = False
 # CLOAKBROWSER_FINGERPRINT = None          # 指纹种子（相同种子=相同指纹）
+# CLOAKBROWSER_PROXY = None                # CloakBrowser 使用的代理
 
-# 混合下载器（HybridDownloader）
-# HYBRID_DEFAULT_PROTOCOL_DOWNLOADER = "curl_cffi"      # 普通请求用 Curl-Cffi（分布式推荐）
+# 混合下载器（HybridDownloader，默认下载器）
+# HYBRID_DEFAULT_PROTOCOL_DOWNLOADER = "curl_cffi"      # 普通请求改用 Curl-Cffi（分布式推荐，消耗低）
 # HYBRID_DEFAULT_DYNAMIC_DOWNLOADER = "cloakbrowser"    # 动态渲染用 CloakBrowser
+
+# Curl-Cffi 指纹模拟（仅普通请求改用 curl_cffi 时生效；默认 chrome，版本 chrome136）
+# CURL_BROWSER_TYPE = "chrome"
 
 
 # #############################################################################
@@ -163,15 +158,15 @@ CURL_BROWSER_VERSION_MAP = {
 
 # 与 HybridDownloader 分层协作：中间件检测页面类型，下载器读取标记选择下载方式
 # DYNAMIC_RENDER_ENABLED = True
-# DYNAMIC_RENDER_DOMAIN_PATTERNS = ['spa.example.com']
+# DYNAMIC_RENDER_DOMAINS = ['spa.example.com']
 # DYNAMIC_RENDER_URL_PATTERNS = [r'/app/', r'/#/', r'/spa/']
 
 # ---------------------------------------------------------------------------#
 # Cloudflare 绕过
 # ---------------------------------------------------------------------------#
 
-# 1.8 起默认不启用；需要时加入中间件（降级用的隐身浏览器需 pip install 'crawlo[stealth]'）
-# MIDDLEWARES = {'crawlo.middleware.CloudflareBypassMiddleware': 355}
+# 1.8 起默认不启用；需要时在第 2 节 MIDDLEWARES 中启用 CloudflareBypassMiddleware
+# （降级用的隐身浏览器需 pip install 'crawlo[stealth]'）
 # CLOUDFLARE_BYPASS_MAX_RETRIES = 2
 # CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['cloakbrowser']   # 依次尝试；可加 camoufox / playwright
 
@@ -179,17 +174,17 @@ CURL_BROWSER_VERSION_MAP = {
 # 健康检查
 # ---------------------------------------------------------------------------#
 
-HEALTH_CHECK_INTERVAL = 60                              # 每 60 秒上报 Worker 健康状态
+# HEALTH_CHECK_INTERVAL = 60                            # 健康检查间隔（秒，默认 60）
 
 
 # #############################################################################
 # 7. 代理配置
 # #############################################################################
 
-# 静态代理（需注册中间件后才生效，见 docs/guides/proxy-guide.md）
-# MIDDLEWARES = {
-#     'crawlo.middleware.ProxyMiddleware': 500,
-# }
+# 前置条件：在第 2 节 MIDDLEWARES 中启用 ProxyMiddleware 后代理配置才生效
+# （见 docs/guides/proxy-guide.md）
+
+# 静态代理
 # PROXY_LIST = ["http://proxy1:8080", "http://proxy2:8080"]
 
 # 动态代理 API
@@ -198,10 +193,12 @@ HEALTH_CHECK_INTERVAL = 60                              # 每 60 秒上报 Worke
 
 
 # #############################################################################
-# 8. 定时任务配置
+# 8. 定时任务配置（crawlo run schedule 或 python run.py --schedule 启动）
 # #############################################################################
 
 CRON_ENABLED = False
+
+# args：本次运行的 settings 覆盖（键为配置名），不是爬虫参数
 
 CRON_JOBS = [
     {
@@ -213,7 +210,6 @@ CRON_JOBS = [
         'max_retries': 3,
         'retry_delay': 60,
         'args': {},
-        'kwargs': {},
     },
     {
         'spider': 'spider_name_2',
@@ -223,8 +219,7 @@ CRON_JOBS = [
         'timeout': 7200,                # 单次超时（秒），不同爬虫可设不同值
         'max_retries': 2,
         'retry_delay': 120,
-        'args': {'daily': True},
-        'kwargs': {},
+        'args': {'CONCURRENCY': 4},     # 本次运行并发改为 4
     },
 ]
 
@@ -249,7 +244,10 @@ NOTIFICATION_CHANNELS = []              # 如 ['dingtalk', 'feishu', 'wecom']
 
 
 # #############################################################################
-# 10. 其他输出配置
+# 10. 文件输出配置
 # #############################################################################
 
-OUTPUT_DIR = 'output'
+# 启用第 2 节的 JsonLinesPipeline 后生效；未设置时写到
+# output/<爬虫名>_json_data_<时间戳>.jsonl（相对运行目录）
+# JSON_FILE = 'output/{{project_name}}.jsonl'
+

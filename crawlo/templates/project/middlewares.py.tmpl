@@ -12,15 +12,16 @@ class {{project_name|title}}Middleware(BaseMiddleware):
     """
     {{project_name}} 项目的中间件
 
-    继承 BaseMiddleware 获得：
-    - create_instance() 方法（框架要求）
-    - 标准的异步接口
-    - 类型提示支持
+    启用：在 settings.py 的 MIDDLEWARES 中加入
+    '{{project_name}}.middlewares.{{project_name|title}}Middleware': 600
+
+    框架通过 create_instance(crawler) 创建中间件实例（BaseMiddleware 提供无参构造的默认实现，
+    需要读取 crawler.settings 时按下面的方式重写）；三个 process_* 方法按需实现。
     """
 
     @classmethod
     def create_instance(cls, crawler):
-        """创建中间件实例（框架要求）"""
+        """创建中间件实例（可在此读取 crawler.settings）"""
         return cls()
 
     def __init__(self):
@@ -35,7 +36,7 @@ class {{project_name|title}}Middleware(BaseMiddleware):
             Request: 替换原请求
             Response: 跳过下载，直接返回响应
         """
-        self.logger.info(f"处理请求: {request.url}")
+        self.logger.debug(f"处理请求: {request.url}")
         return None
 
     async def process_response(self, request: Request, response: Response, spider) -> Response:
@@ -46,7 +47,7 @@ class {{project_name|title}}Middleware(BaseMiddleware):
             Response: 返回响应（可能是修改后的）
             Request: 重新发起请求
         """
-        self.logger.info(f"收到响应: {request.url} - 状态码: {response.status}")
+        self.logger.debug(f"收到响应: {request.url} - 状态码: {response.status}")
         return response
 
     async def process_exception(self, request: Request, exception: Exception, spider) -> None:
@@ -58,5 +59,5 @@ class {{project_name|title}}Middleware(BaseMiddleware):
             Request: 重新发起请求
             Response: 返回响应
         """
-        self.logger.error(f"请求异常: {request.url} - {exception}")
+        self.logger.debug(f"请求异常: {request.url} - {exception}")
         return None

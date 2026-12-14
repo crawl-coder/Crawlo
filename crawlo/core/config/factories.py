@@ -99,7 +99,13 @@ _REDIS_PROBE_CACHE: Dict[Tuple[str, int, int], Tuple[float, bool]] = {}
 _REDIS_PROBE_TTL = 30.0
 
 
-def _probe_redis(host: str, port: int, password: Optional[str], db: int) -> bool:
+def _probe_redis(
+    host: str,
+    port: int,
+    password: Optional[str],
+    db: int,
+    username: Optional[str] = None,
+) -> bool:
     """同步探测 Redis 是否可用（auto 模式在加载配置时调用，此时可能已在事件循环中）。
 
     - 关闭 redis-py 的连接重试：redis-py 6+ 默认对连接失败重试 3 次并退避，
@@ -127,6 +133,7 @@ def _probe_redis(host: str, port: int, password: Optional[str], db: int) -> bool
             host=host,
             port=port,
             password=password,
+            username=username,
             db=db,
             socket_connect_timeout=1.5,
             socket_timeout=1.5,
@@ -160,6 +167,9 @@ def _make_auto(
             'PROJECT_NAME': project_name,
         }
     )
+    # 与 distributed() 一致：redis_username 是 REDIS_USER 的别名（否则会被大写成无人读取的 REDIS_USERNAME）
+    if 'redis_username' in kwargs:
+        kwargs.setdefault('REDIS_USER', kwargs.pop('redis_username'))
     settings.update({k.upper(): v for k, v in kwargs.items()})
 
     # Redis 可用性探测 → 决定去重组件（队列在 QueueManager._determine_queue_type 中动态切换）
@@ -167,6 +177,7 @@ def _make_auto(
     redis_port = settings.get('REDIS_PORT') or 6379
     redis_password = settings.get('REDIS_PASSWORD') or None
     redis_db = settings.get('REDIS_DB') or 0
+    redis_username = settings.get('REDIS_USER') or None
     if settings.get('REDIS_URL'):
         # REDIS_URL 优先（SET-09）：探测与之后连接的是同一个 Redis
         try:
@@ -176,10 +187,17 @@ def _make_auto(
             redis_host = parsed.get('host') or redis_host
             redis_port = parsed.get('port') or redis_port
             redis_password = parsed.get('password') or redis_password
+            redis_username = parsed.get('username') or redis_username
             redis_db = parsed.get('db') or 0
         except Exception as e:  # 无法解析时按分项探测
             get_logger(__name__).debug(f"Failed to parse REDIS_URL: {e}")
-    _ok = _probe_redis(redis_host, int(redis_port), redis_password, int(redis_db))
+    _ok = _probe_redis(
+        redis_host,
+        int(redis_port),
+        redis_password,
+        int(redis_db),
+        username=redis_username,
+    )
 
     if _ok:
         settings.update(
@@ -194,6 +212,7 @@ def _make_auto(
             host=redis_host,
             port=int(redis_port),
             password=redis_password,
+            username=redis_username,
             db=int(redis_db),
         )
         settings.setdefault('REDIS_URL', redis_cfg.to_url())
