@@ -144,20 +144,93 @@ def _slope(points: List[tuple]) -> float:
     return sum((x - mx) * (y - my) for x, y in points) / den
 
 
+def _lag_bucket(lag_ms: float) -> float:
+    """延迟取 3 位有效数字作为直方图桶（< 10 ms 精确到 0.01 ms）"""
+    if lag_ms < 10:
+        return round(lag_ms, 2)
+    if lag_ms < 100:
+        return round(lag_ms, 1)
+    if lag_ms < 1000:
+        return float(round(lag_ms))
+    return float(round(lag_ms, -1))
+
+
+class BoundedSeries:
+    """内存有上限的等间隔采样序列：满 ``max_points`` 后隔一个丢一个、采样间隔翻倍。
+
+    长跑每轮一条快照，全部留在内存里会让压测脚本自身的 RSS 随轮次线性上涨，
+    被误读为框架泄漏（rc1 24 小时长跑）。
+    """
+
+    def __init__(self, max_points: int = 500):
+        self.max_points = max(2, max_points)
+        self.items: List[Any] = []
+        self.stride = 1
+        self.seen = 0
+
+    def append(self, item: Any) -> None:
+        index = self.seen
+        self.seen += 1
+        if index % self.stride:
+            return
+        self.items.append(item)
+        if len(self.items) >= self.max_points:
+            self.items = self.items[::2]
+            self.stride *= 2
+
+    def __len__(self) -> int:
+        return len(self.items)
+
+
 class LagProbe:
-    """持续采样事件循环延迟：每 ``period`` 秒 sleep 一次，记录实际超出的毫秒数"""
+    """持续采样事件循环延迟：每 ``period`` 秒 sleep 一次，记录实际超出的毫秒数。
+
+    样本按 3 位有效数字计入直方图（内存有上限）：此前每个样本存进列表，24 小时约
+    86 万个 float，是 rc1 长跑 RSS 线性上涨（约 2.4 KB/轮）的主要来源。
+    """
 
     def __init__(self, period: float = 0.1):
         self.period = period
-        self.samples: List[float] = []
+        self.histogram: Dict[float, int] = {}
+        self.count = 0
+        self.max_ms = 0.0
         self._task: Optional[asyncio.Task] = None
+
+    def record(self, lag_ms: float) -> None:
+        lag_ms = max(0.0, lag_ms)
+        bucket = _lag_bucket(lag_ms)
+        self.histogram[bucket] = self.histogram.get(bucket, 0) + 1
+        self.count += 1
+        self.max_ms = max(self.max_ms, lag_ms)
+
+    def reset(self) -> None:
+        self.histogram.clear()
+        self.count = 0
+        self.max_ms = 0.0
+
+    def percentiles(self) -> Dict[str, float]:
+        if not self.count:
+            return _percentiles([])
+        buckets = sorted(self.histogram.items())
+        result: Dict[str, float] = {}
+        for key, q in (("p50_ms", 0.5), ("p95_ms", 0.95), ("p99_ms", 0.99)):
+            # 与 _percentiles 相同的取位：排序后第 int(q * n) 个样本（0 起）
+            rank = min(int(q * self.count), self.count - 1)
+            seen = 0
+            for value, n in buckets:
+                seen += n
+                if seen > rank:
+                    result[key] = round(value, 3)
+                    break
+        result["max_ms"] = round(self.max_ms, 3)
+        return result
 
     async def _run(self):
         loop = asyncio.get_running_loop()
         while True:
             t0 = loop.time()
             await asyncio.sleep(self.period)
-            self.samples.append(max(0.0, (loop.time() - t0 - self.period) * 1000))
+            self.record((loop.time() - t0 - self.period) * 1000)
 
     def start(self):
         self._task = asyncio.create_task(self._run())
@@ -267,7 +340,7 @@ async def run_process(args) -> dict:
         print(f"[WARMUP {i}] rss={_rss_mb():.1f}MB", flush=True)
     scope.counter.set_baseline()
     gc.collect()
-    probe.samples.clear()
+    probe.reset()
 
     report: Dict[str, Any] = {
         "role": args.role,
@@ -278,8 +351,9 @@ async def run_process(args) -> dict:
         "warmup_rounds": args.warmup,
         "rss_mb_start": round(_rss_mb(), 1),
         "fd_start": _fd_count(),
-        "snapshots": [],
     }
+    # 每轮快照只保留等间隔的有限条（完整逐轮数据见标准输出），避免脚本自身内存随轮次增长
+    series = BoundedSeries()
     started = time.monotonic()
     i = 0
     while True:
@@ -295,7 +369,7 @@ async def run_process(args) -> dict:
             "object_delta": delta,
             **info,
         }
-        report["snapshots"].append(snap)
+        series.append(snap)
         await scope.on_iteration_end(f"R{i}")
         print(
             f"[{args.role} R{i:>4}] t={snap['t_s']}s rss={snap['rss_mb']}MB "
@@ -312,8 +386,10 @@ async def run_process(args) -> dict:
         await asyncio.sleep(args.interval)
 
     await probe.stop()
-    snaps = report["snapshots"]
-    report["rounds"] = len(snaps)
+    snaps = series.items
+    report["snapshots"] = snaps
+    report["snapshot_stride"] = series.stride
+    report["rounds"] = series.seen
     report["leak_slopes"] = scope.counter.linear_slopes()
     report["rss_mb_end"] = round(_rss_mb(), 1)
     report["rss_growth_mb"] = round(report["rss_mb_end"] - report["rss_mb_start"], 1)
@@ -323,8 +399,8 @@ async def run_process(args) -> dict:
         _slope([(s["t_s"] / 3600, s["rss_mb"]) for s in steady]), 3
     )
     report["fd_end"] = _fd_count()
-    report["eventloop_lag"] = _percentiles(probe.samples)
-    report["eventloop_lag_samples"] = len(probe.samples)
+    report["eventloop_lag"] = probe.percentiles()
+    report["eventloop_lag_samples"] = probe.count
     await scope.close()
     return report
 
