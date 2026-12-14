@@ -1,3 +1,4 @@
+import os
 import requests
 
 
@@ -16,30 +17,14 @@ headers = {
     "sec-ch-ua-mobile": "?0",
     "sec-ch-ua-platform": "\"Windows\"",
 }
+# 登录态 cookie 不要写进代码仓库：需要时从浏览器复制到环境变量 EASTMONEY_COOKIE（"k1=v1; k2=v2" 形式）
 cookies = {
-    "qgqp_b_id": "5c241885d8ccd533afa7498a73283abc",
-    "mtp": "1",
-    "ct": "FnCdxYqJPqjOLP_KB7P6QTP445lwvHxBk3zJoWrd--jWYTINB4SkWIX2PuXvxsIRYC3VOi1uVLSnWemcopmLa5tzmMFVfnE0FhveAQs2wdjuljtRCbeROVGCy8okjlud5egzoyxZyIheLguT7K252zbPsGRBr07csRGyZ77PEso",
-    "ut": "FobyicMgeV5FJnFT189SwFE4b6zPzFvrJ61nSMTVp_NmTeAkF-xPbSdobdII-94hWtn58s_w61U43WythFmRPDggoqrPGBkBoZPlz0KiBeHsXkMM2yXCVc-B2iluqLDRheZlYP9LaQkMvwyV9fYmNCyD6FbJrN9BVNCdIjxAMsptg5qwVdriYyn_iWVEtqT-XKyuDK_zlentv51mJ1E7i3Xmm8N7P3x9NH7hJaStd8XpxAhQjhSEbOacGjvzWa9SrylODgZvKuUf0P9MUFpzIFpp-zvdOR0pETOxNtNmpuoyocS_YX7fRQ8K4cabxHZkkpfCJBl0so1KBoFcvN5Hmw",
-    "pi": "7642007274053552%3Bd7642007274053552%3B%E9%BB%84%E8%80%81%E9%82%AA8686%3BkYX6g8hVYJxzs1Wihg8jGCczR5Cy6wdbFYQcqe0E0sTZVR77Xn7VbdIz5nY45a%2BqcE3ytM9ZvasZatrXPRJ%2BQmen2ub5Kow7FV0qjpALUl%2BbGrHxFt8Ch5wZrdP1ugcXzk%2BS7CAlGOeSFRtiZ8%2BKM6JQDQ%2BE%2FzkpzeDcb6YwsWA9ylInBLxFKdT9vXsU1o%2FhFQELPJxg%3BK%2BYGUTj%2FDPDd1gnj0l3EbIeJcZ8xikm2cak%2FwEDOKLBI%2FfhVcP3CwzlOUnsCgDe4J3oVXUuPoKmH65I5NEor8eFE39CtOR8u5RGYV9mefoc6CMKhu0SZhJQachcM2ARvN2QCkzijOyN1VNIY4R%2Bw9u7RUnz2Jw%3D%3D",
-    "sid": "",
-    "st_nvi": "-0yqO8JM_e4LfOARyf5OR1e6e",
-    "quote_lt": "1",
-    "nid18": "04508f9c7fef10bc1a574c23200cfb9e",
-    "nid18_create_time": "1764644843889",
-    "gviem": "RwKSOKphtC_vSRZlElHPN1d2b",
-    "gviem_create_time": "1764644843889",
-    "st_si": "39154356581205",
-    "websitepoptg_api_time": "1768789243199",
-    "fullscreengg": "1",
-    "fullscreengg2": "1",
-    "st_asi": "delete",
-    "st_pvi": "01148146935897",
-    "st_sp": "2024-10-29%2010%3A50%3A07",
-    "st_inirUrl": "https%3A%2F%2Fwww.baidu.com%2Flink",
-    "st_sn": "38",
-    "st_psi": "20260119172452755-113300301070-8954250597",
-    "JSESSIONID": "EA212C5AF0C7508D10BD1154345C1E7B",
+    k.strip(): v.strip()
+    for k, v in (
+        pair.split("=", 1)
+        for pair in os.environ.get("EASTMONEY_COOKIE", "").split(";")
+        if "=" in pair
+    )
 }
 url = "$https://datacenter-web.eastmoney.com/api/data/v1/get"
 params = {
