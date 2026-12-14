@@ -46,7 +46,9 @@ class RedisDedupPipeline(DedupPipeline):
                 key_manager.set_spider_name(spider_name)
         redis_key = key_manager.get_item_fingerprint_key()
 
-        return cls(
+        from crawlo.utils.redis.config import redis_url_from_settings
+
+        pipeline = cls(
             crawler=crawler,
             redis_host=settings.get('REDIS_HOST', '127.0.0.1'),
             redis_port=settings.get_int('REDIS_PORT', 6379),
@@ -55,19 +57,24 @@ class RedisDedupPipeline(DedupPipeline):
             redis_user=settings.get('REDIS_USER') or None,
             redis_key=redis_key,
         )
+        # REDIS_URL 优先（SET-09：与队列、去重过滤器、统计后端同一来源）；此前只读分项，
+        # 设置了 REDIS_URL 的项目会把 item 指纹写到默认的 127.0.0.1:6379
+        pipeline._redis_url = redis_url_from_settings(settings)
+        return pipeline
 
     async def _ensure_redis_connection(self):
         """确保 Redis 连接已建立"""
         if self.redis_client is None:
             try:
-                redis_config = RedisConfig(
-                    host=self.redis_host,
-                    port=self.redis_port,
-                    password=self.redis_password,
-                    username=self.redis_user,
-                    db=self.redis_db,
-                )
-                redis_url = redis_config.to_url()
+                redis_url = getattr(self, '_redis_url', None)
+                if not redis_url:
+                    redis_url = RedisConfig(
+                        host=self.redis_host,
+                        port=self.redis_port,
+                        password=self.redis_password,
+                        username=self.redis_user,
+                        db=self.redis_db,
+                    ).to_url()
                 redis_pool = get_redis_pool(
                     redis_url,
                     decode_responses=True,

@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- **设置了 `REDIS_URL` 时部分组件仍连默认 Redis**（rc1 长跑发现）：`RedisDedupPipeline`、auto 模式启动时的 Redis 可用性探测（`RUN_MODE='auto'` 与 `CrawloConfig.auto()`）、自适应选择器的 Redis 存储后端此前只按 `REDIS_HOST` / `REDIS_PORT` 等分项连接，设置了 `REDIS_URL` 的项目会把 item 指纹写到（或探测）默认的 127.0.0.1:6379。现在与队列、去重过滤器、统计后端一样以 `REDIS_URL` 为准，未设置时由分项拼出。
 - **`crawlo cluster shutdown` 默认（不加 `--no-cleanup`）不生效**：清理不再把刚写入的 `control:state=shutdown` 改回 `running`，只删除 leader 锁；命令行同时发布 Pub/Sub，在线 worker 即时停止。经 Pub/Sub 收到的人工 shutdown 关闭原因记为 `shutdown`，与轮询路径一致；leader 协调退出的广播带 `reason: finished`，仍按 `finished` 关闭。shutdown 后 `control:state` 保持 `shutdown`，下次启动由 `CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START` 清除或执行 `crawlo cluster reset`。
 - 项目 settings 模块导入失败（包括 `-W error` 把弃用告警变成异常）时直接报错：`crawlo run` 非零退出，API 抛出异常，不再记一条 ERROR 后改用默认配置继续爬取。
 - 重试（requeue）、中间件重新调度、检查点恢复等重新入队不再重复按深度扣减优先级（只在首次入队时按 `DEPTH_PRIORITY` 调整）。

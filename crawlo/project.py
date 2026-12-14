@@ -309,23 +309,12 @@ def _is_redis_available(settings: SettingManager) -> bool:
         Redis 是否可用
     """
     try:
-        from crawlo.utils.redis import RedisConfig
+        from crawlo.utils.redis.config import redis_url_from_settings
         import redis
 
-        redis_host = settings.get('REDIS_HOST', '127.0.0.1')
-        redis_port = settings.get_int('REDIS_PORT', 6379)
-        redis_password = settings.get('REDIS_PASSWORD') or None
-        redis_db = settings.get_int('REDIS_DB', 0)
-
-        redis_config = RedisConfig(
-            host=redis_host,
-            port=redis_port,
-            password=redis_password,
-            db=redis_db,
-        )
-
+        # 与队列 / 去重使用同一来源：REDIS_URL 优先，未设置时由分项拼出（SET-09）
         client = redis.Redis.from_url(
-            redis_config.to_url(),
+            redis_url_from_settings(settings),
             socket_connect_timeout=2,
             socket_timeout=2,
         )

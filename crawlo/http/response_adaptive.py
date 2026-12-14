@@ -105,6 +105,7 @@ class ResponseAdaptiveMixin:
             cls._adaptive_storage = FingerprintStorage(
                 backend=backend,
                 storage_file=sqlite_path,
+                redis_url=_redis_url_of(settings),
                 redis_host=redis_host,
                 redis_port=redis_port,
                 redis_password=redis_password,
@@ -433,3 +434,15 @@ class ResponseAdaptiveMixin:
             )
 
         return SelectorList([Selector(root=el, type='html') for el in results])
+
+
+def _redis_url_of(settings) -> str:
+    """REDIS_URL 优先、未设置时由分项拼出（与队列 / 去重同一来源，SET-09）；无法解析时交给分项"""
+    if settings is None:
+        return ''
+    try:
+        from crawlo.utils.redis.config import redis_url_from_settings
+
+        return redis_url_from_settings(settings)
+    except Exception:
+        return ''

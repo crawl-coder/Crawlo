@@ -167,6 +167,18 @@ def _make_auto(
     redis_port = settings.get('REDIS_PORT') or 6379
     redis_password = settings.get('REDIS_PASSWORD') or None
     redis_db = settings.get('REDIS_DB') or 0
+    if settings.get('REDIS_URL'):
+        # REDIS_URL 优先（SET-09）：探测与之后连接的是同一个 Redis
+        try:
+            from redis.connection import parse_url
+
+            parsed = parse_url(str(settings['REDIS_URL']))
+            redis_host = parsed.get('host') or redis_host
+            redis_port = parsed.get('port') or redis_port
+            redis_password = parsed.get('password') or redis_password
+            redis_db = parsed.get('db') or 0
+        except Exception as e:  # 无法解析时按分项探测
+            get_logger(__name__).debug(f"Failed to parse REDIS_URL: {e}")
     _ok = _probe_redis(redis_host, int(redis_port), redis_password, int(redis_db))
 
     if _ok:

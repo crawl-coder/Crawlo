@@ -52,6 +52,18 @@ def _get(settings, key: str, default: Any) -> Any:
     return default if value is None else value
 
 
+def _redis_url(settings) -> str:
+    """REDIS_URL 优先、未设置时由分项拼出（与队列 / 去重同一来源，SET-09）"""
+    if settings is None:
+        return ''
+    try:
+        from crawlo.utils.redis.config import redis_url_from_settings
+
+        return redis_url_from_settings(settings)
+    except Exception:
+        return ''
+
+
 def resolve_sqlite_path(settings) -> str:
     """``ADAPTIVE_SQLITE_PATH``；未设置时为 ``~/.crawlo/adaptive/<PROJECT_NAME>.db``。
 
@@ -109,6 +121,7 @@ class AdaptiveSelectorService:
                 storage_file=resolve_sqlite_path(self._settings)
                 if backend == 'sqlite'
                 else LEGACY_SQLITE_FILE,
+                redis_url=_redis_url(self._settings),
                 redis_host=_get(self._settings, 'REDIS_HOST', '127.0.0.1'),
                 redis_port=int(_get(self._settings, 'REDIS_PORT', 6379)),
                 redis_password=_get(self._settings, 'REDIS_PASSWORD', ''),
