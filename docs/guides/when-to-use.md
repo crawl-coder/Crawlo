@@ -18,7 +18,7 @@
 │ └─ 要通知/健康检查：加 EXTENSIONS + NOTIFICATION_*（教程第 6 节）
 │
 ├─ 网站反爬较强（动态渲染 / Cloudflare）？
-│ └─ ▶ examples/infoq_dynamic_test（Playwright / CloakBrowser / Camoufox）
+│ └─ ▶ docs/guides/downloader-guide.md（HybridDownloader + Playwright / CloakBrowser / Camoufox）
 │
 ├─ 数据量大、需要多机横向扩展？
 │ └─ ▶ examples/ofweek_distributed（Redis Stream + Worker 集群）

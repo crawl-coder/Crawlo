@@ -11,16 +11,10 @@ DOC-05：examples/ 冒烟测试
 
 示例本身只通过对用户无害的覆盖点接入 mock 站：
 - 站点基址 / 页数：示例已有的环境变量（``OFWEEK_BASE_URL``、``CATALOG_BASE_URL``、
-  ``EASTMONEY_API_BASE``、``MCP_EXAMPLE_URL`` 等）；
+  ``MCP_EXAMPLE_URL`` 等）；
 - 外部依赖（MySQL 管道、DB 种子、自动探测 Redis）：用框架已有的
   ``CRAWLO_SETTINGS_MODULE`` 指向临时的"覆盖 settings"——``from <示例>.settings import *``
   之后只改少数几项，示例自己的 settings 仍被完整导入（其中的弃用配置照样会告警）。
-
-无法在 CI 运行的部分（说明见各用例 docstring）：
-- infoq_dynamic_test：依赖 CloakBrowser/Playwright 浏览器，只做"导入 + 爬虫类可加载
-  + 实例化 + 配置无弃用告警"；
-- scrapy_ofweek：Scrapy 项目（不使用 Crawlo），CI 不安装 Scrapy，只做语法级检查，
-  本地装了 Scrapy 时额外导入爬虫类。
 
 分布式示例需要 Redis：优先用环境变量 ``CRAWLO_EXAMPLES_REDIS_URL``（CI 指向 Redis
 service），否则在本进程起 fakeredis TCP 服务。键名带随机 PROJECT_NAME，不清库。
@@ -120,42 +114,6 @@ async def _product_handler(request):
     return web.Response(text=html, content_type="text/html")
 
 
-def _eastmoney_row() -> dict:
-    """东方财富接口的一行数据：高管 / 高管变动两个爬虫无报告期过滤，必定产出 item。"""
-    return {
-        "SECUCODE": "603129.SH",
-        "SECURITY_CODE": "603129",
-        "SECURITY_NAME_ABBR": "MOCK",
-        "SECURITY_NAME": "MOCK",
-        "REPORT_DATE": "2025-09-30 00:00:00",
-        "PERSON_NAME": "张三",
-        "SEX": "男",
-        "AGE": "50",
-        "HIGH_DEGREE": "硕士",
-        "HOLD_NUM": 1000,
-        "SALARY": 100.5,
-        "POSITION": "董事长",
-        "INCUMBENT_TIME": "2020-01-01至今",
-        "RESUME": "mock resume",
-        "CHANGE_DATE": "2025-01-02 00:00:00",
-        "DSE_PERSON_NAME": "张三",
-        "CHANGE_SHARES": 100,
-        "CHANGE_AFTER_HOLDNUM": 1100,
-        "CHANGE_REASON": "竞价交易",
-        "AVERAGE_PRICE": 12.3456,
-    }
-
-
-async def _eastmoney_handler(request):
-    return web.json_response(
-        {
-            "message": "ok",
-            "success": True,
-            "result": {"data": [_eastmoney_row()], "pages": 1, "count": 1},
-        }
-    )
-
-
 async def _hello_handler(request):
     return web.Response(
         text="<html><head><title>Hello Mock</title></head>"
@@ -185,9 +143,6 @@ def mock_site():
         app.router.add_get("/news/{id:\\d+}", _ofweek_detail_handler)
         app.router.add_get("/catalog", _catalog_handler)
         app.router.add_get("/product/{id:\\d+}", _product_handler)
-        app.router.add_get("/securities/api/data/get", _eastmoney_handler)
-        app.router.add_get("/securities/api/data/v1/get", _eastmoney_handler)
-        app.router.add_get("/emdatacenter/ggcg/detaillist", _eastmoney_handler)
         app.router.add_get("/hello", _hello_handler)
         runner = web.AppRunner(app)
         loop.run_until_complete(runner.setup())
@@ -328,19 +283,6 @@ def smoke_real_world_catalog(ctx):
     assert all(r["title"] and r["sku"] and r["in_stock"] is True for r in records)
 
 
-def smoke_ofweek_spider(ctx):
-    """完整运行 run.py（of_week）；auto 模式固定为单机，下载延迟置 0 缩短耗时。"""
-    ex = EXAMPLES / "ofweek_spider"
-    env = {"OFWEEK_BASE_URL": ctx.site(), "OFWEEK_MAX_PAGES": "2"}
-    env.update(
-        _write_overlay(
-            ctx.tmp, "ofweek_spider.settings", RUN_MODE="standalone", DOWNLOAD_DELAY=0
-        )
-    )
-    output = _run([ex / "run.py"], cwd=ctx.tmp, env=env, pythonpath=[ex])
-    assert _item_count(output) == 2 * NEWS_PER_PAGE, output[-3000:]
-
-
 def smoke_ofweek_standalone(ctx):
     """完整运行 run.py（of_week）；MySQL 管道换成框架内置 JSONL 管道。
 
@@ -405,54 +347,6 @@ def _delete_redis_keys(url: str, pattern: str) -> None:
             client.delete(*keys)
     finally:
         client.close()
-
-
-def smoke_eastmoney_fin_report_crawler(ctx):
-    """完整运行 run.py（6 个爬虫同进程并发）；JSON 接口指向 mock 站。
-
-    mock 数据的报告期不一定命中筛选，断言以必定产出的高管 / 高管变动两个爬虫为准。
-    """
-    ex = EXAMPLES / "eastmoney_fin_report_crawler"
-    # 各爬虫 custom_settings 里 DOWNLOAD_DELAY 为 3~5 秒，只抓 1 只股票（每个爬虫 1 个请求）
-    env = {"EASTMONEY_API_BASE": ctx.site(), "EASTMONEY_STOCKS": "603129.SH"}
-    env.update(
-        _write_overlay(
-            ctx.tmp, "eastmoney_fin_report_crawler.settings", RUN_MODE="standalone"
-        )
-    )
-    output = _run([ex / "run.py"], cwd=ctx.tmp, env=env, pythonpath=[ex])
-    assert _item_count(output) >= 2, output[-3000:]
-
-
-def smoke_infoq_dynamic_test(ctx):
-    """仅加载：settings（含 settings_no_limit）可导入、全部爬虫类可加载并实例化。
-
-    运行需要 CloakBrowser/Playwright 浏览器，CI 不安装浏览器。
-    """
-    ex = EXAMPLES / "infoq_dynamic_test"
-    script = ctx.tmp / "load_infoq.py"
-    script.write_text(
-        textwrap.dedent(
-            """
-            from crawlo.project import get_settings
-            from crawlo.settings.setting_manager import SettingManager
-            from crawlo.spider.loader import SpiderLoader
-
-            settings = get_settings()
-            loader = SpiderLoader.from_settings(settings)
-            names = sorted(loader.list())
-            for name in names:
-                loader.load(name)()
-            SettingManager().set_settings("infoq_dynamic_test.settings_no_limit")
-            print("LOADED", ",".join(names))
-            """
-        ),
-        encoding="utf-8",
-    )
-    env = {"CRAWLO_SETTINGS_MODULE": "infoq_dynamic_test.settings"}
-    output = _run([script], cwd=ctx.tmp, env=env, pythonpath=[ex])
-    loaded = re.search(r"LOADED (\S+)", output).group(1).split(",")
-    assert "infoq_spider" in loaded and len(loaded) >= 4, loaded
 
 
 def smoke_mcp_quickstart(ctx):
@@ -525,46 +419,12 @@ def smoke_plugin_hello_world(ctx):
     assert "Hello from DOC-05 mock site" in output
 
 
-def smoke_scrapy_ofweek(ctx):
-    """语法级：Scrapy 项目（不使用 Crawlo API），CI 不安装 Scrapy。
-
-    本地装了 Scrapy 时额外导入爬虫类。
-    """
-    ex = EXAMPLES / "scrapy_ofweek"
-    assert "crawlo" not in "".join(
-        p.read_text(encoding="utf-8") for p in ex.rglob("*.py")
-    ), "scrapy_ofweek 是 Scrapy 对照示例，不应引用 crawlo"
-    try:
-        import scrapy  # noqa: F401
-    except ImportError:
-        return
-    script = ctx.tmp / "load_scrapy.py"
-    script.write_text(
-        "from scrapy_ofweek.spiders.ofweek_spider import OfweekSpider\n"
-        "print('LOADED', OfweekSpider.name)\n",
-        encoding="utf-8",
-    )
-    output = subprocess.run(
-        [sys.executable, str(script)],
-        cwd=str(ctx.tmp),
-        env={**os.environ, "PYTHONPATH": str(ex)},
-        capture_output=True,
-        text=True,
-        timeout=RUN_TIMEOUT,
-    )
-    assert output.returncode == 0, output.stderr[-3000:]
-
-
 SMOKE_CASES = {
-    "eastmoney_fin_report_crawler": smoke_eastmoney_fin_report_crawler,
-    "infoq_dynamic_test": smoke_infoq_dynamic_test,
     "mcp_quickstart": smoke_mcp_quickstart,
     "ofweek_distributed": smoke_ofweek_distributed,
-    "ofweek_spider": smoke_ofweek_spider,
     "ofweek_standalone": smoke_ofweek_standalone,
     "plugin_hello_world": smoke_plugin_hello_world,
     "real_world_catalog": smoke_real_world_catalog,
-    "scrapy_ofweek": smoke_scrapy_ofweek,
     "simple_quickstart": smoke_simple_quickstart,
 }
 

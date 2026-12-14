@@ -19,6 +19,10 @@
 - **被分布式限速的热点域名堵住其他域名**（新运行时）：等待分布式令牌的请求按"等待延迟"计，不再占用 2×CONCURRENCY 就绪窗口，并计入域名饱和判断。
 - **`crawlo cluster pause` / `resume` 实际不发布消息**：此前只写 `control:state`、输出却称已发布，worker 要等 `CLUSTER_CONTROL_POLL_INTERVAL` 轮询；现在同时发出 Pub/Sub，在线 worker 立即暂停 / 恢复，恢复后暂停期间不计入空闲超时。
 
+### Removed
+
+- 精简 `examples/`：删除 `eastmoney_fin_report_crawler`（业务型财经数据抓取项目）、`infoq_dynamic_test`（测试脚本集合，浏览器下载器用法见下载器指南）、`scrapy_ofweek`（Scrapy 项目，对照基准在 `tests/scrapy_comparison`）、`ofweek_spider`（与 `simple_quickstart` 重复）；保留 `simple_quickstart`、`real_world_catalog`、`ofweek_standalone`、`ofweek_distributed`、`mcp_quickstart`、`plugin_hello_world`。依赖已删示例的浏览器集成测试 `tests/integration/test_cloakbrowser_full.py` 一并删除。
+
 ## [1.8.0b1] - 2026-12-13
 
 1.8 的第一个 beta（不发布到 PyPI，从 Git tag `v1.8.0b1` 安装）：**新运行时成为默认引擎**（`LEGACY_ENGINE` 默认 False），分布式协调改为 ClusterNode（故障回收、全局限速、协调退出），引入 `Application` 运行上下文，配置命名空间收敛；**公开 API 自本版冻结**，此后到 1.8.0 只修缺陷。升级说明见 [docs/migration/1.7-to-1.8.md](docs/migration/1.7-to-1.8.md)，发布说明见 [docs/releases/v1.8.0b1.md](docs/releases/v1.8.0b1.md)。
