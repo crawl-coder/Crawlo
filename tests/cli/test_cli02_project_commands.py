@@ -77,7 +77,12 @@ def test_custom_spider_modules_seen_by_list_check_run(custom_modules_project):
         '--no-stats',
         cwd=project,
     )
-    assert json.loads(proc.stdout) == {'success': True, 'spider': 'probe'}
+    result = json.loads(proc.stdout)
+    assert (
+        result['success'] is True
+        and result['spider'] == 'probe'
+        and result['reason'] == 'finished'
+    )
     seen = json.loads(out.read_text('utf-8'))
     # 项目配置未丢失（initialize_framework 未被 mock）
     assert seen['PROJECT_NAME'] == pkg

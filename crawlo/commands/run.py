@@ -11,6 +11,7 @@ import ast
 import os
 import sys
 import asyncio
+from typing import Any, Dict, List
 from importlib import import_module
 
 from crawlo.project import read_crawlo_cfg
@@ -276,6 +277,47 @@ def _apply_spider_args(process, spider_name, spider_args):
         setattr(spider_cls, key, value)
 
 
+# 视为失败的关闭原因：引擎关键错误 / 种子失败 / 爬取异常都记为 error（CORE-02）
+_FAILED_REASONS = frozenset({'error'})
+
+
+def _crawl_results(result: Any, names: List[str]) -> List[Dict[str, Any]]:
+    """把 CrawlerProcess.crawl 的返回值整理为每个爬虫一条结果：spider / success / reason / stats。
+
+    单个爬虫返回 Crawler；多个爬虫返回 Crawler 或异常组成的列表（gather(return_exceptions=True)）。
+    关闭原因为 error 或爬取抛出异常时 success=False，`crawlo run` 据此以 1 退出。
+    """
+    items = result if isinstance(result, list) else [result]
+    out: List[Dict[str, Any]] = []
+    for idx, item in enumerate(items):
+        name = names[idx] if idx < len(names) else None
+        if isinstance(item, BaseException):
+            out.append(
+                {
+                    "spider": name,
+                    "success": False,
+                    "reason": "error",
+                    "error": f"{type(item).__name__}: {item}",
+                    "stats": None,
+                }
+            )
+            continue
+        spider_cls = getattr(item, 'spider_cls', None) or getattr(
+            item, '_spider_cls', None
+        )
+        name = getattr(spider_cls, 'name', None) or name
+        reason = getattr(item, 'close_reason', None) or 'finished'
+        out.append(
+            {
+                "spider": name,
+                "success": reason not in _FAILED_REASONS,
+                "reason": reason,
+                "stats": getattr(item, 'final_stats', None),
+            }
+        )
+    return out
+
+
 def main(args):
     """
     主函数：运行指定爬虫
@@ -464,11 +506,16 @@ def main(args):
                 transient=True,
             ) as progress:
                 progress.add_task("正在运行所有爬虫...", total=None)
-                run_with_cleanup(process.crawl(spider_names))
+                result = run_with_cleanup(process.crawl(spider_names))
 
+            results = _crawl_results(result, spider_names)
+            ok = all(r["success"] for r in results)
             if show_json:
-                console.print_json(data={"success": True, "spiders": spider_names})
-            else:
+                console.print_json(
+                    data={"success": ok, "spiders": spider_names, "results": results},
+                    default=str,
+                )
+            elif ok:
                 console.print(
                     Panel(
                         "[bold green]所有爬虫运行完成！[/bold green]",
@@ -476,7 +523,18 @@ def main(args):
                         border_style="green",
                     )
                 )
-            return 0
+            else:
+                failed = ", ".join(
+                    f"{r['spider']}({r['reason']})" for r in results if not r["success"]
+                )
+                console.print(
+                    Panel(
+                        f"[bold red]部分爬虫运行失败：{escape(failed)}[/bold red]",
+                        title="运行失败",
+                        border_style="red",
+                    )
+                )
+            return 0 if ok else 1
 
         # === 情况2：运行单个爬虫 ===
         spider_name = spider_arg
@@ -485,7 +543,11 @@ def main(args):
             msg = f"爬虫 '[cyan]{escape(spider_name)}[/cyan]' 未找到。"
             if show_json:
                 console.print_json(
-                    data={"success": False, "error": msg, "available": available}
+                    data={
+                        "success": False,
+                        "error": f"爬虫 '{spider_name}' 未找到。",
+                        "available": available,
+                    }
                 )
                 return 1
             else:
@@ -520,11 +582,12 @@ def main(args):
             transient=True,
         ) as progress:
             progress.add_task(f"正在运行 {spider_name}...", total=None)
-            run_with_cleanup(process.crawl(spider_name))
+            result = run_with_cleanup(process.crawl(spider_name))
 
+        r = _crawl_results(result, [spider_name])[0]
         if show_json:
-            console.print_json(data={"success": True, "spider": spider_name})
-        else:
+            console.print_json(data=r, default=str)
+        elif r["success"]:
             console.print(
                 Panel(
                     f"[bold green]爬虫 '[cyan]{spider_name}[/cyan]' 运行完成！[/bold green]",
@@ -532,7 +595,15 @@ def main(args):
                     border_style="green",
                 )
             )
-        return 0
+        else:
+            console.print(
+                Panel(
+                    f"[bold red]爬虫 '[cyan]{spider_name}[/cyan]' 运行失败（关闭原因：{escape(str(r['reason']))}）[/bold red]",
+                    title="运行失败",
+                    border_style="red",
+                )
+            )
+        return 0 if r["success"] else 1
 
     except KeyboardInterrupt:
         msg = "爬虫被用户中断。"

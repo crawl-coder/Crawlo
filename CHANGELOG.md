@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- **`crawlo run` 在爬虫失败时仍以 0 退出**：关闭原因为 `error`（关键错误、种子生成失败、爬取异常）时现在以 1 退出，`crawlo run all` 任一爬虫失败即以 1 退出；`--json` 输出增加 `reason`（关闭原因）与 `stats`（最终统计），`success` 按关闭原因判定（此前恒为 true），`run all` 另给出每个爬虫的 `results`。Crawler 在 cleanup 后保留 `close_reason` 与 `final_stats` 两个只读结果。
 - **长跑压测脚本自身内存线性增长，被误读为框架泄漏**（rc1 24 小时长跑）：`scripts/stress_run.py` 把每 0.1 秒一个的事件循环延迟样本与每轮快照全部留在内存里，RSS 约增长 2.5–3 KB/轮（约 1.6 MB/h）。现在延迟按 3 位有效数字计入直方图，快照最多保留 500 条等间隔点（报告新增 `snapshot_stride`）。经 tracemalloc 与 a2 / b1 / 当前版本（两种引擎）各 400–1000 轮对照，框架在同一进程内重复运行不增长内存。
 - **项目模板缺陷**：新生成项目（default / distributed）在 settings.py 中修改 `REDIS_HOST` / `REDIS_PORT` 等不生效（`REDIS_URL` 已由工厂生成且优先），改为在 `CrawloConfig.auto()` / `distributed()` 中传 `redis_host` / `redis_port` / `redis_password` / `redis_db`，auto 模式按所填地址探测（`CrawloConfig.auto()` 也接受 `redis_username`）；生成的 `run.py` 把项目名当爬虫名、运行即报 Spider not found，改为 `python run.py <spider>`（CLI-B10）；`crawlo startproject --modules` 生成的项目缺 `pipelines.py`（CLI-B11）；模板中的错误或无效配置键 `DYNAMIC_RENDER_DOMAIN_PATTERNS`、`OUTPUT_DIR`、CRON_JOBS 示例的 `kwargs`（CLI-B17），minimal 模板关闭 `MYSQL_INSERT_IGNORE`（CLI-B16）。
 - `start_urls` 带端口时被 `allowed_domains` 误判为不允许（`Spider._is_allowed_domain` 改为比较主机名，与 OffsiteMiddleware 一致）。

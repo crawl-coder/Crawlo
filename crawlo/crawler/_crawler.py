@@ -17,7 +17,7 @@ import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Optional, Type
+from typing import TYPE_CHECKING, Any, Dict, Optional, Type
 
 from crawlo.errors import NotConfigured
 from crawlo.event import CrawlerEvent
@@ -91,6 +91,10 @@ class Crawler:
         self._stats: Any = None
         self._subscriber: Any = None
         self._extension: Any = None
+
+        # 运行结束后保留的结果（cleanup 会断开 _stats 等引用，这两项供 `crawlo run` 判定退出码与 --json 输出）
+        self.close_reason: Optional[str] = None
+        self.final_stats: Optional[Dict[str, Any]] = None
 
         # Metrics
         self._metrics: CrawlerMetrics = CrawlerMetrics()
@@ -353,6 +357,8 @@ class Crawler:
                 return  # 幂等：避免 CrawlerProcess 兜底清理时二次执行（字段已置None）
             if self._state not in [CrawlerState.CLOSING, CrawlerState.CLOSED]:
                 self._state = CrawlerState.CLOSING
+        if getattr(self, 'close_reason', None) is None:  # 测试中可能经 __new__ 构造
+            self.close_reason = reason
 
         try:
             self._logger.debug("Starting Crawler resource cleanup...")
@@ -470,6 +476,11 @@ class Crawler:
                 self._stats.close_spider(self._spider, reason=reason)
             except Exception as e:
                 self._logger.warning(f"Stats close_spider failed: {e}")
+        if hasattr(self._stats, 'get_stats'):
+            try:
+                self.final_stats = dict(self._stats.get_stats())
+            except Exception as e:
+                self._logger.debug(f"Failed to snapshot final stats: {e}")
         self._record_stats()
         if hasattr(self._stats, 'close'):
             try:

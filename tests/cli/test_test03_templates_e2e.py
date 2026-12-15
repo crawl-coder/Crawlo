@@ -213,7 +213,12 @@ def test_template_end_to_end(template, tmp_path, local_server):
         'run', 'demo', '--json', '--mode', 'standalone', cwd=project, timeout=90
     )
     result = json.loads(proc.stdout)  # --json：stdout 只有一个 JSON 对象，日志在 stderr
-    assert result == {'success': True, 'spider': 'demo'}
+    assert (
+        result['success'] is True
+        and result['spider'] == 'demo'
+        and result['reason'] == 'finished'
+    )
+    assert isinstance(result['stats'], dict)
     assert page in local_server.paths
     stats = _latest_stats(project)
     assert stats.get('response_received_count') == 1
@@ -343,7 +348,12 @@ def test_redis_templates_run_against_local_redis(template, tmp_path, local_serve
     _clear_redis_keys(pkg, 0, 3)
     try:
         proc = _strict('run', 'demo', '--json', cwd=project, timeout=120)
-        assert json.loads(proc.stdout) == {'success': True, 'spider': 'demo'}
+        out = json.loads(proc.stdout)
+        assert (
+            out['success'] is True
+            and out['spider'] == 'demo'
+            and out['reason'] == 'finished'
+        )
         assert page in local_server.paths
         assert _latest_stats(project).get('item_successful_count') == 1
         # 用的是第 1 节填写的库（db 3），而不是默认 db 0

@@ -453,7 +453,14 @@ def test_run_json_before_spider_name(run_env):
     run, _, _, _ = run_env
     with patch.object(run.console, "print_json") as print_json:
         assert run.main(["--json", "sp"]) == 0
-    print_json.assert_called_once_with(data={"success": True, "spider": "sp"})
+    print_json.assert_called_once()
+    data = print_json.call_args.kwargs["data"]
+    assert data["success"] is True and set(data) == {
+        "spider",
+        "success",
+        "reason",
+        "stats",
+    }
 
 
 def test_apply_run_mode_switches_queue_settings():

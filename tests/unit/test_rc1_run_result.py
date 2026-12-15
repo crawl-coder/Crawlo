@@ -1,0 +1,114 @@
+#!/usr/bin/python
+# -*- coding:UTF-8 -*-
+"""
+rc1：`crawlo run` 按关闭原因决定退出码，`--json` 输出关闭原因与最终统计
+
+- Crawler 在 cleanup 后仍保留 ``close_reason`` 与 ``final_stats``（cleanup 会断开 ``_stats``）；
+- ``_crawl_results`` 把 CrawlerProcess.crawl 的返回值（单个 Crawler / 含异常的列表）整理为结果；
+- 关闭原因为 error 或爬取抛异常时 success=False，``main`` 返回 1。
+"""
+
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from crawlo import Spider
+from crawlo.commands.run import _crawl_results
+from crawlo.core import application as app_mod
+from crawlo.crawler import CrawlerProcess
+
+
+# ---------------------------------------------------------------- _crawl_results
+
+
+def _fake(name, reason, stats=None):
+    return SimpleNamespace(
+        spider_cls=type("S", (), {"name": name}), close_reason=reason, final_stats=stats
+    )
+
+
+def test_single_finished_is_success():
+    [r] = _crawl_results(_fake("a", "finished", {"item_scraped_count": 3}), ["a"])
+    assert r == {
+        "spider": "a",
+        "success": True,
+        "reason": "finished",
+        "stats": {"item_scraped_count": 3},
+    }
+
+
+def test_error_reason_is_failure():
+    [r] = _crawl_results(_fake("a", "error"), ["a"])
+    assert r["success"] is False and r["reason"] == "error"
+
+
+def test_shutdown_and_missing_reason_are_not_failures():
+    r1, r2 = _crawl_results([_fake("a", "shutdown"), SimpleNamespace()], ["a", "b"])
+    assert r1["success"] is True and r1["reason"] == "shutdown"
+    # 取不到 Crawler 信息时按名字列表兜底、原因记 finished
+    assert r2 == {"spider": "b", "success": True, "reason": "finished", "stats": None}
+
+
+def test_exception_in_multi_results_is_failure():
+    results = _crawl_results([_fake("a", "finished"), RuntimeError("boom")], ["a", "b"])
+    assert results[0]["success"] is True
+    assert results[1]["spider"] == "b" and results[1]["success"] is False
+    assert (
+        results[1]["reason"] == "error" and "RuntimeError: boom" in results[1]["error"]
+    )
+
+
+# ---------------------------------------------------------------- Crawler 保留结果
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    pkg = tmp_path / "rc1_run_pkg"
+    pkg.mkdir()
+    (tmp_path / "crawlo.cfg").write_text(
+        "[settings]\ndefault = rc1_run_pkg.settings\n", encoding="utf-8"
+    )
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "settings.py").write_text(
+        "PROJECT_NAME = 'rc1_run_pkg'\nSPIDER_MODULES = []\nRUN_MODE = 'standalone'\n"
+        "LOG_LEVEL = 'ERROR'\nSTATS_DUMP = False\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    app_mod.reset_global_context()
+    yield tmp_path
+    app_mod.reset_global_context()
+
+
+class _EmptySpider(Spider):
+    name = "rc1_empty"
+
+    def start_requests(self):
+        return []
+
+
+class _SeedErrorSpider(Spider):
+    name = "rc1_seed_error"
+
+    def start_requests(self):
+        raise RuntimeError("seed failure")
+        yield  # noqa: unreachable，使其成为生成器
+
+
+def test_crawler_keeps_reason_and_stats_after_cleanup(project):
+    crawler = asyncio.run(CrawlerProcess().crawl(_EmptySpider))
+    assert crawler.close_reason == "finished"
+    assert (
+        isinstance(crawler.final_stats, dict)
+        and crawler.final_stats.get("reason") == "finished"
+    )
+    assert crawler.stats is None  # cleanup 仍断开引用
+
+
+def test_seed_error_reason_is_error(project):
+    crawler = asyncio.run(CrawlerProcess().crawl(_SeedErrorSpider))
+    assert crawler.close_reason == "error"
+    [r] = _crawl_results(crawler, ["rc1_seed_error"])
+    assert r["success"] is False and r["spider"] == "rc1_seed_error"
