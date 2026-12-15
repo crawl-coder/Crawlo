@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [1.8.0rc1] - 2026-12-15
+
 ### Fixed
 
 - **`crawlo run` 在爬虫失败时仍以 0 退出**：关闭原因为 `error`（关键错误、种子生成失败、爬取异常）时现在以 1 退出，`crawlo run all` 任一爬虫失败即以 1 退出；`--json` 输出增加 `reason`（关闭原因）与 `stats`（最终统计），`success` 按关闭原因判定（此前恒为 true），`run all` 另给出每个爬虫的 `results`。Crawler 在 cleanup 后保留 `close_reason` 与 `final_stats` 两个只读结果。
