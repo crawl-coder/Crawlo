@@ -14,12 +14,17 @@
 打开终端，运行以下命令：
 
 ```bash
-# 基础安装
-pip install crawlo
+# 1.8 预发布（本教程描述的版本）：从 Git tag 安装
+pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
 ```
 
-> **提示**：如果需要浏览器渲染支持（处理动态网页），可以安装完整版： > ```bash
-> pip install crawlo[render]
+> **稳定版**：`pip install crawlo` 安装的是 PyPI 上的稳定版（目前为 1.7.x），与本教程的 1.8 行为有差异；
+> 1.8.0 正式版发布到 PyPI 后改回 `pip install crawlo`。详见[安装指南](installation.md)。
+
+> **提示**：如果需要浏览器渲染支持（处理动态网页），可以安装 `render` extra：
+>
+> ```bash
+> pip install "crawlo[render] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
 > playwright install # 安装浏览器内核
 > ```
 
@@ -29,7 +34,8 @@ pip install crawlo
 crawlo --version
 ```
 
-如果看到版本号，说明安装成功！ 
+如果看到版本号，说明安装成功！
+
 ---
 
 ## 第2步：创建第一个项目（1分钟）
@@ -69,40 +75,39 @@ myproject/
 crawlo genspider quotes quotes.toscrape.com
 ```
 
-这会在 `myproject/spiders/` 目录下生成 `quotes.py` 文件。
+这会在 `myproject/myproject/spiders/` 目录下生成 `quotes.py` 文件。
 
 ---
 
 ## 第4步：编写爬虫代码（2分钟）
 
-打开 `myproject/spiders/quotes.py`，修改为以下代码：
+打开 `myproject/myproject/spiders/quotes.py`，修改为以下代码：
 
 ```python
 from crawlo import Spider
-from crawlo import Request
 
 
 class QuotesSpider(Spider):
- """名言爬虫"""
- 
- name = 'quotes' # 爬虫名称
- start_urls = ['https://quotes.toscrape.com/'] # 起始URL
- 
- async def parse(self, response):
- """解析页面数据"""
- 
- # 提取所有名言
- for quote in response.css('div.quote'):
- yield {
- 'text': quote.css('span.text::text').get(),
- 'author': quote.css('small.author::text').get(),
- 'tags': quote.css('div.tags a.tag::text').getall(),
- }
- 
- # 跟进下一页
- next_page = response.css('li.next a::attr(href)').get()
- if next_page:
- yield response.follow(next_page, callback=self.parse)
+    """名言爬虫"""
+
+    name = 'quotes'  # 爬虫名称
+    start_urls = ['https://quotes.toscrape.com/']  # 起始URL
+
+    async def parse(self, response):
+        """解析页面数据"""
+
+        # 提取所有名言
+        for quote in response.css('div.quote'):
+            yield {
+                'text': quote.css('span.text::text').get(),
+                'author': quote.css('small.author::text').get(),
+                'tags': quote.css('div.tags a.tag::text').getall(),
+            }
+
+        # 跟进下一页
+        next_page = response.css('li.next a::attr(href)').get()
+        if next_page:
+            yield response.follow(next_page, callback=self.parse)
 ```
 
 **代码说明**：
@@ -123,59 +128,60 @@ class QuotesSpider(Spider):
 crawlo run quotes
 ```
 
-**你会看到**：
-
-```
-2024-04-20 10:00:00 - INFO: Spider opened: quotes
-2024-04-20 10:00:01 - INFO: Crawled (200) <GET https://quotes.toscrape.com/>
-2024-04-20 10:00:01 - DEBUG: Scraped data: {'text': '...', 'author': '...', 'tags': [...]}
-...
-2024-04-20 10:00:10 - INFO: Closing spider: quotes
-2024-04-20 10:00:10 - INFO: Spider closed: finished
-```
+**你会看到**：启动日志（启用的中间件 / 管道 / 扩展）、每 `LOG_INTERVAL` 秒（默认 60）一行的
+`Crawled N pages (at X pages/min), ...` 进度，以及结束时的统计汇总（`response_received_count`、`item_successful_count` 等）。
+爬虫以 error 关闭或抛出异常时，`crawlo run` 以退出码 1 结束。
 
 ---
 
 ## 第6步：保存数据（30秒）
 
-Crawlo 使用 **Pipeline**来处理和保存数据。在项目根目录创建或修改 `pipelines.py`：
+Crawlo 使用 **Pipeline**来处理和保存数据。管道必须继承 `BasePipeline`（或提供 `from_crawler` 类方法），
+否则加载时报 `PipelineInitError`。在 `myproject/myproject/pipelines.py` 中添加：
 
 ```python
 import json
-from crawlo import Item
+
+from crawlo.pipelines import BasePipeline
 
 
-class JsonPipeline:
- """JSON文件导出管道"""
- 
- def __init__(self):
- self.file = None
- self.items = []
- 
- async def open_spider(self, spider):
- """爬虫启动时打开文件"""
- self.file = open('quotes.json', 'w', encoding='utf-8')
- self.items = []
- 
- async def process_item(self, item, spider):
- """处理每个item"""
- self.items.append(dict(item))
- return item
- 
- async def close_spider(self, spider):
- """爬虫关闭时保存文件"""
- json.dump(self.items, self.file, ensure_ascii=False, indent=2)
- self.file.close()
- spider.logger.info(f"已保存 {len(self.items)} 条数据到 quotes.json")
+class QuotesJsonPipeline(BasePipeline):
+    """JSON文件导出管道"""
+
+    def __init__(self, crawler):
+        self.crawler = crawler
+        self.items = []
+
+    @classmethod
+    def from_crawler(cls, crawler):
+        return cls(crawler)
+
+    async def open_spider(self, spider):
+        """爬虫启动时调用"""
+        self.items = []
+
+    async def process_item(self, item, spider, **kwargs):
+        """处理每个item"""
+        self.items.append(dict(item))
+        return item
+
+    async def close_spider(self, spider):
+        """爬虫关闭时保存文件"""
+        with open('quotes.json', 'w', encoding='utf-8') as f:
+            json.dump(self.items, f, ensure_ascii=False, indent=2)
+        spider.logger.info(f"已保存 {len(self.items)} 条数据到 quotes.json")
 ```
 
 在 `settings.py` 中启用 Pipeline：
 
 ```python
 PIPELINES = {
- 'myproject.pipelines.JsonPipeline': 300,
+    'myproject.pipelines.QuotesJsonPipeline': 300,
 }
 ```
+
+> 只需导出文件时也可以直接用内置管道：`'crawlo.pipelines.JsonLinesPipeline'`（JSON Lines，路径由 `JSON_FILE` 指定）
+> 或 `'crawlo.pipelines.CsvPipeline'`。
 
 然后运行爬虫：
 
@@ -235,14 +241,15 @@ RANDOMNESS = True # 随机抖动
 ```python
 # 启用代理中间件
 MIDDLEWARES = {
- 'crawlo.middleware.ProxyMiddleware': 500,
+    'crawlo.middleware.ProxyMiddleware': 500,
 }
 
 # 配置代理列表
 PROXY_LIST = [
- 'http://proxy1:8080',
- 'http://proxy2:8080',
+    'http://proxy1:8080',
+    'http://proxy2:8080',
 ]
+```
 
 ---
 
@@ -255,7 +262,7 @@ PROXY_LIST = [
 crawlo run quotes --log-level DEBUG
 ```
 
-**Q: 网站有反爬怎么办？**A: 查看 [反检测中间件](../../crawlo/middleware/) 学习绕过技巧，或启用 `CloudflareBypassMiddleware`。
+**Q: 网站有反爬怎么办？**A: 查看 [Cloudflare 绕过指南](../guides/cloudflare-bypass.md)，或在 `MIDDLEWARES` 中启用 `CloudflareBypassMiddleware`（默认不启用）。
 
 ---
 

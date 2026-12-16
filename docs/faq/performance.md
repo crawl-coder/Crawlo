@@ -21,20 +21,25 @@ CONCURRENCY = 32 # 增加并发数
 DOWNLOAD_DELAY = 0 # 无延迟（谨慎使用）
 ```
 
-### 3. 使用更快的下载器
+### 3. 选择合适的下载器
+
+默认下载器是 `HybridDownloader`（协议请求默认走 aiohttp，按路由规则切换浏览器）。确定全站都不需要浏览器渲染时，
+可以直接指定协议下载器，省去路由判断：
 
 ```python
 # settings.py
-DOWNLOADER = 'crawlo.downloader.HttpXDownloader' # httpx 比 aiohttp 快
+DOWNLOADER = 'crawlo.downloader.AioHttpDownloader'  # 或 HttpXDownloader（HTTP/2）、CurlCffiDownloader（TLS 指纹）
 ```
+
+> 直接替换 `DOWNLOADER` 后不再有浏览器路由；各下载器的取舍见[下载器指南](../guides/downloader-guide.md)。
 
 ### 4. 禁用不需要的中间件
 
 ```python
 # settings.py
 MIDDLEWARES = {
- # 与默认 MIDDLEWARES 合并，值为 None 表示禁用
- 'crawlo.middleware.DynamicRenderMiddleware': None,
+    # 与默认 MIDDLEWARES 合并，值为 None 表示禁用
+    'crawlo.middleware.DynamicRenderMiddleware': None,
 }
 ```
 
@@ -82,9 +87,10 @@ SCHEDULER_MAX_QUEUE_SIZE = 5000 # 限制队列大小
 
 ```python
 # settings.py
-SEED_QUEUE_WATERMARK = 0.3 # 新运行时：队列达到 上限 × 0.3 时暂停拉取种子
-BACKPRESSURE_RATIO = 0.5 # 现有引擎（LEGACY_ENGINE = True）的对应阈值（已弃用，2.0 随旧引擎删除）
+SEED_QUEUE_WATERMARK = 0.3 # 队列达到 上限 × 0.3 时暂停拉取种子
 ```
+
+> 仍在使用旧引擎（`LEGACY_ENGINE = True`）时对应的是已弃用的 `BACKPRESSURE_*` 系列，2.0 随旧引擎删除，新项目不要再用。
 
 详见 [背压系统](../guides/scheduling/backpressure.md)。
 
@@ -93,7 +99,7 @@ BACKPRESSURE_RATIO = 0.5 # 现有引擎（LEGACY_ENGINE = True）的对应阈值
 ```python
 # settings.py
 PIPELINES = {
- 'crawlo.pipelines.MySQLPipeline': 300, # MySQL批量存储
+    'crawlo.pipelines.MySQLPipeline': 300,  # MySQL批量存储
 }
 MYSQL_BATCH_SIZE = 100 # 每100条保存一次
 ```
@@ -167,11 +173,13 @@ top -p $(pgrep -f crawlo)
 
 #### 4. 检查队列状态
 
+进度日志（`LogIntervalExtension`，每 `LOG_INTERVAL` 秒一行）已包含抓取速率；需要在爬虫里临时查看队列长度时：
+
 ```python
-# 在爬虫中打印队列状态
+# 在爬虫中打印队列状态（调试用：engine 属于框架内部对象，不是稳定 API）
 async def parse(self, response):
- queue_size = await self.crawler.engine.scheduler.async_size()
- self.logger.info(f"队列大小: {queue_size}")
+    queue_size = await self.crawler.engine.scheduler.async_size()
+    self.logger.info(f"队列大小: {queue_size}")
 ```
 
 ### 常见原因和解决方案
@@ -180,9 +188,9 @@ async def parse(self, response):
 |------|------|---------|
 | **请求慢**| 目标网站响应慢 | 增加超时时间、使用代理 |
 | **大量重试**| 网站反爬 | 降低并发、使用浏览器渲染 |
-| **队列积压**| 生产慢于消费 | 增加数据库连接池、启用背压 |
+| **队列积压**| 生产慢于消费 | 增加数据库连接池、调低 `SEED_QUEUE_WATERMARK` |
 | **CPU 高**| 选择器复杂 | 优化选择器、使用 CSS 代替 XPath |
-| **内存高**| 队列过大 | 限制队列大小、启用背压 |
+| **内存高**| 队列过大 | 调小 `SCHEDULER_MAX_QUEUE_SIZE` / `SEED_QUEUE_WATERMARK` |
 
 ## 如何监控爬虫性能？
 
@@ -196,21 +204,21 @@ STATS_DUMP = True # 爬虫结束时输出完整统计（默认 True）
 
 ### 2. 查看统计信息
 
-日志中会显示：
+日志中每 `LOG_INTERVAL` 秒输出一行进度，形如：
 ```
-INFO: Crawled 1234 pages (123 pages/min)
-INFO: Success rate: 98.5%
-INFO: Average response time: 0.5s
+INFO: Crawled 1234 pages (at 123 pages/min), ...
 ```
+
+爬虫结束时 `LogStats` 输出完整统计（`items_per_minute`、`pages_per_minute`、`download_error/*` 等）。
 
 ### 3. 使用扩展监控
 
 ```python
 # settings.py
 EXTENSIONS = [
- 'crawlo.extensions.LogIntervalExtension', # 定时进度日志（默认启用）
- 'crawlo.extensions.MemoryMonitorExtension', # 列入即启用（默认不启用）
- 'crawlo.extensions.EventloopLagProbe', # 事件循环延迟探针（默认启用）
+    'crawlo.extensions.LogIntervalExtension',  # 定时进度日志（默认启用）
+    'crawlo.extensions.MemoryMonitorExtension',  # 列入即启用（默认不启用；需 psutil，见 monitoring extra）
+    'crawlo.extensions.EventloopLagProbe',  # 事件循环延迟探针（默认启用）
 ]
 ```
 
@@ -265,18 +273,21 @@ DYNAMIC_RENDER_DOMAINS = ['www.example.com'] # 这些域名的请求走浏览器
 batches = [urls[i:i+1000] for i in range(0, len(urls), 1000)]
 
 for batch in batches:
- # 创建爬虫处理这一批
- pass
+    # 创建爬虫处理这一批
+    pass
 ```
 
 ### 2. 使用分布式模式
 
 ```python
+from crawlo.core.config import CrawloConfig
+
 config = CrawloConfig.distributed(
- project_name='myproject',
- redis_host='redis.example.com',
- concurrency=32
+    project_name='myproject',
+    redis_host='redis.example.com',
+    concurrency=32,
 )
+locals().update(config.to_dict())
 ```
 
 ### 3. 监控和告警

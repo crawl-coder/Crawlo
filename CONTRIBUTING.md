@@ -52,15 +52,19 @@ uv pip install ruff mypy bandit import-linter
 
 ## 提交前自检
 
-与 CI 门禁一致：
+与 CI 门禁（`.github/workflows/test.yml`）一致：
 
 ```bash
-python -m pytest tests/unit tests/arch -m "not browser" -q   # 单元 + 架构测试
-ruff check crawlo --select F --ignore F821                    # 静态检查
-lint-imports                                                  # 分层架构约束
-bandit -q -r crawlo -s B608,B105                              # 安全扫描
-python scripts/release_check.py --dry-run                                # 版本 / CHANGELOG / 发布说明一致性
+python -m pytest tests/unit tests/arch tests/downloader tests/cli tests/legacy tests/examples_smoke \
+    -m "not browser" -q                                      # 单元 / 架构 / 下载器 / CLI / 旧引擎 / 示例冒烟
+ruff check crawlo --select F,E4,E7,E9                        # 静态检查
+ruff format --check crawlo tests scripts examples           # 格式检查
+lint-imports                                                 # 分层架构约束
+bandit -q -r crawlo -s B608,B105                             # 安全扫描
+python scripts/release_check.py --dry-run                    # 版本 / CHANGELOG / 发布说明一致性
 ```
+
+CI 另对核心包跑增量 mypy（具体模块清单见 `test.yml` 的 "Mypy incremental" 步骤）。
 
 集成测试需要本地 Redis：`python -m pytest tests/integration -m "not browser and not realsite"`。
 
@@ -104,4 +108,4 @@ python scripts/release_check.py --dry-run                                # 版�
 3. 在 `master` 的合并提交上打 tag 并推送：`git tag -a vx.y.z -m "vx.y.z" && git push origin vx.y.z`。
 4. `.github/workflows/release.yml` 自动完成：校验 tag 与版本号一致 → 全量测试 → 构建 → 发布到 PyPI → 创建 GitHub Release。
 5. 次版本发布后，从该 tag 切出维护分支 `release/x.y`。
-6. 预发布版本（`x.y.zaN` / `bN` / `rcN`）不合入 `master`：在 `develop` 上完成第 1 步后直接打 tag 推送，流水线允许预发布 tag 位于 `develop`，GitHub Release 自动标记为 pre-release。
+6. 预发布版本（`x.y.zaN` / `bN` / `rcN`）不合入 `master`：在 `develop` 上完成第 1 步后直接打 tag 推送，流水线允许预发布 tag 位于 `develop`；预发布**不发布到 PyPI**（`publish-pypi` 跳过），只创建标记为 pre-release 的 GitHub Release，用户从 Git tag 安装。

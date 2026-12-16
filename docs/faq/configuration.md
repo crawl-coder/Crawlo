@@ -6,7 +6,7 @@ Crawlo 提供三种部署模式：
 
 ### 内存模式
 
-对应配置：`RUN_MODE='standalone'`，`QUEUE_TYPE='memory'`
+对应配置：`RUN_MODE='standalone'`（默认；预设 `QUEUE_TYPE='memory'`）
 
 **适用场景**：
 - 本地开发调试
@@ -17,13 +17,12 @@ Crawlo 提供三种部署模式：
 ```python
 # settings.py
 RUN_MODE = 'standalone'
-QUEUE_TYPE = 'memory'
 CONCURRENCY = 8
 ```
 
 ### 多节点协作模式
 
-对应配置：`RUN_MODE='auto'`，`QUEUE_TYPE='redis'`
+对应配置：`RUN_MODE='auto'`（预设 `QUEUE_TYPE='auto'`：Redis 可达时用 Redis ZSET 队列与 Redis 去重，否则退回内存）
 
 **适用场景**：
 - 多机并发爬取
@@ -34,13 +33,14 @@ CONCURRENCY = 8
 ```python
 # settings.py
 RUN_MODE = 'auto'
-QUEUE_TYPE = 'redis'
+REDIS_HOST = '127.0.0.1'
+REDIS_PORT = 6379
 CONCURRENCY = 16
 ```
 
 ### 分布式系统模式 
 
-对应配置：`RUN_MODE='distributed'`，`QUEUE_TYPE='redis_stream'`
+对应配置：`RUN_MODE='distributed'`（预设 `QUEUE_TYPE='redis_stream'`）
 
 **适用场景**：
 - 生产环境部署
@@ -51,9 +51,11 @@ CONCURRENCY = 16
 ```python
 # settings.py
 RUN_MODE = 'distributed'
-QUEUE_TYPE = 'redis_stream'
 CONCURRENCY = 16
 ```
+
+> `QUEUE_TYPE` / `FILTER_CLASS` / `DEFAULT_DEDUP_PIPELINE` 由 `RUN_MODE` 预设填补，一般不要显式写出：
+> 1.8 起显式写出的值会保留，切换模式时容易留下与新模式不匹配的组件（见[迁移指南](../migration/1.7-to-1.8.md)）。
 
 查看 [三种部署模式详解](../guides/configuration/run-modes.md) 了解更多。
 
@@ -147,8 +149,8 @@ RANDOMNESS = True # 启用随机抖动
 
 ```python
 yield Request(
- url='https://example.com',
- meta={'use_dynamic_loader': True}
+    url='https://example.com',
+    use_dynamic_loader=True,  # 也可写 meta={'use_dynamic_loader': True}
 )
 ```
 
@@ -163,9 +165,9 @@ DYNAMIC_RENDER_DEFAULT_DYNAMIC = True # 未命中任何路由规则的请求默�
 
 ```python
 # settings.py
-DYNAMIC_RENDER_DOMAINS = ['www.example.com'] # 这些域名使用浏览器
+DYNAMIC_RENDER_DOMAINS = ['www.example.com'] # 这些域名使用浏览器（与 URL 的主机名精确匹配）
 DYNAMIC_RENDER_URL_PATTERNS = [
- r'/spa/', # 正则，search 匹配 URL
+    r'/spa/',  # 正则，search 匹配 URL
 ]
 ```
 
@@ -173,8 +175,14 @@ DYNAMIC_RENDER_URL_PATTERNS = [
 
 ### 保存到文件
 
-```bash
-crawlo run myspider -o output.json
+`crawlo run` 没有 `-o` 选项，文件输出由内置管道完成：
+
+```python
+# settings.py
+PIPELINES = {
+    'crawlo.pipelines.JsonLinesPipeline': 300,  # JSON Lines；CSV 用 crawlo.pipelines.CsvPipeline
+}
+JSON_FILE = 'output/items.jsonl'  # 不设置时默认 output/{爬虫名}_json_data_{时间戳}.jsonl
 ```
 
 ### 保存到 MySQL
@@ -189,12 +197,12 @@ MYSQL_DB = 'mydb'
 
 # 方式1：短路径（推荐，需 v1.6.0+）
 PIPELINES = {
- 'crawlo.pipelines.MySQLPipeline': 300,
+    'crawlo.pipelines.MySQLPipeline': 300,
 }
 
-# 方式2：完整路径（v2.0 新目录结构）
+# 方式2：完整路径（实现模块，与短路径是同一个类）
 # PIPELINES = {
-# 'crawlo.pipelines.sql.mysql.MySQLPipeline': 300,
+#     'crawlo.pipelines.sql.mysql.MySQLPipeline': 300,
 # }
 ```
 
@@ -207,12 +215,12 @@ MONGO_DATABASE = 'mydb'
 
 # 方式1：短路径（推荐）
 PIPELINES = {
- 'crawlo.pipelines.MongoPipeline': 300,
+    'crawlo.pipelines.MongoPipeline': 300,
 }
 
 # 方式2：完整路径
 # PIPELINES = {
-# 'crawlo.pipelines.doc.mongo.MongoPipeline': 300,
+#     'crawlo.pipelines.doc.mongo.MongoPipeline': 300,
 # }
 ```
 
@@ -257,10 +265,12 @@ DEFAULT_DEDUP_PIPELINE = 'crawlo.pipelines.RedisDedupPipeline'
 Crawlo 配置有多个层级，优先级从低到高：
 
 1. **默认配置**（框架内置）
-2. **项目配置**（settings.py）
-3. **爬虫配置**（spider 类属性）
-4. **请求配置**（Request.meta）
-5. **命令行参数**（最高）
+2. **`RUN_MODE` 预设**（只填补未显式设置的值）
+3. **项目配置**（settings.py）
+4. **爬虫配置**（Spider 的 `custom_settings`）
+5. **命令行参数**（`crawlo run -s KEY=VALUE`，最高）
+
+单个请求的行为（代理、超时、是否走浏览器等）通过 `Request` 的构造参数或 `meta` 控制，不属于配置层级。
 
 **示例**：
 ```python
@@ -269,9 +279,9 @@ CONCURRENCY = 8
 
 # 爬虫代码中（优先级高）
 class MySpider(Spider):
- custom_settings = {
- 'CONCURRENCY': 16, # 覆盖 settings.py
- }
+    custom_settings = {
+        'CONCURRENCY': 16,  # 覆盖 settings.py
+    }
 ```
 
 ## 如何实现深度优先/广度优先？

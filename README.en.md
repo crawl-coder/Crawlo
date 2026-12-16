@@ -42,8 +42,15 @@
 
 ### 1. Install
 ```bash
+# 1.8 pre-release (the version these docs describe): install from the Git tag
+pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+
+# Stable release (PyPI, currently 1.7.x)
 pip install crawlo
 ```
+
+> 1.8 pre-releases are not published to PyPI; switch back to `pip install crawlo` once 1.8.0 is released.
+> With extras: `"crawlo[render] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"`; for the development version use `@develop`.
 
 ### 2. Create a Spider
 ```bash
@@ -65,12 +72,12 @@ crawlo run example
 
 ### ⚡ High-Performance Async Architecture
 - Built on asyncio + aiohttp/httpx/curl-cffi multi-protocol downloaders
-- Smart concurrency control, connection pool reuse, auto throughput optimization
+- Global / per-domain concurrency control, connection pool reuse
 - HTTP/2 support, TLS fingerprint emulation (bypass JA3 detection)
 
 ### 🛡️ Robust Anti-Bot Capabilities
 - **HybridDownloader**: 5-level detection priority, auto-switch protocol/browser engine
-- **Cloudflare Auto-Bypass**: Detects challenge pages and auto-switches to stealth browser
+- **Cloudflare Bypass**: once `CloudflareBypassMiddleware` is enabled in `MIDDLEWARES` (off by default), detects challenge pages and switches to a stealth browser
 - **4 Browser Downloaders**: Playwright / Camoufox / CloakBrowser / DrissionPage
 - **BROWSER_* Unified Config Layer**: One set of params for all browser downloaders
 - **Adaptive Selectors**: Auto-relocate elements when site structure changes (selector self-healing) — [Guide →](docs/guides/adaptive-selector.md)
@@ -87,7 +94,7 @@ crawlo run example
 - **Distributed global rate limit**: Redis token bucket shared by all workers — [Concurrency model →](docs/concepts/concurrency.md)
 
 ### 📬 Multi-Channel Notification
-- **5 Channels**: DingTalk / Feishu / WeCom / Email / SMS
+- **4 Channels**: DingTalk / Feishu / WeCom / Email (the SMS channel was never wired to a provider and is deprecated since 1.8)
 - **30+ Preset Templates**: task start/stop, anomaly alerts, progress updates, DB monitoring
 - **Async Delivery**: `async_send_*` functions, `run_in_executor` wrapper to avoid blocking event loop
 - Message dedup + rate limiting to prevent notification storms
@@ -121,10 +128,13 @@ crawlo run example
 
 ## <a id="examples-en"></a>💡 Examples
 
-Check out the [`examples/`](examples/) directory:
-- **Basic** - Quick start
-- **Advanced** - Complex scenarios
-- **Production** - Ready for production
+Check out the [`examples/`](examples/) directory (index: [examples/README.md](examples/README.md)):
+- **simple_quickstart** - Minimal spider, quick start
+- **real_world_catalog** - Whole-site crawl: pagination / dedup / storage / monitoring (bundled local mock site)
+- **ofweek_standalone** - Production-style single-node spider: notifications / database / adaptive selectors
+- **ofweek_distributed** - Distributed spider: Redis Stream + multiple workers
+- **mcp_quickstart** - MCP client calling `crawlo-mcp`
+- **plugin_hello_world** - Plugin mechanism: custom middleware / pipeline / extension
 
 ---
 

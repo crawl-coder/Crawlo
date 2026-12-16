@@ -14,29 +14,37 @@ Crawlo 是一个基于 asyncio 的现代异步网络爬虫框架，专为高性�
 - **AI 适配层 (MCP Server)**- 让 LLM (Claude/Cursor) 直接驱动爬虫抓取数据
 - **三种部署模式**- 支持内存模式、多节点协作、分布式系统的一键切换
 - **分布式集群架构**- 无中心 Leader、Redis Stream + Consumer Group、故障自愈、协调退出 — [查看详情](distributed_architecture.md)
-- **强大的反爬对抗**- 内置 Cloudflare 绕过、Stealth 指纹伪造及 Camoufox 支持
+- **强大的反爬对抗**- Cloudflare 绕过（`CloudflareBypassMiddleware`，需在 `MIDDLEWARES` 中启用）、Stealth 指纹伪造及 Camoufox 支持
 - **高度可配置的中间件**- 洋葱模型设计，处理请求、响应、重试、代理与过滤
-- **详细的监控与日志**- 支持内存监控、Redis 状态监控及多平台消息通知
+- **详细的监控与日志**- 支持内存监控、健康检查、事件循环延迟探针及多平台消息通知
 
 ## 快速开始
 
 ### 安装
 
 ```bash
+# 1.8 预发布（本文档描述的版本）：从 Git tag 安装
+pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+
+# 稳定版（PyPI，目前为 1.7.x）
 pip install crawlo
 ```
+
+详见[安装指南](getting-started/installation.md)。
 
 ### 第一个爬虫
 
 ```python
 from crawlo import Spider
 
+
 class MySpider(Spider):
- name = 'example'
- 
- def parse(self, response):
- # 解析逻辑
- pass
+    name = 'example'
+    start_urls = ['https://example.com/']
+
+    async def parse(self, response):
+        # 解析逻辑
+        yield {'title': response.css('title::text').get()}
 
 # 运行爬虫
 # crawlo run example
@@ -66,7 +74,7 @@ class MySpider(Spider):
 三种部署模式详解（内存/多节点协作/分布式系统），配置优先级与合并策略。
 
 ### [ 实战案例库](examples/index.md)
-包含东方财富、InfoQ、OFweek 等多个真实场景的完整案例代码。
+OFweek 维科网等真实场景案例，以及入门、整站抓取、分布式、MCP、插件示例的说明。
 
 ### [ 高级特性](reference/index.md)
 探索 Crawlo 的杀手级功能：
@@ -114,4 +122,4 @@ Ctrl+C 优雅关闭后从断点续爬，支持 JSON/SQLite 双存储后端。
 
 ## 许可证
 
-Crawlo 采用 MIT 许可证发布。
+Crawlo 采用 BSD 3-Clause 许可证发布，详见 [LICENSE](../LICENSE)。

@@ -112,7 +112,21 @@ CRAWLO_MYSQL_ENABLED=1 python run.py      # 启用 MySQL 管道
 
 启用后 `settings.py` 会把 `crawlo.pipelines.MySQLPipeline`（批量插入，
 `MYSQL_BATCH_SIZE=100`）追加到管道链，写入 `catalog_items` 表。
-表结构由管道自动建表（首次运行自动创建）。
+`MySQLPipeline` **不会自动建表**（表不存在时只记录 `Table not found` 警告），首次运行前先建表：
+
+```sql
+CREATE TABLE IF NOT EXISTS catalog_items (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    url VARCHAR(1024) NOT NULL,
+    title VARCHAR(512),
+    price VARCHAR(64),
+    category VARCHAR(128),
+    description TEXT,
+    sku VARCHAR(128),
+    in_stock TINYINT(1),
+    UNIQUE KEY uk_url (url(255))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+```
 
 ## 6. 监控与告警
 

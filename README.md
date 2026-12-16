@@ -42,8 +42,15 @@
 
 ### 1. 安装
 ```bash
+# 1.8 预发布（本文档描述的版本）：从 Git tag 安装
+pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+
+# 稳定版（PyPI，目前为 1.7.x）
 pip install crawlo
 ```
+
+> 1.8 预发布不发布到 PyPI，正式版 1.8.0 发布后改回 `pip install crawlo`。需要 extras 时写成
+> `"crawlo[render] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"`；开发版把 tag 换成 `@develop`。
 
 ### 2. 创建爬虫
 ```bash
@@ -65,12 +72,12 @@ crawlo run example
 
 ### ⚡ 高性能异步架构
 - 基于 asyncio + aiohttp/httpx/curl-cffi 多种协议下载器
-- 智能并发控制，连接池复用，自动优化吞吐量
+- 全局 / 按域名并发控制，连接池复用
 - 支持 HTTP/2、TLS 指纹模拟（绕过 JA3 检测）
 
 ### 🛡️ 强大的反反爬能力
 - **HybridDownloader**：5 级检测优先级，自动切换协议/浏览器引擎
-- **Cloudflare 自动绕过**：检测挑战页面后自动切换隐身浏览器
+- **Cloudflare 绕过**：在 `MIDDLEWARES` 中启用 `CloudflareBypassMiddleware`（默认不启用）后，检测到挑战页面自动切换隐身浏览器
 - **4 种浏览器下载器**：Playwright / Camoufox / CloakBrowser / DrissionPage
 - **BROWSER_* 统一配置层**：一套参数覆盖所有浏览器下载器
 - **自适应选择器**：网站改版时自动重新定位元素（选择器自愈） — [使用指南 →](docs/guides/adaptive-selector.md)
@@ -87,7 +94,7 @@ crawlo run example
 - 分布式全局限速：Redis 令牌桶跨 worker 共享域名配额 — [并发与限流模型 →](docs/concepts/concurrency.md)
 
 ### 📬 多渠道通知系统
-- 5 种渠道：钉钉 / 飞书 / 企业微信 / 邮件 / 短信
+- 4 种渠道：钉钉 / 飞书 / 企业微信 / 邮件（短信渠道从未接入服务商，1.8 起弃用）
 - 30+ 预定义模板，异步发送，消息去重 + 窗口限制
 
 ### 🔄 三种部署模式
@@ -121,10 +128,13 @@ crawlo run example
 
 ## <a id="examples-zh"></a>💡 示例项目
 
-查看 [`examples/`](examples/) 目录：
-- **基础示例** - 快速上手
-- **高级示例** - 复杂场景
-- **生产级示例** - 可直接用于生产
+查看 [`examples/`](examples/) 目录（索引见 [examples/README.md](examples/README.md)）：
+- **simple_quickstart** - 最小爬虫，快速上手
+- **real_world_catalog** - 整站抓取：分页 / 去重 / 存储 / 监控（自带本地 mock 站）
+- **ofweek_standalone** - 工程化单机爬虫：通知 / 数据库 / 自适应选择器
+- **ofweek_distributed** - 分布式爬虫：Redis Stream + 多 Worker
+- **mcp_quickstart** - MCP 客户端调用 `crawlo-mcp`
+- **plugin_hello_world** - 插件机制：自定义中间件 / 管道 / 扩展
 
 ---
 

@@ -3,8 +3,8 @@
 > 适用：Linux 服务器（CentOS 7+ / Ubuntu 20.04+ / Debian 11+）
 
 !!! tip "部署模式概览"
- 本文档聚焦**服务器环境部署**（安装、systemd 守护、监控运维）。 
- 三种运行模式（内存/多节点协作/分布式系统）的**配置差异**与**运行机制**详见 [部署模式详解](guides/configuration/run-modes.md)。
+    本文档聚焦**服务器环境部署**（安装、systemd 守护、监控运维）。
+    三种运行模式（内存/多节点协作/分布式系统）的**配置差异**与**运行机制**详见 [部署模式详解](guides/configuration/run-modes.md)。
 
 ---
 
@@ -28,7 +28,7 @@
 | 组件 | 单机版 | 多节点协作 | 分布式系统 |
 |------|--------|-----------|-----------|
 | Python | ≥ 3.10 | ≥ 3.10 | ≥ 3.10 |
-| Redis | — | ≥ 6.0 | ≥ 7.0 |
+| Redis | — | ≥ 5.0（推荐 7+） | ≥ 5.0（推荐 7+） |
 | MySQL | 可选 | 可选 | 推荐 |
 | 内存 | ≥ 512MB | ≥ 1GB | ≥ 2GB / 节点 |
 | 网络 | — | 内网互通 | 内网互通 |
@@ -56,11 +56,11 @@ sudo apt install -y python3.10 python3.10-venv python3-pip
 python3 -m venv /opt/crawlo/venv
 source /opt/crawlo/venv/bin/activate
 
-# 安装 Crawlo
+# 安装 Crawlo（1.8 预发布从 Git tag 安装；稳定版 1.7.x 为 pip install crawlo）
 pip install --upgrade pip
-pip install crawlo
+pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
 
-# 若需 MySQL 入库，安装 asyncmy
+# 若需 MySQL 入库，安装 asyncmy（或使用 extras："crawlo[database] @ git+...@v1.8.0rc1"）
 pip install asyncmy
 
 # 创建项目
@@ -77,23 +77,20 @@ crawlo genspider news example.com
 
 ```
 myproject/
-├── crawlo.cfg # 项目配置（指向 settings 模块）
-├── run.py # 入口脚本
+├── crawlo.cfg                # 项目配置（指向 settings 模块）
+├── run.py                    # 入口脚本
 └── myproject/
- ├── __init__.py
- ├── items.py # Item 定义
- ├── middlewares.py # 自定义中间件
- ├── pipelines.py # 数据管道
- ├── settings.py # 主配置（CrawloConfig.auto()）
- ├── settings_distributed.py # 分布式配置模板
- ├── settings_gentle.py # 温和模式配置模板
- ├── settings_high_performance.py # 高性能配置模板
- └── spiders/
- ├── __init__.py
- └── news.py # 爬虫
+    ├── __init__.py
+    ├── items.py              # Item 定义
+    ├── middlewares.py        # 自定义中间件
+    ├── pipelines.py          # 数据管道
+    ├── settings.py           # 主配置（CrawloConfig.auto()）
+    └── spiders/
+        ├── __init__.py
+        └── news.py           # 爬虫
 ```
 
-> **提示**：`crawlo startproject` 会自动生成多套 settings 模板，可根据场景选择或修改。`settings_distributed.py` 已预配置分布式参数。
+> **提示**：`crawlo startproject` 只生成一份 `settings.py`（`CrawloConfig.auto()`）。单机 / 多节点 / 分布式的配置写法见下文各模式的"配置"小节。
 
 ### 4. 运行命令
 
@@ -117,7 +114,7 @@ crawlo run news --clean-checkpoint # 清除检查点后运行
 
 # 调试命令
 crawlo list # 列出所有已注册爬虫
-crawlo check # 检查项目配置
+crawlo check # 检查爬虫定义的合规性
 ```
 
 ### 5. 使用 run.py
@@ -279,25 +276,25 @@ REDISCLI_AUTH=your_redis_password redis-cli -h 127.0.0.1 ping
 # myproject/settings.py
 from crawlo.core.config import CrawloConfig
 
+# Redis 连接参数必须传给 auto()：auto() 在调用时按这里的地址探测 Redis 并生成 REDIS_URL，
+# 在 locals().update() 之后再写 REDIS_HOST / REDIS_PORT 等分项不会生效
 config = CrawloConfig.auto(
  project_name='myproject',
  concurrency=16,
  download_delay=1.0,
+ redis_host='10.0.0.1', # 指向队列服务器
+ redis_port=6379,
+ redis_password='your_redis_password',
+ redis_db=0,
 )
 locals().update(config.to_dict())
-
-# Redis 配置（指向队列服务器）
-REDIS_HOST = '10.0.0.1'
-REDIS_PORT = 6379
-REDIS_PASSWORD = 'your_redis_password'
-REDIS_DB = 0
 
 # 生产日志
 LOG_FILE = 'logs/crawlo.log'
 LOG_FILE_ENABLED = True
 ```
 
-> **说明**：`CrawloConfig.auto()` 会自动检测 Redis 可用性——若 Redis 可连接，切换为分布式队列；否则回退到内存队列。
+> **说明**：`CrawloConfig.auto()` 会自动检测 Redis 可用性——若 Redis 可连接，使用 Redis ZSET 队列与 Redis 去重；否则回退到内存队列与内存去重。
 
 ### 3. 部署到所有节点
 
@@ -316,7 +313,7 @@ export CRAWLO_CONCURRENCY=16
 python run.py <spider>
 ```
 
-> **环境变量只在 `CrawloConfig.from_env()` 中生效**：`startproject` 生成的 settings.py 使用
+> **Redis 等环境变量只在 `CrawloConfig.from_env()` 中生效**：`startproject` 生成的 settings.py 使用
 > `CrawloConfig.auto()` / `distributed()`，它们**不读取** `CRAWLO_REDIS_HOST` 等环境变量——直接照方式二
 > 设置不会生效（仍连 settings.py 中填写的 Redis）。要用环境变量部署，把 settings.py 第 1 节改为：
 >
@@ -391,9 +388,9 @@ WantedBy=multi-user.target
  └──────────┘
 ```
 
-> **说明**：分布式模式无独立 Master 进程，所有 Worker 对等运行。协调机制通过 Redis Stream（任务分发）+ HASH（Worker 注册/心跳）+ PubSub（控制指令）实现，故障转移由每个 Worker 的 `FailoverManager` 自主执行。
+> **说明**：分布式模式无独立 Master 进程，所有 Worker 对等运行。协调机制通过 Redis Stream（任务分发）+ HASH（Worker 注册/心跳）+ PubSub（控制指令）实现；每个 Worker 的集群职责由 `ClusterNode` 承担，故障转移由持有 leader 锁的 Worker 执行。
 
-### 1. 安装 Redis 7+
+### 1. 安装 Redis（最低 5.0，推荐 7+）
 
 ```bash
 # 方式一：Docker（推荐）
@@ -505,10 +502,11 @@ import sys
 import time
 
 NUM_WORKERS = 10
+SPIDER = 'news'  # 要运行的爬虫名（run.py 不带爬虫名时只列出爬虫并退出）
 
 for i in range(NUM_WORKERS):
  p = subprocess.Popen(
- [sys.executable, 'run.py'],
+ [sys.executable, 'run.py', SPIDER],
  stdout=subprocess.DEVNULL,
  stderr=subprocess.DEVNULL,
  )
@@ -579,7 +577,7 @@ crawlo stats             # 查看统计信息
 crawlo dead-letter list <project> <spider>   # 查看死信
 crawlo dead-letter replay <project> <spider> --max-per-round 100 --interval 300 --rounds 10
                          # 定时重放死信（回主 Stream、计数归零；默认单轮）
-crawlo check             # 校验项目配置与依赖
+crawlo check             # 检查爬虫定义的合规性
 ```
 
 ## 六、性能调优
@@ -639,8 +637,8 @@ export MYSQL_PASSWORD=your_password
 | Worker 无响应 | `journalctl -u crawlo-worker@1 -f` 或查看 `logs/crawlo.log` |
 | Redis 连接失败 | `REDISCLI_AUTH=password redis-cli -h 10.0.0.1 ping` |
 | MySQL 入库失败 | 检查 `MYSQL_*` 配置 + `SHOW PROCESSLIST` |
-| 任务不消费 | `redis-cli XINFO GROUPS crawlo:{project}:{spider}:queue:requests` 检查 lag |
-| 死信堆积 | `redis-cli ZCARD crawlo:{project}:{spider}:queue:failed` |
+| 任务不消费 | `redis-cli XINFO GROUPS crawlo:{project}:{spider}:stream:tasks`（高优流为 `stream:tasks:high`）检查 lag / pending |
+| 死信堆积 | `redis-cli XLEN crawlo:{project}:{spider}:stream:failed`，或 `crawlo dead-letter stats <project> <spider>` |
 | 检查点恢复异常 | `crawlo run news --fresh` 忽略检查点从头开始 |
 | Worker 频繁掉线 | 检查 `CLUSTER_HEARTBEAT_INTERVAL` 和网络延迟 |
 | 内存占用过高 | 降低 `concurrency` + 调小 `SEED_QUEUE_WATERMARK` / `SCHEDULER_MAX_QUEUE_SIZE` |
@@ -650,7 +648,8 @@ export MYSQL_PASSWORD=your_password
 
 ## 附录：环境变量参考
 
-settings.py 使用 `CrawloConfig.from_env()` 时读取以下环境变量（`CrawloConfig.auto()` / `distributed()` 与直接写大写配置的 settings.py **不读取**），适合 Docker / Kubernetes 部署：
+settings.py 使用 `CrawloConfig.from_env()` 时读取以下环境变量（`CrawloConfig.auto()` / `distributed()` 与直接写大写配置的 settings.py **不读取**其中的 Redis 变量与 `CRAWLO_LOG_LEVEL`），适合 Docker / Kubernetes 部署。
+例外：`CRAWLO_MODE`、`CRAWLO_PROJECT_NAME`、`CRAWLO_CONCURRENCY` 在任何情况下都作为 `RUN_MODE` / `PROJECT_NAME` / `CONCURRENCY` 的默认值生效（settings.py 显式设置时以 settings.py 为准）。
 
 | 环境变量 | 对应配置 | 说明 |
 |---------|---------|------|
