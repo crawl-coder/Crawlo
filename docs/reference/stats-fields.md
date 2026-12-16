@@ -1,0 +1,149 @@
+# 运行统计字段说明
+
+爬虫结束时，`StatsCollector` 会输出一段 `<spider> stats:` 日志，例如 `ofweek_standalone` 的：
+
+```text
+2026-12-16 14:54:48,400 - [StatsCollector] - INFO: of_week stats:
+{'concurrency_limit': 12, ...}
+```
+
+这份文档解释其中每个字段的含义、单位、写入时机，以及如何用它们判断爬虫运行状况。字段名里的 `/` 只是命名空间，不表示目录或父子事件。
+
+## 先读这几个字段
+
+| 字段 | 一句话含义 | 本次示例值 |
+|---|---|---:|
+| `reason` | 爬虫关闭原因 | `finished` |
+| `elapsed_time` | 从开始到结束的总耗时 | `45.40s` |
+| `request_scheduler_count` | 成功调度入队的非重试请求数 | `44` |
+| `response_received_count` | 收到的响应数 | `44` |
+| `item_successful_count` | 通过全部管道的成功 item 数 | `42` |
+| `queue/backlog` | 当前队列积压 | `0` |
+| `downloader/p99_response_ms` | 下载响应耗时 P99 | `1668.33` ms |
+| `resource/eventloop_lag_ms_p99` | 事件循环延迟 P99 | `0.27` ms |
+
+正常完成的一次运行通常是：`reason=finished`、`queue/backlog=0`、所有响应都是 2xx，`item_successful_count` 与预期条目数一致。
+
+## 运行标识与生命周期
+
+| 字段 | 含义 | 单位 / 类型 | 写入时机与来源 | 示例值 |
+|---|---|---|---|---:|
+| `spider_name` | 爬虫名称，取 `Spider.name`，缺失时取类名 | 字符串 | 爬虫关闭时由 `StatsCollector.close_spider()` 写入 | `of_week` |
+| `start_time` | 爬虫开始时间 | `YYYY-MM-DD HH:MM:SS` | `LogStatsExtension` 初始化时写入 | `2026-12-16 14:54:03` |
+| `end_time` | 爬虫关闭时间 | `YYYY-MM-DD HH:MM:SS` | `StatsCollector.close_spider()` 写入 | `2026-12-16 14:54:48` |
+| `elapsed_time` | `end_time - start_time` | 字符串，如 `45.40s` | 关闭时由 `StatsCollector._finalize()` 计算 | `45.40s` |
+| `reason` | 关闭原因 | 字符串 | 引擎关闭爬虫时传入；`StatsCollector.close_spider()` 写入 | `finished` |
+
+常见关闭原因：
+
+- `finished`：正常完成；
+- `shutdown`：收到停止信号或外部协调关闭；
+- `error`：运行或关闭阶段发生错误。使用 `crawlo run` 时，`reason=error` 会以退出码 1 结束。
+
+## 请求、响应与 item
+
+| 字段 | 含义 | 单位 / 类型 | 写入时机与来源 | 示例值 |
+|---|---|---|---|---:|
+| `request_scheduler_count` | 成功调度入队的请求数；**不含重试副本** | 累计整数 | `Scheduler` 入队成功且 `is_retry=False` 时累加 | `44` |
+| `response_received_count` | 下载完成并进入中间件链的响应数，不区分状态码 | 累计整数 | `MiddlewareManager` 收到响应时累加 | `44` |
+| `response_status_code/2xx` | 2xx 响应汇总 | 累计整数 | 输出日志时由 `StatsCollector` 把单个状态码聚合为区间 | `44` |
+| `response_status_code/success_count` | 2xx 响应计数 | 累计整数 | `ResponseCodeMiddleware` 判断 `200 <= status < 300` 时累加 | `44` |
+| `item_successful_count` | 通过全部管道且未被丢弃的 item 数 | 累计整数 | `PipelineManager` 在 item 成功走完管道后累加 | `42` |
+| `items_per_minute` | 平均每分钟成功 item 数 | 浮点数 | `item_successful_count / elapsed_seconds * 60` | `55.51` |
+| `pages_per_minute` | 平均每分钟响应数 | 浮点数 | `response_received_count / elapsed_seconds * 60` | `58.16` |
+
+`response_status_code/2xx` 与 `response_status_code/success_count` 在本次日志中相同，但来源不同：前者是收尾时对 `response_status_code/200`、`response_status_code/201` 等具体状态码的汇总，后者是响应进入 `ResponseCodeMiddleware` 时直接累加的成功计数。
+
+`pages_per_minute` 严格来说是“响应/分钟”，并不等于“详情页/分钟”；列表页、详情页、重定向响应都会计入 `response_received_count`。
+
+示例中：
+
+- `42 / 45.40 × 60 ≈ 55.51`，即 `items_per_minute`；
+- `44 / 45.40 × 60 ≈ 58.16`，即 `pages_per_minute`。
+
+## 去重
+
+| 字段 | 含义 | 单位 / 类型 | 写入时机与来源 | 示例值 |
+|---|---|---|---|---:|
+| `dedup/new_count` | 去重管道判定为“首次出现”的 item 数 | 累计整数 | `DedupPipeline.process_item()` 写入新指纹时累加 | `42` |
+| `dedup/cleanup_count` | 去重管道资源清理次数 | 累计整数 | 去重管道 `_cleanup_resources()` 执行时累加 | `1` |
+| `dedup/process_time` | 去重处理累计耗时 | 累计秒数，输出保留 2 位小数 | 每次 `DedupPipeline.process_item()` 的 `finally` 中累加 | `0.0` |
+| `filter/duplicate_rps` | 最近一个日志周期内的重复过滤速率 | 次/秒 | `LogIntervalExtension` 每个 tick 计算去重计数增量 | `1.0` |
+
+`dedup/process_time=0.0` 不代表绝对没有耗时，而是原始值可能很小，输出时浮点数统一保留两位小数后显示为 `0.0`。
+
+`filter/duplicate_rps` 取以下计数中的最大值作为当前计数，再除以两次 tick 的间隔：
+
+- `AioRedisFilter/filtered_count`
+- `MemoryFilter/filtered_count`
+- `dedup/duplicate_count`
+- `dedup/new_count`
+
+它是最近一个 `LOG_INTERVAL` 周期的快照，不是全程平均值。
+
+## 队列
+
+| 字段 | 含义 | 单位 / 类型 | 写入时机与来源 | 示例值 |
+|---|---|---|---|---:|
+| `queue_size` | 当前队列中的待处理请求数 | 瞬时整数 | `LogIntervalExtension` 每个 tick 写入 | `0` |
+| `queue/backlog` | 队列积压大小；与 `queue_size` 取值相同，用于监控侧区分语义 | 瞬时整数 | 同上 | `0` |
+| `queue/pending_count` | Redis Stream 中已投递但尚未 ACK 的消息数；非 Stream 队列为 0 | 瞬时整数 | `LogIntervalExtension` 每个 tick 从 QueueManager 读取 | `0` |
+
+一次性单机爬虫结束时这三个字段都为 0，说明没有未处理请求，也没有未确认消息。分布式运行时如果 `queue/pending_count` 长时间大于 0 且不下降，通常意味着有 worker 崩溃或 XCLAIM 回收失败。
+
+## 并发与延迟
+
+| 字段 | 含义 | 单位 / 类型 | 写入时机与来源 | 示例值 |
+|---|---|---|---|---:|
+| `concurrency_limit` | 配置的初始并发上限 | 整数 | 关闭时从 TaskManager 收集 | `12` |
+| `max_concurrent_seen` | 运行期间登记到的峰值请求任务数 | 整数 | TaskManager 每次创建任务时更新 | `15` |
+| `concurrency_utilization` | `max_concurrent_seen / max(1, concurrency_limit) × 100` | 百分比 | 关闭时计算 | `125.0` |
+| `downloader/p99_response_ms` | 下载响应耗时的 P99 | 毫秒 | `LogIntervalExtension` 周期读取下载器的最近样本 | `1668.33` |
+| `pipeline/item/p99_latency_ms` | 各管道单 item 处理延迟 P99 的最大值 | 毫秒 | `LogIntervalExtension` 周期读取各管道的 P99 并取最大值 | `4.87` |
+| `resource/eventloop_lag_ms_p50` | 事件循环延迟 P50 | 毫秒 | `EventloopLagProbe` 周期写入 | `0.1` |
+| `resource/eventloop_lag_ms_p95` | 事件循环延迟 P95 | 毫秒 | 同上 | `0.21` |
+| `resource/eventloop_lag_ms_p99` | 事件循环延迟 P99 | 毫秒 | 同上 | `0.27` |
+
+!!! warning "`concurrency_utilization` 可能超过 100%"
+
+    新运行时由 `Limiter` 控制实际下载并发，TaskManager 只做在途任务登记。因此 `max_concurrent_seen` 统计的是请求任务数，不一定等于同时下载的页数。本例中 `15 / 12 = 125%` 表示任务登记峰值高于初始并发配置，不能直接解读为“同时发生了 15 个下载”。
+
+延迟字段都是**快照值**，不是全程聚合：
+
+- `downloader/p99_response_ms` 来自下载器最近 1000 条响应耗时；
+- `pipeline/item/p99_latency_ms` 来自管道最近 1000 条 item 处理延迟；
+- `resource/eventloop_lag_ms_*` 来自事件循环探针最近约 60 个 1 秒采样点。
+
+示例日志中下载 P99 为 1668 ms，而事件循环 P99 只有 0.27 ms，说明主要等待发生在网络/站点侧，事件循环没有被明显阻塞。
+
+## MySQL 管道
+
+以下字段由 `MySQLPipeline`（继承 `GenericSQLPipeline`，前缀 `MYSQL`）写入。如果使用其他存储管道，这些字段不会出现。
+
+| 字段 | 含义 | 单位 / 类型 | 写入时机与来源 | 示例值 |
+|---|---|---|---|---:|
+| `mysql/batch_items` | 批量写入中包含的 item 数累计 | 累计整数 | 每次批量提交成功后累加批次大小 | `42` |
+| `mysql/batch_success` | 成功批量提交的次数 | 累计整数 | 每次批量提交成功后累加 | `5` |
+| `mysql/batch_time` | 批量写入累计耗时 | 累计秒数，输出保留 2 位小数 | 每次批量提交成功后累加耗时 | `0.11` |
+| `mysql/rows` | 数据库驱动报告的影响行数累计 | 累计整数 | 每次批量提交后累加 `rowcount` | `44` |
+
+`mysql/batch_items=42` 但 `mysql/rows=44` 是正常的：后者是数据库驱动报告的 affected rows。在 `REPLACE INTO` / UPSERT 场景下，覆盖一条已有记录可能报告 2 行影响，因此不能把 `mysql/rows` 当作 item 数使用。
+
+## 用这些字段做快速判断
+
+| 现象 | 可能原因 | 优先查看 |
+|---|---|---|
+| `reason=error` | 运行或关闭阶段出错 | 日志中的 ERROR / Traceback |
+| `queue/backlog` 长期不为 0 | 下游管道阻塞、并发不足或派发停止 | `pipeline/item/p99_latency_ms`、`mysql/batch_time` |
+| `response_received_count` 高但 `item_successful_count` 低 | 解析选择器未命中、item 被丢弃 | 爬虫日志、`item_discard_count` |
+| `downloader/p99_response_ms` 很高而事件循环 P99 很低 | 目标站点慢、网络抖动或域名延迟限制 | 站点响应时间、`DOWNLOAD_DELAY` |
+| `eventloop_lag_ms_p99` 很高 | 同步阻塞代码占用事件循环 | 自定义中间件/管道中的同步耗时操作 |
+| `mysql/rows` 与 item 数不一致 | UPSERT/REPLACE 的影响行数口径 | `mysql/batch_items`、`MYSQL_AUTO_UPDATE` |
+| `queue/pending_count` 持续大于 0 | Redis Stream 消息未 ACK 或回收失败 | worker 状态、`XCLAIM` 日志 |
+
+## 相关文档
+
+- [并发与限流模型](../concepts/concurrency.md)
+- [队列后端与投递语义](../concepts/queues.md)
+- [Prometheus + Grafana 集成指南](../guides/prometheus-integration.md)
+- [API 入口与 `final_stats` 示例](api/index.md#2-运行)

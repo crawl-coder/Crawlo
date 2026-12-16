@@ -2,7 +2,8 @@
 
 本页给出最常用入口的正确写法与可运行示例。完整的公开符号清单（含状态 frozen / experimental / deprecated）
 见 [API 面（api-surface.md）](../api-surface.md)，弃用项见 [DEPRECATION.md](../DEPRECATION.md)，
-全部配置项见[配置参考](../settings.md)，命令行见 [CLI 参考](../cli-reference.md)。
+全部配置项见[配置参考](../settings.md)，命令行见 [CLI 参考](../cli-reference.md)，
+运行统计字段含义见 [运行统计字段说明](../stats-fields.md)。
 
 安装：
 

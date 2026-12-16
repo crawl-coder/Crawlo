@@ -17,6 +17,11 @@
 ### [下载器能力表](downloaders.md)
 - 由各下载器类的 `capabilities` 声明生成：HTTP/2、TLS 指纹、JavaScript 支持与安装方式
 
+### [运行统计字段说明](stats-fields.md)
+- 解释 `<spider> stats:` 日志中每个字段的含义、单位、来源与计算口径
+- 覆盖生命周期、请求/响应/item、去重、队列、并发与延迟、MySQL 管道等字段
+- 附常见异常现象的排查入口
+
 ### [配置指南](../guides/configuration/index.md)
 - 按场景组织的配置说明与示例（完整配置项列表以上面的[配置参考](settings.md)为准）
 
