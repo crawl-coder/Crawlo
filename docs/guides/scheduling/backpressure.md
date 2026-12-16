@@ -161,7 +161,7 @@ Backpressure activated: queue=2955/8000 (utilization: 37%, delay: 0.50s, level: 
 
 ## 相关文档
 
-- [调度指南概览](../index.md)
+- [使用指南概览](../index.md)
 - [配置指南](../configuration/index.md)
 - [核心概念](../../concepts/index.md)
 - [分布式限流](../configuration/run-modes.md)
@@ -169,4 +169,4 @@ Backpressure activated: queue=2955/8000 (utilization: 37%, delay: 0.50s, level: 
 
 ---
 
-**需要更多帮助？**查看 [常见问题](../../faq/) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)。
+**需要更多帮助？**查看 [常见问题](../../faq/index.md) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)。

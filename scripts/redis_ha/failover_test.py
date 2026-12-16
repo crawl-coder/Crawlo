@@ -12,8 +12,8 @@ P4-E1 Redis Sentinel 故障切换实测
     5. 输出演练报告（含恢复时间）
 
 用法：
-    python scripts/benchmark/mock_site.py --port 9300           # 终端 1
-    python scripts/redis_ha/failover_test.py                    # 终端 2
+    python examples/real_world_catalog/demo_server.py --port 9300   # 终端 1：本地 mock 站
+    python scripts/redis_ha/failover_test.py                        # 终端 2
 """
 
 import argparse

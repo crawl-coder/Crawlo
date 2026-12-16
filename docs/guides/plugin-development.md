@@ -47,11 +47,11 @@ PIPELINES = {"pipeline:my_name": 300}
 EXTENSIONS = ["extension:my_name"]
 ```
 
-**解析优先级**（`crawlo.utils.misc.load_object`）：
+**解析优先级**（`crawlo.utils.plugins.load_object`，`crawlo.utils.misc` 中为重新导出）：
 
-1. 完整路径 import（含 `module:attr` 格式）；
-2. 类型前缀（`middleware:name` / `pipeline:name` / `extension:name`）；
-3. 注册表短名称。
+1. 类型前缀（`middleware:name` / `pipeline:name` / `extension:name` 等已知种类）：只查对应注册表，未注册直接报错；
+2. 含 `.` 或 `:` 的名字按完整路径 import（`pkg.mod.Cls` 或 `pkg.mod:Cls`）；
+3. 不含 `.` / `:` 的裸名查注册表短名称。
 
 ## 3. 插件最小契约
 
@@ -59,9 +59,12 @@ EXTENSIONS = ["extension:my_name"]
 |---|---|---|
 | 中间件 | `create_instance(crawler)` | `process_request` / `process_response` / `process_exception` |
 | 管道 | `from_crawler(crawler)` | `process_item(item, spider)` / `open_spider` / `close_spider` |
-| 扩展 | `create_instance(crawler)` | `spider_opened` / `spider_closed` / `item_successful` / `item_discard` / `response_received` / `request_scheduled` |
+| 扩展 | `create_instance(crawler)` 或 `from_crawler(crawler)`（二者之一） | `spider_opened` / `spider_closed` / `item_successful` / `item_discard` / `response_received` / `request_scheduled` |
 
-扩展的事件钩子由 `ExtensionManager` 自动订阅到 `CrawlerEvent`。
+扩展的事件钩子由 `ExtensionManager` 按方法名自动订阅到 `CrawlerEvent`，约束如下：
+
+- 钩子必须是 `async def`，同步方法会在加载时报 `ExtensionInitError`；
+- 事件参数按钩子签名裁剪，只需声明用得到的参数：`spider_opened` 不带参数，`spider_closed` 只有关键字参数 `reason`，钩子**不会收到 spider 参数**——需要时从 `self.crawler.spider` 取。
 
 ## 4. 完整示例
 

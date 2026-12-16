@@ -14,13 +14,13 @@ Crawlo 通过 `CloudflareBypassMiddleware` 自动检测 Cloudflare 的 JS Challe
 ```python
 # settings.py
 MIDDLEWARES = {
- 'crawlo.middleware.CloudflareBypassMiddleware': 355,
+    'crawlo.middleware.CloudflareBypassMiddleware': 355,
 }
 CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['cloakbrowser'] # 默认；依次尝试，可加 camoufox / playwright
 ```
 
 ```bash
-pip install 'crawlo[stealth]'   # CloakBrowser
+pip install "crawlo[stealth] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"   # CloakBrowser
 ```
 
 ## 原理
@@ -41,10 +41,11 @@ CloudflareBypassMiddleware 拦截
 
 ### 检测标识
 
-中间件通过以下特征识别 Cloudflare 挑战页面：
-- HTTP 状态码 403 / 503 / 520–524
-- 页面含 "Just a moment" / "Checking your browser" 等文案
-- HTML 包含 `cf_chl_opt` / `challenge-platform` / `cf-ray` 等特征串
+中间件按两步识别 Cloudflare 挑战页面：
+1. **必要条件**：HTTP 状态码为 403 / 503 / 520–524（其他状态码直接放行）
+2. **满足以下任一即判定为挑战**：
+   - 响应头含 `cf-ray` 或 `cf-cache-status`
+   - 页面含 "Just a moment" / "Checking your browser" 等文案，或 HTML 包含 `cf_chl_opt` / `challenge-platform` 等特征串
 
 ## 配置
 
@@ -69,7 +70,7 @@ CLOUDFLARE_BYPASS_COOKIE_CACHE_ENABLED = True # 缓存并复用 cf_clearance 等
 
 ### 全站自动绕过
 
-默认配置即生效：任意请求命中挑战页都会触发绕过，无需按域名配置。
+按上文"快速开启"启用中间件后即生效：任意请求命中挑战页都会触发绕过，无需按域名配置。
 
 ### 已知受保护域名直接用浏览器
 
@@ -85,9 +86,9 @@ DYNAMIC_RENDER_DOMAINS = ['cloudflare-protected-site.com']
 ```python
 # spider.py
 yield Request(
- url='https://protected-site.com',
- meta={'use_dynamic_loader': True},
- callback=self.parse,
+    url='https://protected-site.com',
+    meta={'use_dynamic_loader': True},
+    callback=self.parse,
 )
 ```
 
@@ -95,7 +96,7 @@ yield Request(
 
 ## 与 HybridDownloader 协同
 
-当使用 HybridDownloader 时，绕过逻辑更加智能：
+降级链依赖 HybridDownloader：中间件通过 `meta['dynamic_downloader_type']` 指定要切换的浏览器，而这个键只有 HybridDownloader 读取。因此 **HybridDownloader 是绕过生效的前提**（框架默认即是它）；若把 `DOWNLOADER` 设为单一下载器，降级链不会切换浏览器。
 
 ```python
 DOWNLOADER = 'crawlo.downloader.HybridDownloader'
@@ -112,7 +113,7 @@ CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['cloakbrowser']
 
 - CloakBrowser/Camoufox 启动有开销（1-3 秒），建议复用浏览器实例
 - 验证通过获取的 cookies 有效期内可跳过后续绕过
-- 对静态资源（image/font/css）请求设置 `dont_filter=True` 但跳过绕过
+- 静态资源（image/font/css 等扩展名）默认由 HybridDownloader 路由到协议下载器，不会主动启动浏览器；中间件本身没有按请求关闭绕过的开关
 
 ```python
 BROWSER_MAX_PAGES = 10 # 浏览器最大页面数，复用实例

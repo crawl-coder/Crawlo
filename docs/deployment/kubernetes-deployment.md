@@ -39,15 +39,20 @@ docker push registry.example.com/crawlo-worker:1.8.0
 
 ## 3. 用环境变量配置 worker
 
-框架只直接读取以下环境变量：`CRAWLO_MODE`（`RUN_MODE` 的默认值）、`CRAWLO_PROJECT_NAME`、`CRAWLO_CONCURRENCY`，
-以及 `CRAWLO_SETTINGS_MODULE`（指定 settings 模块）。其他配置（Redis 地址、Sentinel 等）**不会**从同名环境变量自动读取，
-需要在 settings.py 中显式读取：
+环境变量的生效规则：
+
+- `CRAWLO_*` 环境变量只有 settings.py 使用 `CrawloConfig.from_env()` 时才会被完整读取。`CRAWLO_MODE` /
+  `CRAWLO_PROJECT_NAME` / `CRAWLO_CONCURRENCY` 另外是 `RUN_MODE` / `PROJECT_NAME` / `CONCURRENCY` 的框架默认值，
+  但会被 settings.py 中的显式值覆盖（`crawlo startproject` 生成的 settings.py 都会显式设置），所以对生成的项目
+  单独设置这几个变量不会生效。`CRAWLO_SETTINGS_MODULE` 用于指定 settings 模块。
+- 运行模式、并发与单项配置推荐写在容器命令里：`crawlo run <spider> --mode ... --concurrency ... -s KEY=VALUE`
+  （见第 4 节 `args`），命令行优先级高于 settings.py。
+- 其他配置（Redis 地址、Sentinel 等）**不会**从同名环境变量自动读取，需要在 settings.py 中显式读取：
 
 ```python
 # settings.py
 import os
 
-RUN_MODE = os.environ.get('CRAWLO_MODE', 'distributed')
 REDIS_URL = os.environ.get('REDIS_URL')  # 未设置时由 REDIS_HOST 等分项拼出
 REDIS_HOST = os.environ.get('REDIS_HOST', '127.0.0.1')
 REDIS_PASSWORD = os.environ.get('REDIS_PASSWORD', '')
@@ -56,8 +61,10 @@ REDIS_SENTINEL_SERVICE = os.environ.get('REDIS_SENTINEL_SERVICE', 'mymaster')
 LOG_LEVEL = os.environ.get('LOG_LEVEL', 'INFO')
 ```
 
-也可以用 `CrawloConfig.from_env()` 读取 `CRAWLO_MODE`、`CRAWLO_REDIS_HOST`、`CRAWLO_REDIS_PORT`、`CRAWLO_REDIS_PASSWORD`、
-`CRAWLO_REDIS_DB`、`CRAWLO_PROJECT_NAME`、`CRAWLO_CONCURRENCY`、`CRAWLO_LOG_LEVEL`。
+也可以在 settings.py 中改用 `CrawloConfig.from_env()`（`config = CrawloConfig.from_env(default_mode='distributed')`
+后 `locals().update(config.to_dict())`），读取 `CRAWLO_MODE`、`CRAWLO_REDIS_HOST`、`CRAWLO_REDIS_PORT`、`CRAWLO_REDIS_PASSWORD`、
+`CRAWLO_REDIS_DB`、`CRAWLO_PROJECT_NAME`、`CRAWLO_CONCURRENCY`、`CRAWLO_LOG_LEVEL`（`from_env()` 不支持 Sentinel，
+用 Sentinel 时仍按上面的写法读取 `REDIS_SENTINEL_*`）。
 
 ## 4. Deployment 清单
 
@@ -81,10 +88,13 @@ spec:
       containers:
         - name: crawler
           image: registry.example.com/crawlo-worker:1.8.0
-          args: ["crawlo", "run", "my_spider", "--mode", "distributed"]
+          # 常驻 worker：关闭空闲退出（默认空闲 120 秒退出，Deployment 会把它反复拉起）
+          args: ["crawlo", "run", "my_spider", "--mode", "distributed", "--concurrency", "16",
+                 "-s", "DISTRIBUTED_WORKER_IDLE_TIMEOUT=0"]
+          ports:
+            - name: metrics
+              containerPort: 9100   # PROMETHEUS_METRICS_PORT（需 STATS_BACKEND='prometheus'）
           env:
-            - name: CRAWLO_MODE
-              value: "distributed"
             - name: REDIS_SENTINEL_URLS
               value: "redis://sentinel-1:26379,redis://sentinel-2:26379"
             - name: REDIS_SENTINEL_SERVICE
@@ -110,12 +120,40 @@ spec:
 
 `REDIS_SENTINEL_URLS` 等变量需要按第 3 节在 settings.py 中读取才会生效。
 
+`DISTRIBUTED_WORKER_IDLE_TIMEOUT`（默认 120 秒）：worker 连续空闲这么久就退出。Deployment 会立即重建退出的 Pod，
+形成反复重启，所以常驻部署设为 `0`（如上）；一次性抓取任务（抓完即止）改用 Job，保留默认的空闲退出。
+
+暴露指标时再加一个 Service（供 ServiceMonitor 选择），并确认镜像安装了 `crawlo[monitoring]`
+（prometheus-client）且 settings.py 设置了 `STATS_BACKEND = 'prometheus'`：
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: crawlo-worker-metrics
+  labels:
+    app: crawlo-worker
+spec:
+  selector:
+    app: crawlo-worker
+  ports:
+    - name: metrics
+      port: 9100
+      targetPort: metrics
+```
+
 ## 5. 水平伸缩（HPA）
 
 ### 5.1 按队列深度（推荐）
 
 开启 Prometheus 统计后端（`STATS_BACKEND = 'prometheus'`），经 Prometheus Adapter 暴露 `crawlo_queue_size`，
-HPA 按积压扩缩：
+HPA 按积压扩缩。
+
+注意：分布式模式下每个 Pod 上报的 `crawlo_queue_size` 都是**同一个全局积压值**（Stream 长度减去已读未确认数），
+不是各 Pod 自己的队列。不要用 `type: Pods` 求平均（副本越多算出的期望副本越大，会持续扩容）；
+应在 Adapter 中把它聚合成一个外部指标（用 `max`，不要 `sum`，例如
+`max(crawlo_queue_size{spider="<PROJECT_NAME>"})`），再用 `type: External` + `AverageValue`
+（期望副本数 = 全局积压 / averageValue）：
 
 ```yaml
 apiVersion: autoscaling/v2
@@ -130,13 +168,13 @@ spec:
   minReplicas: 2
   maxReplicas: 20
   metrics:
-    - type: Pods
-      pods:
+    - type: External
+      external:
         metric:
-          name: crawlo_queue_size
+          name: crawlo_queue_size   # Adapter 中按 max 聚合后的全局积压
         target:
           type: AverageValue
-          averageValue: "1000"   # 每个 Worker 平均队列深度 > 1000 时扩容
+          averageValue: "1000"   # 平均每个 Worker 分到的积压 > 1000 时扩容
   behavior:
     scaleDown:
       stabilizationWindowSeconds: 300
@@ -181,7 +219,9 @@ Pod 终止时 K8s 发送 SIGTERM，worker 进入优雅关闭（再收到一次�
 
 ## 7. 配置管理
 
-非敏感配置用 ConfigMap 注入环境变量（在 settings.py 中读取，见第 3 节）：
+非敏感配置用 ConfigMap 注入环境变量（在 settings.py 中读取，见第 3 节）；运行模式与并发写在 `args`
+（`--mode distributed --concurrency 16`），不要放进 ConfigMap——对生成的项目，`CRAWLO_MODE` / `CRAWLO_CONCURRENCY`
+会被 settings.py 的显式值覆盖：
 
 ```yaml
 apiVersion: v1
@@ -189,28 +229,33 @@ kind: ConfigMap
 metadata:
   name: crawlo-settings
 data:
-  CRAWLO_MODE: "distributed"
-  CRAWLO_CONCURRENCY: "16"
   REDIS_HOST: "redis.example.internal"
+  LOG_LEVEL: "INFO"
 ```
 
+在 Deployment 的容器定义中引用：
+
 ```yaml
-          envFrom:
-            - configMapRef:
-                name: crawlo-settings
+envFrom:
+  - configMapRef:
+      name: crawlo-settings
 ```
 
 敏感配置（webhook、数据库与 Redis 密码）用 Secret，勿进 ConfigMap。
 
 ## 8. 监控与升级
 
-- **监控**：Pod 暴露 `PROMETHEUS_METRICS_PORT`（默认 9100），ServiceMonitor 采集，
+- **监控**：Pod 暴露 `PROMETHEUS_METRICS_PORT`（默认 9100；前提是 `STATS_BACKEND = 'prometheus'` 且安装了
+  `crawlo[monitoring]`），通过第 4 节的 `containerPort` + Service 由 ServiceMonitor 采集，
   面板与告警见 [监控与告警](monitoring-alerting.md)；
 - **升级**：滚动更新 `kubectl rollout restart deployment/crawlo-worker`，
   配合 [升级与回滚](upgrade-rollback.md) 的兼容性检查；从 1.7 滚动升级到 1.8 时，先在所有 worker 上设
   `QUEUE_SERIALIZATION_COMPAT = 'v1'`，见[迁移指南](../migration/1.7-to-1.8.md)；
 - **回滚**：`kubectl rollout undo deployment/crawlo-worker`（镜像按版本打 tag）；
-- **集群控制**：`crawlo cluster state|pause|resume|shutdown <project> <spider>`（可在任意能连上 Redis 的 Pod 中执行）。
+- **集群控制**：`crawlo cluster state|pause|resume|shutdown|reset <project> <spider> --redis-url redis://<host>:6379/<db>`。
+  该命令不读取项目 settings，也不支持 Sentinel：Redis 地址依次取 `--redis-url`、环境变量 `CRAWLO_REDIS_URL`、
+  `REDIS_URL`，都没有时连 `127.0.0.1:6379/0`。使用 Sentinel 时先查出当前 master
+  （`redis-cli -h <sentinel> -p 26379 sentinel get-master-addr-by-name mymaster`）再传 `--redis-url`。
 
 ## 9. 什么时候不要用 K8s
 

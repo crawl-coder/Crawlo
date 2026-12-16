@@ -60,13 +60,13 @@ result = await downloader.download('https://example.com/file.pdf')
 
 # 自定义文件名
 result = await downloader.download(
- 'https://example.com/report.pdf',
- filename='report_2024.pdf'
+    'https://example.com/report.pdf',
+    filename='report_2024.pdf'
 )
 
 # 带进度回调（构造参数）
 def on_progress(downloaded, total, filename):
- print(f"{filename}: {downloaded}/{total} bytes")
+    print(f"{filename}: {downloaded}/{total} bytes")
 
 downloader = FileDownloader(download_dir='./downloads', progress_callback=on_progress)
 
@@ -88,37 +88,43 @@ checker = MySQLExistsChecker.from_settings(settings)
 
 # 检查是否存在（传入 SQL 与参数）
 if await checker.exists(
- "SELECT 1 FROM products WHERE url = %s LIMIT 1",
- ('https://example.com/product/123',),
+    "SELECT 1 FROM products WHERE url = %s LIMIT 1",
+    ('https://example.com/product/123',),
 ):
- print('已存在，跳过')
+    print('已存在，跳过')
 
 # 批量检查，返回与参数一一对应的 bool 列表
 flags = await checker.batch_exists(
- "SELECT 1 FROM products WHERE url = %s LIMIT 1",
- [('url1',), ('url2',), ('url3',)],
+    "SELECT 1 FROM products WHERE url = %s LIMIT 1",
+    [('url1',), ('url2',), ('url3',)],
 )
 
 # 关闭
 await checker.close()
 ```
 
-在 Pipeline 中使用：
+在 Pipeline 中使用（PipelineManager 只通过 `from_crawler(crawler)` 创建管道，必须提供该类方法或继承 `BasePipeline`）：
 
 ```python
-from crawlo.items.exceptions import DropItem
+from crawlo.items.exceptions import ItemDiscard
+from crawlo.utils.db.mysql_exists_checker import MySQLExistsChecker
+
 
 class DedupPipeline:
- def __init__(self, settings):
- self.checker = MySQLExistsChecker.from_settings(settings)
+    def __init__(self, settings):
+        self.checker = MySQLExistsChecker.from_settings(settings)
 
- async def process_item(self, item, spider):
- if await self.checker.exists(
- "SELECT 1 FROM products WHERE url = %s LIMIT 1", (item['url'],)
- ):
- raise DropItem(f"Duplicate: {item['url']}")
- return item
+    @classmethod
+    def from_crawler(cls, crawler):
+        return cls(crawler.settings)
 
- async def close_spider(self, spider):
- await self.checker.close()
+    async def process_item(self, item, spider):
+        if await self.checker.exists(
+            "SELECT 1 FROM products WHERE url = %s LIMIT 1", (item['url'],)
+        ):
+            raise ItemDiscard(f"Duplicate: {item['url']}")
+        return item
+
+    async def close_spider(self, spider):
+        await self.checker.close()
 ```

@@ -118,9 +118,14 @@ PROXY_API_TTL = 0                        # API 结果缓存秒数（默认 0=逐
 PROXY_MAX_FAILED_ATTEMPTS = 3            # 失败阈值，达到后拉黑
 PROXY_FAILED_TTL = 300                   # 拉黑后的恢复时间（秒）
 
-# 浏览器下载器代理（Playwright/Camoufox/CloakBrowser 走独立配置）
-CLOAKBROWSER_PROXY = None                # 或 "http://proxy:7890"
+# 浏览器下载器的固定代理（各下载器读取自己的键，互不通用）
+PLAYWRIGHT_PROXY = None                  # Playwright（不回退 BROWSER_PROXY）
+CAMOUFOX_PROXY = None                    # Camoufox（未设置时回退 BROWSER_PROXY）
+CLOAKBROWSER_PROXY = None                # CloakBrowser（未设置时回退 BROWSER_PROXY），或 "http://proxy:7890"
 ```
+
+> 启用 `ProxyMiddleware` 后，`request.proxy` 为空的请求（包括走浏览器下载器的请求）都会被分配代理池中的代理，
+> 浏览器下载器会随之切换代理。需要浏览器固定使用某个代理时，在请求上显式设置 `proxy`（中间件不会覆盖）。
 
 在单个请求上显式指定代理（跳过中间件分配）：
 

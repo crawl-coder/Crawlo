@@ -17,7 +17,7 @@ crawlo shell https://www.baidu.com
 crawlo shell --curl 'curl https://www.baidu.com -H "Authorization: Bearer xxx"'
 ```
 
-启动后自动加载项目配置（如果在项目根目录下运行），否则以 standalone 模式启动。
+启动后自动加载项目配置（如果在项目目录下运行，能找到 `crawlo.cfg`），否则以 standalone 模式启动。
 
 ---
 
@@ -39,7 +39,7 @@ Shell 启动后，以下对象注入到交互式命名空间中：
 |------|------|------|
 | `request` | `Request` | 最后一次请求的 Request 对象 |
 | `response` | `Response` | 最后一次请求的 Response 对象 |
-| `settings` | `dict` | 当前项目配置 |
+| `settings` | `SettingManager` / `dict` | 当前项目配置（项目内为 `SettingManager`；standalone 模式下为空字典 `{}`） |
 | `Request` | class | Request 类本身，可用于手动构造 |
 
 ---
@@ -96,34 +96,33 @@ response.text[:500]
 ```python
 # GET 请求带参数
 fetch('https://www.baidu.com/s',
- params={'wd': 'python', 'pn': 10})
+      params={'wd': 'python', 'pn': 10})
 
 # POST 请求
 fetch('https://www.baidu.com',
- method='POST',
- json_body={'key': 'value'})
+      method='POST',
+      json_body={'key': 'value'})
 
 # 表单提交
 fetch('https://www.baidu.com',
- method='POST',
- form_data={'key': 'value'})
+      method='POST',
+      form_data={'key': 'value'})
 
 # 自定义请求头
 fetch('https://www.baidu.com',
- headers={'User-Agent': 'Mozilla/5.0'})
+      headers={'User-Agent': 'Mozilla/5.0'})
 
 # 设置 Cookie
 fetch('https://www.baidu.com',
- cookies={'BAIDUID': 'abc123'})
+      cookies={'BAIDUID': 'abc123'})
 
 # 使用代理
 fetch('https://www.baidu.com',
- proxy='http://127.0.0.1:8080')
-
-# 动态渲染（JS 页面）
-fetch('https://www.baidu.com',
- meta={'use_dynamic_loader': True})
+      proxy='http://127.0.0.1:8080')
 ```
+
+> Shell 固定使用 AioHttpDownloader（不经过 HybridDownloader），**不支持浏览器渲染 JS 页面**，
+> `meta={'use_dynamic_loader': True}` 在 Shell 中不起作用。需要调试动态页面时，请运行完整的 Spider。
 
 ### 4. 从 curl 命令抓取
 
@@ -131,8 +130,8 @@ fetch('https://www.baidu.com',
 
 ```python
 from_curl("curl 'https://www.baidu.com' \
- -H 'User-Agent: Mozilla/5.0' \
- -H 'Cookie: BAIDUID=abc123'")
+    -H 'User-Agent: Mozilla/5.0' \
+    -H 'Cookie: BAIDUID=abc123'")
 ```
 
 自动解析 URL、Headers、Cookie 等。
@@ -159,12 +158,12 @@ response.css('.product-price', adaptive=True, identifier='price').get()
 # 网站改版后，选择器失效时自动从指纹恢复
 response.css('.product-price', adaptive=True, identifier='price').get()
 
-# 查找结构相似的兄弟元素（如商品列表项）
-response.find_similar('price', threshold=60)
+# 查找结构相似的兄弟元素（如商品列表项），比较时跳过某些属性
+response.find_similar('price', threshold=60, ignore_attributes=['style'])
 
-# 自定义相似度匹配（跳过某些属性）
+# 自定义相似度阈值
 response.css('.item', adaptive=True, identifier='item',
- percentage=70.0, timeout=10.0).getall()
+             percentage=70.0).getall()
 ```
 
 自适应模式支持参数：
@@ -174,7 +173,8 @@ response.css('.item', adaptive=True, identifier='item',
 | `adaptive` | `False` | 是否启用自适应模式 |
 | `identifier` | `''` | 指纹标识名，用于跨会话恢复 |
 | `percentage` | `50.0` | 相似度阈值（0-100） |
-| `timeout` | `5.0` | 自适应匹配超时（秒） |
+
+> `css()` / `xpath()` 的 `timeout` 参数已弃用且被忽略（传入非默认值会发出 DeprecationWarning，计划 2.0 删除），不要再传。
 
 ---
 
@@ -225,17 +225,19 @@ response.follow('/more')
 ```python
 # 手动构造 Request
 req = Request('https://www.baidu.com',
- method='GET',
- headers={'User-Agent': 'Mozilla/5.0'},
- cookies={'BAIDUID': 'abc'},
- meta={'retry_times': 0})
+              method='GET',
+              headers={'User-Agent': 'Mozilla/5.0'},
+              cookies={'BAIDUID': 'abc'},
+              meta={'retry_times': 0})
 
-# 链式 API
-req = Request.get('https://www.baidu.com')
- .add_header('User-Agent', 'Mozilla/5.0')
- .set_proxy('http://127.0.0.1:8080')
- .set_timeout(30)
- .add_flag('important')
+# 链式 API（多行书写时用括号包住整个表达式）
+req = (
+    Request.get('https://www.baidu.com')
+    .add_header('User-Agent', 'Mozilla/5.0')
+    .set_proxy('http://127.0.0.1:8080')
+    .set_timeout(30)
+    .add_flag('important')
+)
 
 req.to_dict() # 序列化为字典
 req.copy() # 深拷贝
@@ -270,24 +272,27 @@ print(prices[:5])
 
 # Spider 中：
 def parse(self, response):
- for item in response.css('.product'):
- yield {
- 'price': item.css('.price::text').re_first(r'\d+\.\d+'),
- 'title': item.css('.title::text').get(),
- }
+    for item in response.css('.product'):
+        yield {
+            'price': item.css('.price::text').re_first(r'\d+\.\d+'),
+            'title': item.css('.title::text').get(),
+        }
 ```
 
-### 调试中间件效果
+### 验证代理与请求头
+
+Shell 绕过中间件链，这里只能验证代理地址本身可用、请求头能正确发出；
+ProxyMiddleware 等中间件的效果需运行完整的 Crawler 验证。
 
 ```python
-# 测试代理链是否生效
+# 验证代理地址可直连
 fetch('https://www.baidu.com', proxy='http://proxy:8080')
 response.status
 # → 200
 
 # 验证请求头是否正确传递
 fetch('https://www.baidu.com',
- headers={'User-Agent': 'Mozilla/5.0'})
+      headers={'User-Agent': 'Mozilla/5.0'})
 response.status
 # → 200
 ```
@@ -296,7 +301,7 @@ response.status
 
 ## 常见问题
 
-**Q: Shell 如何加载项目配置？**Shell 从当前目录向上查找 `crawlo.cfg` 或 `settings.py`，找到后自动加载项目配置。如果未找到，以 standalone 模式启动。
+**Q: Shell 如何加载项目配置？**Shell 从当前目录向上查找 `crawlo.cfg`，找到后自动加载项目配置。如果未找到，以 standalone 模式启动。
 
 **Q: 如何在 Shell 中使用自定义中间件？**Shell 默认绕过中间件链直接调用下载器。如需测试中间件效果，建议运行完整的 Crawler。
 

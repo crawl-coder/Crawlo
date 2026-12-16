@@ -32,7 +32,7 @@ Crawlo 提供了多种下载器，覆盖从简单静态页面到高强度反爬�
 ├── 否 → 使用协议下载器
 │ ├── 普通 API → AioHttpDownloader
 │ ├── 需要 HTTP/2 → HttpXDownloader
-│ └── Cluodflare / TLS 检测 → CurlCffiDownloader
+│ └── Cloudflare / TLS 检测 → CurlCffiDownloader
 │
 └── 是 → 站点有反爬检测吗？
  ├── 无 → PlaywrightDownloader（最轻量）
@@ -66,17 +66,20 @@ HybridDownloader 维护两类下载器：
 
 ### 自动路由规则
 
-1. **请求标记**：`yield Request(url, meta={'use_dynamic_loader': True})` → 使用动态下载器
-2. **URL 模式**：`DYNAMIC_RENDER_URL_PATTERNS` → 匹配正则表达式的 URL 走动态层
-3. **域名匹配**：`DYNAMIC_RENDER_DOMAINS` → 匹配的域名自动走动态层
-4. **默认**：其余走协议下载器
+按以下顺序判定，先命中者生效：
+
+1. **请求标记**：`meta={'use_dynamic_loader': True}` → 动态下载器；`meta={'use_protocol_loader': True}` → 协议下载器
+2. **URL 模式**：`DYNAMIC_RENDER_URL_PATTERNS` 命中 → 动态层；`DYNAMIC_RENDER_STATIC_PATTERNS` 命中 → 协议层
+3. **域名匹配**：`DYNAMIC_RENDER_DOMAINS` 命中 → 动态层；`DYNAMIC_RENDER_STATIC_DOMAINS` 命中 → 协议层
+4. **文件扩展名**：`.js` / `.css` / `.jpg` / `.png` / `.pdf` / `.zip` 等静态资源 → 协议层
+5. **默认**：其余走协议下载器
 
 > **与 DynamicRenderMiddleware 的分工**：请求标记之所以优先级最高，
-> 是因为它代表"用户显式指定"。DynamicRenderMiddleware 只在自身
-> `DYNAMIC_RENDER_URL_PATTERNS / STATIC_PATTERNS / DOMAINS /
-> STATIC_DOMAINS` 显式配置命中时才替你打标记；未配置时不打标，
-> 上述 HYBRID_* 规则照常生效。两套配置可独立使用，也可组合：
-> DYNAMIC_RENDER_* 负责页面级智能判定，HYBRID_* 负责下载层路由兜底。
+> 是因为它代表"用户显式指定"。1.8 起 HybridDownloader 与
+> DynamicRenderMiddleware 共用同一套路由规则（`DYNAMIC_RENDER_URL_PATTERNS /
+> STATIC_PATTERNS / DOMAINS / STATIC_DOMAINS`），只需配置 `DYNAMIC_RENDER_*`
+> 一处。旧的 `HYBRID_DYNAMIC_*` / `HYBRID_PROTOCOL_*` 路由键仍作为弃用别名与新键合并生效
+> （设置时发出 DeprecationWarning，计划 2.0 删除），见 [弃用清单](../reference/DEPRECATION.md)。
 
 ### 配置示例
 
@@ -102,17 +105,17 @@ from crawlo import Request
 
 # 强制使用浏览器
 yield Request(
- url='https://example.com/spa-page',
- meta={'use_dynamic_loader': True}
+    url='https://example.com/spa-page',
+    meta={'use_dynamic_loader': True}
 )
 
-# 强制使用特定动态下载器
+# 强制使用特定动态下载器（仅 HybridDownloader 读取；不可用时回退到默认动态下载器）
 yield Request(
- url='https://high-protection-site.com',
- meta={
- 'use_dynamic_loader': True,
- 'dynamic_downloader': 'cloakbrowser', # 指定下载器
- }
+    url='https://high-protection-site.com',
+    meta={
+        'use_dynamic_loader': True,
+        'dynamic_downloader_type': 'cloakbrowser',  # 指定下载器
+    }
 )
 ```
 
@@ -130,6 +133,9 @@ yield Request(
 | 2 | 动态 | 静态 | Playwright → httpx | SPA 列表 + 接口化详情，反向组合 |
 | 3 | 动态 | 动态 | Playwright → Playwright | 懒加载动态下载器复用，全浏览器链路 |
 | 4 | 静态 | 静态 | 纯协议（不触发浏览器） | 确认无动态规则时不初始化浏览器 |
+
+> 表中协议层显示为 httpx，是因为该测试显式设置了 `HYBRID_DEFAULT_PROTOCOL_DOWNLOADER = "httpx"`；
+> 框架默认的协议下载器是 aiohttp。
 
 **测试的真实性保证**：mock 站点的动态页内容由页面内同步 JavaScript 注入
 （`<script>` 写入 title），协议下载器抓到的只有空壳——断言 title 前缀
@@ -175,7 +181,7 @@ Redis 队列下各跑一遍（4 场景 × 2 队列 = 8 组），全部通过且�
 | 下载器 | `capabilities` | HTTP/2 | 代理类型 | TLS 指纹 | 流式体积上限（`DOWNLOAD_MAXSIZE`） |
 |--------|----------------|--------|---------|---------|------|
 | AioHttpDownloader | — | 否（HTTP/1.1） | HTTP | 否 | 是 |
-| HttpXDownloader | `http2`（安装 h2 时） | 是（`pip install 'httpx[http2]'`） | HTTP（SOCKS 需 `httpx[socks]`） | 否 | 是 |
+| HttpXDownloader | `http2`（安装 h2 时） | 是（Crawlo 依赖 `httpx[http2]`，默认已包含 h2） | HTTP（SOCKS 需 `httpx[socks]`） | 否 | 是 |
 | CurlCffiDownloader | `http2`、`tls_fingerprint` | 是（ALPN 协商） | HTTP / SOCKS | 是 | 是 |
 | Playwright / Camoufox / CloakBrowser / DrissionPage | `http2`、`javascript` | 由浏览器协商 | 浏览器上下文代理 | 真实浏览器 | 否 |
 
@@ -201,12 +207,13 @@ yield Request(url, meta={'http2': True})
 
 ## 协议下载器
 
-### AioHttpDownloader（默认）
+### AioHttpDownloader（Hybrid 的默认协议下载器）
 
-最轻量的下载器，适合绝大多数静态页面。
+最轻量的下载器，适合绝大多数静态页面。默认的 HybridDownloader 已用它处理协议请求，无需额外配置；
+只有想完全不经过 Hybrid 路由（所有请求都走 aiohttp）时才单独指定：
 
 ```python
-# settings.py — 默认已启用，无需额外配置
+# settings.py — 单独使用（会关闭 Hybrid 的动态路由）
 DOWNLOADER = 'crawlo.downloader.AioHttpDownloader'
 ```
 
@@ -222,9 +229,7 @@ DOWNLOADER = 'crawlo.downloader.HttpXDownloader'
 
 模拟浏览器 TLS 指纹，绕过基于 TLS 的检测。
 
-```bash
-pip install crawlo[curl]
-```
+`curl-cffi` 是 Crawlo 的基础依赖，随 crawlo 一并安装，无需额外安装。
 
 ```python
 DOWNLOADER = 'crawlo.downloader.CurlCffiDownloader'
@@ -239,7 +244,7 @@ DOWNLOADER = 'crawlo.downloader.CurlCffiDownloader'
 基础浏览器渲染下载器，适合需要 JS 渲染但无强反爬的站点。
 
 ```bash
-pip install crawlo[render]
+pip install "crawlo[render] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
 playwright install chromium
 ```
 
@@ -247,25 +252,26 @@ playwright install chromium
 # settings.py
 DOWNLOADER = 'crawlo.downloader.playwright_downloader.PlaywrightDownloader'
 
-PLAYWRIGHT_HEADLESS = True
-PLAYWRIGHT_BLOCK_RESOURCES = ['image', 'font', 'media'] # 加速加载
-PLAYWRIGHT_STEALTH_LEVEL = 'basic' # 基础反检测
+# 浏览器通用配置（对所有浏览器下载器生效）；
+# 仅需单独覆盖 Playwright 时再用 PLAYWRIGHT_HEADLESS 等前缀键
+BROWSER_HEADLESS = True
+BROWSER_BLOCK_RESOURCES = ['image', 'font', 'media'] # 加速加载
+BROWSER_STEALTH_LEVEL = 'basic' # 基础反检测
 ```
 
 **请求级控制**：
 
 ```python
 yield Request(
- url='https://spa-site.com/page',
- meta={
- 'use_dynamic_loader': True,
- 'playwright_headless': False,
- 'playwright_wait_strategy': 'networkidle',
- 'dynamic_actions': [
- {'type': 'click', 'selector': '#load-more'},
- {'type': 'scroll_to_bottom', 'params': {'max_no_content': 3}},
- ]
- }
+    url='https://spa-site.com/page',
+    meta={
+        'use_dynamic_loader': True,
+        'playwright_wait_strategy': 'networkidle',
+        'dynamic_actions': [
+            {'type': 'click', 'params': {'selector': '#load-more'}},
+            {'type': 'scroll_to_bottom', 'params': {'max_no_content': 3}},
+        ]
+    }
 )
 ```
 
@@ -274,7 +280,8 @@ yield Request(
 基于 Firefox C++ 补丁的反检测浏览器，适合中度反爬站点。
 
 ```bash
-pip install "crawlo[render]"
+pip install "crawlo[render] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+python -m camoufox fetch   # 首次使用需下载 Camoufox 浏览器
 ```
 
 ```python
@@ -291,7 +298,11 @@ DOWNLOADER = 'crawlo.downloader.camoufox_downloader.CamoufoxDownloader'
 
 ## 通用请求级操作
 
-所有浏览器下载器（Playwright / Camoufox / CloakBrowser）共享以下请求级 `meta` 配置：
+以下请求级 `meta` 配置的支持情况因下载器而异：
+
+- **等待策略、资源屏蔽**：Playwright（`playwright_*` 前缀）与 CloakBrowser（`cloakbrowser_*` 前缀）支持。
+- **`dynamic_actions` / `pagination_actions`**：Playwright、CloakBrowser、DrissionPage 支持。
+- CamoufoxDownloader 不读取上述请求级配置。
 
 ### 等待策略
 
@@ -300,6 +311,7 @@ DOWNLOADER = 'crawlo.downloader.camoufox_downloader.CamoufoxDownloader'
 | `auto` | 自动判断（默认） |
 | `networkidle` | 等待网络空闲 |
 | `domcontentloaded` | DOM 加载完成即返回 |
+| `element` | 等待指定元素出现（选择器见 `*_wait_element` meta） |
 
 ```python
 meta={'cloakbrowser_wait_strategy': 'networkidle'} # CloakBrowser
@@ -320,22 +332,22 @@ meta={'cloakbrowser_block_resources': ['image', 'font', 'media', 'stylesheet']}
 
 ```python
 meta={
- 'dynamic_actions': [
- # 等待
- {'type': 'wait', 'params': {'timeout': 3000}},
- # 点击
- {'type': 'click', 'selector': '#accept-cookies'},
- # 点击后等待网络空闲
- {'type': 'click_and_wait', 'selector': '#load-more', 'params': {'wait_for': 'networkidle'}},
- # 填写表单
- {'type': 'fill', 'selector': '#search-input', 'params': {'value': '关键词'}},
- # 滚动到底部
- {'type': 'scroll_to_bottom', 'params': {'scroll_delay': 500, 'max_no_content': 3}},
- # 滚动到指定位置
- {'type': 'scroll', 'params': {'position': 'bottom'}},
- # 执行 JavaScript
- {'type': 'evaluate', 'params': {'script': 'window.scrollTo(0, document.body.scrollHeight)'}},
- ]
+    'dynamic_actions': [
+        # 等待
+        {'type': 'wait', 'params': {'timeout': 3000}},
+        # 点击（选择器一律放在 params 中，写在动作顶层会被忽略）
+        {'type': 'click', 'params': {'selector': '#accept-cookies'}},
+        # 点击后等待网络空闲
+        {'type': 'click_and_wait', 'params': {'selector': '#load-more', 'wait_for': 'networkidle'}},
+        # 填写表单
+        {'type': 'fill', 'params': {'selector': '#search-input', 'value': '关键词'}},
+        # 滚动到底部
+        {'type': 'scroll_to_bottom', 'params': {'scroll_delay': 500, 'max_no_content': 3}},
+        # 滚动到指定位置
+        {'type': 'scroll', 'params': {'position': 'bottom'}},
+        # 执行 JavaScript
+        {'type': 'evaluate', 'params': {'script': 'window.scrollTo(0, document.body.scrollHeight)'}},
+    ]
 }
 ```
 
@@ -343,11 +355,11 @@ meta={
 
 ```python
 meta={
- 'pagination_actions': [
- {'type': 'scroll', 'params': {'count': 3, 'distance': 500, 'delay': 1000}},
- {'type': 'click', 'params': {'selector': '.next-page', 'count': 2, 'delay': 2000}},
- {'type': 'evaluate', 'params': {'script': 'loadNextPage()'}},
- ]
+    'pagination_actions': [
+        {'type': 'scroll', 'params': {'count': 3, 'distance': 500, 'delay': 1000}},
+        {'type': 'click', 'params': {'selector': '.next-page', 'count': 2, 'delay': 2000}},
+        {'type': 'evaluate', 'params': {'script': 'loadNextPage()'}},
+    ]
 }
 ```
 
@@ -361,8 +373,8 @@ meta={
 
 ### Q: 浏览器下载器占用内存太大怎么办？
 
-1. 减小 `MAX_PAGES` 限制标签页数量
-2. 启用 `BLOCK_RESOURCES` 屏蔽图片/字体等
+1. 减小 `BROWSER_MAX_PAGES` 限制标签页数量
+2. 启用 `BROWSER_BLOCK_RESOURCES` 屏蔽图片/字体等
 3. 仅对需要 JS 渲染的 URL 使用浏览器下载器
 
 ### Q: Playwright 被检测了怎么办？

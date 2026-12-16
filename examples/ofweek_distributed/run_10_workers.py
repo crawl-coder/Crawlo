@@ -4,7 +4,7 @@
 10 Worker 分布式测试 — 启动 10 个子进程运行 run.py
 
 v2.0 改进：
-1. 使用指定 Python 解释器路径（避免 sys.executable 混用虚拟环境）
+1. 可用环境变量 PYTHON_BIN 指定 Python 解释器（默认 sys.executable）
 2. 每个 worker 输出重定向到独立日志文件，便于排查
 3. 汇总展示每个 worker 的退出状态与处理统计
 
@@ -19,7 +19,8 @@ import subprocess
 import time
 from pathlib import Path
 
-PYTHON_BIN = "/Users/oscar/software/miniconda3/envs/crawlo/bin/python"
+# 默认使用当前解释器；需要指定其他虚拟环境时设置环境变量 PYTHON_BIN
+PYTHON_BIN = os.environ.get('PYTHON_BIN') or sys.executable
 
 example_root = os.path.dirname(os.path.abspath(__file__))
 crawlo_root = os.path.dirname(os.path.dirname(example_root))
@@ -41,6 +42,7 @@ def main():
     print("  10 Worker Distributed Test")
     print(f"  Python: {PYTHON_BIN}")
     print(f"  WORKER_COUNT: {WORKER_COUNT}")
+    print(f"  OFWEEK_MAX_PAGES={os.environ.get('OFWEEK_MAX_PAGES', '50')} (list pages)")
     print(f"  RUN_MODE=distributed, QUEUE_TYPE=redis_stream")
     print(f"  Worker logs: {LOG_DIR}")
     print("=" * 72)

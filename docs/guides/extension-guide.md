@@ -23,8 +23,8 @@
 ```python
 # settings.py
 EXTENSIONS = [
- 'crawlo.extensions.MemoryMonitorExtension',
- 'crawlo.extensions.RedisMonitorExtension',
+    'crawlo.extensions.MemoryMonitorExtension',
+    'crawlo.extensions.RedisMonitorExtension',
 ]
 ```
 
@@ -36,7 +36,7 @@ EXTENSIONS = [
 
 ### 1. LogIntervalExtension — 定期日志输出
 
-定时输出爬取进度，显示：已抓取页面数、每分钟速率、Item 数、队列 pending 数。
+定时输出爬取进度，显示：已抓取页面数及速率、Item 数及速率、队列 pending 数、背压（BP）状态；分布式 Stream 有未 ACK 消息时追加 `Pending: N`。
 
 ```python
 LOG_INTERVAL = 60 # 输出间隔（秒，默认 60）
@@ -44,7 +44,7 @@ LOG_INTERVAL = 60 # 输出间隔（秒，默认 60）
 
 输出示例：
 ```
-Crawled 239 pages (at 239 pages/min), Got 179 items, Queue: 0 pending
+Crawled 239 pages (at 239 pages/min), Got 179 items (at 179 items/min), Queue: 0 pending, BP: off (0%)
 ```
 
 ### 2. LogStats — 统计收集
@@ -113,8 +113,8 @@ REDIS_MONITOR_INTERVAL = 300 # 监控间隔（秒，默认 300）
 
 ```python
 EXTENSIONS = [
- # ……保留默认扩展……
- 'crawlo.extensions.RequestRecorderExtension', # 不在默认 EXTENSIONS 中，需手动加入
+    # ……保留默认扩展……
+    'crawlo.extensions.RequestRecorderExtension', # 不在默认 EXTENSIONS 中，需手动加入
 ]
 REQUEST_RECORDER_ENABLED = True # 启用录制（默认 False）
 REQUEST_RECORDER_OUTPUT_DIR = 'requests_log' # 存储目录（默认 requests_log）
@@ -138,7 +138,7 @@ from crawlo.extensions import ExtensionManager
 
 # 内部流程：
 # 1. ExtensionManager 从 settings 加载 EXTENSIONS 列表
-# 2. 实例化每个扩展，调用 from_crawler() 或 __init__()
+# 2. 实例化每个扩展：调用 create_instance(crawler) 或 from_crawler(crawler)（二者必须有一个，不会直接调用 __init__）
 # 3. 根据扩展实现的方法自动订阅对应事件
 # 4. 事件发生时按优先级通知所有订阅者
 ```
@@ -156,26 +156,31 @@ from crawlo.extensions import ExtensionManager
 
 ## 自定义扩展
 
-扩展采用鸭子类型设计（无需继承特定基类），实现对应事件方法即可。推荐通过 `__init__(self, crawler)` 接收 crawler 实例：
+扩展采用鸭子类型设计（无需继承特定基类），实现对应事件方法即可。扩展类必须提供 `create_instance(crawler)` 或 `from_crawler(crawler)` 类方法（框架不会直接调用 `__init__`），在其中把 crawler 传给 `__init__`。事件钩子必须是 `async def`；`spider_opened` 不带参数，`spider_closed` 只收到关键字参数 `reason`，需要 spider 时从 `self.crawler.spider` 取：
 
 ```python
 # myextensions.py
 import time
 from crawlo.logging import get_logger
 
+
 class CustomExtension:
- def __init__(self, crawler):
- self.crawler = crawler
- self.logger = get_logger(__name__)
- self.start_time = None
+    def __init__(self, crawler):
+        self.crawler = crawler
+        self.logger = get_logger(__name__)
+        self.start_time = None
 
- async def spider_opened(self, spider):
- self.start_time = time.time()
- self.logger.info(f"爬虫 {spider.name} 启动")
+    @classmethod
+    def create_instance(cls, crawler):
+        return cls(crawler)
 
- async def spider_closed(self, spider):
- elapsed = time.time() - self.start_time
- self.logger.info(f"爬虫 {spider.name} 结束，耗时 {elapsed:.0f}s")
+    async def spider_opened(self):
+        self.start_time = time.time()
+        self.logger.info(f"爬虫 {self.crawler.spider.name} 启动")
+
+    async def spider_closed(self, reason=None):
+        elapsed = time.time() - self.start_time
+        self.logger.info(f"爬虫 {self.crawler.spider.name} 结束（{reason}），耗时 {elapsed:.0f}s")
 ```
 
 ```python
