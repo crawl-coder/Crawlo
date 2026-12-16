@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **examples**：`ofweek_standalone` 的 `of_week_with_notifications` 用 `Request(err_back=...)` 构造详情页请求（应为 `errback`），所有详情页请求创建失败；`of_week_with_db` 调用已弃用的 `get_mysql_helper()`，改为 `MySQLHelper.get_instance(self.crawler.settings)`。新增 `examples/ofweek_standalone/schema.sql`（`MySQLPipeline` 不自动建表），README 与 settings 注释指向它。冒烟测试对 `of_week_with_notifications`、`of_week_adaptive` 也实际运行（此前只随 `SPIDER_MODULES` 导入）。
+
 ## [1.8.0rc1] - 2026-12-15
 
 ### Fixed

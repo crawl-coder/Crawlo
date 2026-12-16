@@ -16,8 +16,8 @@
 |------|--------|---------|---------|
 | **simple_quickstart** | 不到 30 行跑通第一个爬虫（ee.ofweek.com） | `python run.py` | 无 |
 | **real_world_catalog** | 整站抓取 cookbook：分页/去重/存储/监控 | `python run.py` | `demo_server.py` 本地目录站；`--distributed` 需 Redis |
-| **ofweek_standalone** | 工程化单机爬虫：通知/DB/自适应抓取 | `python run.py` | MySQL（`MySQLPipeline`）；钉钉通知读环境变量 `DINGTALK_WEBHOOK` |
-| **ofweek_distributed** | 分布式爬虫：Redis Streams + Worker 集群 | `python run.py`（多终端启动多 Worker） | Redis、MySQL；`QUEUE_TYPE = redis_stream` |
+| **ofweek_standalone** | 工程化单机爬虫：通知/DB/自适应抓取 | `python run.py`；其余爬虫 `crawlo run <爬虫名>` | MySQL（`MySQLPipeline`，先用 `schema.sql` 建表）；钉钉通知读环境变量 `DINGTALK_WEBHOOK` |
+| **ofweek_distributed** | 分布式爬虫：Redis Streams + Worker 集群 | `python run.py`（多终端启动多 Worker） | Redis、MySQL（表结构同 `ofweek_standalone/schema.sql`）；`QUEUE_TYPE = redis_stream` |
 | **mcp_quickstart** | MCP 客户端调用 `crawlo-mcp` 抓取 | `python client_example.py` | `pip install "crawlo[mcp]"` |
 | **plugin_hello_world** | 插件机制：自定义中间件/管道/扩展 + 短名称启用 | 见其 README | 无 |
 

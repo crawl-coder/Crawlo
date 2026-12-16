@@ -361,7 +361,7 @@ class OfWeekSpiderWithNotifications(Spider):
                     yield Request(
                         url=absolute_url,
                         callback=self.parse_detail,
-                        err_back=self.handle_error,
+                        errback=self.handle_error,
                         meta={'title': title},
                     )
 

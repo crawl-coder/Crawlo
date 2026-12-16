@@ -105,7 +105,7 @@ MYSQL_USER = 'crawlo'
 MYSQL_PASSWORD = 'crawlo123'
 MYSQL_DB = 'crawlo_deployer'
 
-MYSQL_TABLE = 'ofweek_news'
+MYSQL_TABLE = 'ofweek_news'  # 表结构见 examples/ofweek_standalone/schema.sql（MySQLPipeline 不自动建表）
 MYSQL_BATCH_SIZE = 10  # 优化：增加批量大小以减少批量操作次数
 MYSQL_USE_BATCH = True  # 是否启用批量插入
 MYSQL_EXECUTE_TIMEOUT = 120  # 优化：SQL执行超时时间（秒），增加到2分钟

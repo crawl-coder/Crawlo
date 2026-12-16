@@ -6,7 +6,7 @@ of_week_spider_with_db - 演示如何在 of_week.py 中使用 mysql_helper
 from crawlo.spider import Spider
 from crawlo import Request, Response
 from ..items import OfWeekStandaloneItem
-from crawlo.utils.db.mysql_helper import get_mysql_helper
+from crawlo.utils.db.mysql_helper import MySQLHelper
 
 
 class OfWeekWithDBSpider(Spider):
@@ -90,9 +90,9 @@ class OfWeekWithDBSpider(Spider):
 
     async def parse_detail(self, response):
         """解析详情页面（异步方法，支持数据库操作）"""
-        # 【关键】在首次使用时初始化 MySQLHelper（直接传入 spider，自动获取配置）
+        # 【关键】在首次使用时初始化 MySQLHelper（读取本次运行的配置：项目 settings + 爬虫 custom_settings）
         if self.db_helper is None:
-            self.db_helper = await get_mysql_helper(spider=self)
+            self.db_helper = await MySQLHelper.get_instance(self.crawler.settings)
             self.logger.info("MySQLHelper 初始化成功")
 
         self.logger.info(f'正在解析详情页：{response.url}')

@@ -92,7 +92,7 @@ MYSQL_PORT = 3306
 MYSQL_USER = 'crawlo'
 MYSQL_PASSWORD = 'crawlo123'
 MYSQL_DB = 'crawlo_deployer'
-MYSQL_TABLE = 'ofweek_news'
+MYSQL_TABLE = 'ofweek_news'  # 表结构见 examples/ofweek_standalone/schema.sql（MySQLPipeline 不自动建表）
 MYSQL_BATCH_SIZE = 100
 MYSQL_USE_BATCH = True
 

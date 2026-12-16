@@ -307,6 +307,23 @@ def smoke_ofweek_standalone(ctx):
     assert len(records) == 2 * NEWS_PER_PAGE
     assert all(r["title"] and r["content"] for r in records)
 
+    # 不依赖 MySQL 的另外两个爬虫也实际跑一遍（此前只随 SPIDER_MODULES 导入，
+    # Request(err_back=...) 这类只在运行时暴露的错误没有被发现）
+    (ctx.tmp / "crawlo.cfg").write_text(
+        (ex / "crawlo.cfg").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    for spider in ("of_week_with_notifications", "of_week_adaptive"):
+        output = _run(
+            ["-m", "crawlo.cli", "run", spider, "--json"],
+            cwd=ctx.tmp,
+            env=env,
+            pythonpath=[ex],
+        )
+        assert '"reason": "finished"' in output, output[-3000:]
+        assert "回调处理失败" not in output and "处理行数据时出错" not in output, (
+            output[-3000:]
+        )
+
 
 def smoke_ofweek_distributed(ctx):
     """完整运行 run.py（redis_stream 队列，单 Worker）；MySQL 管道去掉，保留 Console。"""
