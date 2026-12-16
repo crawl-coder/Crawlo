@@ -808,7 +808,9 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting(
         'CLOAKBROWSER_PROXY',
         None,
-        '浏览器下载器代理（CloakBrowser/Camoufox/Playwright）',
+        'CloakBrowser 下载器代理（未设置时回退 BROWSER_PROXY）；只作用于 CloakBrowser。'
+        'Camoufox 用 CAMOUFOX_PROXY、DrissionPage 用 DRISSIONPAGE_PROXY（同样回退 BROWSER_PROXY），'
+        'Playwright 只读 PLAYWRIGHT_PROXY（不回退 BROWSER_PROXY）',
     ),
     Setting('BROWSER_BLOCK_RESOURCES', ['image', 'font', 'media'], '屏蔽的资源类型'),
     Setting('BROWSER_AUTO_SCROLL', False, '是否自动滚动加载更多内容'),
@@ -1883,14 +1885,15 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Section(
         '14. 检查点持久化配置',
         comment=(
-            '支持 Ctrl+C 优雅关闭后从断点续爬',
-            '保存内容：待处理请求 + 去重指纹 + 统计信息',
-            '检查点默认关闭，按需在 settings.py 显式开启：',
-            '  CHECKPOINT_ENABLED = True              # 启用检查点（断点续爬 / Ctrl+C保存）',
+            '收到 SIGINT（Ctrl+C）或 SIGTERM 优雅关闭时保存检查点，下次运行从断点续爬',
+            '保存内容：待处理请求 + 去重指纹（内存过滤器）+ 统计信息；进程崩溃时不会保存',
+            '检查点默认关闭，两项都需在 settings.py 显式开启：',
+            '  CHECKPOINT_ENABLED = True              # 启用检查点（启动时自动恢复）',
+            '  CHECKPOINT_SAVE_ON_SIGNAL = True       # 收到 SIGINT / SIGTERM 时保存',
             '命令行控制：',
             '  crawlo run myspider                    # 若 CHECKPOINT_ENABLED=True，自动恢复检查点',
-            '  crawlo run myspider --fresh            # 忽略检查点，从头开始',
-            '  crawlo run myspider --clean-checkpoint # 清除检查点并从头开始',
+            '  crawlo run myspider --fresh            # 删除检查点后从头开始（--no-resume 同义）',
+            '  crawlo run myspider --clean-checkpoint # 删除检查点并提示，从头开始',
         ),
     ),
     Setting('CHECKPOINT_ENABLED', False, '是否启用检查点功能（默认关闭）'),
@@ -1900,11 +1903,17 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         '存储后端：json | sqlite',
         choices=('json', 'sqlite'),
     ),
-    Setting('CHECKPOINT_DIR', None, '存储目录（默认 .checkpoints/{project}/{spider}）'),
+    Setting(
+        'CHECKPOINT_DIR',
+        None,
+        '存储根目录（默认为当前工作目录下的 .checkpoints）；'
+        '检查点文件为 {CHECKPOINT_DIR}/{PROJECT_NAME}/{spider}.json（sqlite 为 .db）',
+    ),
     Setting(
         'CHECKPOINT_SAVE_ON_SIGNAL',
         False,
-        'Ctrl+C 时是否自动保存检查点（默认关闭，跟随 CHECKPOINT_ENABLED 显式开启）',
+        '收到 SIGINT（Ctrl+C）或 SIGTERM 时是否保存检查点（默认 False；需与 CHECKPOINT_ENABLED = True 同时设置，'
+        '否则关闭时不保存）',
     ),
     Setting(
         'CHECKPOINT_RESTORE_STATS',
@@ -2001,7 +2010,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting('PIPELINE_USE_BATCH', doc='通用批量管道是否启用批量（未设置时为 False）'),
     Setting(
         'PLAYWRIGHT_PROXY',
-        doc='Playwright 下载器代理（未设置时回退 BROWSER_PROXY 逻辑）',
+        doc='Playwright 下载器代理（Context 级；不回退 BROWSER_PROXY，请求的 request.proxy 变化时重建 Context）',
     ),
     Setting('PROCESSOR_BATCH_SIZE', doc='Processor 批处理大小（未设置时为 10）'),
     Setting('PROCESSOR_TIMEOUT', doc='Processor 批处理等待超时（秒，未设置时为 1.0）'),

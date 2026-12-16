@@ -1,672 +1,225 @@
-# Crawlo 核心组件 API 文档
+# API 入口
 
-> Crawlo 分布式爬虫框架核心组件 API 参考
+本页给出最常用入口的正确写法与可运行示例。完整的公开符号清单（含状态 frozen / experimental / deprecated）
+见 [API 面（api-surface.md）](../api-surface.md)，弃用项见 [DEPRECATION.md](../DEPRECATION.md)，
+全部配置项见[配置参考](../settings.md)，命令行见 [CLI 参考](../cli-reference.md)。
 
-## 目录
+安装：
 
-- [异常体系](#异常体系)
-- [错误分类](#错误分类)
-- [Engine 引擎](#engine-引擎)
-- [TaskManager 任务管理](#taskmanager-任务管理)
-- [MiddlewareManager 中间件管理](#middlewaremanager-中间件管理)
-- [StatsCollector 统计收集](#statscollector-统计收集)
-- [下载器（Downloaders）](#下载器downloaders)
-- [队列（Queues）](#队列queues)
-- [管道（Pipelines）](#管道pipelines)
-- [扩展（Extensions）](#扩展extensions)
-- [配置（Configuration）](#配置configuration)
-- [通知（Notifications）](#通知notifications)
-
----
-
-## 异常体系
-
-### CrawloException
-
-框架基础异常类，所有框架异常的基类。
-
-```python
-from crawlo.core.errors import CrawloException
+```bash
+pip install crawlo                                                                 # 稳定版（PyPI，目前 1.7.x）
+pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"     # 1.8 预发布
+pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@develop"      # 开发版
 ```
 
-**属性**:
-- `message: str` - 异常消息
+本页示例以 1.8 为准。示例中的 `http://127.0.0.1:9100` 是仓库自带的本地 mock 站，可先运行
+`python examples/simple_quickstart/demo_server.py --port 9100`。
 
-**示例**:
-```python
-try:
- # 爬虫代码
- pass
-except CrawloException as e:
- print(f"框架异常: {e.message}")
-```
-
-### 异常分类
-
-| 异常类 | 说明 | 使用场景 |
-|--------|------|----------|
-| `SpiderException` | 爬虫相关异常 | 爬虫实例化失败、类型错误 |
-| `ComponentInitException` | 组件初始化异常 | 中间件/管道/扩展初始化失败 |
-| `DataException` | 数据处理异常 | Item 验证错误、数据丢弃 |
-| `RequestException` | 请求/响应异常 | 下载失败、重试耗尽 |
-| `OutputException` | 输出异常 | 输出类型错误 |
-| `ConfigException` | 配置异常 | 配置缺失、配置错误 |
-| `ScheduleException` | 调度异常 | 队列满、队列空 |
-| `DetailedException` | 详细错误异常 | 带上下文的错误 |
-
-### 常用异常
-
-#### DownloadError
-
-下载错误，包含 URL 和状态码信息。
+## 1. Spider、Request、Response、Item
 
 ```python
-from crawlo.http.exceptions import DownloadError
+from crawlo import Field, Item, Request, Spider
 
-raise DownloadError(
- message="Connection timeout",
- url="https://example.com",
- status_code=504
-)
+
+class NewsItem(Item):
+    title = Field()
+    url = Field()
+
+
+class NewsSpider(Spider):
+    name = 'news'
+    start_urls = ['http://127.0.0.1:9100/CATList-2800-8100-ee-1.html']
+    custom_settings = {'CONCURRENCY': 4, 'DOWNLOAD_DELAY': 0}
+
+    def parse(self, response):
+        # 选择器：xpath / css，返回的选择器列表支持 get() / getall()
+        for href in response.xpath('//h3/a/@href').getall():
+            # follow() 以当前页面为基准拼接相对 URL；meta / cb_kwargs 会随请求传递
+            yield response.follow(href, callback=self.parse_detail, meta={'list_url': response.url})
+
+    def parse_detail(self, response):
+        yield NewsItem(
+            title=response.css('h1::text').get('').strip(),
+            url=response.url,
+        )
 ```
 
-#### IgnoreRequestError
+- `Spider`：`name` 必填；默认的 `start_requests()` 遍历 `start_urls` 并按 `allowed_domains` 过滤；回调可以是普通方法、生成器或 `async def`。
+- `Request(url, callback=None, errback=None, method='GET', headers=None, body=None, form_data=None, json_body=None, params=None, cb_kwargs=None, cookies=None, meta=None, priority=0, dont_filter=False, timeout=None, proxy=None, ...)`。
+- `Response`：`text` / `json()` / `xpath()` / `css()` / `follow()` / `urljoin()` / `status` / `headers` / `meta` / `request`。
+- `Item`：声明 `Field()` 后按字典使用（`item['title']`），也可用关键字参数构造。
 
-请求被忽略，用于流程控制。
+## 2. 运行
+
+在项目目录（含 `crawlo.cfg`）中用 `crawlo run <spider>` 运行，见 [CLI 参考](../cli-reference.md#crawlo-run)。
+在脚本中运行：
 
 ```python
-from crawlo.http.exceptions import IgnoreRequestError
+import asyncio
 
-raise IgnoreRequestError("Offsite request filtered")
+from crawlo import CrawlerProcess
+
+
+async def main():
+    process = CrawlerProcess()          # 不传 settings：使用框架全局配置的独立副本
+    crawler = await process.crawl(NewsSpider, settings={'LOG_LEVEL': 'WARNING'})
+    print(crawler.close_reason)                             # 'finished' / 'shutdown' / 'error'
+    print(crawler.final_stats.get('item_successful_count'))
+
+
+if __name__ == '__main__':
+    asyncio.run(main())
 ```
 
-#### ItemDiscard / DropItem
+- `CrawlerProcess.crawl()` 是协程：传一个爬虫类（或爬虫名）返回 `Crawler`；传列表时返回 `Crawler` 或异常组成的列表。
+- `settings` 参数是本次运行的覆盖配置（优先级高于项目 settings 与 `Spider.custom_settings`）。
+- `crawler.close_reason` 为 `'error'` 表示运行失败（关键错误、种子生成失败、爬取异常）；`crawler.final_stats` 为最终统计。
+- 便捷函数 `run_spider(spider_cls_or_name, settings=None)` / `run_spiders([...])` 也是协程。
 
-Item 被丢弃，用于去重等场景。
+## 3. 错误回调（errback）
 
 ```python
-from crawlo.items.exceptions import ItemDiscard
+from crawlo import Request, Spider
+from crawlo.http.exceptions import HttpError
 
-raise ItemDiscard("Duplicate item")
-# 或使用别名
-from crawlo.items.exceptions import DropItem
-raise DropItem("Duplicate item")
+
+class ErrbackSpider(Spider):
+    name = 'errback_demo'
+    # 1.8 默认（LEGACY_RESPONSE_PASSTHROUGH=True）非 2xx 响应仍交给 callback；设为 False 后交给 errback
+    custom_settings = {'LEGACY_RESPONSE_PASSTHROUGH': False, 'DOWNLOAD_DELAY': 0}
+
+    def start_requests(self):
+        yield Request('http://127.0.0.1:9100/missing', callback=self.parse, errback=self.on_error)
+
+    def parse(self, response):
+        yield {'url': response.url}
+
+    def on_error(self, failure):
+        # failure：crawlo.Failure，属性 value（异常）/ type / request；check(*types) 判断异常类型
+        if failure.check(HttpError):
+            self.logger.warning('HTTP %s: %s', failure.value.status, failure.request.url)
+        else:
+            self.logger.warning('请求失败: %r', failure.value)
 ```
 
----
+需要在 callback 中处理某些状态码时，在 Spider 上设置 `handle_httpstatus_list = [404]`，或使用
+`meta['handle_httpstatus_list']` / `meta['handle_httpstatus_all']`。各类错误的路由见[请求生命周期](../../concepts/request-lifecycle.md)
+与[错误处理](../../concepts/error-handling.md)。
 
-## 错误分类
-
-### ErrorClassifier
-
-错误分类器，用于判断错误类型和重试策略。
+## 4. 管道（Pipeline）
 
 ```python
-from crawlo.core.errors import ErrorClassifier
+from crawlo.pipelines import BasePipeline
+
+
+class TitlePipeline(BasePipeline):
+    def __init__(self, crawler):
+        self.crawler = crawler
+        self.titles = []
+
+    @classmethod
+    def from_crawler(cls, crawler):     # PipelineManager 只调用 from_crawler
+        return cls(crawler)
+
+    def open_spider(self, spider):      # 可选；也可写成 async def
+        spider.logger.info('pipeline opened')
+
+    async def process_item(self, item, spider):
+        if not item.get('title'):
+            from crawlo.items.exceptions import ItemDiscard
+            raise ItemDiscard('empty title')   # 丢弃，计入 item_discard_count
+        self.titles.append(item['title'])
+        return item                            # 返回 item 交给下一个管道
+
+    def close_spider(self, spider):     # 可选；关闭时调用一次
+        spider.logger.info('collected %d titles', len(self.titles))
 ```
 
-**方法**:
-
-#### is_critical(error: Exception) -> bool
-
-判断是否为关键错误（需要立即停止爬虫）。
-
-```python
-if ErrorClassifier.is_critical(error):
- self.logger.critical("关键错误，停止爬虫")
- raise
-```
-
-#### is_network_error(error: Exception) -> bool
-
-判断是否为网络错误（通常可重试）。
-
-```python
-if ErrorClassifier.is_network_error(error):
- return await self.retry_request(request)
-```
-
-#### should_retry(error: Exception) -> bool
-
-判断错误是否应该重试。
-
-```python
-if ErrorClassifier.should_retry(error):
- return await self.retry(request)
-```
-
-#### get_error_category(error: Exception) -> str
-
-获取错误分类名称。
-
-```python
-category = ErrorClassifier.get_error_category(error)
-# 返回: 'critical', 'network', 'data', 'resource', 'unknown'
-```
-
----
-
-## Engine 引擎
-
-Engine 是 Crawlo 框架的核心协调器，负责管理整个爬取流程。
-
-### 初始化
-
-```python
-from crawlo.core.engine import Engine
-
-engine = Engine(crawler)
-```
-
-**配置参数**:
-
-| 配置项 | 类型 | 默认值 | 说明 |
-|--------|------|--------|------|
-| `CONCURRENCY` | int | 8 | 并发数 |
-| `DEPTH_PRIORITY` | int | 1 | 深度优先级调整系数。正数=深度优先（详情页优先），负数=广度优先（列表页优先），0=不调整 |
-| `SCHEDULER_MAX_QUEUE_SIZE` | int | 50000 | 请求队列最大长度（内存 / Redis 共用） |
-| `SEED_QUEUE_WATERMARK` | float | 0.5 | 种子水位：队列达到 上限 × 水位 时暂停拉取种子 |
-
-> `REQUEST_GENERATION_BATCH_SIZE`、`REQUEST_GENERATION_INTERVAL`、`BACKPRESSURE_RATIO`、
-> `ENABLE_CONTROLLED_REQUEST_GENERATION` 已弃用（SET-09），只在现有引擎（`LEGACY_ENGINE = True`）下读取，2.0 删除。
-
-### 关键方法
-
-#### async start_spider(spider, resume=True)
-
-启动爬虫。
-
-```python
-await engine.start_spider(spider, resume=True)
-```
-
-**参数**:
-- `spider: Spider` - 爬虫实例
-- `resume: bool` - 是否从检查点恢复
-
-#### async crawl()
-
-主爬取循环。
-
-```python
-await engine.crawl()
-```
-
-#### async close_spider(reason='finished')
-
-关闭爬虫。
-
-```python
-await engine.close_spider(reason='finished')
-```
-
-**参数**:
-- `reason: str` - 关闭原因（'finished' 或 'shutdown'）
-
-### 并发统计
-
-Engine 在关闭时会自动输出并发统计：
-
-```python
-{
- 'concurrency_limit': 12, # 配置并发
- 'max_concurrent_seen': 12, # 峰值并发
- 'concurrency_utilization': 100.0, # 利用率 %
- 'avg_response_time_ms': 1000.0, # 平均响应时间
-}
-```
-
----
-
-## TaskManager 任务管理
-
-TaskManager 统一管理异步任务的创建、执行和监控。
-
-### 初始化
-
-```python
-from crawlo.core.scheduling.task_manager import TaskManager
-
-task_manager = TaskManager(total_concurrency=8)
-```
-
-**参数**:
-- `total_concurrency: int` - 最大并发数
-
-### 关键方法
-
-#### async create_task(coroutine, timeout=None) -> Task
-
-创建受控的异步任务。
-
-```python
-task = await task_manager.create_task(
- coroutine=my_coroutine(),
- timeout=30.0 # 可选超时时间
-)
-```
-
-**参数**:
-- `coroutine` - 协程对象
-- `timeout: float` - 任务超时时间（秒）
-
-**返回**:
-- `asyncio.Task` - 任务对象
-
-#### all_done() -> bool
-
-检查所有任务是否完成。
-
-```python
-if task_manager.all_done():
- print("所有任务已完成")
-```
-
-#### record_response_time(response_time: float)
-
-记录响应时间，用于动态调整并发数。
-
-```python
-task_manager.record_response_time(response_time=1.5)
-```
-
-#### get_stats() -> Dict
-
-获取任务管理器统计信息。
-
-```python
-stats = task_manager.get_stats()
-print(stats)
-# {
-# 'concurrency_limit': 8,
-# 'max_concurrent_seen': 6,
-# 'concurrency_utilization': 75.0,
-# 'avg_response_time': 1.2,
-# 'total_tasks': 100,
-# 'active_tasks': 6,
-# }
-```
-
----
-
-## MiddlewareManager 中间件管理
-
-MiddlewareManager 管理中间件的生命周期和执行。
-
-### 初始化
-
-```python
-from crawlo.middleware.middleware_manager import MiddlewareManager
-
-middleware_manager = MiddlewareManager(crawler)
-```
-
-### 生命周期方法
-
-#### async open()
-
-初始化所有中间件。
-
-```python
-await middleware_manager.open()
-```
-
-**功能**:
-- 调用每个中间件的 `open()` 方法（如果存在）
-- 支持同步和异步方法
-
-#### async close()
-
-关闭所有中间件。
-
-```python
-await middleware_manager.close()
-```
-
-**功能**:
-- 反向关闭中间件（与初始化顺序相反）
-- 调用每个中间件的 `close()` 方法（如果存在）
-
-### 中间件开发指南
-
-#### 基础中间件
+启用：`PIPELINES = {'myproject.pipelines.TitlePipeline': 300}`（数值越小越先执行）。
+内置管道（Console / CSV / JSON / MySQL / PostgreSQL / SQLite / ClickHouse / MongoDB / Elasticsearch / HBase / 去重）见
+[核心组件](../../concepts/core-components.md)与 [API 面 §7](../api-surface.md)。
+
+## 5. 中间件（Middleware）
 
 ```python
 from crawlo.middleware import BaseMiddleware
 
-class MyMiddleware(BaseMiddleware):
- @classmethod
- def create_instance(cls, crawler):
- return cls(crawler)
- 
- async def open(self):
- """初始化资源"""
- self.connection = await create_connection()
- 
- async def process_request(self, request):
- """处理请求"""
- request.headers['X-Custom'] = 'value'
- return request
- 
- async def process_response(self, request, response):
- """处理响应"""
- return response
- 
- async def close(self):
- """清理资源"""
- await self.connection.close()
+
+class ApiKeyMiddleware(BaseMiddleware):
+    def __init__(self, api_key):
+        self.api_key = api_key
+
+    @classmethod
+    def create_instance(cls, crawler):
+        return cls(crawler.settings.get('MY_API_KEY', 'demo-key'))
+
+    def process_request(self, request, spider):
+        request.headers['X-Api-Key'] = self.api_key
+        return None        # None = 继续传递；返回 Request = 改为调度该请求；返回 Response = 跳过下载
+
+    def process_response(self, request, response, spider):
+        return response    # 必须返回 Response（或 Request 以重新调度）
+
+    def process_exception(self, request, exc, spider):
+        return None        # None = 交给后续中间件 / errback
 ```
 
----
+- 钩子签名都带 `spider` 参数，可以是普通方法或 `async def`。
+- 默认 `BaseMiddleware.create_instance(crawler)` 返回 `cls()`；构造函数需要参数时按上例覆盖 `create_instance`。
+- 启用：`MIDDLEWARES = {'myproject.middlewares.ApiKeyMiddleware': 500}`，会与默认中间件合并。请求阶段按数值**从大到小**执行，响应阶段从小到大；内置中间件的优先级与插入位置见[中间件链](../../concepts/middleware-chain.md)。
+- `MY_API_KEY` 这类项目自定义的配置键可以直接写在 settings 中；配置校验只对与已知配置名高度相似的键提示疑似拼写错误。
 
-## StatsCollector 统计收集
-
-StatsCollector 收集和管理爬虫统计信息。
-
-### 初始化
+## 6. 扩展（Extension）
 
 ```python
-from crawlo.stats.collector import StatsCollector
+class ItemCounterExtension:
+    def __init__(self, crawler):
+        self.crawler = crawler
+        self.count = 0
 
-stats = StatsCollector(crawler)
+    @classmethod
+    def create_instance(cls, crawler):   # 或 from_crawler；抛 NotConfigured 表示不启用
+        return cls(crawler)
+
+    # 钩子按方法名订阅为事件处理器，必须是 async def，可以只声明需要的参数
+    async def spider_opened(self):
+        self.crawler.spider.logger.info('extension ready')
+
+    async def item_successful(self, item, spider):
+        self.count += 1
+
+    async def spider_closed(self, reason):
+        self.crawler.spider.logger.info('items: %d, reason: %s', self.count, reason)
 ```
 
-### 关键方法
-
-#### inc_value(key: str, count: int = 1, start: int = 0)
-
-增加统计值。
-
-```python
-stats.inc_value('request_count', count=1)
-stats.inc_value('error_count', count=1, start=0)
-```
-
-#### get_value(key: str, default=None) -> Any
-
-获取统计值。
-
-```python
-count = stats.get_value('request_count', default=0)
-```
-
-#### get_stats() -> Dict
-
-获取所有统计信息。
-
-```python
-all_stats = stats.get_stats()
-```
-
-#### close_spider(spider, reason: str)
-
-爬虫关闭时记录信息。
-
-```python
-stats.close_spider(spider, reason='finished')
-```
-
-**自动记录的指标**:
-- `spider_name` - 爬虫名称
-- `reason` - 关闭原因
-- `start_time` - 开始时间
-- `end_time` - 结束时间
-- `elapsed_time` - 耗时
-- `items_per_minute` - 每分钟处理 Item 数
-- `pages_per_minute` - 每分钟处理页面数
-- `concurrency_limit` - 配置并发数
-- `max_concurrent_seen` - 峰值并发数
-- `concurrency_utilization` - 并发利用率
-- `avg_response_time_ms` - 平均响应时间（毫秒）
-
-### 配置
-
-| 配置项 | 类型 | 默认值 | 说明 |
-|--------|------|--------|------|
-| `STATS_DUMP` | bool | True | 是否在关闭时输出统计 |
-| `STATS_BACKEND` | str | memory | 统计后端：memory / redis / file / prometheus |
-
----
-
-## 使用示例
-
-### 完整爬虫示例
-
-```python
-from crawlo import Crawler
-from crawlo.spider import Spider
-from crawlo import Request, Item
-
-class MySpider(Spider):
- name = 'my_spider'
- start_urls = ['https://example.com']
- 
- def start_requests(self):
- for url in self.start_urls:
- yield Request(url)
- 
- def parse(self, response):
- # 解析数据
- item = MyItem()
- item['title'] = response.css('h1::text').get()
- yield item
-
-# 运行爬虫
-crawler = Crawler(MySpider)
-crawler.crawl()
-```
-
-### 错误处理示例
-
-```python
-from crawlo.core.errors import ErrorClassifier
-
-async def process_request(request):
- try:
- response = await download(request)
- return response
- except Exception as e:
- if ErrorClassifier.is_critical(e):
- # 关键错误，停止爬虫
- raise
- elif ErrorClassifier.should_retry(e):
- # 网络错误，重试
- return await retry(request)
- else:
- # 其他错误，记录日志
- logger.error(f"Request failed: {e}")
- return None
-```
-
-### 中间件示例
-
-```python
-from crawlo.middleware import BaseMiddleware
-
-class CustomMiddleware(BaseMiddleware):
- @classmethod
- def create_instance(cls, crawler):
- return cls(crawler)
- 
- async def open(self):
- # 初始化
- self.cache = {}
- 
- async def process_request(self, request):
- # 添加自定义头
- request.headers['X-API-Key'] = 'xxx'
- return request
- 
- async def close(self):
- # 清理
- self.cache.clear()
-```
-
----
-
-## 下载器（Downloaders）
-
-下载器负责把 `Request` 转成 `Response`。框架内置多协议 + 多浏览器引擎，统一通过 `DOWNLOADER` 配置或 `HybridDownloader` 自动路由。
-
-**基类**：`crawlo.downloader.DownloaderBase`
-
-```python
-from crawlo.downloader import DownloaderBase
-```
-
-下载器核心方法：
-
-| 方法 | 说明 |
-|---|---|
-| `open()` | 打开下载器（可选） |
-| `download(request)` | 下载请求，返回 `Response` 或 `None` |
-| `close()` | 关闭下载器、释放浏览器/连接资源 |
-
-**内置下载器**：
-
-| 下载器 | 定位 |
-|---|---|
-| `AioHttpDownloader` | 默认 aiohttp 下载器，RingBuffer 统计 p99 响应时间 |
-| `HttpXDownloader` | httpx 下载器，支持 HTTP/2 + 分层超时 |
-| `CurlCffiDownloader` | curl-cffi 下载器，JA3/TLS 指纹模拟 |
-| `PlaywrightDownloader` | Playwright 浏览器引擎，单浏览器多标签页池 |
-| `CloakBrowserDownloader` / `CamoufoxDownloader` / `DrissionPageDownloader` | 隐身浏览器引擎 |
-| `HybridDownloader` | 5 级检测路由（meta → URL 正则 → 域名 → 扩展名 → 默认） |
-
-**扩展点**：
-
-```python
-from crawlo.downloader import register_downloader, unregister_downloader
-
-register_downloader('my_downloader', MyDownloader)
-# settings: DOWNLOADER = 'my_downloader'
-```
-
----
-
-## 队列（Queues）
-
-统一入口 `crawlo.queue.QueueManager`，按 `QUEUE_TYPE` 自动选择后端；支持内存 / Redis 优先级队列 / Redis Stream 三种后端，外加背压控制。
-
-```python
-from crawlo.queue import QueueManager, QueueConfig, QueueType
-
-config = QueueConfig(queue_type='memory', max_queue_size=1000)
-manager = QueueManager(config)
-await manager.initialize()
-await manager.put(request)
-request = await manager.get_blocking(timeout=30)
-```
-
-**后端**：
-
-| 后端 | 类 | 说明 |
-|---|---|---|
-| 内存 | `SpiderPriorityQueue` | asyncio 优先级队列，`maxsize=0` 无限制 |
-| Redis | `RedisPriorityQueue` | ZSET 排序，支持集群连接池 |
-| Redis Stream | `RedisStreamQueue` | 消费组 + ACK/NACK + 心跳 + 故障转移 + DLQ |
-| 磁盘 | `DiskQueue` | 磁盘持久化队列 |
-
-**扩展点**：
-
-```python
-from crawlo.queue import register_queue_backend
-
-async def build_my_queue(manager):
- return MyQueue(manager)
-
-register_queue_backend(QueueType.MEMORY, build_my_queue) # 覆盖内置后端
-```
-
-**任务追踪**：`crawlo.queue.task_tracker.TaskTracker` / `TaskResult`（RETRY / DEAD_LETTER / ACK）。
-
----
-
-## 管道（Pipelines）
-
-统一入口 `crawlo.pipelines.PipelineManager`；单条管道继承 `BasePipeline`，推荐基于 `ResourceManagedPipeline` 实现。
-
-```python
-from crawlo.pipelines.base_pipeline import BasePipeline, ResourceManagedPipeline
-```
-
-**通用模板**：
-
-| 类 | 说明 |
-|---|---|
-| `GenericSQLPipeline` | 数据库无关的 SQL 管道基类（子类实现 `_initialize_pool`/`_do_insert` 等） |
-| `GenericDocumentPipeline` | 文档型存储管道基类 |
-| `MemoryDedupPipeline` / `RedisDedupPipeline` / `BloomDedupPipeline` | 去重管道 |
-
-**错误分类**：`crawlo.utils.db.pipeline_utils.ErrorClassifier`（`is_skipable` / `is_retryable` / `extract_error_code`）。
-
----
-
-## 扩展（Extensions）
-
-扩展通过事件驱动（声明方法即订阅）接入引擎生命周期。监控类扩展继承 `BaseMonitorExtension`（`crawlo.extensions.monitor.base`），自带注册到 `MonitorManager` 的能力。
-
-```python
-from crawlo.extensions.health_check import HealthCheckExtension
-from crawlo.extensions.monitor.performance_monitor import PerformanceMonitor
-from crawlo.extensions.monitor.monitor_manager import get_monitor_manager
-```
-
-内置扩展：事件循环延迟探针（`PerformanceMonitor`）、健康检查（`HealthCheckExtension`）、背压监控、告警去重、请求录制（`RequestRecorder`，JSONL + 文件轮转）。
-
----
-
-## 配置（Configuration）
-
-**SettingManager**（`crawlo.settings.setting_manager`）：`MutableMapping` 风格配置容器，支持类型安全读取。
-
-```python
-from crawlo.settings.setting_manager import SettingManager
-
-s = SettingManager()
-s.set('CONCURRENCY', 8)
-s.get_int('CONCURRENCY')
-```
-
-**CrawloConfig**（`crawlo.core.config.CrawloConfig`）：配置工厂，提供 `standalone()` / `auto()` / `distributed()` 三种运行模式与链式 `set()`。
+可订阅的方法名与事件参数：`spider_opened()`（无参数）、`spider_closed(reason=...)`、`item_successful(item, spider)`、
+`item_discard(item, exc, spider)`、`response_received(response, spider)`、`request_scheduled(request, spider)`；
+钩子只需声明用得到的参数（多余的参数会被裁掉）。
+启用：`EXTENSIONS = [..., 'myproject.extensions.ItemCounterExtension']`（列表，会与默认扩展合并）。
+周期性任务可继承 `crawlo.extensions.base.PeriodicExtension` 并实现 `tick()` / `final_tick()`。
+
+## 7. 配置
 
 ```python
 from crawlo.core.config import CrawloConfig
+from crawlo.settings.setting_manager import SettingManager
 
-config = CrawloConfig.distributed(project_name='my_project', concurrency=16)
-settings = config.to_dict()
+# 项目 settings.py 中的常用写法：用 CrawloConfig 工厂生成一组配置
+config = CrawloConfig.standalone(project_name='my_project', concurrency=8)
+settings_dict = config.to_dict()
+
+# 读取配置：SettingManager 提供类型安全的读取方法
+s = SettingManager()
+s.set('CONCURRENCY', 16)
+assert s.get_int('CONCURRENCY') == 16
+assert s.get_bool('LEGACY_ENGINE') is False
 ```
 
-**安全读取**：`crawlo.utils.misc.safe_get_config(settings, key, default, value_type)`。
+`CrawloConfig` 另有 `distributed(...)` 与 `auto(...)`。配置项、默认值与取值范围以[配置参考](../settings.md)为准（由
+`crawlo/settings/schema.py` 生成）。
 
----
+## 8. 更多
 
-## 通知（Notifications）
-
-统一入口 `NotificationDispatcher`（`crawlo.extensions.notifications.core.notifier`），支持钉钉 / 飞书 / 企业微信 / 邮件 / 短信 5 个渠道，内置消息去重与 30+ 模板。
-
-```python
-from crawlo.extensions.notifications import get_notifier
-from crawlo.extensions.notifications.core.models import NotificationMessage
-
-notifier = get_notifier()
-resp = notifier.send_notification(
- NotificationMessage(title='爬虫完成', content='抓取 100 条数据')
-)
-```
-
-渠道类：`crawlo.extensions.notifications.channels.{dingtalk,feishu,wecom,email,sms}`。注意：短信渠道当前为文档化模拟实现，接入真实服务商需自行实现（见 P3 跟踪项）。
-
----
-
-## 版本信息
-
-- **当前版本**: v1.7.3
-- **发布日期**: 2026-08-10
-- **Python 版本**: >= 3.10
-
-## 更多信息
-
-- [架构文档](../../concepts/architecture.md)
-- [配置指南](../../guides/configuration/index.md)
-- [实战案例](../../examples/index.md)
+- 公开符号清单（引擎、调度、队列、过滤器、统计、集群、通知、工具库等）：[api-surface.md](../api-surface.md)
+- 架构与组件：[架构](../../concepts/architecture.md)、[核心组件](../../concepts/core-components.md)
+- 从 1.7 升级：[迁移指南](../../migration/1.7-to-1.8.md)

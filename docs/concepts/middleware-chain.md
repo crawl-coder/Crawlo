@@ -128,9 +128,10 @@ MIDDLEWARES = {
 | 想插在哪一层 | 推荐数值 | 说明 |
 |---|---|---|
 | 请求端最早介入（统一改写 URL / 签名认证） | ≥ 650 | 最外层，先于一切内置请求逻辑 |
-| 反爬簇之前、站外过滤之后 | 401~450 | 可假定 URL 已通过 Offsite 检查，且先于浏览器渲染 |
-| 默认自定义档（`MiddlewarePriority.CUSTOM`） | 500 | 位于 Retry 簇与反爬簇之间（框架默认档位） |
-| 紧贴下载器前最后修改（末刻 header / 代理） | 100~250 | 之后仅剩下载器 |
+| 站外过滤之前（先于 Offsite 的请求改写） | 401~599 | 请求阶段先于 `OffsiteMiddleware`(400) 执行，此时 URL **尚未**经过 Offsite 检查 |
+| 默认自定义档（`MiddlewarePriority.CUSTOM`） | 500 | 位于 Retry 簇与 Offsite / 反爬簇之间（框架默认档位），同样先于 Offsite |
+| 站外过滤之后、浏览器渲染之前 | 356~399 | 可假定 URL 已通过 Offsite 检查，且先于 CloudflareBypass(355，需手动启用) / DynamicRender(350) |
+| 紧贴下载器前最后修改（末刻 header / 代理） | 100~199 | 之后仅剩下载器；取 201~250 时后面还有 `DownloadDelayMiddleware`(200) 的 `process_request`（新运行时下它直接放行，延迟由 Limiter 负责） |
 
 > ⚠ **响应端警告**：响应阶段数值小者先执行。若自定义中间件取值小于 600，
 > 它会先于 `RetryMiddleware` 看到错误状态码——请勿在此丢弃可重试状态码
@@ -256,7 +257,8 @@ MIDDLEWARES = {
 }
 ```
 
-**执行顺序**：
+**执行顺序**（用户写的 `MIDDLEWARES` 会与默认值合并，实际链上还有 `OffsiteMiddleware`(400)、`DynamicRenderMiddleware`(350)、
+`DownloadDelayMiddleware`(200)、`ResponseCodeMiddleware`(650)、`ResponseFilterMiddleware`(700) 等；下面只画出示例中列出的三个）：
 
 ```
 Request

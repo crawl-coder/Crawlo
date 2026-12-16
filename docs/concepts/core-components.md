@@ -14,6 +14,7 @@
 | **浏览器**| Playwright | JS 渲染页面 |
 | **浏览器**| Camoufox | 中度反爬站点（Firefox 补丁） |
 | **浏览器**| **CloakBrowser**| 高强度反爬站点（Chromium 补丁） |
+| **浏览器**| DrissionPage | 已有 DrissionPage 脚本的迁移（独立 API，`crawlo[render]`） |
 
 ### 混合模式 (Hybrid)
 
@@ -21,11 +22,12 @@
 - **协议下载器**（aiohttp / httpx / curl_cffi）：处理静态页面，速度最快
 - **动态下载器**（Playwright / Camoufox / CloakBrowser）：处理 JS 渲染页面
 
-路由规则：
-1. `request.meta['use_dynamic_loader'] = True` → 使用动态下载器
-2. `DYNAMIC_RENDER_DOMAINS` 中的域名 → 自动走动态下载器
-3. `DYNAMIC_RENDER_URL_PATTERNS` 匹配的 URL → 自动走动态下载器
-4. 其余 → 走协议下载器
+路由规则（按顺序，先命中者生效）：
+1. 请求标记：`request.meta['use_dynamic_loader'] = True`（或 `Request(use_dynamic_loader=True)`）→ 动态下载器；`meta['use_protocol_loader'] = True` → 协议下载器
+2. URL 模式：先 `DYNAMIC_RENDER_URL_PATTERNS`（→ 动态），再 `DYNAMIC_RENDER_STATIC_PATTERNS`（→ 协议）
+3. 域名：先 `DYNAMIC_RENDER_DOMAINS`（→ 动态），再 `DYNAMIC_RENDER_STATIC_DOMAINS`（→ 协议）
+4. 静态资源扩展名（`.js` / `.css` / 图片 / `.pdf` / `.zip` / `.doc(x)` 等）→ 协议下载器
+5. 其余 → 协议下载器
 
 详见 [下载器选择与使用指南](../guides/downloader-guide.md)。
 

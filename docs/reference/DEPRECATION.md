@@ -11,7 +11,7 @@
 > 例外：安全问题可以在次版本或补丁版本中改变默认行为（如 1.7.4 起 Redis 队列不再读取 pickle），
 > 但必须提供迁移路径，并在 CHANGELOG 与发布说明中单列。
 >
-> 当前版本：**1.8.0b1**（公开 API 冻结）。权威符号清单见 [api-surface.md](api-surface.md)；
+> 当前版本：已发布 **v1.8.0rc1**，`develop` 为 1.8.0.dev0（公开 API 自 1.8.0b1 冻结）。权威符号清单见 [api-surface.md](api-surface.md)；
 > 升级步骤与 `LEGACY_*` 开关的完整说明见[迁移指南](../migration/1.7-to-1.8.md)。
 
 **守护**：`tests/arch/test_deprecation_registry.py` 扫描 `crawlo/` 中每个 `warnings.warn(..., DeprecationWarning)`
@@ -135,7 +135,7 @@
 | `BACKPRESSURE_STRATEGY` / `ENABLE_CONTROLLED_REQUEST_GENERATION` / `REQUEST_GENERATION_BATCH_SIZE` / `REQUEST_GENERATION_INTERVAL` | 1.8.0 | `SEED_QUEUE_WATERMARK`（种子单一水位） | 2.0 | 现有引擎照常生效；新运行时下不生效，设了非默认值时启动警告（`tests/integration/test_core05_seed_feeder.py`）；设置时 SettingManager 警告 |
 | `HYBRID_DYNAMIC_URL_PATTERNS` / `HYBRID_PROTOCOL_URL_PATTERNS` / `HYBRID_DYNAMIC_DOMAINS` / `HYBRID_PROTOCOL_DOMAINS` | 1.8.0 | `DYNAMIC_RENDER_URL_PATTERNS` / `DYNAMIC_RENDER_STATIC_PATTERNS` / `DYNAMIC_RENDER_DOMAINS` / `DYNAMIC_RENDER_STATIC_DOMAINS` | 2.0 | 作为别名合并生效，设置时警告；`tests/unit/test_mw06_route_rules.py` |
 | `VERSION` | 1.8.0 | `crawlo.__version__` | 2.0 | 不再生成到 `default_settings.py`；`settings.get('VERSION')` 仍返回版本号 |
-| 不生效：`CLICKHOUSE_UPSERT_MODE` / `CLOUDFLARE_BYPASS_DOWNLOADER` / `CAMOUFOX_SOLVE_CLOUDFLARE` / `DYNAMIC_RENDER_CACHE_ENABLED`（1.8.0）、`PROGRESS_REPORT_INTERVAL`（1.8.0b1），及此前已登记的 22 个（`MYSQL_BATCH_TIMEOUT`、`CLOAKBROWSER_BACKEND`、`DOWNLOAD_RETRY_TIMES` 等，见 settings.md） | — | `CLOUDFLARE_BYPASS_DOWNLOADER` → `CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN`；其余无替代 | 2.0 | 框架从不读取；设置时配置校验提示"不生效"；不生成到 `default_settings.py` |
+| 不生效：`CLICKHOUSE_UPSERT_MODE` / `CLOUDFLARE_BYPASS_DOWNLOADER` / `CAMOUFOX_SOLVE_CLOUDFLARE` / `DYNAMIC_RENDER_CACHE_ENABLED`（1.8.0）、`PROGRESS_REPORT_INTERVAL`（1.8.0b1）、`STREAM_CONSUMER_IDLE_TIMEOUT` / `QUEUE_MAX_RETRIES`（1.8.0rc1），及此前已登记的 22 个（`MYSQL_BATCH_TIMEOUT`、`CLOAKBROWSER_BACKEND`、`DOWNLOAD_RETRY_TIMES` 等，见 settings.md），共 29 个 | — | `CLOUDFLARE_BYPASS_DOWNLOADER` → `CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN`；`STREAM_CONSUMER_IDLE_TIMEOUT` → `DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE`；其余无替代 | 2.0 | 框架从不读取；设置时配置校验提示"不生效"；不生成到 `default_settings.py` |
 
 ## 3. `LEGACY_*` 开关（True = 旧行为）
 

@@ -84,10 +84,10 @@ Engine.crawl
 
 1. 停止派发新请求；
 2. 等待在途请求任务结束；
-3. 检查点：`reason == 'shutdown'` 时保存，`'finished'` 时清除（仅 `CHECKPOINT_ENABLED = True`）；
+3. 检查点（仅 `CHECKPOINT_ENABLED = True`）：`reason == 'shutdown'` 且 `CHECKPOINT_SAVE_ON_SIGNAL = True`（默认 False）时保存，`'finished'` 时清除，`'error'` 时既不保存也不清除；
 4. 调用 `spider.spider_closed()`；
 5. 按打开的逆序关闭组件：中间件 `close()` → 管道（`close_spider`）→ 下载器 → 集群节点（分布式）→ 调度器。
-   每一步有独立超时（下载器为 `DOWNLOADER_CLOSE_TIMEOUT`，默认 30 秒），一步失败或超时只记录，不影响其余步骤；
+   每一步有独立超时（下载器为 `DOWNLOADER_CLOSE_TIMEOUT`，默认 30 秒；调度器 5 秒；其余步骤 30 秒），一步失败或超时只记录，不影响其余步骤；
 6. Crawler 收尾：输出统计、发送 `SPIDER_CLOSED(reason=...)` 事件、关闭扩展。
 
 | `reason` | 含义 |

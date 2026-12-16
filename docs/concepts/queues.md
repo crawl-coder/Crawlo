@@ -45,7 +45,8 @@ settings.py 中显式写出的值保留；`LEGACY_RUN_MODE_OVERRIDES = True` 恢
   同一流内不按优先级排序，`DEPTH_PRIORITY` 对 Stream 的出队顺序基本没有影响。
 - **Stream 不再裁剪未确认的任务**：主流中留下的都是未投递或未确认的消息，按 `STREAM_MAX_LENGTH` 裁剪等于丢任务，
   因此默认不裁剪（`LEGACY_STREAM_TRIM_UNACKED = True` 恢复 1.7 行为）；死信流始终按上限裁剪。
-- 内存队列在进程退出时清空。`CHECKPOINT_ENABLED = True` 时关闭（`reason='shutdown'`）会把队列与去重状态写入检查点，
+- 内存队列在进程退出时清空。`CHECKPOINT_ENABLED = True` 且 `CHECKPOINT_SAVE_ON_SIGNAL = True`（默认 False）时，
+  收到 SIGINT / SIGTERM 关闭（`reason='shutdown'`）会把队列与去重状态写入检查点，
   见[检查点系统](checkpoint-guide.md)。
 
 ---

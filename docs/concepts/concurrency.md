@@ -29,7 +29,7 @@ release(slot)
 
 | 配置 | 默认 | 含义 |
 |---|---|---|
-| `CONCURRENCY` | 8（分布式预设 16） | 本进程同时进行的下载数 |
+| `CONCURRENCY` | 8（用 `CrawloConfig.distributed()` 生成配置时为 16；只在 settings.py 写 `RUN_MODE = 'distributed'` 时仍为 8） | 本进程同时进行的下载数 |
 | `CONCURRENCY_PER_DOMAIN` | 0（= `CONCURRENCY`，不额外限制） | 同一域名同时进行的下载数 |
 | `DOWNLOAD_DELAY` | 0.5 | 同一域名**两次请求开始**之间的最小间隔（秒） |
 | `DOWNLOAD_DELAY_OVERRIDES` | 无 | 按域名覆盖间隔：`{'api.example.com': 0, '*.example.com': 2}`；`*.example.com` 匹配 `example.com` 本身及其子域名，更长的通配优先 |

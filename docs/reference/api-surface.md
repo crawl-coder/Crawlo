@@ -3,6 +3,8 @@
 > 本文档是 1.0 稳定化的**唯一权威 API 清单**（Single Source of Truth）。
 > 基线日期：2026-08-10。后续 PR 触碰本清单内任何 frozen 符号，
 > 必须同步更新本文档，否则 CI 兼容性测试会拦截。
+>
+> 当前状态：已发布 v1.8.0rc1（公开 API 自 1.8.0b1 冻结），`develop` 为 1.8.0.dev0。
 
 ## 1. 状态定义
 
@@ -226,7 +228,7 @@ DI 容器 `default_container` / `Container` / `inject` / `Scope` / `create_conte
 
 - `BaseMiddleware`（frozen）：`process_request` / `process_response` / `process_exception` / `create_instance`
 - `MiddlewareManager`（frozen）：`create_instance` / `download`（中间件链入口）
-- `MiddlewarePriority` / `MiddlewarePriorityGroup` / `BUILTIN_MIDDLEWARE_PRIORITIES` / `get_default_middleware_priority`（frozen，经 `crawlo.utils` 亦可导入）
+- `MiddlewarePriority` / `MiddlewarePriorityGroup` / `BUILTIN_MIDDLEWARE_PRIORITIES` / `get_default_middleware_priority`（frozen，定义在 `crawlo.middleware.priority`，经 `crawlo.utils` 亦可导入；`crawlo.middleware` 包本身不导出）
 
 
 ### 6.2 内置中间件
@@ -448,19 +450,20 @@ MCP 工具（`crawlo-mcp` 暴露，frozen）：
 
 完整清单见 [`settings.md`](settings.md)（由 `crawlo/settings/schema.py` 生成）与 `crawlo/settings/default_settings.py`。
 
-**有效设置键：323 个**（1.8.0b1，2026-12-13）。计算方式：`crawlo.settings.schema.SCHEMA` 中不以下划线开头的键共 467 个，
-减去已弃用或不生效的 77 个（不生效 27 个、其余已弃用 50 个），再减去只登记名字、没有默认值的 67 个（框架会读取，
-但不生成到 `default_settings.py`，如 `MYSQL_TABLE`、`PIPELINE_USE_BATCH`）：467 − 77 − 67 = 323，
+**有效设置键：321 个**（1.8.0rc1，2026-12-15）。计算方式：`crawlo.settings.schema.SCHEMA` 中不以下划线开头的键共 467 个，
+减去已弃用或不生效的 79 个（不生效 29 个、其余已弃用 50 个），再减去只登记名字、没有默认值的 67 个（框架会读取，
+但不生成到 `default_settings.py`，如 `MYSQL_TABLE`、`PIPELINE_USE_BATCH`）：467 − 79 − 67 = 321，
 等于 `default_settings.py` 中不以下划线开头的大写模块属性数。可用下式复核：
 
 ```python
 from crawlo.settings import default_settings as d
-len([k for k in dir(d) if k.isupper() and not k.startswith('_')])  # 323
+len([k for k in dir(d) if k.isupper() and not k.startswith('_')])  # 321
 ```
 
 1.7 盘点基线为 361 个（`default_settings.py` 模块属性）；SET-09 把弃用与不生效的键移出生成文件（385 → 321），之后 b1 新增
 `LEGACY_SHARED_SETTINGS` / `LEGACY_RUN_MODE_OVERRIDES` / `LEGACY_SQL_MISSING_AS_EMPTY` / `MYSQL_UPSERT_ALIAS` /
-`NOTIFICATION_ALERT_CHANNELS` 等，并把 `PROGRESS_REPORT_INTERVAL` 标为不生效。`tests/arch/test_settings_schema.py` 守护
+`NOTIFICATION_ALERT_CHANNELS` 等，并把 `PROGRESS_REPORT_INTERVAL` 标为不生效（b1 时为 323 个）；rc1 又把
+`STREAM_CONSUMER_IDLE_TIMEOUT` / `QUEUE_MAX_RETRIES` 标为不生效（323 → 321）。`tests/arch/test_settings_schema.py` 守护
 "读取的键都已登记"与"登记的有效键都有读取点"（未定义 / 未使用键均为 0）。
 
 本文档不逐一复制，但以下分组的**命名与语义**属于 frozen：
@@ -492,25 +495,25 @@ len([k for k in dir(d) if k.isupper() and not k.startswith('_')])  # 323
 
 ## 18. CLI（`crawlo <command>`）
 
-命令注册表 `crawlo.commands.get_commands()` 共 13 个命令（1.8.0b1）；除弃用桩 `release` 外都列在 `crawlo --help` 的"可用命令"表中
+命令注册表 `crawlo.commands.get_commands()` 共 13 个命令（1.8.0rc1）；除弃用桩 `release` 外都列在 `crawlo --help` 的"可用命令"表中
 （`tests/unit/test_cli_help_listing.py` 守护本节与帮助输出都覆盖全部注册命令）。各命令完整参数以 `crawlo <command> -h` 为准，下表与其一致。
 
 | 命令 | 模块 | 状态 | 用法与选项 |
 |---|---|---|---|
 | `crawlo startproject` | `crawlo.commands.startproject` | frozen | `startproject [name] [template] [--modules M1,M2]`；模板 default / simple / minimal / distributed / high-performance / gentle（后 4 个为配置 profile） |
 | `crawlo genspider` | `crawlo.commands.genspider` | frozen | `genspider [name] [domain]` |
-| `crawlo run` | `crawlo.commands.run` | frozen | `run <spider>\|all\|schedule [--json] [--no-stats] [-L/--log-level LEVEL] [--concurrency NUM] [-s/--set KEY=VALUE ...] [-a KEY=VALUE ...] [--mode standalone\|distributed\|auto] [--fresh] [--no-resume] [--clean-checkpoint]`；1.8 起 `-s` / `-a` / `-L` / `--mode` 真正生效；`--config` 接受但提示已忽略 |
+| `crawlo run` | `crawlo.commands.run` | frozen | `run <spider>\|all\|schedule [--json] [--no-stats] [-L/--log-level LEVEL] [--concurrency NUM] [-s/--set KEY=VALUE ...] [-a KEY=VALUE ...] [--mode standalone\|distributed\|auto] [--fresh] [--no-resume] [--clean-checkpoint]`；1.8 起 `-s` / `-a` / `-L` / `--mode` 真正生效；`--config` 接受但提示已忽略；1.8.0rc1 起关闭原因为 `error` 时退出码 1，`--json` 含 `success` / `reason` / `stats`（`run all` 含 `results`），见 [CLI 参考](cli-reference.md#crawlo-run) |
 | `crawlo check` | `crawlo.commands.check` | frozen | `check [spider] [-f/--fix] [--ci] [--json] [--watch]` |
 | `crawlo list` | `crawlo.commands.list` | frozen | `list [--json]` |
 | `crawlo stats` | `crawlo.commands.stats` | frozen | `stats [spider] [-a/--all]` |
 | `crawlo shell` | `crawlo.commands.shell` | frozen | `shell [url] [--curl CMD]` |
 | `crawlo schedule` | `crawlo.commands.schedule` | frozen | 定时任务守护进程（需 `CRON_ENABLED = True`；等价于 `crawlo run schedule`） |
-| `crawlo dead-letter` | `crawlo.commands.dead_letter` | frozen | `dead-letter list\|retry\|replay\|stats [project] [spider] [--redis-url URL]`（`list --limit N`、`retry --count N`、`replay --max-per-round N --interval S`）；省略 project / spider 时取 `default` |
-| `crawlo cluster` | `crawlo.commands.cluster` | frozen | `cluster state\|reset\|pause\|resume\|shutdown [project] [spider] [--redis-url URL]` |
+| `crawlo dead-letter` | `crawlo.commands.dead_letter` | frozen | `dead-letter list\|retry\|replay\|stats [project] [spider] [--redis-url URL]`（`list --limit N`、`retry --count N`、`replay --max-per-round N --interval S --rounds N`）；省略 project / spider 时取 `default`（1.8 弃用，2.0 起必填） |
+| `crawlo cluster` | `crawlo.commands.cluster` | frozen | `cluster state\|reset\|pause\|resume\|shutdown [project] [spider] [--redis-url URL]`（`shutdown --no-cleanup`：不删除 leader 锁） |
 | `crawlo migrate-queue` | `crawlo.commands.migrate_queue` | frozen（1.7.4） | `migrate-queue [project] [spider] [--dry-run] [--format msgpack\|json] [--redis-url URL]`：把旧版 pickle 队列数据迁移为新格式 |
 | `crawlo release` | `crawlo.commands.release` | deprecated（1.8，2.0 删除） | `release [--dry-run]`：发布就绪检查已迁至仓库脚本 `python scripts/release_check.py [--dry-run]`；本命令仅在源码仓库内转调，wheel 安装下提示"仅源码仓库可用"；不在 `--help` 中列出 |
 | `crawlo help` / `-h` / `--help` / `-v` / `--version` | `crawlo.cli` / `crawlo.commands.help` | frozen | 帮助与版本；`crawlo help <command>` 等价于 `crawlo <command> -h` |
-| `crawlo-mcp` | `crawlo.mcp.server` | frozen | MCP Server（--host / --port / --transport） |
+| `crawlo-mcp` | `crawlo.mcp.server` | frozen | MCP Server（`--transport stdio\|sse\|streamable-http`，默认 stdio；`--host`（默认 127.0.0.1）/ `--port`（默认 8000）） |
 
 未知选项 1.8 打印警告后忽略（此前静默忽略或误当位置参数），2.0 改为报错。
 
@@ -529,10 +532,10 @@ len([k for k in dir(d) if k.isupper() and not k.startswith('_')])  # 323
 > 兼容性保证（2026-08-10 起，由 `tests/arch/test_deprecation_shims.py` 守护）：
 > 旧路径导入必须 ① 发出 DeprecationWarning；② 返回的对象与新路径**同一对象**> （`isinstance` / `is` 不失效）。
 
-## 20. 覆盖统计（1.8.0b1，2026-12-13）
+## 20. 覆盖统计（1.8.0rc1 之后的 develop，2026-12-16）
 
 按 `tests/arch/test_api_surface_coverage.py` 的口径（各包 `__init__` 的 `__all__`，缺省取非下划线名；
-弃用 shim 包与 internal 模块除外）统计，**462 个公开符号全部在本文档记录（100%）**：
+弃用 shim 包与 internal 模块除外）统计，**461 个公开符号全部在本文档记录（100%）**：
 
 ```text
 crawlo（顶层）                30      crawlo.items          5
@@ -544,8 +547,8 @@ crawlo.downloader            11      crawlo.queue         23
 crawlo.filters                4      crawlo.stats          6
 crawlo.extensions           123      crawlo.cluster       11
 crawlo.checkpoint             1      crawlo.settings       4
-crawlo.commands               1      crawlo.utils        108
-有效设置键 323 个（§17）       CLI 13 个注册命令 + crawlo-mcp（§18）
+crawlo.commands               1      crawlo.utils        107
+有效设置键 321 个（§17）       CLI 13 个注册命令 + crawlo-mcp（§18）
 ```
 
 子模块中的公开符号（如 `crawlo.utils.alerting`、`crawlo.utils.app_state`、`crawlo.core.runtime.*`）不在上述口径内，按需在对应章节登记。
@@ -567,3 +570,4 @@ crawlo.commands               1      crawlo.utils        108
 | 2026-08-10 | A3 完成 | 签名守护扩展到 57 类 / 471 方法；import-path 兼容矩阵（97 路径 + 34 符号 + shim 迁移等价） |
 | 2026-08-10 | A4 完成 | `crawlo release --dry-run` 发布检查 + CHANGELOG + CI 门禁 |
 | 2026-12-13 | 1.8.0b1 收尾（API 冻结） | §3.1.1 新运行时改为"b1 起默认引擎"；§3.2 补 `Application` 与 BOOT-05 子上下文（`crawlo.utils.app_state`）；§3.4 重写 `TaskManager` 在新运行时下的角色（只做在途登记，限流归 Limiter）；新增 `QueueBackendUnavailable`、告警出口 `AlertSink` / `send_alert` / `register_alert_sink`、`DistributedTokenSource`、`AdaptiveSelectorService`、`MySQLErrorClassifier`、`default_job_registry`；§17 有效设置键 361 → 323（给出计算方式）；§18 按 `crawlo <command> -h` 重写并补 `migrate-queue`；§20 覆盖统计按当前口径重算 |
+| 2026-12-16 | rc1 后文档核对 | §17 有效设置键 323 → 321（rc1 把 `STREAM_CONSUMER_IDLE_TIMEOUT` / `QUEUE_MAX_RETRIES` 标为不生效）；§6.1 注明 `MiddlewarePriority` 等定义在 `crawlo.middleware.priority`；§18 补 `run` 退出码与 `--json` 字段、`dead-letter replay --rounds`、`cluster shutdown --no-cleanup`、`crawlo-mcp` 取值；§20 按当前口径重算（461，`crawlo.utils` 107）。符号状态无变化 |

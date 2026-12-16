@@ -15,30 +15,33 @@
 
 ### 基本用法
 
-```python
-# 启动 Shell
-crawlo shell
+```bash
+crawlo shell        # 启动 Shell
+```
 
-# 在 Shell 中执行
->>> from_curl('curl https://example.com')
-<Response [200]>
+在 Shell 中执行（`from_curl` 是 Shell 命名空间中的函数，返回 `Response`）：
+
+```pycon
+>>> resp = from_curl('curl https://example.com')
+>>> resp.status
+200
 ```
 
 ### 完整示例：从浏览器复制
 
-1. **浏览器 DevTools 复制 curl**- 打开 DevTools → Network 面板
-   - 右键请求 → Copy → Copy as cURL (bash)
+1. **浏览器 DevTools 复制 curl**：打开 DevTools → Network 面板，右键请求 → Copy → Copy as cURL (bash)。
 
-2. **粘贴到 Shell**```python
+2. **粘贴到 Shell**：
+
+```pycon
 >>> cmd = '''curl 'https://api.example.com/v1/items?page=1' \\
- -H 'accept: application/json' \\
- -H 'authorization: Bearer eyJhbGciOiJIUzI1NiJ9.x' \\
- -H 'cookie: session=abc123; user=john' \\
- --compressed'''
-
+...  -H 'accept: application/json' \\
+...  -H 'authorization: Bearer eyJhbGciOiJIUzI1NiJ9.x' \\
+...  -H 'cookie: session=abc123; user=john' \\
+...  --compressed'''
 >>> resp = from_curl(cmd)
-<Response [200]>
-
+>>> resp.status
+200
 >>> resp.json()
 {'items': [...], 'total': 100}
 ```
@@ -139,7 +142,8 @@ request = CurlParser.to_request(
 ```python
 # 解析后修改
 params = CurlParser.parse('curl https://api.com -d "data"')
-params['headers']['X-Custom'] = 'value'
+# 只有 curl 命令里带了 -H 时结果中才有 'headers' 键
+params.setdefault('headers', {})['X-Custom'] = 'value'
 params['meta'] = {'spider': 'myspider'}
 
 request = Request(**params)
@@ -148,6 +152,9 @@ request = Request(**params)
 ---
 
 ## 5. 完整示例
+
+以下示例在 `crawlo shell` 中执行（`from_curl` 只在 Shell 命名空间中提供）；在脚本中请用
+`CurlParser.to_request(cmd)` 生成 Request 后交给爬虫调度。
 
 ### 示例1：GET 请求带认证
 
@@ -237,8 +244,10 @@ cmd = 'curl https://example.com -H "Key: val"'
 ```python
 # 正确
 cmd = '''curl https://api.com -d '{"key":"val"}' '''
+```
 
-# 错误：引号冲突
+```text
+# 错误：引号冲突（Python 语法错误）
 cmd = 'curl https://api.com -d '{"key":"val"}' '
 ```
 

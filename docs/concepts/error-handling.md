@@ -32,7 +32,7 @@ CrawloException
 | `IgnoreRequestError` | 中间件决定放弃该请求（如 offsite） | errback，DEBUG 日志，计 `request_ignore_count` |
 | `HttpError` | 状态码不在处理范围内 | 1.8 默认仍交给 callback（`LEGACY_RESPONSE_PASSTHROUGH = True`）；设为 False 后走 errback |
 | `ItemDiscard` | 管道丢弃 Item（如去重） | 不进入后续管道，不记错误 |
-| `NotConfigured` | 组件因缺少配置而不加载 | 跳过该组件 |
+| `NotConfigured` / `NotConfiguredError` | 组件因缺少配置而不加载 | 扩展在构造时抛 `NotConfigured` → 跳过该扩展；中间件抛 `NotConfiguredError` → 跳过该中间件（两者不是继承关系，不能混用）；管道不支持跳过，构造时抛出的异常会被记录后重新抛出 |
 
 ---
 
