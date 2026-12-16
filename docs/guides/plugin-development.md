@@ -68,7 +68,7 @@ EXTENSIONS = ["extension:my_name"]
 
 ## 4. 完整示例
 
-可运行的最小示例见 [examples/plugin_hello_world/](../../examples/plugin_hello_world/README.md)：
+可运行的最小示例见 [examples/plugin_hello_world/](https://github.com/crawl-coder/Crawlo/blob/develop/examples/plugin_hello_world/README.md)：
 
 ```bash
 PYTHONPATH=examples python -m crawlo.cli run <你的爬虫>

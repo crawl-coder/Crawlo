@@ -95,7 +95,7 @@ async def main():
 asyncio.run(main())
 ```
 
-完整可运行示例见 [`examples/mcp_quickstart`](../../examples/mcp_quickstart/)。
+完整可运行示例见 [`examples/mcp_quickstart`](https://github.com/crawl-coder/Crawlo/blob/develop/examples/mcp_quickstart/)。
 
 ## 配置项
 

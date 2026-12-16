@@ -1,6 +1,6 @@
 # 实战教程：整站抓取 Cookbook（real_world_catalog）
 
-> 完整可运行示例：[examples/real_world_catalog/](../../examples/real_world_catalog/)
+> 完整可运行示例：[examples/real_world_catalog/](https://github.com/crawl-coder/Crawlo/blob/develop/examples/real_world_catalog/)
 > 覆盖：列表页 → 分页 → 详情页 → 去重 → 存储（JSONL / MySQL）→ 监控告警 → 分布式。
 > 本地演示站点由 `demo_server.py` 提供，无需外网即可跑通全流程。
 

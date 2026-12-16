@@ -111,7 +111,7 @@ yield Request(
 )
 ```
 
-查看 [代理中间件源码](../../crawlo/middleware/proxy.py) 了解更多。
+查看 [代理中间件源码](https://github.com/crawl-coder/Crawlo/blob/develop/crawlo/middleware/proxy.py) 了解更多。
 
 ## 如何调整并发数？
 

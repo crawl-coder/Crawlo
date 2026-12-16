@@ -1,7 +1,7 @@
 # 实战案例库
 
-Crawlo 内置了多个实战案例，您可以直接参考其项目结构和抓取逻辑。仓库 [`examples/`](../../examples/) 目录共有 6 个示例
-（完整索引见 [examples/README.md](../../examples/README.md)）：
+Crawlo 内置了多个实战案例，您可以直接参考其项目结构和抓取逻辑。仓库 [`examples/`](https://github.com/crawl-coder/Crawlo/blob/develop/examples/) 目录共有 6 个示例
+（完整索引见 [examples/README.md](https://github.com/crawl-coder/Crawlo/blob/develop/examples/README.md)）：
 
 | 示例 | 学什么 |
 |------|--------|
@@ -60,7 +60,7 @@ Crawlo 内置了多个实战案例，您可以直接参考其项目结构和抓�
  crawlo run of_week
  ```
 
- > 无网环境可用 `OFWEEK_BASE_URL` 指向本地 mock 站（`python examples/simple_quickstart/demo_server.py`），见 [examples/README.md](../../examples/README.md)。
+ > 无网环境可用 `OFWEEK_BASE_URL` 指向本地 mock 站（`python examples/simple_quickstart/demo_server.py`），见 [examples/README.md](https://github.com/crawl-coder/Crawlo/blob/develop/examples/README.md)。
 
 ---
 
