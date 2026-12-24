@@ -113,7 +113,7 @@ PROXY_API_TTL = 60
   都会被分配代理池里的代理；中间件不覆盖已有的 `request.proxy`。
 - `PlaywrightDownloader` / `CamoufoxDownloader` / `CloakBrowserDownloader` 发现 `request.proxy` 与当前代理不同时，
   会重建浏览器上下文或重启浏览器并切换过去；`PLAYWRIGHT_PROXY` / `CAMOUFOX_PROXY` / `CLOAKBROWSER_PROXY`
-  （Camoufox、CloakBrowser 未设置时回退到 `BROWSER_PROXY`）只是浏览器启动时的代理，`request.proxy` 为空时才沿用。
+  （Camoufox、CloakBrowser 未设置时回退到 `BROWSER_PROXY`）只是浏览器启动时的代理，`request.proxy` 为空时才沿用。 <!-- doc-keys: ignore -->
 - 要让浏览器固定走某个代理、HTTP 下载器走代理池，在浏览器请求上显式设置 `request.proxy`
   （中间件不会覆盖），或让需要固定代理的爬虫不启用 `ProxyMiddleware`：
 

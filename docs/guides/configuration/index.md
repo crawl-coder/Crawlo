@@ -200,7 +200,7 @@ CLOAKBROWSER_PROXY = 'socks5://user:pass@proxy:1080'
 | `CLOAKBROWSER_GEOIP` | `False` | 从代理 IP 自动检测时区和语言 |
 | `CLOAKBROWSER_STEALTH_ARGS` | `True` | 启用默认隐身参数 |
 | `CLOAKBROWSER_FINGERPRINT` | `None` | 固定指纹种子（int/str），用于会话持久化 |
-| `CLOAKBROWSER_PROXY` | `None`（回退 `BROWSER_PROXY`） | 代理地址，支持 HTTP/SOCKS5。只作用于 CloakBrowser；Playwright 用 `PLAYWRIGHT_PROXY`，Camoufox 用 `CAMOUFOX_PROXY` |
+| `CLOAKBROWSER_PROXY` | `None`（回退 `BROWSER_PROXY`） | 代理地址，支持 HTTP/SOCKS5。只作用于 CloakBrowser；Playwright 用 `PLAYWRIGHT_PROXY`，Camoufox 用 `CAMOUFOX_PROXY` | <!-- doc-keys: ignore -->
 | `CLOAKBROWSER_TIMEOUT` | `30000`（回退 `BROWSER_TIMEOUT`） | 总超时（毫秒） |
 | `CLOAKBROWSER_MAX_PAGES` | `10`（回退 `BROWSER_MAX_PAGES`） | 最大标签页数 |
 | `CLOAKBROWSER_BLOCK_RESOURCES` | `["image","font","media"]`（回退 `BROWSER_BLOCK_RESOURCES`） | 屏蔽的资源类型 |
