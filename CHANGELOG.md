@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [1.8.0rc2] - 2026-12-25
+
 ### Fixed
 
 - **Redis 连接池耗尽后静默丢数据（SCN-C-07）**：Stream 队列与共享连接池原为固定 50 的非阻塞池，高并发时报 "Too many connections"，XADD 失败丢子请求，ACK 失败消息卡在 PEL，worker 仍以 finished 结束（单 worker 5000 页：并发 128 丢 17%～27%，1000 丢约 70%）。现在改为阻塞连接池，连接不够时排队等待（最多 20 秒）；XADD / ACK 出错时重试，最终失败分别计入新统计 `queue/put_failed` 与 `scheduler/ack_failure_count`（此前 ACK 失败被吞掉、不计数）。分布式全局限速在 Redis 出错时不再降级放行，改为退避后重试；同一 worker 同一域名的取令牌串行执行。启动突发因此消失：任意 1 秒内的请求数不超过速率 + 桶容量。
