@@ -36,6 +36,7 @@ import aiohttp
 
 from crawlo.http import Request, Response
 from crawlo.logging import get_logger
+from crawlo.middleware.retry import _MW_PROXY_META_KEY
 from crawlo.middleware.retry import _retry_exceptions as _RETRYABLE_EXCEPTIONS
 
 # 归因为"代理侧问题"的异常集合：与 RetryMiddleware 的可重试异常同源，
@@ -169,6 +170,13 @@ class ProxyMiddleware:
             )
             return True
         return False
+
+    def _is_managed_proxy(self, request: Request) -> bool:
+        """请求代理是否归本中间件管理：由本中间件分配，或属于静态代理池"""
+        proxy = request.proxy
+        if request.meta.get(_MW_PROXY_META_KEY) == proxy:
+            return True
+        return bool(self.proxies) and proxy in self.proxies
 
     def _reset_failure(self, proxy: str) -> None:
         self.failed_proxies.pop(proxy, None)
@@ -309,6 +317,8 @@ class ProxyMiddleware:
 
         if proxy:
             request.proxy = proxy
+            # SCN-A-08：标记为中间件分配，重试时 RetryMiddleware 才会清空以便轮换
+            request.meta[_MW_PROXY_META_KEY] = proxy
             self.logger.debug("Assigned proxy %s to %s", mask_proxy(proxy), request.url)
 
         return None
@@ -355,6 +365,15 @@ class ProxyMiddleware:
 
         blacklisted = self._record_failure(request.proxy, type(exception).__name__)
         if not blacklisted:
+            return None
+
+        # SCN-A-08：用户显式设置的代理（非本中间件分配、也不在静态代理池中）
+        # 不降级直连，避免暴露出口 IP；交由 RetryMiddleware 按原代理重试
+        if not self._is_managed_proxy(request):
+            self.logger.warning(
+                f"Explicit proxy {mask_proxy(request.proxy)} failed, "
+                f"not downgrading to direct connection: {request.url}"
+            )
             return None
 
         # 防环：同一请求的代理降级次数有上限（与 MAX_RETRY_TIMES 对齐）

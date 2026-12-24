@@ -61,14 +61,6 @@ def _leaf_conf(site, n=N):
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SCN-C-02: 新运行时的分布式 worker 把 Stream 中的消息几乎全部读进自己的 PEL（空闲出队路径 "
-        "ClusterNode._on_idle → EngineClusterHooks.dispatch 直接建任务，不受派发窗口约束），"
-        "pause 只停止继续出队，已囤积的数百个请求照常抓取"
-    ),
-)
 def test_pause_stops_fetching_promptly(
     redis_server, site, workdir, project_name, spawn
 ):

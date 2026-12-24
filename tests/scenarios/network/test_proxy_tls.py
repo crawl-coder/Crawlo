@@ -111,11 +111,6 @@ def test_dead_proxy_errors(servers, site, combo, no_env_no_proxy):
 
 
 @pytest.mark.timeout(60)
-@pytest.mark.xfail(
-    strict=True,
-    reason="SCN-A-08: 显式 Request(proxy=...) 遇网络错误重试时，RetryMiddleware 清空 proxy，"
-    "未配置代理中间件时重试请求改为直连目标站（暴露本机出口 IP），且最终进 callback",
-)
 def test_dead_proxy_retry_does_not_go_direct(servers, site, combo, no_env_no_proxy):
     base = servers.base
     k = combo.id
@@ -140,6 +135,42 @@ def test_dead_proxy_retry_does_not_go_direct(servers, site, combo, no_env_no_pro
     )
     assert site.count(f"deadpx-{k}") == 0, "重试绕过了代理，直连了目标站"
     assert ev["kind"] == "eb"
+
+
+@pytest.mark.timeout(60)
+def test_explicit_proxy_wins_over_proxy_middleware(
+    servers, site, combo, no_env_no_proxy
+):
+    """SCN-A-08：显式 proxy 与 ProxyMiddleware（代理池为可用代理）同时存在时以显式为准：
+    重试不换成池内代理、也不降级直连"""
+    base = servers.base
+    k = combo.id
+
+    def requests(spider):
+        yield Request(
+            f"{base}/page?k=deadpxmw-{k}",
+            proxy=servers.dead_proxy_url,
+            errback=spider.on_error,
+            meta={"case": "dead"},
+        )
+
+    before = len(servers.proxy.snapshot())
+    spider = make_spider(f"scn_deadproxymw_{k}".replace("-", "_"), requests)
+    result = run_crawl(
+        spider,
+        combo,
+        {
+            "MAX_RETRY_TIMES": 2,
+            "MIDDLEWARES": {"crawlo.middleware.ProxyMiddleware": 500},
+            "PROXY_LIST": [servers.proxy_url],
+            "PROXY_MAX_FAILED_ATTEMPTS": 1,
+        },
+    )
+    log = servers.proxy.snapshot()[before:]
+    ev = result.one("dead")
+    assert site.count(f"deadpxmw-{k}") == 0, "重试绕过显式代理直连了目标站"
+    assert not any(f"deadpxmw-{k}" in e["target"] for e in log), "重试改用了代理池代理"
+    assert ev["kind"] == "eb", ev
 
 
 def _tls_requests(servers, k, *, request_verify=True):

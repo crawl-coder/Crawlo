@@ -65,7 +65,8 @@ CrawloException
 | callback / 输出处理异常 | ERROR | `spider_exceptions/count`、`spider_exceptions/<类型>` |
 | 重试 | DEBUG | `retry_count` |
 | 种子入队因队列满被丢弃 | ERROR | `scheduler/enqueue_dropped_count` |
-| 分布式 ACK / NACK 写入失败 | WARNING | `scheduler/ack_failure_count` |
+| 请求已通过去重但入队失败（如 Redis 写入重试后仍失败） | ERROR | `queue/put_failed` |
+| 分布式 ACK / NACK 写入失败（Redis Stream 的 ACK 重试后仍失败） | WARNING | `scheduler/ack_failure_count` |
 
 单个输出（一个 Item 或一个子请求）处理失败只记 ERROR 日志并继续，不影响同一 callback 的其他输出。
 

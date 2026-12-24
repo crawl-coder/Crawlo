@@ -84,6 +84,18 @@ try:
 except ImportError:
     pass
 
+# SCN-A-08：ProxyMiddleware 分配代理时在 meta 中记下所分配的代理地址。
+# 只有 request.proxy 与该标记一致（即代理由中间件分配）时，重试才清空代理交由
+# 代理中间件重新分配；用户在 Request(proxy=...) 显式设置的代理在重试时保留，
+# 避免未配置代理中间件时重试直连目标站、暴露出口 IP。
+_MW_PROXY_META_KEY = '_proxy_assigned'
+
+
+def _is_mw_assigned_proxy(request) -> bool:
+    """请求当前代理是否由 ProxyMiddleware 分配（而非用户显式设置）"""
+    proxy = request.proxy
+    return bool(proxy) and request.meta.get(_MW_PROXY_META_KEY) == proxy
+
 
 class RetryMiddleware(BaseMiddleware):
     def __init__(
@@ -182,7 +194,12 @@ class RetryMiddleware(BaseMiddleware):
 
             # Proxy retry logic: 网络错误时清除代理，让代理中间件重新分配
             # 这样可以从代理API获取新代理，而不是继续使用故障代理
-            if request_copy.proxy:
+            # SCN-A-08：仅对 ProxyMiddleware 分配的代理生效；显式代理原样保留
+            if request_copy.proxy and not _is_mw_assigned_proxy(request_copy):
+                self.logger.debug(
+                    f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), keeping explicit proxy, URL: {request.url}"
+                )
+            elif request_copy.proxy:
                 # 判断是否为 HTTP 状态码错误（如 404, 500, 502 等）
                 # HTTP 错误通常是目标服务器问题，不是代理问题，可以继续使用当前代理
                 # 其他错误（超时、连接错误等）清除代理，获取新代理
@@ -209,6 +226,7 @@ class RetryMiddleware(BaseMiddleware):
                     request_copy.proxy = (
                         None  # Clear proxy, let proxy middleware reassign
                     )
+                    request_copy.meta.pop(_MW_PROXY_META_KEY, None)
             else:
                 self.logger.debug(
                     f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), direct connection, URL: {request.url}"

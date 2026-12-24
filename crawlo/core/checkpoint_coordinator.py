@@ -11,7 +11,7 @@ Engine 持有 ``self._checkpoint = CheckpointCoordinator(settings, logger)``，
 底层序列化/存储仍由 ``crawlo.checkpoint.CheckpointManager`` 完成。
 """
 
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 
 from crawlo.checkpoint import CheckpointManager
 from crawlo.logging import get_logger
@@ -31,11 +31,90 @@ class CheckpointCoordinator:
     def __init__(self, settings: Any, logger: Optional[Any] = None):
         self._settings = settings
         self._logger = logger or get_logger('CheckpointCoordinator')
+        # SCN-B-06：已出队、尚未处理完的请求（id -> Request，保持出队顺序）。
+        # 关闭时它们可能被取消（在途 / 派发器预取 / 现有引擎整批出队的剩余），
+        # 其指纹却已在去重集合中；保存检查点前交回队列，使其进入检查点的待处理请求。
+        # 仅在启用检查点时登记，未启用时不产生任何开销。
+        self._track_unfinished = bool(
+            safe_get_config(settings, 'CHECKPOINT_ENABLED', False, bool)
+        )
+        self._unfinished: Dict[int, Any] = {}
+        # SCN-B-06：start_requests 是否尚未耗尽（关闭时种子生成被取消，余下的种子既不在队列
+        # 也不在指纹中）。保存为检查点的 ``seeds_pending``，续爬时恢复后仍执行 start_requests，
+        # 已处理 / 已在检查点中的种子由恢复的指纹过滤
+        self._seeds_pending = False
+
+    # ------------------------------------------------------------------
+    # 未完成请求登记（SCN-B-06）
+    # ------------------------------------------------------------------
+
+    def request_dequeued(self, request: Any) -> None:
+        """引擎从调度器取出请求时调用"""
+        if self._track_unfinished and request is not None:
+            self._unfinished[id(request)] = request
+
+    def request_finished(self, request: Any) -> None:
+        """请求处理结束（成功或已走失败处理 / errback）时调用；被取消的请求不调用"""
+        if self._unfinished:
+            self._unfinished.pop(id(request), None)
+
+    def track_seeds(self, source: Any, is_async: bool) -> Any:
+        """包装 start_requests 的迭代源，以便得知种子是否已全部产出（未启用检查点时原样返回）"""
+        if not self._track_unfinished or source is None:
+            return source
+        self._seeds_pending = True
+        return self._wrap_async_seeds(source) if is_async else self._wrap_seeds(source)
+
+    def _wrap_seeds(self, source: Any) -> Any:
+        yield from source
+        self._seeds_pending = False
+
+    async def _wrap_async_seeds(self, source: Any) -> Any:
+        try:
+            async for item in source:
+                yield item
+        finally:
+            aclose = getattr(source, 'aclose', None)
+            if aclose is not None:
+                await aclose()
+        self._seeds_pending = False
+
+    async def _requeue_unfinished(self, scheduler: Any) -> int:
+        """把已出队未完成的请求直接放回队列（绕过去重：其指纹已登记），返回放回数量"""
+        if not self._unfinished:
+            return 0
+        pending = list(self._unfinished.values())
+        self._unfinished.clear()
+        queue_manager = getattr(scheduler, 'queue_manager', None)
+        if queue_manager is None:
+            return 0
+        returned = 0
+        for request in pending:
+            if '__stream_message_id' in (getattr(request, 'meta', None) or {}):
+                # Redis Stream：未 ACK 的消息留在 PEL 中由空闲回收重投，再放回会重复
+                continue
+            try:
+                if await queue_manager.put(
+                    request, priority=getattr(request, 'priority', 0), block=False
+                ):
+                    returned += 1
+            except Exception as e:
+                self._logger.warning(
+                    f"Failed to requeue unfinished request "
+                    f"{getattr(request, 'url', '?')} for checkpoint: {e}"
+                )
+        if returned:
+            self._logger.info(
+                f"Requeued {returned} dequeued-but-unfinished requests for checkpoint"
+            )
+        return returned
 
     async def resume_from_checkpoint(self, spider: Any, scheduler: Any) -> bool:
         """尝试从检查点恢复爬取状态。
 
         恢复成功时调用方应跳过 start_requests（由调用方设置 ``_start_requests_source = None``）。
+        检查点保存时 start_requests 尚未耗尽（``seeds_pending``）时，恢复请求与指纹后返回 False，
+        由调用方照常执行 start_requests（已处理的种子被恢复的指纹过滤，SCN-B-06）。
 
         Args:
             spider: 爬虫实例（用于恢复 callback）
@@ -56,7 +135,21 @@ class CheckpointCoordinator:
             # 恢复请求到调度器
             requests_data = checkpoint.get('requests', [])
             restored_count = 0
-            for req_data in requests_data:
+            # SCN-B-06：持久化队列（Redis 等，不支持 snapshot）中的待处理请求本就保留在队列里，
+            # 检查点中的同一批请求再入队会重复处理；队列非空时视为已在队列中、跳过重新入队
+            in_queue = bool(requests_data) and await self._requests_persisted_in_queue(
+                scheduler
+            )
+            if in_queue:
+                self._logger.info(
+                    f"{len(requests_data)} checkpoint requests are still persisted in the "
+                    "queue backend, not re-enqueued"
+                )
+                restored_count = len(requests_data)
+                requests_data_to_enqueue = []
+            else:
+                requests_data_to_enqueue = requests_data
+            for req_data in requests_data_to_enqueue:
                 try:
                     request = checkpoint_mgr.restore_request(req_data, spider)
                     if request and scheduler is not None:
@@ -81,6 +174,14 @@ class CheckpointCoordinator:
                     checkpoint.get('stats') or {}, getattr(crawler, 'stats', None)
                 )
 
+            if checkpoint.get('seeds_pending'):
+                self._logger.info(
+                    f"Resumed from checkpoint: {restored_count}/{len(requests_data)} requests "
+                    f"restored, {len(fingerprints)} fingerprints recovered; start_requests "
+                    "was not exhausted, running it again (seen seeds are filtered)"
+                )
+                return False
+
             # 关键修复：只有当真的恢复了请求 OR 恢复了指纹时才算恢复成功
             # 否则（空 checkpoint：0 请求、0 指纹）应返回 False，让 start_requests 正常执行
             if restored_count == 0 and not fingerprints:
@@ -98,6 +199,20 @@ class CheckpointCoordinator:
 
         except Exception as e:
             self._logger.warning(f"Failed to resume from checkpoint: {e}")
+            return False
+
+    @staticmethod
+    async def _requests_persisted_in_queue(scheduler: Any) -> bool:
+        """队列后端不支持快照（数据持久化在后端，如 Redis）且当前非空"""
+        queue_manager = getattr(scheduler, 'queue_manager', None)
+        exporter = getattr(queue_manager, 'pending_requests', None)
+        if queue_manager is None or not callable(exporter):
+            return False
+        try:
+            if exporter() is not None:  # 内存队列等可快照的后端：不持久化
+                return False
+            return int(await queue_manager.size() or 0) > 0
+        except Exception:
             return False
 
     async def save_checkpoint(
@@ -125,6 +240,9 @@ class CheckpointCoordinator:
             if not save_on_signal:
                 return
 
+            await self._requeue_unfinished(scheduler)
+            if self._seeds_pending:
+                checkpoint_mgr._extra_data['seeds_pending'] = True
             await checkpoint_mgr.save(scheduler, stats)
 
         except Exception as e:

@@ -122,14 +122,6 @@ def test_fresh_does_not_clear_redis_dedup(
     assert stats.get("response_received_count", 0) == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SCN-C-07: Redis 连接池固定 max_connections=50 且为非阻塞池（crawlo/utils/redis/pool.py），"
-        "新运行时 CONCURRENCY>=64 时 'Too many connections'：XADD 失败丢子请求、ACK 失败消息卡在 PEL，"
-        "worker 仍以 finished 结束（现有引擎约在 256 时出现）"
-    ),
-)
 def test_concurrency_128_no_redis_pool_exhaustion(
     redis_server, site, workdir, project_name, spawn
 ):
@@ -152,3 +144,54 @@ def test_concurrency_128_no_redis_pool_exhaustion(
     assert "Too many connections" not in ws[0].stderr()
     pages = [k for k in site.counts() if k.startswith("/t/")]
     assert len(pages) == n
+    stats = ws[0].result().get("stats") or {}
+    assert not stats.get("queue/put_failed"), stats
+    assert not stats.get("scheduler/ack_failure_count"), stats
+
+
+def _consumer_pending(client, project):
+    """各 consumer 当前的 PEL 条数（全部 Stream 合计）"""
+    pending: dict = {}
+    for key in client.scan_iter(match=f"crawlo:{project}*", count=1000):
+        try:
+            if client.type(key) != b"stream":
+                continue
+            for group in client.xinfo_groups(key):
+                for consumer in client.xinfo_consumers(key, group["name"]):
+                    name = consumer["name"]
+                    name = name.decode() if isinstance(name, bytes) else name
+                    pending[name] = pending.get(name, 0) + int(consumer["pending"])
+        except Exception:  # nosec B112 - 采样期间流 / 消费组可能被删除
+            continue
+    return pending
+
+
+def test_runtime_worker_pel_bounded_by_ready_window(
+    redis_server, site, workdir, project_name, spawn
+):
+    """SCN-C-02：新运行时每个 worker 的 PEL 峰值不超过就绪窗口 2×CONCURRENCY（+ 少量余量），
+    消息不被少数 worker 囤积——3 个 worker（含种子 worker）都分到活，600 页不重不漏。"""
+    n, concurrency = 600, 4
+    proj = make_project(
+        workdir,
+        dist_settings(project_name, redis_server.url, CONCURRENCY=concurrency),
+    )
+    conf = {"base": site.base, "seed_range": ["/s/", 0, n, "?d=200"], "follow": False}
+    ws = spawn(proj, conf, n=3)
+    client = redis_server.client()
+    peak: dict = {}
+    deadline = time.time() + 180
+    while any(w.alive() for w in ws) and time.time() < deadline:
+        for name, count in _consumer_pending(client, project_name).items():
+            peak[name] = max(peak.get(name, 0), count)
+        time.sleep(0.1)
+    wait_all(ws, timeout=60)
+    _assert_finished(ws)
+    assert peak and max(peak.values()) <= 2 * concurrency + 2, peak
+    per_worker = [
+        int((w.result().get("stats") or {}).get("response_received_count", 0))
+        for w in ws
+    ]
+    assert min(per_worker) > 0, per_worker
+    leafs = {k: v for k, v in site.counts().items() if k.startswith("/s/")}
+    assert len(leafs) == n and max(leafs.values()) == 1

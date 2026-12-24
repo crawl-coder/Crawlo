@@ -91,14 +91,6 @@ def test_distributed_rate_limit_steady_state(
     assert sum(1 for x in per_worker if x > 0) >= 2, per_worker
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SCN-C-07: 启用分布式全局限速时，每个等令牌的请求各自并发 EVAL，worker 囤积的数百个请求（SCN-C-02）"
-        "耗尽 Redis 连接池（max_connections=50，'Too many connections'）：限流器按'Redis 不可用'降级放行，"
-        "启动瞬间突发远超桶容量；同一时刻的 XADD / ACK 也失败，种子丢失、消息卡在 PEL"
-    ),
-)
 def test_distributed_rate_limit_no_startup_burst_no_loss(
     redis_server, site, workdir, project_name, spawn
 ):
@@ -146,13 +138,6 @@ def test_persisted_rate_limit_loaded_at_start(
     assert observed <= 15 * 1.15, observed
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SCN-C-02（后果）: 运行中 set_rate_limit 只对之后才进入 Limiter 的请求生效；worker 已囤积的请求"
-        "（几乎整个队列）在速率为 0 时已越过令牌检查，继续不限速抓取"
-    ),
-)
 def test_dynamic_set_rate_limit_applies_promptly(
     redis_server, site, workdir, project_name, spawn
 ):
@@ -177,20 +162,19 @@ def test_dynamic_set_rate_limit_applies_promptly(
     assert limited <= 15 * 1.3, (before, limited)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SCN-C-02（后果）: remove_rate_limit 后，已在 wait_and_acquire 中等令牌的请求仍按旧速率取令牌"
-        "（速率在进入等待时取定），囤积的请求全部按旧速率放行，撤销限速在本次运行中基本不生效"
-    ),
-)
 def test_dynamic_remove_rate_limit_applies_promptly(
     redis_server, site, workdir, project_name, spawn
 ):
     """限速 10 req/s 运行中 remove_rate_limit：3 秒后速率应明显回升（> 30/s）。"""
     _dynamic(redis_server.url, project_name, "set_rate_limit", DOMAIN, 10.0)
     proj = _unlimited_project(workdir, project_name, redis_server)
-    conf = {"base": site.base, "seed_range": ["/rl/", 0, 600, "?d=20"], "follow": False}
+    # 页面数要够撤销限速后以不限速（约数百页/秒）跑过整个测量窗口（撤销后 3～7 秒）：
+    # 修复前撤销基本不生效、600 页足够；修复后 600 页约 1 秒即抓完，窗口内速率为 0
+    conf = {
+        "base": site.base,
+        "seed_range": ["/rl/", 0, 5000, "?d=20"],
+        "follow": False,
+    }
     ws = spawn(proj, conf, n=3)
     assert wait_until(lambda: site.total("/rl/") >= 40, timeout=60)
     time.sleep(5)  # 越过启动突发（SCN-C-07），进入 10 req/s 稳态

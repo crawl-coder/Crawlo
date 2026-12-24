@@ -158,10 +158,6 @@ def test_distributed_100k_links_one_page(
     assert report["dup_fetches"] == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SCN-C-07: Redis 连接池（50，非阻塞）耗尽，ACK / XADD 失败，约 90% 页面丢失",
-)
 def test_distributed_single_worker_concurrency_1000(
     redis_server, site, workdir, project_name, spawn
 ):

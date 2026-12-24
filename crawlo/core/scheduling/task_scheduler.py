@@ -480,6 +480,9 @@ class Scheduler:
             ):
                 # 调度计数在这里直接累加，不再经 REQUEST_SCHEDULED 事件（EXT-04）
                 self.stats.inc_value('request_scheduler_count')
+            if not success and self.stats is not None:
+                # 已通过去重却没有入队（如 Redis 写入重试后仍失败）：计数，不再无痕丢失（SCN-C-07）
+                self.stats.inc_value('queue/put_failed')
             return success
         except QueueFullTimeout as e:
             return await self._handle_queue_full_timeout(e, request, policy)

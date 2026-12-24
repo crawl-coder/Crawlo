@@ -9,6 +9,7 @@ import os
 import signal
 import sys
 import time
+from collections import Counter
 
 import pytest
 
@@ -322,12 +323,6 @@ def _interrupt_after(root, events, args, parses):
     return out
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SCN-B-06：SIGINT 保存检查点时，已出队但未完成的请求（在途 + 派发器预取 / 现有引擎每批出队的请求）"
-    "被取消，既不在检查点的 requests 中，其指纹却已在 fingerprints 中：续爬时这些页面永久丢失（两种引擎；"
-    "实测 30 页中新运行时丢 5 页、现有引擎丢 10+ 页）",
-)
 def test_checkpoint_resume_no_dup_no_miss(tmp_path, site, legacy_engine):
     """CHECKPOINT_ENABLED + CHECKPOINT_SAVE_ON_SIGNAL：抓取中 SIGINT 保存检查点 → 不带 --fresh 再次运行续爬：
     两次运行的 parse 合起来覆盖全部 30 个页面、无重复（不重不漏）"""
@@ -349,6 +344,124 @@ def test_checkpoint_resume_no_dup_no_miss(tmp_path, site, legacy_engine):
     )
     assert len(all_urls) == len(set(all_urls)), "续爬后有页面被重复处理"
     assert set(all_urls) == expected, f"漏抓 {sorted(expected - set(all_urls))}"
+
+
+_CK_N = 40  # 页面数；最后 _CK_SLOW 页较慢，保证"接近完成"时刻仍有在途请求
+_CK_SLOW = 3
+
+
+def _ck_matrix_spider_src(name: str, base: str, tag: str, events: str) -> str:
+    """检查点矩阵用爬虫：前 N-3 页快（站点 sleep 0.05~0.2s 错开完成时刻）、最后 3 页慢（1s）"""
+    return f'''
+import json
+from crawlo import Request, Spider
+
+EVENTS = {events!r}
+
+
+def emit(**kw):
+    with open(EVENTS, "a", encoding="utf-8") as f:
+        f.write(json.dumps(kw) + "\\n")
+
+
+class GeneratedSpider(Spider):
+    name = {name!r}
+
+    def start_requests(self):
+        for i in range({_CK_N}):
+            sleep = 1.0 if i >= {_CK_N - _CK_SLOW} else 0.05 + (i % 4) * 0.05
+            yield Request("{base}/{tag}/p%d?sleep=%s" % (i, sleep))
+
+    def parse(self, response):
+        emit(event="parse", spider=self.name, url=response.url.split("?")[0])
+'''
+
+
+@pytest.mark.parametrize("queue", ["memory", "redis"])
+@pytest.mark.parametrize("concurrency", [1, 8, 32])
+@pytest.mark.parametrize("timing", ["early", "mid", "late"])
+def test_checkpoint_resume_matrix(
+    tmp_path, site, legacy_engine, timing, concurrency, queue, request
+):
+    """SCN-B-06：不同中断时机（开始抓取后 0.2s / 完成一半 / 只剩最后几页在途）× CONCURRENCY 1 / 8 / 32
+    × 内存队列 / Redis 队列（RUN_MODE='auto'）× 新旧引擎：SIGINT 保存检查点后续爬，
+    两次运行的 parse 覆盖全部页面且每页恰好一次（不重不漏）；被取消的在途请求续爬时最多重新下载一次：
+    每个 URL 的下载次数 ≤ 2，重新下载的 URL 数 ≤ CONCURRENCY"""
+    n = _CK_N
+    tag = unique("ckm")
+    events = str(tmp_path / "events.jsonl")
+    pkg = unique("scnckm")
+    ckpt_dir = tmp_path / "ckpt"
+    settings_py = f"""
+CHECKPOINT_ENABLED = True
+CHECKPOINT_SAVE_ON_SIGNAL = True
+CHECKPOINT_DIR = {str(ckpt_dir)!r}
+"""
+    redis_info = None
+    if queue == "redis":
+        redis_info = request.getfixturevalue("redis_server")
+        settings_py += f"RUN_MODE = 'auto'\nREDIS_URL = {redis_info['url']!r}\n"
+    root = make_project(
+        tmp_path,
+        pkg,
+        {"ckm": _ck_matrix_spider_src("scn_ckm", site.base, tag, events)},
+        settings_py,
+    )
+    ckpt_file = ckpt_dir / pkg / "scn_ckm.json"
+    args = (
+        "scn_ckm",
+        "--json",
+        "--concurrency",
+        str(concurrency),
+        *_engine_args(legacy_engine),
+    )
+    try:
+        proc = crawlo_popen(root, *args)
+        try:
+            if timing == "early":
+                assert _wait_for(lambda: site.count(tag) >= 1), "请求未发出"
+                time.sleep(0.2)
+            elif timing == "mid":
+                assert _wait_for(lambda: len(_parses(events)) >= n // 2)
+            else:
+                assert _wait_for(lambda: len(_parses(events)) >= n - _CK_SLOW)
+            proc.send_signal(signal.SIGINT)
+            out, err = proc.communicate(timeout=30)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+        data = parse_json_stdout(out)
+        assert data["reason"] == "shutdown", (data, err[-1500:])
+        assert ckpt_file.exists(), err[-1500:]
+        first = _parses(events)
+        if os.path.exists(events):
+            os.remove(events)
+
+        proc2 = crawlo_run(root, *args)
+        assert proc2.returncode == 0, proc2.stderr[-2000:]
+        second = _parses(events)
+    finally:
+        if redis_info is not None:
+            client = redis_info["client"]
+            keys = client.keys(f"crawlo:{pkg}*")
+            if keys:
+                client.delete(*keys)
+
+    all_urls = first + second
+    expected = {f"{site.base}/{tag}/p{i}" for i in range(n)}
+    downloads = Counter(h.path for h in site.hits(tag))
+    refetched = [p for p, c in downloads.items() if c > 1]
+    print(
+        f"\n[SCN-B checkpoint matrix] legacy={legacy_engine} timing={timing} "
+        f"conc={concurrency} queue={queue} first={len(first)} second={len(second)} "
+        f"dup={len(all_urls) - len(set(all_urls))} missing={len(expected - set(all_urls))} "
+        f"refetched={len(refetched)}"
+    )
+    assert len(all_urls) == len(set(all_urls)), "续爬后有页面被重复处理"
+    assert set(all_urls) == expected, f"漏抓 {sorted(expected - set(all_urls))}"
+    assert max(downloads.values()) <= 2, downloads
+    assert len(refetched) <= concurrency, refetched
+    assert not ckpt_file.exists(), "续爬正常结束后应清除检查点"
 
 
 def test_checkpoint_saved_cleared_and_fresh(tmp_path, site, legacy_engine):

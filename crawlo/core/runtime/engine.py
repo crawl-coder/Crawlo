@@ -155,7 +155,8 @@ class RuntimeEngine(Engine):
             await self._cluster_node.cancel_seed_renewal()
             self._close_reason = "shutdown"
             raise
-        self._start_requests_source = source
+        # SCN-B-06：登记种子是否耗尽（检查点 seeds_pending）
+        self._start_requests_source = self._checkpoint.track_seeds(source, is_async)
         self._start_requests_is_async = is_async
 
     async def _cleanup_crawl(self, generation_task):
@@ -406,6 +407,8 @@ class RuntimeEngine(Engine):
             request = await self.scheduler.next_request()
         if request is not None:
             self._pending_by_domain[request_slot(request)] += 1
+            # SCN-B-06：登记已出队请求，关闭时未完成的（在途 / 预取）写回检查点
+            self._checkpoint.request_dequeued(request)
         return request
 
     def _request_entered_limiter(self, request) -> None:

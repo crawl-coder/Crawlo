@@ -87,6 +87,8 @@ class DistributedRateLimiter:
         # 域名级速率覆盖
         self._domain_rates: Dict[str, float] = {}
         self._domain_capacities: Dict[str, int] = {}
+        # Redis 错误告警的节流时刻（monotonic）
+        self._last_error_log = 0.0
 
         self.logger = get_logger(self.__class__.__name__)
 
@@ -126,8 +128,10 @@ class DistributedRateLimiter:
             result = await self._eval(domain, effective_rate, effective_capacity, count)
             return result[0] == 1
         except Exception as e:
-            self.logger.debug(f"Rate limiter check failed for {domain}: {e}")
-            return True  # 降级：Redis 不可用时放行
+            # SCN-C-07：Redis 错误（含连接池等待超时）时不放行——此前降级放行，连接池耗尽时
+            # 启动瞬间的突发远超桶容量。调用方按"拒绝"处理（稍后重试）
+            self._log_redis_error(domain, e)
+            return False
 
     async def wait_and_acquire(
         self,
@@ -152,36 +156,53 @@ class DistributedRateLimiter:
         """
         if not self._enabled:
             return True
-
-        effective_rate = rate or self._domain_rates.get(domain, self._default_rate)
-        if effective_rate <= 0:
-            return True
-
-        effective_capacity = capacity or self._domain_capacities.get(
-            domain, self._default_capacity
-        )
         start = time.time()
+        error_delay = 0.0
 
         while True:
+            # 每轮重新取速率（SCN-C-02 后果）：运行中 set_rate / remove_rate 对正在等待的请求
+            # 立即生效（此前速率在进入等待时取定，撤销限速后已在等的请求仍按旧速率放行）
+            effective_rate = rate or self._domain_rates.get(domain, self._default_rate)
+            if not self._enabled or effective_rate <= 0:
+                return True
+            effective_capacity = capacity or self._domain_capacities.get(
+                domain, self._default_capacity
+            )
             try:
                 result = await self._eval(
                     domain, effective_rate, effective_capacity, count
                 )
+                error_delay = 0.0
                 if result[0] == 1:
                     return True
 
                 # 按令牌补足所需时间等待（下限 5ms，上限 2s）
                 wait_ms = result[2] if len(result) > 2 else 100
                 wait_s = max(0.005, min(wait_ms / 1000, 2.0))
-
-                if time.time() - start >= timeout:
-                    return False
-
-                await asyncio.sleep(wait_s)
-
             except Exception as e:
-                self.logger.debug(f"Rate limiter wait failed: {e}")
-                return True  # 降级放行
+                # SCN-C-07：Redis 错误（含连接池等待超时）时不放行，退避后重试取令牌
+                # （0.1 → 0.2 → … ≤ 2 秒）；此前降级放行，启动突发远超桶容量
+                self._log_redis_error(domain, e)
+                error_delay = min(2.0, error_delay * 2 if error_delay else 0.1)
+                wait_s = error_delay
+
+            if time.time() - start >= timeout:
+                return False
+
+            await asyncio.sleep(wait_s)
+
+    def _log_redis_error(self, domain: str, error: Exception) -> None:
+        """Redis 错误告警（按 10 秒节流，避免故障期间刷屏）"""
+        now = time.monotonic()
+        if now - self._last_error_log >= 10.0:
+            self._last_error_log = now
+            self.logger.warning(
+                "Rate limiter Redis error for %s, not granting token (will retry): %s",
+                domain,
+                error,
+            )
+        else:
+            self.logger.debug("Rate limiter Redis error for %s: %s", domain, error)
 
     async def _eval(self, domain: str, rate: float, capacity: int, count: int):
         ttl = int(max(60, capacity / rate * 2 + 60))
@@ -242,17 +263,26 @@ class DistributedRateLimiter:
 class DistributedTokenSource:
     """把 :class:`DistributedRateLimiter` 适配为新运行时 Limiter 的 ``TokenSource``（CLU-07）：
     请求占用并发槽之前先向 Redis 令牌桶取令牌，所有 worker 共享同一域名配额。
-    域名未限速（速率 0）时立即返回；Redis 不可用时降级放行（与限流器一致）。
+    域名未限速（速率 0）时立即返回；Redis 错误时不放行，退避后重试（SCN-C-07）。
+
+    同一 worker 内同一域名的取令牌串行进行（每域名一把 ``asyncio.Lock``，FIFO）：
+    等令牌的请求不再各自并发 EVAL（此前每个等待的请求各占一个 Redis 连接，
+    并发 16 即可耗尽连接池，SCN-C-07）。
     """
 
     def __init__(self, limiter: DistributedRateLimiter):
         self.limiter = limiter
+        self._locks: Dict[str, asyncio.Lock] = {}
 
     async def acquire(self, domain: str) -> None:
         if self.limiter.rate_for(domain) <= 0:
             return
-        while not await self.limiter.wait_and_acquire(domain, timeout=30.0):
-            pass
+        lock = self._locks.get(domain)
+        if lock is None:
+            lock = self._locks[domain] = asyncio.Lock()
+        async with lock:
+            while not await self.limiter.wait_and_acquire(domain, timeout=30.0):
+                pass
 
 
 __all__ = ["DistributedRateLimiter", "DistributedTokenSource"]

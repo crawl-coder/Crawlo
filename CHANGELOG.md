@@ -9,6 +9,10 @@
 
 ### Fixed
 
+- **Redis 连接池耗尽后静默丢数据（SCN-C-07）**：Stream 队列与共享连接池原为固定 50 的非阻塞池，高并发时报 "Too many connections"，XADD 失败丢子请求，ACK 失败消息卡在 PEL，worker 仍以 finished 结束（单 worker 5000 页：并发 128 丢 17%～27%，1000 丢约 70%）。现在改为阻塞连接池，连接不够时排队等待（最多 20 秒）；XADD / ACK 出错时重试，最终失败分别计入新统计 `queue/put_failed` 与 `scheduler/ack_failure_count`（此前 ACK 失败被吞掉、不计数）。分布式全局限速在 Redis 出错时不再降级放行，改为退避后重试；同一 worker 同一域名的取令牌串行执行。启动突发因此消失：任意 1 秒内的请求数不超过速率 + 桶容量。
+- **分布式 worker 把 Stream 消息读进自己的 PEL 囤积（SCN-C-02，新运行时）**：空闲阻塞出队绕过就绪窗口，3 worker × 600 种子时两个 worker 各持有约 290 条 pending，导致 `crawlo cluster pause` 后仍持续抓取、运行中 `set_rate_limit` / `remove_rate_limit` 基本不生效、种子 worker 与后加入的 worker 拿不到活、kill -9 后大量消息要等心跳超时才回收。现在分布式出队按"在途 + 已出队未派发 ≤ 2×CONCURRENCY"限额，没有余量时不出队，每个 worker 的 PEL 不超过就绪窗口；分布式全局限速在等待令牌期间按最新速率取令牌，运行中调整 / 撤销立即生效。
+- **检查点续爬丢请求（SCN-B-06）**：SIGINT / SIGTERM 保存检查点时，已出队但未完成的请求（在途、新运行时派发器预取、现有引擎整批出队的剩余）不在检查点的待处理请求里，指纹却已在去重集合中，续爬时永久丢失。现在保存前把它们放回队列、写入检查点（被取消的在途请求续爬时重新下载一次，数量不超过并发数）。start_requests 尚未耗尽时检查点记录 `seeds_pending`，续爬恢复后仍执行 start_requests，已处理的种子由恢复的指纹过滤。Redis 等持久化队列续爬时不再把仍在队列中的检查点请求重复入队。检查点格式向后兼容（新增可选字段 `seeds_pending`）。
+- **重试时清空显式代理导致直连（SCN-A-08）**：`Request(proxy=...)` 显式设置的代理遇网络错误重试时被 `RetryMiddleware` 清空，未启用代理中间件时重试直连目标站、暴露本机出口 IP。现在只有 ProxyMiddleware 分配的代理在重试时清空并重新分配（代理池轮换不变）；显式代理在重试中保留，ProxyMiddleware 也不再把显式代理降级为直连。
 - **examples**：`ofweek_standalone` 的 `of_week_with_notifications` 用 `Request(err_back=...)` 构造详情页请求（应为 `errback`），所有详情页请求创建失败；`of_week_with_db` 调用已弃用的 `get_mysql_helper()`，改为 `MySQLHelper.get_instance(self.crawler.settings)`。新增 `examples/ofweek_standalone/schema.sql`（`MySQLPipeline` 不自动建表），README 与 settings 注释指向它。冒烟测试对 `of_week_with_notifications`、`of_week_adaptive` 也实际运行（此前只随 `SPIDER_MODULES` 导入）。
 
 ## [1.8.0rc1] - 2026-12-15

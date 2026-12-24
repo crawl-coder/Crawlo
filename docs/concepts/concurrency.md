@@ -137,7 +137,8 @@ Limiter 只管本进程。N 个 worker 抓同一个域名时，总速率约为�
   时用 `DISTRIBUTED_RATE_LIMIT_CAPACITY`）；`remove_rate_limit(domain)` 撤销覆盖、回到默认速率。
   之后启动的 worker 在加入集群时加载 `config:rate_limits` 中已有的速率。发布方的
   `DYNAMIC_CONFIG_ENABLED = False` 时不发 Pub/Sub，在线 worker 不会即时收到（只有新启动的 worker 生效）。
-- Redis 不可用时令牌桶降级放行。
+- Redis 出错（含连接池等待超时）时**不放行**：退避（0.1 → 2 秒）后重试取令牌；同一 worker 内同一域名的
+  取令牌串行进行（不再每个等待的请求各占一个 Redis 连接）。运行中调整 / 撤销速率对正在等令牌的请求立即生效。
 - 本地 `DOWNLOAD_DELAY` 仍然生效：两者同时设置时，取更严格的那个。
 - 仅新运行时接入；现有引擎下该开关不起作用。
 

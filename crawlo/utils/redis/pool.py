@@ -60,6 +60,11 @@ class RedisConnectionPool:
         'decode_responses': False,
     }
 
+    #: 连接用尽时等待空闲连接的最长秒数（SCN-C-07）：单实例模式使用阻塞连接池
+    #: （``redis.asyncio.BlockingConnectionPool``），连接不够时排队等待而不是立即报
+    #: "Too many connections"；可经 ``pool_timeout=`` 覆盖（None = 无限等待）
+    DEFAULT_POOL_TIMEOUT: Optional[float] = 20.0
+
     # Redis集群不支持的配置参数
     CLUSTER_UNSUPPORTED_CONFIG = {
         'retry_on_timeout',
@@ -77,6 +82,7 @@ class RedisConnectionPool:
         self.redis_url = redis_url
         self.is_cluster = is_cluster
         self.cluster_nodes = cluster_nodes
+        self.pool_timeout = kwargs.pop('pool_timeout', self.DEFAULT_POOL_TIMEOUT)
         self.config = {**self.DEFAULT_CONFIG, **kwargs}
 
         # 延迟初始化logger和error_handler
@@ -210,6 +216,12 @@ class RedisConnectionPool:
             cluster_config.setdefault(key, value)
         return cluster_config
 
+    def _create_single_pool(self) -> aioredis.ConnectionPool:
+        """单实例连接池：阻塞池，连接用尽时最多等待 ``pool_timeout`` 秒（SCN-C-07）"""
+        return aioredis.BlockingConnectionPool.from_url(
+            self.redis_url, timeout=self.pool_timeout, **self.config
+        )
+
     def _initialize_pool(self):
         """初始化连接池"""
         try:
@@ -241,18 +253,14 @@ class RedisConnectionPool:
                         )
                     self.logger.info(f"Redis集群连接池初始化成功: {len(nodes)} 个节点")
                 else:
-                    self._connection_pool = aioredis.ConnectionPool.from_url(
-                        self.redis_url, **self.config
-                    )
+                    self._connection_pool = self._create_single_pool()
                     self._redis_client = aioredis.Redis(
                         connection_pool=self._connection_pool
                     )
                     self.logger.warning("无法解析集群节点，回退到单实例模式")
             else:
                 try:
-                    self._connection_pool = aioredis.ConnectionPool.from_url(
-                        self.redis_url, **self.config
-                    )
+                    self._connection_pool = self._create_single_pool()
                 except Exception as e:
                     if (
                         'AUTH' in str(e).upper()

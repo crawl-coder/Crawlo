@@ -88,8 +88,9 @@
 | `queue_size` | 当前队列中的待处理请求数 | 瞬时整数 | `LogIntervalExtension` 每个 tick 写入 | `0` |
 | `queue/backlog` | 队列积压大小；与 `queue_size` 取值相同，用于监控侧区分语义 | 瞬时整数 | 同上 | `0` |
 | `queue/pending_count` | Redis Stream 中已投递但尚未 ACK 的消息数；非 Stream 队列为 0 | 瞬时整数 | `LogIntervalExtension` 每个 tick 从 QueueManager 读取 | `0` |
+| `queue/put_failed` | 请求已通过去重、但入队失败的次数（如 Redis 写入重试后仍失败）；这些请求本次运行不会再入队 | 累计计数 | 调度器入队失败时累加，只在发生时出现 | `0` |
 
-一次性单机爬虫结束时这三个字段都为 0，说明没有未处理请求，也没有未确认消息。分布式运行时如果 `queue/pending_count` 长时间大于 0 且不下降，通常意味着有 worker 崩溃或 XCLAIM 回收失败。
+一次性单机爬虫结束时 `queue_size`、`queue/backlog`、`queue/pending_count` 都为 0，说明没有未处理请求，也没有未确认消息。分布式运行时如果 `queue/pending_count` 长时间大于 0 且不下降，通常意味着有 worker 崩溃或 XCLAIM 回收失败。
 
 ## 并发与延迟
 

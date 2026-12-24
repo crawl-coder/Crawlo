@@ -59,6 +59,8 @@ class CheckpointManager:
         self._storage: Optional[BaseStorage] = (
             None  # 延迟初始化，避免未启用时创建 .checkpoints 目录
         )
+        # 由 CheckpointCoordinator 写入的附加字段（SCN-B-06：``seeds_pending``），随检查点一并保存
+        self._extra_data: Dict[str, Any] = {}
 
     @property
     def storage(self) -> Optional[BaseStorage]:
@@ -141,6 +143,7 @@ class CheckpointManager:
                 'requests': requests_data,
                 'fingerprints': fingerprints,
                 'stats': stats_data,
+                **self._extra_data,
             }
 
             success = self.storage.save(data)

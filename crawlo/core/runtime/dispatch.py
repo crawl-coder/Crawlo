@@ -86,8 +86,16 @@ class RuntimeDispatcher(RequestDispatcher):
                     continue
 
             wake.clear()  # 先清再取：取请求期间发生的唤醒不会丢失
+            limit = batch_size
+            if distributed:
+                # SCN-C-02：分布式出队即进入本 Worker 的 PEL，按"在途 + 本地等待 ≤ 窗口"限额出队；
+                # 没有余量时不出队（含空闲阻塞出队），等槽释放 / 暂停 / 停止后再看
+                limit = min(batch_size, self._distributed_room())
+                if limit <= 0:
+                    await self._wait_slot_change()
+                    continue
             requests = []
-            for _ in range(batch_size):
+            for _ in range(limit):
                 request = await engine._get_next_request()
                 if request is None:
                     break
@@ -101,6 +109,9 @@ class RuntimeDispatcher(RequestDispatcher):
             if distributed and engine._start_requests_source is None:
                 if await node.on_idle(idle_count):
                     break
+                # on_idle 读到请求时以后台任务派发（EngineClusterHooks.dispatch）：让出一次事件循环，
+                # 使该任务先计入 _crawl_pending，下一轮的出队余量才准确
+                await asyncio.sleep(0)
                 continue
             if not distributed and await self._standalone_done():
                 self._logger.info("All requests finished, preparing to exit")
@@ -117,6 +128,34 @@ class RuntimeDispatcher(RequestDispatcher):
     def _current_max_inflight(self) -> int:
         # 主循环把它作为参数传给 dispatch_requests；新运行时不使用在途上限
         return 0
+
+    def _distributed_room(self) -> int:
+        """分布式模式还能出队的请求数（SCN-C-02）。
+
+        分布式出队的消息在本 Worker 处理完之前一直留在它的 PEL 中：囤积会让暂停 / 动态限速
+        不生效、其他 Worker 拿不到活、kill -9 后大量消息等心跳超时才回收。因此按
+        ``在途（占槽）+ 已出队未占槽（含等域名延迟 / 等令牌）+ 等待派发的空闲出队请求 ≤ 就绪窗口``
+        限额；单机模式不受影响（仍只按 :meth:`_can_dispatch` 的就绪窗口）。
+        """
+        engine = self.engine
+        held = (
+            engine.limiter.in_use
+            + engine._unslotted
+            + int(getattr(engine, "_crawl_pending", 0) or 0)
+        )
+        return min(engine._ready_window - held, engine._max_waiting - engine._unslotted)
+
+    async def _wait_slot_change(self) -> None:
+        """等待槽释放 / Limiter 状态变化（兜底超时后返回，由主循环复查暂停与停止）"""
+        self._slot_available.clear()
+        if self._distributed_room() > 0:
+            return
+        try:
+            await asyncio.wait_for(
+                self._slot_available.wait(), timeout=_SAFETY_WAKE_SECONDS
+            )
+        except asyncio.TimeoutError:
+            pass
 
     def _can_dispatch(self) -> bool:
         engine = self.engine

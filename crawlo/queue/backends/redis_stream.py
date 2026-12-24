@@ -18,6 +18,7 @@ Redis 版本要求：基础功能 5.0+，XAUTOCLAIM 需要 6.2+。
 低版本自动降级为 XPENDING + XCLAIM 手动 fallback。
 """
 
+import asyncio
 import json
 from collections import deque
 import msgpack
@@ -69,6 +70,15 @@ LiveConsumerChecker = Callable[[], Awaitable[Optional[Callable[[str], bool]]]]
 # 回收后再次丢失（QUE-B28）。redis-py 8 默认 socket_timeout=5s，而空闲阻塞读可达 30s。
 _MAX_BLOCK_MS = 30000
 _SOCKET_TIMEOUT = 35.0
+
+# 连接池（SCN-C-07）：阻塞池——连接用尽时排队等待（最多 _POOL_TIMEOUT 秒），而不是立即报
+# "Too many connections"（此前非阻塞池在高并发下耗尽，XADD 失败丢子请求、ACK 失败消息卡在 PEL）
+_POOL_MAX_CONNECTIONS = 50
+_POOL_TIMEOUT = 20.0
+# XADD / ACK 遇到 Redis 错误时的重试间隔（秒）：短暂故障（连接重置、等待连接超时）重试后多半成功；
+# 重试仍失败时 put 返回 False（调度器计 queue/put_failed），ack 抛 QueueBackendUnavailable
+# （调用方计 scheduler/ack_failure_count）
+_WRITE_RETRY_DELAYS = (0.1, 0.5)
 
 
 class RedisStreamQueue:
@@ -309,11 +319,12 @@ class RedisStreamQueue:
             self._redis = aioredis.from_url(
                 self.redis_url,
                 decode_responses=False,
-                max_connections=50,
+                max_connections=_POOL_MAX_CONNECTIONS,
                 health_check_interval=30,
                 retry_on_timeout=True,
                 socket_timeout=_SOCKET_TIMEOUT,
             )
+            self._use_blocking_pool(aioredis)
 
         # 检测 Redis 版本（首次连接输出 INFO，后续仅 debug 避免重复日志）
         try:
@@ -395,6 +406,23 @@ class RedisStreamQueue:
             )
             if not ok:
                 self.logger.warning(f"Failed to ensure consumer group on {stream}")
+
+    def _use_blocking_pool(self, aioredis: Any) -> None:
+        """把直连客户端的默认（非阻塞）连接池换成同参数的阻塞池（SCN-C-07）。
+
+        连接用尽时排队等待最多 ``_POOL_TIMEOUT`` 秒，而不是立即报 "Too many connections"。
+        只替换 redis-py 原生的 ``ConnectionPool``（尚未建立任何连接）；其他实现（如测试替身）保持不变。
+        """
+        client = self._redis
+        pool: Any = getattr(client, "connection_pool", None)
+        if client is None or type(pool) is not aioredis.ConnectionPool:
+            return
+        client.connection_pool = aioredis.BlockingConnectionPool(
+            max_connections=pool.max_connections,
+            timeout=_POOL_TIMEOUT,
+            connection_class=pool.connection_class,
+            **pool.connection_kwargs,
+        )
 
     async def close(self):
         """关闭连接"""
@@ -664,20 +692,31 @@ class RedisStreamQueue:
             "retry_count": "0",
         }
 
+        kwargs: Dict[str, Any] = {}
+        if self._main_stream_maxlen:
+            kwargs = {"maxlen": self._main_stream_maxlen, "approximate": True}
         try:
-            if self._main_stream_maxlen:
-                await self._redis.xadd(
-                    target_stream,
-                    fields,
-                    maxlen=self._main_stream_maxlen,
-                    approximate=True,
-                )
-            else:
-                await self._redis.xadd(target_stream, fields)
+            await self._retry_write(
+                lambda: self._redis.xadd(target_stream, fields, **kwargs), "XADD"
+            )
             return True
         except Exception as e:
             self.logger.error(f"XADD failed: {e}")
             return False
+
+    async def _retry_write(self, op: Callable[[], Awaitable[Any]], what: str) -> Any:
+        """执行一次 Redis 写操作，出错时按 ``_WRITE_RETRY_DELAYS`` 重试（SCN-C-07）；最终失败原样上抛。
+
+        XADD 重试的代价是极端情况下重复入队（服务端已执行但客户端未收到回复）——至少一次语义下
+        可接受；ACK（XACK + XDEL）是幂等的。
+        """
+        for delay in _WRITE_RETRY_DELAYS:
+            try:
+                return await op()
+            except Exception as e:
+                self.logger.debug("%s failed, retrying in %.1fs: %s", what, delay, e)
+                await asyncio.sleep(delay)
+        return await op()
 
     async def get(
         self, consumer_name: Optional[str] = None, timeout: float = 0.01
@@ -774,6 +813,10 @@ class RedisStreamQueue:
     async def ack(self, message_id: str) -> bool:
         """
         原子性地 XACK + XDEL，消除两条命令之间的崩溃窗口。
+
+        返回是否确认了一条 pending 消息。Redis 出错时重试，仍失败则抛
+        :class:`QueueBackendUnavailable`（SCN-C-07：此前返回 False 静默吞掉，消息卡在 PEL、
+        ``scheduler/ack_failure_count`` 也不计数）。
         """
         self._ensure_connected()
         stream, message_id = self._resolve_receipt(message_id)
@@ -783,11 +826,14 @@ class RedisStreamQueue:
             "return tostring(acked)"
         )
         try:
-            result = await self._eval(lua, [stream], [self._group_name, message_id])
-            return result and int(result) > 0
+            result = await self._retry_write(
+                lambda: self._eval(lua, [stream], [self._group_name, message_id]),
+                "ACK",
+            )
         except Exception as e:
             self.logger.error(f"Atomic ACK failed for {message_id}: {e}")
-            return False
+            raise QueueBackendUnavailable(f"Stream ACK failed: {e}") from e
+        return bool(result) and int(result) > 0
 
     async def nack(
         self,

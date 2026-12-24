@@ -87,7 +87,7 @@ leader 的下一轮检测：确认前再读一次心跳，仍未恢复
 |---|---|---|
 | 某 worker 与 Redis 断开超过 `CLUSTER_WORKER_TIMEOUT` + 30 秒 | 被 failover 判定死亡，其 PEL 中的消息被重新入队、注册信息被删除 | 该 worker 恢复连接后不会重新注册，但会继续处理手上的请求；它对已被回收消息的 ACK 不再生效（原消息已删除），这些请求会被执行两次——依赖第 3 节的幂等措施 |
 | leader 与 Redis 断开 | 无法续期 leader 锁，锁过期后由其他 worker 接任 | 广播协调退出前 leader 会再次校验自己仍持有锁，过期的 leader 不会发出退出信号 |
-| Redis 不可用 | 出队、ACK 失败；分布式令牌桶降级放行 | ACK / NACK 失败计入 `scheduler/ack_failure_count`，消息留在 PEL，Redis 恢复后被回收；生产环境用 Sentinel（`REDIS_SENTINEL_URLS`）或 Cluster（`REDIS_CLUSTER_ENABLED`） |
+| Redis 不可用 | 出队、ACK 失败（重试后仍失败才计数）；分布式令牌桶不放行、退避重试 | ACK / NACK 失败计入 `scheduler/ack_failure_count`，消息留在 PEL，Redis 恢复后被回收；生产环境用 Sentinel（`REDIS_SENTINEL_URLS`）或 Cluster（`REDIS_CLUSTER_ENABLED`） |
 | 需要人工终止整个集群 | — | `crawlo cluster shutdown <project> <spider>` 写入持久化的 `shutdown` 状态 |
 
 ---

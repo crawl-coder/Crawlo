@@ -368,6 +368,8 @@ class Engine(_RequestGenerationMixin):
             if is_seed_generator:
                 try:
                     source, is_async = await resolve_start_requests(spider, self.logger)
+                    # SCN-B-06：登记种子是否耗尽（检查点 seeds_pending）
+                    source = self._checkpoint.track_seeds(source, is_async)
                     self._start_requests_source = source
                     self._start_requests_is_async = is_async
                     self.logger.debug("start_requests 解析成功")
@@ -508,6 +510,7 @@ class Engine(_RequestGenerationMixin):
                 return None
             start_time = time.time()
             handled_error = None
+            finished = True  # SCN-B-06：被取消时为 False，请求留待写回检查点
             try:
                 outputs = await self._fetch(request)
                 if isinstance(outputs, Failure):
@@ -534,6 +537,7 @@ class Engine(_RequestGenerationMixin):
                 await self._cluster_node.ack(request, success=True)
 
             except asyncio.CancelledError:
+                finished = False
                 await self._cluster_node.ack(request, success=False)
                 raise
             except Exception as e:
@@ -548,6 +552,9 @@ class Engine(_RequestGenerationMixin):
                     self.request_stop('error')
 
                 return None
+            finally:
+                if finished:
+                    self._checkpoint.request_finished(request)
 
         if self.task_manager:
             coro = crawl_task()
@@ -620,7 +627,11 @@ class Engine(_RequestGenerationMixin):
 
     async def _get_next_request(self):
         if self.scheduler is not None:
-            return await self.scheduler.next_request()
+            request = await self.scheduler.next_request()
+            if request is not None:
+                # SCN-B-06：登记已出队请求，关闭时未完成的写回检查点
+                self._checkpoint.request_dequeued(request)
+            return request
         return None
 
     # ======================================================================

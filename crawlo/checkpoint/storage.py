@@ -82,6 +82,9 @@ class JsonStorage(BaseStorage):
                 'requests': data.get('requests', []),
                 'stats': data.get('stats', {}),
             }
+            # SCN-B-06：可选字段，仅为 True 时写出（旧版本读取时忽略；缺省视为 False）
+            if data.get('seeds_pending'):
+                serializable['seeds_pending'] = True
 
             # 使用临时文件 + 原子重命名，防止写入中断导致文件损坏
             dir_name = os.path.dirname(self._path)
@@ -229,6 +232,9 @@ class SqliteStorage(BaseStorage):
                     'spider_name': data.get('spider_name', ''),
                     'pending_count': str(data.get('pending_count', 0)),
                 }
+                if data.get('seeds_pending'):  # SCN-B-06：可选字段
+                    metadata['seeds_pending'] = '1'
+
                 for k, v in metadata.items():
                     c.execute('INSERT INTO metadata (key, value) VALUES (?, ?)', (k, v))
 
@@ -316,6 +322,7 @@ class SqliteStorage(BaseStorage):
                 'requests': requests,
                 'fingerprints': fingerprints,
                 'stats': stats,
+                'seeds_pending': metadata.get('seeds_pending') == '1',
             }
 
         except Exception as e:

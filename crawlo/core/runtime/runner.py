@@ -82,6 +82,7 @@ class RequestRunner:
         engine = self.engine
         start_time = time.time()
         handled_error = None
+        finished = True  # SCN-B-06：被取消时为 False，请求留待写回检查点
         self._phase.set("download")
         try:
             outputs = await engine._fetch(request)
@@ -103,6 +104,7 @@ class RequestRunner:
             await engine._cluster_node.ack(request, success=True)
 
         except asyncio.CancelledError:
+            finished = False
             await engine._cluster_node.ack(request, success=False)
             raise
         except Exception as e:
@@ -116,6 +118,9 @@ class RequestRunner:
                 )
                 engine.request_stop('error')
             return None
+        finally:
+            if finished:
+                engine._checkpoint.request_finished(request)
 
 
 __all__ = ["RequestRunner"]
