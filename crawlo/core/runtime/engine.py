@@ -119,23 +119,25 @@ class RuntimeEngine(Engine):
         self.lifecycle = LifecycleStack(self.logger)
         try:
             await RuntimeBuilder(self).open_components(self.lifecycle)
+
+            self.engine_start()
+            await self._cluster_node.start()
+            # 分布式全局限速（DISTRIBUTED_RATE_LIMIT_ENABLED=True 时集群节点创建限流器）：
+            # 接入 Limiter，占槽之前先取令牌（CLU-07，修 [08 B19]：此前限流器创建后从未被调用）
+            rate_limiter = self._cluster_node.state.rate_limiter
+            if rate_limiter is not None:
+                from crawlo.cluster.rate_limiter import DistributedTokenSource
+
+                self.limiter.set_token_source(DistributedTokenSource(rate_limiter))
+            # 集群组件在下载器之后、调度器之前关闭（与现有引擎相同）
+            self.lifecycle.push("cluster", self._cluster_node.stop, after="scheduler")
+            await self._prepare_seeds(spider, resume)
+            await self._open_spider()
         except BaseException:
-            await self.lifecycle.aclose()
+            # start_requests 等早期失败还没进入 Engine.crawl() 的 finally，
+            # 须在这里关闭 LifecycleStack，否则已打开的下载器 session 泄漏
+            await self.close_spider(reason="error")
             raise
-
-        self.engine_start()
-        await self._cluster_node.start()
-        # 分布式全局限速（DISTRIBUTED_RATE_LIMIT_ENABLED=True 时集群节点创建限流器）：
-        # 接入 Limiter，占槽之前先取令牌（CLU-07，修 [08 B19]：此前限流器创建后从未被调用）
-        rate_limiter = self._cluster_node.state.rate_limiter
-        if rate_limiter is not None:
-            from crawlo.cluster.rate_limiter import DistributedTokenSource
-
-            self.limiter.set_token_source(DistributedTokenSource(rate_limiter))
-        # 集群组件在下载器之后、调度器之前关闭（与现有引擎相同）
-        self.lifecycle.push("cluster", self._cluster_node.stop, after="scheduler")
-        await self._prepare_seeds(spider, resume)
-        await self._open_spider()
 
     async def _prepare_seeds(self, spider, resume) -> None:
         """断点恢复 / 分布式种子锁 / 解析 start_requests（与现有引擎相同的规则）"""

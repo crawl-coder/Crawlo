@@ -44,6 +44,12 @@ def logger():
 
 
 console = Console()
+_err_console = Console(stderr=True)
+
+
+def _warn(message: str, *, show_json: bool = False) -> None:
+    """--json 模式下警告写 stderr，保证 stdout 只留一个 JSON 对象"""
+    (_err_console if show_json else console).print(message)
 
 
 def check_redis_connection(settings, quiet=False):
@@ -371,8 +377,9 @@ def main(args):
 
     # --config 从未实现（settings 模块由 crawlo.cfg 指定），明确告知而不是静默忽略
     if ns.config is not None:
-        console.print(
-            "[yellow]--config 参数暂不支持，已忽略；settings 模块请在 crawlo.cfg 中配置。[/yellow]"
+        _warn(
+            "[yellow]--config 参数暂不支持，已忽略；settings 模块请在 crawlo.cfg 中配置。[/yellow]",
+            show_json=show_json,
         )
 
     concurrency = _parse_concurrency(ns.concurrency)
@@ -382,8 +389,9 @@ def main(args):
         console.print("[bold red]-a 不能覆盖爬虫的 name 属性[/bold red]")
         return 1
     if spider_args and spider_arg.lower() == 'all':
-        console.print(
-            "[yellow]-a 爬虫参数只对单个爬虫生效，crawlo run all 时已忽略。[/yellow]"
+        _warn(
+            "[yellow]-a 爬虫参数只对单个爬虫生效，crawlo run all 时已忽略。[/yellow]",
+            show_json=show_json,
         )
         spider_args = {}
 

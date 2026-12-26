@@ -9,12 +9,13 @@ rc1：`crawlo run` 按关闭原因决定退出码，`--json` 输出关闭原因�
 """
 
 import asyncio
+import json
 from types import SimpleNamespace
 
 import pytest
 
 from crawlo import Spider
-from crawlo.commands.run import _crawl_results
+from crawlo.commands.run import _crawl_results, main as run_main
 from crawlo.core import application as app_mod
 from crawlo.crawler import CrawlerProcess
 
@@ -97,6 +98,13 @@ class _SeedErrorSpider(Spider):
         yield  # noqa: unreachable，使其成为生成器
 
 
+class _ImmediateSeedErrorSpider(Spider):
+    name = "rc1_immediate_seed_error"
+
+    def start_requests(self):
+        raise RuntimeError("seed failure at prepare")
+
+
 def test_crawler_keeps_reason_and_stats_after_cleanup(project):
     crawler = asyncio.run(CrawlerProcess().crawl(_EmptySpider))
     assert crawler.close_reason == "finished"
@@ -112,3 +120,38 @@ def test_seed_error_reason_is_error(project):
     assert crawler.close_reason == "error"
     [r] = _crawl_results(crawler, ["rc1_seed_error"])
     assert r["success"] is False and r["spider"] == "rc1_seed_error"
+
+
+def test_seed_error_closes_lifecycle_stack(project, monkeypatch):
+    """新运行时 start_requests 抛错时也要关闭 LifecycleStack，不泄漏下载器 session"""
+    from crawlo.core.runtime.lifecycle import LifecycleStack
+
+    orig_aclose = LifecycleStack.aclose
+
+    async def spy_aclose(self):
+        closed.extend(self.close_order)
+        return await orig_aclose(self)
+
+    closed = []
+    monkeypatch.setattr(LifecycleStack, "aclose", spy_aclose)
+    with pytest.raises(RuntimeError, match="seed failure at prepare"):
+        asyncio.run(CrawlerProcess().crawl(_ImmediateSeedErrorSpider))
+    assert "downloader.HybridDownloader" in closed
+
+
+def test_run_all_json_warnings_go_to_stderr(project, capsys):
+    """--json 的 stdout 只留一个 JSON 对象，-a / --config 警告走 stderr"""
+    assert run_main(["all", "--json", "-a", "foo=bar", "--config", "x"]) == 1
+    out = capsys.readouterr()
+    data = json.loads(out.out)
+    assert data["success"] is False and data["error"] == "未找到爬虫。"
+    assert "-a 爬虫参数只对单个爬虫生效" in out.err
+    assert "--config 参数暂不支持" in out.err
+
+
+def test_run_all_console_warnings_stay_on_stdout(project, capsys):
+    """非 --json 模式仍按原样在 stdout 提示警告"""
+    assert run_main(["all", "-a", "foo=bar", "--config", "x"]) == 1
+    out = capsys.readouterr()
+    assert "-a 爬虫参数只对单个爬虫生效" in out.out
+    assert "--config 参数暂不支持" in out.out
