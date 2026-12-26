@@ -95,6 +95,9 @@ class Crawler:
         # 运行结束后保留的结果（cleanup 会断开 _stats 等引用，这两项供 `crawlo run` 判定退出码与 --json 输出）
         self.close_reason: Optional[str] = None
         self.final_stats: Optional[Dict[str, Any]] = None
+        # 关闭时检查点是否保存成功（STAB-05）：None 表示本次未尝试保存（未启用检查点、
+        # 未开启 CHECKPOINT_SAVE_ON_SIGNAL 或不是 shutdown 关闭）；False 时 `crawlo run` 以 1 退出
+        self.checkpoint_saved: Optional[bool] = None
 
         # Metrics
         self._metrics: CrawlerMetrics = CrawlerMetrics()
@@ -208,8 +211,11 @@ class Crawler:
         await self._cleanup()
 
     async def crawl(self) -> None:
+        from crawlo.utils.redis.pool import _crawl_finished, _crawl_started
+
         logger = self._logger
         logger.debug("Starting crawl task")
+        _crawl_started()
         try:
             async with self._lifecycle_manager():
                 await self._initialize_components()
@@ -221,6 +227,11 @@ class Crawler:
             logger.error(f"Crawl task execution failed: {e}")
             raise
         finally:
+            # 本循环最后一个爬取结束时释放进程级共享 Redis 连接池（STAB-06）
+            try:
+                await _crawl_finished()
+            except Exception as e:
+                logger.debug(f"Release shared Redis pools failed: {e}")
             logger.info("Crawl task completed")
 
     @asynccontextmanager
@@ -278,6 +289,10 @@ class Crawler:
 
             self._adaptive_service = AdaptiveSelectorService(self._settings)
             current_adaptive_service.set(self._adaptive_service)
+            # 通知系统按本 crawler 的 settings（含 custom_settings）取配置（STAB-10）
+            from crawlo.utils import alerting
+
+            alerting._crawler_settings.set(self._settings)
             # 编码检测的 GB18030 安全阀判定（HTTP-02）
             from crawlo.http._encoding import EncodingDetector
 
@@ -367,6 +382,7 @@ class Crawler:
                 f"Resource cleanup completed: {cleanup_result['success']} succeeded, "
                 f"{cleanup_result['errors']} failed, duration {cleanup_result['duration']:.2f}s"
             )
+            self._record_checkpoint_result()
 
             await self._cleanup_stats(reason)
 
@@ -391,6 +407,12 @@ class Crawler:
                         await result
                 except Exception as e:
                     self._logger.warning(f"Extension manager close failed: {e}")
+
+            # 解除通知配置绑定（仅当仍是本 crawler 的 settings，STAB-10）
+            from crawlo.utils import alerting
+
+            if alerting._crawler_settings.get() is self._settings:
+                alerting._crawler_settings.set(None)
 
             # 先记录 end_time（metrics 仍可用），再进入 CLOSED + 破环
             if self._metrics is not None:
@@ -460,6 +482,13 @@ class Crawler:
                     object.__setattr__(self, attr, None)
                 except Exception as e:
                     get_logger(__name__).debug("Suppressed exception: %s", e)
+
+    def _record_checkpoint_result(self) -> None:
+        """引擎关闭后取检查点保存结果（引擎引用随后断开，STAB-05）"""
+        coordinator = getattr(getattr(self, '_engine', None), '_checkpoint', None)
+        saved = getattr(coordinator, 'saved', None)
+        if isinstance(saved, bool):
+            self.checkpoint_saved = saved
 
     def _cleanup_engine_sync(self, reason: str) -> None:
         """断开引擎引用（破环专用；引擎由 Engine.crawl 的 finally 关闭）"""

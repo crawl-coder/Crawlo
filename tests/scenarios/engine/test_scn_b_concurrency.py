@@ -65,32 +65,19 @@ def test_concurrency_cap_is_respected(site, legacy_engine, concurrency):
     assert_clean(r)
 
 
-@pytest.mark.parametrize(
-    "legacy_engine",
-    [
-        pytest.param(
-            False,
-            id="runtime",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="SCN-B-02（= EXT-API-06，已登记 1.8.2）：新运行时 max_concurrent_seen 统计请求任务数，"
-                "超过 CONCURRENCY（实际下载峰值不超）",
-            ),
-        ),
-        pytest.param(True, id="legacy"),
-    ],
-)
 def test_max_concurrent_seen_stat_within_limit(site, legacy_engine):
-    """统计 max_concurrent_seen 不应超过 CONCURRENCY（站点侧实际峰值不超过上限）"""
+    """统计 max_concurrent_seen 不超过 CONCURRENCY（SCN-B-02 = EXT-API-06，1.8.1 STAB-12 修复：
+    新运行时按 Limiter 下载槽位统计峰值）"""
     tag = unique("seen")
     urls = [(site.url(tag, f"p{i}", sleep=0.05), None) for i in range(60)]
     r = run_crawl(_spider(urls), make_settings(legacy_engine, {"CONCURRENCY": 4}))
     assert r.reason == "finished"
     assert site.peak(tag) <= 4
     seen = r.stat("max_concurrent_seen", 0)
-    assert seen <= 4, (
+    assert 3 <= seen <= 4, (
         f"max_concurrent_seen={seen}, utilization={r.stat('concurrency_utilization')}"
     )
+    assert r.stat("concurrency_utilization", 0) <= 100
 
 
 def test_download_delay_same_domain(site, legacy_engine):

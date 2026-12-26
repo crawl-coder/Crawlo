@@ -150,7 +150,7 @@
 
 | 配置项 | 默认值 | 类型 | 约束 | 说明 | 引入版本 |
 |---|---|---|---|---|---|
-| `DOWNLOAD_TIMEOUT` | `15` | int |  | 下载超时时间（秒） |  |
+| `DOWNLOAD_TIMEOUT` | `15` | float |  | 下载超时时间（秒，可为小数） |  |
 | `DOWNLOAD_HTTP2` | `False` | bool |  | HTTP/2（DL-12）：True 时 HybridDownloader 把协议请求路由到支持 HTTP/2 的下载器 （HYBRID_HTTP2_DOWNLOADERS 中第一个可用的：httpx 需 pip install 'httpx[http2]'，其次 curl_cffi）， 没有可用实现时启动报错；单个请求可用 meta['http2']=True / False 覆盖。默认 aiohttp 只支持 HTTP/1.1 | 1.8.0 |
 | `HYBRID_HTTP2_DOWNLOADERS` | `['httpx', 'curl_cffi']` | list |  |  | 1.8.0 |
 | `VERIFY_SSL` | `True` | bool |  | 是否验证 SSL 证书 |  |
@@ -462,8 +462,8 @@
 | `CSV_DELIMITER` | `','` | str |  | 分隔符 |  |
 | `CSV_QUOTECHAR` | `'"'` | str |  | 引号字符 |  |
 | `CSV_INCLUDE_HEADERS` | `True` | bool |  | 是否写入表头 |  |
-| `CSV_USE_BUFFER` | `False` | bool |  | 是否启用批量缓冲（合并原 CsvBatchPipeline） |  |
-| `CSV_BATCH_SIZE` | `100` | int |  | 批量缓冲大小 |  |
+| `CSV_USE_BUFFER` | `False` | bool |  | 兼容保留：1.8.1 起每行在 process_item 返回前写入、并发行自动合并写入，不再攒批 |  |
+| `CSV_BATCH_SIZE` | `100` | int |  | 兼容保留：1.8.1 起不再推迟写入（见 CSV_USE_BUFFER） |  |
 
 ### 6.10 JSON
 

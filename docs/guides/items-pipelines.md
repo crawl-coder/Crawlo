@@ -168,15 +168,16 @@ DEFAULT_DEDUP_PIPELINE = 'crawlo.pipelines.RedisDedupPipeline'
 REDIS_URL = 'redis://127.0.0.1:6379/0'
 ```
 
-**关闭数据项去重**：要同时做两件事——`DEFAULT_DEDUP_PIPELINE = None`，并在 `PIPELINES` 中把内置去重管道设为 `None`。只设前者时，默认值阶段已放进 `PIPELINES` 的 `MemoryDedupPipeline` 会以优先级 400 留在管道链中间（启动日志 `enabled pipelines:` 可见）。`settings.py` 与爬虫 `custom_settings` 中写法相同：
+**关闭数据项去重**：设 `DEFAULT_DEDUP_PIPELINE = None`，内置去重管道（`MemoryDedupPipeline` / `RedisDedupPipeline`）随之从 `PIPELINES` 中移除（启动日志 `enabled pipelines:` 可确认）。`settings.py` 与爬虫 `custom_settings` 中写法相同：
 
 ```python
 DEFAULT_DEDUP_PIPELINE = None
 PIPELINES = {
-    'crawlo.pipelines.MemoryDedupPipeline': None,   # 使用 Redis 去重时换成 RedisDedupPipeline
     'crawlo.pipelines.JsonLinesPipeline': 300,
 }
 ```
+
+1.8.0 只设 `DEFAULT_DEDUP_PIPELINE = None` 时 `MemoryDedupPipeline` 会以优先级 400 留在管道链中，需要再在 `PIPELINES` 中把它设为 `None`；这种写法在 1.8.1 起仍然有效。
 
 `RedisDedupPipeline` 的指纹默认一直保留（`REDIS_DEDUP_CLEANUP = True` 时爬虫关闭后删除）。需要全部重新入库时，删除对应的 Redis Key（见 [Redis Key 说明](../concepts/redis-keys.md)）。请求去重与队列的选择见 [去重与队列用法](dedup-queue.md)。
 
@@ -200,6 +201,8 @@ PIPELINES = {
 
 文件路径的取值顺序：配置键（如 `JSON_FILE`）→ 爬虫的同名小写属性（如 `json_file = 'output/a.jsonl'`）→ 默认 `output/<爬虫名>_<类型>_<时间戳>.<扩展名>`。目录不存在会自动创建。
 
+JSON Lines 与 CSV 管道在每条数据写入文件（flush 到操作系统）后才把它交给下一个管道，同时到达的数据合并为一次写入；进程被 kill -9 时，已经过管道的数据不会留在内存缓冲里丢失。1.8.1 起 `CSV_USE_BUFFER` / `CSV_BATCH_SIZE` 不再推迟写入（保留兼容，设置不报错）。`JsonArrayPipeline` 的文件在爬虫关闭时才完整（关闭前写在 `.part` 临时文件中），不适合需要承受进程崩溃的场景。
+
 ### 数据库
 
 | 管道 | 安装 | 必需 / 主要配置 |
@@ -218,7 +221,7 @@ SQL 类管道（MySQL / PostgreSQL / SQLite / ClickHouse）的共同点：
 
 - **表需要预先建好**，列名与 Item 字段名一致。框架只检查表是否存在（不存在时打 WARNING），不会自动建表。
 - 表名取值顺序：爬虫 `custom_settings` 中的 `MYSQL_TABLE` 等 → 爬虫属性 `mysql_table` 等 → `settings.py` → 默认 `<爬虫名>_items`。
-- 逐条写入（未开启 `*_USE_BATCH`）时，写入失败（如表不存在、列不匹配）在重试后**丢弃该数据项**并计入 `<前缀>/failed`（如 `sqlite/failed`）与 `item_discard_count`，日志中没有 ERROR。数据库里没数据时先看这两个统计。
+- 写入失败（如表不存在、列不匹配、连接断开）时记 ERROR（含表名与异常，不含数据内容；同一种错误首次及每 100 次记一条），失败的数据项计入 `<前缀>/failed`（如 `sqlite/failed`）。逐条写入（未开启 `*_USE_BATCH`）时可重试的错误先重试，最终失败的数据项被丢弃并同时计入 `item_discard_count`；批量写入时数据项先进缓冲区（此时已计入 `item_successful_count`），整批失败后改为逐条写入，只丢弃写不进去的行，连续失败达到 `*_FALLBACK_THRESHOLD`（默认 10）批后整批丢弃，同样计入 `<前缀>/failed`。数据库里没数据时先看 ERROR 日志与 `<前缀>/failed`。（1.8.1 起；此前逐条写入失败只记 DEBUG、批量整批丢弃不计数。）
 - 冲突处理（`*_INSERT_IGNORE` / `*_AUTO_UPDATE` / `*_UPDATE_COLUMNS`）与批量写入（`*_USE_BATCH` / `*_BATCH_SIZE`）的配置见 [配置指南 · 数据存储](configuration/index.md#6-数据存储-pipeline-配置)。
 
 MySQL 8 默认认证方式 `caching_sha2_password` 在非 TLS 连接上会报 `(2061, 'Public key retrieval is not allowed ...')`，处理方法见 [故障排查 · MySQL 连接失败](../faq/troubleshooting.md#问题-2-mysql-连接失败)。
@@ -335,7 +338,7 @@ crawlo run products
 | 启动报 `Pipeline init failed, must inherit from BasePipeline or have a from_crawler method` | 管道类缺少 `from_crawler` 类方法 |
 | 数据比预期少、`dedup/dropped_count` 不为 0 | 内容完全相同的数据项被数据项去重丢弃；确实需要保留时按上文[关闭数据项去重](#数据项去重默认启用) |
 | 用 Redis 去重后，重跑一条数据都没写入 | `RedisDedupPipeline` 的指纹跨运行保留，删除 `{ns}:dedup:item` 后重跑 |
-| 数据库里没有数据、日志无报错 | 看统计 `<前缀>/failed`：通常是表不存在或列名与字段不一致（框架不自动建表） |
+| 数据库里没有数据 | 看 ERROR 日志中的 `Insert failed` / `Fallback insert failed` 与统计 `<前缀>/failed`：通常是表不存在或列名与字段不一致（框架不自动建表） |
 | 爬虫里写了 `custom_settings['PIPELINES']`，项目的管道仍然生效 | `PIPELINES` 是合并的；要关闭某个管道把它设为 `None` |
 
 相关页面：[Spider 编写指南](spider-guide.md) · [去重与队列用法](dedup-queue.md) · [错误处理机制](../concepts/error-handling.md) · [配置参考](../reference/settings.md#5-管道配置)

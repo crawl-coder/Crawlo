@@ -133,11 +133,8 @@ MYSQL_POOL_MAX = 30 # MySQL 连接池最大连接数
 
 ### 文件 IO
 
-```python
-# settings.py
-CSV_USE_BUFFER = True # CsvPipeline 批量缓冲写入
-CSV_BATCH_SIZE = 500 # 每 500 条写一次
-```
+1.8.1 起 JSON Lines / CSV 管道自动把同时到达的数据合并为一次写入，小批量直接写入页缓存，无需配置；
+`CSV_USE_BUFFER` / `CSV_BATCH_SIZE` 保留兼容但不再推迟写入（推迟写入会让进程崩溃时丢失已确认的数据）。
 
 ## 爬虫运行很慢怎么办？
 

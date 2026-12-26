@@ -7,26 +7,31 @@ Engine 辅助组件 — 从 engine.py 拆分的独立类和函数
 减少 engine.py 体积，便于独立测试和维护。
 
 Components:
-- safe_queue_size / has_pending_enqueues: 队列工具函数
+- safe_queue_size / has_pending_enqueues / refresh_queue_gauges: 队列工具函数
 - GenerationStats: 请求生成统计 dataclass
 - EngineBackpressureAdapter: Engine 级背压适配器
 - resolve_start_requests / process_callback_output: 请求生成工具函数
 """
 
+import asyncio
 import time
 from dataclasses import dataclass
 from inspect import isasyncgen, iscoroutine, isgenerator
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from crawlo import Request, Item
+from crawlo.logging import get_logger
 from crawlo.utils.func_tools import _transform as transform
 from crawlo.queue.backpressure.interfaces import BackpressureStrategyConfig
 from crawlo.queue.backpressure.strategies import QueueSizeStrategy, AdaptiveStrategy
 from crawlo.queue.backpressure import BackpressureController as _UnifiedController
 
+_logger = get_logger(__name__)
+
 __all__ = [
     'safe_queue_size',
     'has_pending_enqueues',
+    'refresh_queue_gauges',
     'GenerationStats',
     'EngineBackpressureAdapter',
     'resolve_start_requests',
@@ -48,6 +53,37 @@ def safe_queue_size(scheduler) -> int:
         return -1 if size is None else size
     except Exception:
         return -1
+
+
+async def refresh_queue_gauges(engine, timeout: float = 5.0) -> None:
+    """关闭前（在途任务结束、调度器关闭之前）刷新 ``queue_size`` / ``queue/backlog``（STAB-12）。
+
+    这两个 gauge 由 LogIntervalExtension 每个 tick 写入，第一个 tick 在爬虫启动时立即执行；
+    此前最后一个 tick 之后不再刷新，结束统计停在中途的值（新运行时种子已入队时第一个 tick
+    就读到几十上百，运行不足一个 ``LOG_INTERVAL`` 时一直不归零）。只刷新已写入过的 gauge。
+    """
+    crawler = getattr(engine, 'crawler', None)
+    stats = getattr(crawler, 'stats', None)
+    if stats is None:
+        return
+    try:
+        if (
+            stats.get_value('queue/backlog') is None
+            and stats.get_value('queue_size') is None
+        ):
+            return
+        qm = getattr(getattr(engine, 'scheduler', None), 'queue_manager', None)
+        size_fn = getattr(qm, 'size', None)
+        if size_fn is None:
+            return
+        size = size_fn()
+        if iscoroutine(size):
+            size = await asyncio.wait_for(size, timeout)
+        size = int(size or 0)
+        stats.set_value('queue_size', size)
+        stats.set_value('queue/backlog', size)
+    except (Exception, asyncio.TimeoutError) as e:
+        _logger.debug(f"Failed to refresh queue gauges: {e}")
 
 
 def has_pending_enqueues(scheduler) -> bool:

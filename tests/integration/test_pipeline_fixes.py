@@ -81,9 +81,11 @@ class TestCsvBatchHeaderFix:
         # 验证表头已写入
         assert pipeline.headers_written is True
 
-        # 验证缓冲区有数据行
-        assert len(pipeline.batch_buffer) == 1
-        assert pipeline.batch_buffer[0] == ['test', '123']
+        # STAB-04：process_item 返回前数据行已写入文件（CSV_USE_BUFFER 不再推迟写入），缓冲区已清空
+        assert pipeline.batch_buffer == []
+        lines = (tmp_path / 'test.csv').read_text(encoding='utf-8').splitlines()
+        assert lines[0] == 'name,value'
+        assert lines[1] == 'test,123'
 
 
 class TestJsonArrayPipelineMemoryLimit:

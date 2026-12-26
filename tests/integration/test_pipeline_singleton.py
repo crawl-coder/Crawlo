@@ -179,11 +179,18 @@ class TestCsvPipeline:
 
         pipe = CsvPipeline.from_crawler(crawler)
 
+        # STAB-04：每条在 process_item 返回前写入文件，CSV_BATCH_SIZE 不再推迟写入
         await pipe.process_item(MockItem(name='A', val='1'), crawler.spider)
-        assert len(pipe.batch_buffer) == 1  # 未达批量大小
+        assert len(pipe.batch_buffer) == 0
+        assert out_file.read_text(encoding='utf-8').splitlines() == ['name,val', 'A,1']
 
         await pipe.process_item(MockItem(name='B', val='2'), crawler.spider)
-        assert len(pipe.batch_buffer) == 0  # 已刷新
+        assert len(pipe.batch_buffer) == 0
+        assert out_file.read_text(encoding='utf-8').splitlines() == [
+            'name,val',
+            'A,1',
+            'B,2',
+        ]
 
     @pytest.mark.asyncio
     async def test_error_handling(self, tmp_path):

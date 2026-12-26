@@ -163,7 +163,7 @@ DYNAMIC_CONFIG_ENABLED = False  # 是否启用动态配置
 # 3.1 协议下载器通用配置
 # ---------------------------------------------------------------------------#
 
-DOWNLOAD_TIMEOUT = 15  # 下载超时时间（秒）
+DOWNLOAD_TIMEOUT = 15  # 下载超时时间（秒，可为小数）
 
 # HTTP/2（DL-12）：True 时 HybridDownloader 把协议请求路由到支持 HTTP/2 的下载器
 # （HYBRID_HTTP2_DOWNLOADERS 中第一个可用的：httpx 需 pip install 'httpx[http2]'，其次 curl_cffi），
@@ -519,8 +519,9 @@ HBASE_BATCH_SIZE = 100  # 批量大小
 CSV_DELIMITER = ','  # 分隔符
 CSV_QUOTECHAR = '"'  # 引号字符
 CSV_INCLUDE_HEADERS = True  # 是否写入表头
-CSV_USE_BUFFER = False  # 是否启用批量缓冲（合并原 CsvBatchPipeline）
-CSV_BATCH_SIZE = 100  # 批量缓冲大小
+# 兼容保留：1.8.1 起每行在 process_item 返回前写入、并发行自动合并写入，不再攒批
+CSV_USE_BUFFER = False
+CSV_BATCH_SIZE = 100  # 兼容保留：1.8.1 起不再推迟写入（见 CSV_USE_BUFFER）
 
 # ---------------------------------------------------------------------------#
 # 6.10 JSON

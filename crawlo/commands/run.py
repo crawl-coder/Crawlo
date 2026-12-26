@@ -245,14 +245,32 @@ _MODE_PRIORITY_KEYS = (
 )
 
 
-def _mode_priority_overrides(mode):
+def _effective_queue_type(mode_settings, overrides):
+    """去重组件按实际生效的 QUEUE_TYPE 推导：-s QUEUE_TYPE 优先于模式预设（STAB-09）"""
+    queue_type = (overrides or {}).get('QUEUE_TYPE') or mode_settings.get(
+        # schema-fallback: mode_settings 是运行模式预设字典，不是完整配置
+        'QUEUE_TYPE',
+        'memory',
+    )
+    return str(queue_type).lower()
+
+
+def _mode_priority_overrides(mode, overrides=None):
     """--mode 的队列/去重配置（不依赖项目名），在框架初始化前放入覆盖项，
     使启动日志里的 Run mode / Queue type 与实际一致；auto 模式的 Redis 探测在
-    初始化后由 _apply_run_mode 完成"""
+    初始化后由 _apply_run_mode 完成。
+
+    ``overrides``（-s）给出 QUEUE_TYPE 时不放入模式预设的去重组件，由配置加载按实际生效的
+    QUEUE_TYPE 推导（与写在 settings.py 相同）。STAB-09：此前取模式预设，
+    ``--mode standalone -s QUEUE_TYPE=redis`` 得到 MemoryFilter，与写在 settings.py 不一致"""
     from crawlo.core.config import CrawloConfig
 
     mode_settings = getattr(CrawloConfig, mode)().to_dict()
-    return {k: mode_settings[k] for k in _MODE_PRIORITY_KEYS if k in mode_settings}
+    result = {k: mode_settings[k] for k in _MODE_PRIORITY_KEYS if k in mode_settings}
+    if (overrides or {}).get('QUEUE_TYPE'):
+        result.pop('FILTER_CLASS', None)
+        result.pop('DEFAULT_DEDUP_PIPELINE', None)
+    return result
 
 
 def _apply_run_mode(settings, mode, overrides):
@@ -265,10 +283,7 @@ def _apply_run_mode(settings, mode, overrides):
 
     mode_settings = _get_mode_settings(settings, mode)
     _update_queue_related_settings(
-        mode_settings,
-        # schema-fallback: mode_settings 是运行模式预设字典，不是完整配置
-        mode_settings.get('QUEUE_TYPE', 'memory'),
-        settings,
+        mode_settings, _effective_queue_type(mode_settings, overrides), settings
     )
     for key, value in mode_settings.items():
         if key in _MODE_PRIORITY_KEYS or key not in settings.attributes:
@@ -289,6 +304,13 @@ def _apply_spider_args(process, spider_name, spider_args):
 
 # 视为失败的关闭原因：引擎关键错误 / 种子失败 / 爬取异常都记为 error（CORE-02）
 _FAILED_REASONS = frozenset({'error'})
+# 中断（SIGINT / SIGTERM、cluster shutdown）：未爬完，success=False，但退出码仍为 0（STAB-05）
+_INTERRUPTED_REASONS = frozenset({'shutdown'})
+
+
+def _exit_failed(r: Dict[str, Any]) -> bool:
+    """以 1 退出：关闭原因为 error，或关闭时检查点保存失败（STAB-05）"""
+    return r["reason"] in _FAILED_REASONS or r.get("checkpoint_saved") is False
 
 
 def _crawl_results(result: Any, names: List[str]) -> List[Dict[str, Any]]:
@@ -296,6 +318,8 @@ def _crawl_results(result: Any, names: List[str]) -> List[Dict[str, Any]]:
 
     单个爬虫返回 Crawler；多个爬虫返回 Crawler 或异常组成的列表（gather(return_exceptions=True)）。
     关闭原因为 error 或爬取抛出异常时 success=False，`crawlo run` 据此以 1 退出。
+    STAB-05：关闭原因为 shutdown（被中断）时 success=False（退出码仍为 0）；关闭时尝试过保存检查点的
+    结果带 ``checkpoint_saved``，保存失败时 success=False 且以 1 退出。
     """
     items = result if isinstance(result, list) else [result]
     out: List[Dict[str, Any]] = []
@@ -317,15 +341,50 @@ def _crawl_results(result: Any, names: List[str]) -> List[Dict[str, Any]]:
         )
         name = getattr(spider_cls, 'name', None) or name
         reason = getattr(item, 'close_reason', None) or 'finished'
-        out.append(
-            {
-                "spider": name,
-                "success": reason not in _FAILED_REASONS,
-                "reason": reason,
-                "stats": getattr(item, 'final_stats', None),
-            }
-        )
+        checkpoint_saved = getattr(item, 'checkpoint_saved', None)
+        entry: Dict[str, Any] = {
+            "spider": name,
+            "success": reason not in _FAILED_REASONS
+            and reason not in _INTERRUPTED_REASONS
+            and checkpoint_saved is not False,
+            "reason": reason,
+            "stats": getattr(item, 'final_stats', None),
+        }
+        if isinstance(checkpoint_saved, bool):
+            entry["checkpoint_saved"] = checkpoint_saved
+        out.append(entry)
     return out
+
+
+def _result_panel(r: Dict[str, Any], spider_name: str):
+    """单个爬虫结束时的提示面板（非 --json）"""
+    name = escape(spider_name)
+    reason = escape(str(r["reason"]))
+    if r.get("checkpoint_saved") is False:
+        return Panel(
+            f"[bold red]爬虫 '[cyan]{name}[/cyan]' 已停止（关闭原因：{reason}），"
+            "但检查点保存失败，无法从此处续爬（见日志中的 ERROR）[/bold red]",
+            title="检查点保存失败",
+            border_style="red",
+        )
+    if r["success"]:
+        return Panel(
+            f"[bold green]爬虫 '[cyan]{name}[/cyan]' 运行完成！[/bold green]",
+            title="完成",
+            border_style="green",
+        )
+    if r["reason"] in _INTERRUPTED_REASONS:
+        saved = "，检查点已保存" if r.get("checkpoint_saved") else ""
+        return Panel(
+            f"[bold yellow]爬虫 '[cyan]{name}[/cyan]' 被中断（关闭原因：{reason}）{saved}[/bold yellow]",
+            title="已中断",
+            border_style="yellow",
+        )
+    return Panel(
+        f"[bold red]爬虫 '[cyan]{name}[/cyan]' 运行失败（关闭原因：{reason}）[/bold red]",
+        title="运行失败",
+        border_style="red",
+    )
 
 
 def main(args):
@@ -444,7 +503,9 @@ def main(args):
         # 爬虫 custom_settings 中的同名键仍优先（与 1.7 行为一致）
         run_mode = setting_overrides.get('RUN_MODE', ns.mode)
         if run_mode in RUN_MODES:
-            custom_settings.update(_mode_priority_overrides(run_mode))
+            custom_settings.update(
+                _mode_priority_overrides(run_mode, setting_overrides)
+            )
         custom_settings.update(setting_overrides)
 
         settings = ctx.load_settings(custom_settings, loader=initialize_framework)
@@ -536,6 +597,7 @@ def main(args):
 
             results = _crawl_results(result, spider_names)
             ok = all(r["success"] for r in results)
+            exit_failed = any(_exit_failed(r) for r in results)
             if show_json:
                 console.print_json(
                     data={"success": ok, "spiders": spider_names, "results": results},
@@ -551,16 +613,25 @@ def main(args):
                 )
             else:
                 failed = ", ".join(
-                    f"{r['spider']}({r['reason']})" for r in results if not r["success"]
+                    f"{r['spider']}({r['reason']}"
+                    + ("，检查点未保存" if r.get("checkpoint_saved") is False else "")
+                    + ")"
+                    for r in results
+                    if not r["success"]
                 )
+                if exit_failed:
+                    title, color, text = "运行失败", "red", "部分爬虫运行失败"
+                else:
+                    title, color, text = "已中断", "yellow", "部分爬虫被中断"
                 console.print(
                     Panel(
-                        f"[bold red]部分爬虫运行失败：{escape(failed)}[/bold red]",
-                        title="运行失败",
-                        border_style="red",
+                        f"[bold {color}]{text}：{escape(failed)}[/bold {color}]",
+                        title=title,
+                        border_style=color,
                     )
                 )
-            return 0 if ok else 1
+            # 任一爬虫关闭原因为 error 或检查点保存失败时以 1 退出；仅被中断（shutdown）时为 0
+            return 1 if exit_failed else 0
 
         # === 情况2：运行单个爬虫 ===
         spider_name = spider_arg
@@ -618,23 +689,9 @@ def main(args):
         r = _crawl_results(result, [spider_name])[0]
         if show_json:
             console.print_json(data=r, default=str)
-        elif r["success"]:
-            console.print(
-                Panel(
-                    f"[bold green]爬虫 '[cyan]{escape(spider_name)}[/cyan]' 运行完成！[/bold green]",
-                    title="完成",
-                    border_style="green",
-                )
-            )
         else:
-            console.print(
-                Panel(
-                    f"[bold red]爬虫 '[cyan]{escape(spider_name)}[/cyan]' 运行失败（关闭原因：{escape(str(r['reason']))}）[/bold red]",
-                    title="运行失败",
-                    border_style="red",
-                )
-            )
-        return 0 if r["success"] else 1
+            console.print(_result_panel(r, spider_name))
+        return 1 if _exit_failed(r) else 0
 
     except KeyboardInterrupt:
         msg = "爬虫被用户中断。"

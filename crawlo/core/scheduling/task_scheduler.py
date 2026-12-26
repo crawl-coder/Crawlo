@@ -35,35 +35,58 @@ _DEFAULT_DEPTH_PRIORITY = 0
 
 
 class _EnqueueProgress:
-    """一次受保护入队的进度（SCN-B-06）：是否正在等待队列容量"""
+    """一次受保护入队的进度（SCN-B-06）：是否正在等待队列容量 / 等待 Redis 恢复（STAB-01）"""
 
-    __slots__ = ('waiting_capacity',)
+    __slots__ = ('waiting_capacity', 'waiting_backend')
 
     def __init__(self) -> None:
         self.waiting_capacity = False
+        self.waiting_backend = False
+
+
+# 入队失败且 Redis 队列后端不可达时的重试退避（STAB-01）：1→2→4…≤30 秒，与出队侧一致
+_PUT_RETRY_INITIAL_DELAY = 1.0
+_PUT_RETRY_MAX_DELAY = 30.0
+# 等待期间检查引擎是否在关闭的间隔（秒）
+_PUT_RETRY_STOP_CHECK_INTERVAL = 0.5
+# 撤销指纹（SREM）的最长等待秒数：关闭路径上不能被卡住的 Redis 拖住
+_DISCARD_FINGERPRINT_TIMEOUT = 5.0
 
 
 # ---- 配置映射：每种队列模式对应的过滤器、去重管道 ----
+# source_*：需要被替换的组件，按 _component_matches 规范化后匹配（STAB-09：此前用小写模块名
+# 'memory_filter' 等匹配 'crawlo.filters.MemoryFilter' 这类类名路径，永远匹配不上）
 _MODE_CONFIG = {
     QueueType.REDIS: {
         'filter_class': _DEFAULT_REDIS_FILTER_CLASS,
         'dedup_pipeline': _DEFAULT_DEDUP_REDIS,
-        'source_filter_patterns': ['memory_filter'],
-        'source_dedup_pattern': 'memory_dedup_pipeline',
+        'source_filter_patterns': ['memoryfilter'],
+        'source_dedup_pattern': 'memorydeduppipeline',
     },
     QueueType.REDIS_STREAM: {
         'filter_class': _DEFAULT_REDIS_FILTER_CLASS,
         'dedup_pipeline': _DEFAULT_DEDUP_REDIS,
-        'source_filter_patterns': ['memory_filter'],
-        'source_dedup_pattern': 'memory_dedup_pipeline',
+        'source_filter_patterns': ['memoryfilter'],
+        'source_dedup_pattern': 'memorydeduppipeline',
     },
     QueueType.MEMORY: {
         'filter_class': _DEFAULT_FILTER_CLASS,
         'dedup_pipeline': _DEFAULT_DEDUP_MEMORY,
-        'source_filter_patterns': ['aioredis_filter', 'redis_filter'],
-        'source_dedup_pattern': 'redis_dedup_pipeline',
+        'source_filter_patterns': ['aioredisfilter', 'redisfilter'],
+        'source_dedup_pattern': 'redisdeduppipeline',
     },
 }
+
+
+def _component_matches(path, patterns) -> bool:
+    """组件路径是否匹配（不区分大小写、忽略下划线）：``crawlo.filters.MemoryFilter`` 与
+    ``crawlo.filters.memory_filter.MemoryFilter`` 都匹配 ``memoryfilter``"""
+    if not path or not isinstance(path, str):
+        return False
+    normalized = path.lower().replace('_', '')
+    if isinstance(patterns, str):
+        patterns = (patterns,)
+    return any(pattern in normalized for pattern in patterns)
 
 
 class Scheduler:
@@ -83,6 +106,8 @@ class Scheduler:
         self.dupe_filter = dupe_filter
         self.priority = priority
         self._duplicate_filtered_count = 0
+        # STAB-01：正在等待 Redis 恢复后重试入队的请求数（只在 0→1 / 1→0 时记日志）
+        self._put_retrying = 0
         # SCN-B-06：启用检查点时入队对取消屏蔽（见 enqueue_request）
         self._complete_enqueue = bool(
             crawler is not None
@@ -225,11 +250,6 @@ class Scheduler:
         if not need_switch and not needs_config_update:
             return  # 配置正确，无需切换
 
-        if needs_config_update:
-            original_mode = (
-                "standalone" if 'memory_filter' in current_filter else "distributed"
-            )
-
         # 执行配置切换
         switched = self._switch_to_correct_mode(current_filter)
 
@@ -238,25 +258,32 @@ class Scheduler:
         filter_cls = load_object(new_filter_class)
         self.dupe_filter = filter_cls.create_instance(self.crawler)
 
-        # 记录模式切换日志
-        if needs_config_update and switched:
-            new_mode = "distributed" if self._is_redis_queue() else "standalone"
-            if original_mode != new_mode:
-                self.logger.warning(
-                    f"Runtime mode inconsistency detected: switched from {original_mode} to {new_mode} mode"
-                )
+        # 记录切换日志
+        if switched:
+            self.logger.warning(
+                "Redis queue unavailable, fell back to the in-memory queue; dedup switched to "
+                f"{new_filter_class} / {self._get_setting('DEFAULT_DEDUP_PIPELINE')}"
+            )
 
     def _detect_mode_mismatch(self, current_filter: str) -> bool:
-        """检测当前过滤器是否与队列类型匹配"""
-        if not self.queue_manager:
+        """去重组件是否需要随队列切换（兜底纠正）。
+
+        只在配置要求 Redis 队列（``QUEUE_TYPE`` 为 redis / redis_stream / auto）、而 Redis 不可用
+        回退为内存队列时需要：Redis 过滤器此时放行全部请求，Redis 去重管道无法工作，改用内存组件。
+        其余组合由配置阶段按 ``QUEUE_TYPE`` 推导、显式设置的值保留（例如"内存队列 + Redis 去重"
+        用于跨运行去重，见 dedup-queue.md），调度器不再改写（STAB-09）。
+        """
+        if not self.queue_manager or not self._is_memory_queue():
             return False
-        if self._is_redis_queue():  # includes REDIS and REDIS_STREAM
-            return 'memory_filter' in current_filter
-        elif self._is_memory_queue():
-            return (
-                'aioredis_filter' in current_filter or 'redis_filter' in current_filter
-            )
-        return False
+        configured = str(self._get_setting('QUEUE_TYPE') or '').lower()
+        if configured not in ('redis', 'redis_stream', 'auto'):
+            return False
+        config = _MODE_CONFIG[QueueType.MEMORY]
+        return _component_matches(
+            current_filter, config['source_filter_patterns']
+        ) or _component_matches(
+            self._get_setting('DEFAULT_DEDUP_PIPELINE'), config['source_dedup_pattern']
+        )
 
     def _switch_to_correct_mode(self, current_filter: str) -> bool:
         """
@@ -286,15 +313,13 @@ class Scheduler:
         switched = False
 
         # 切换过滤器
-        if any(
-            pattern in current_filter for pattern in config['source_filter_patterns']
-        ):
+        if _component_matches(current_filter, config['source_filter_patterns']):
             self._set_setting('FILTER_CLASS', config['filter_class'])
             switched = True
 
         # 切换去重管道
         default_dedup = self._get_setting('DEFAULT_DEDUP_PIPELINE') or ''
-        if config['source_dedup_pattern'] in default_dedup:
+        if _component_matches(default_dedup, config['source_dedup_pattern']):
             self._set_setting('DEFAULT_DEDUP_PIPELINE', config['dedup_pipeline'])
             self._swap_dedup_in_pipelines(default_dedup, str(config['dedup_pipeline']))
             switched = True
@@ -460,6 +485,8 @@ class Scheduler:
         except asyncio.CancelledError:
             if progress.waiting_capacity:
                 task.cancel()  # 只会落在等容量的 await 上，由 _enqueue_request 改为不阻塞入队
+            elif progress.waiting_backend:
+                task.cancel()  # 等 Redis 恢复可能无限期：放弃入队并撤销指纹（STAB-01）
             await asyncio.wait((task,))
             raise
 
@@ -467,7 +494,8 @@ class Scheduler:
         self, request, block: bool, progress: Optional['_EnqueueProgress'] = None
     ):
         # 去重检查
-        if not request.dont_filter:
+        deduped = not request.dont_filter
+        if deduped:
             if hasattr(self.dupe_filter, 'requested_async'):
                 is_duplicate = await self.dupe_filter.requested_async(request)
             else:
@@ -509,6 +537,10 @@ class Scheduler:
                 success = await self.queue_manager.put(
                     request, priority=getattr(request, 'priority', 0), block=False
                 )
+            if not success:
+                success = await self._retry_put_until_backend_back(
+                    request, deduped, progress
+                )
             if success and getattr(
                 self.queue_manager, 'use_priority_calculator', False
             ):
@@ -521,12 +553,118 @@ class Scheduler:
             ):
                 # 调度计数在这里直接累加，不再经 REQUEST_SCHEDULED 事件（EXT-04）
                 self.stats.inc_value('request_scheduler_count')
-            if not success and self.stats is not None:
-                # 已通过去重却没有入队（如 Redis 写入重试后仍失败）：计数，不再无痕丢失（SCN-C-07）
-                self.stats.inc_value('queue/put_failed')
+            if not success:
+                if self.stats is not None:
+                    # 已通过去重却没有入队：计数，不再无痕丢失（SCN-C-07）
+                    self.stats.inc_value('queue/put_failed')
+                if deduped:
+                    # 撤销指纹，使之后再产出的同一请求还能入队（STAB-01）
+                    await self._discard_fingerprint(request)
             return success
         except QueueFullTimeout as e:
             return await self._handle_queue_full_timeout(e, request, policy)
+
+    async def _retry_put_until_backend_back(
+        self, request, deduped: bool, progress: Optional['_EnqueueProgress']
+    ) -> bool:
+        """入队失败后：Redis 队列后端不可达时退避等待、恢复后重试，直到入队成功（STAB-01）。
+
+        此前写入重试（约 0.6 秒）仍失败即丢弃请求，而它已通过去重（指纹已登记），本次运行
+        不会再入队；回调产出的子请求丢失、父请求照常 ACK。现在等待期间父请求的处理不结束
+        （不 ACK、不计空闲），Redis 恢复后子请求入队。后端可达（失败另有原因）时不重试，
+        返回 False，由调用方计数并撤销指纹；等待中引擎开始关闭时同样放弃。等待中被取消时
+        撤销指纹后继续上抛。
+        """
+        queue_manager = self.queue_manager
+        probe = getattr(queue_manager, '_backend_unreachable', None)
+        if queue_manager is None or probe is None or not await probe():
+            return False
+        priority = getattr(request, 'priority', 0)
+        delay = _PUT_RETRY_INITIAL_DELAY
+        self._count_backend_unavailable()
+        self._put_retrying += 1
+        if self._put_retrying == 1:
+            self.logger.warning(
+                "Queue backend unavailable, holding requests and retrying enqueue "
+                "until it recovers: %s",
+                request.url,
+            )
+        if progress is not None:
+            progress.waiting_backend = True
+        try:
+            while True:
+                if not await self._sleep_unless_stopping(delay):
+                    # 引擎在关闭（关闭会等在途任务结束）：放弃入队，由调用方计数并撤销指纹
+                    return False
+                delay = min(delay * 2, _PUT_RETRY_MAX_DELAY)
+                if await queue_manager.put(request, priority=priority, block=False):
+                    return True
+                if await probe():
+                    self._count_backend_unavailable()
+                else:
+                    # 后端已恢复仍失败：再试一次后放弃
+                    return bool(
+                        await queue_manager.put(request, priority=priority, block=False)
+                    )
+        except asyncio.CancelledError:
+            if deduped:
+                await self._discard_fingerprint(request)
+            raise
+        finally:
+            if progress is not None:
+                progress.waiting_backend = False
+            self._put_retrying -= 1
+            if self._put_retrying == 0:
+                self.logger.info("Stopped holding requests for the queue backend")
+
+    def _stopping(self) -> bool:
+        engine = getattr(self.crawler, 'engine', None)
+        return engine is not None and getattr(engine, 'running', None) is False
+
+    async def _sleep_unless_stopping(self, delay: float) -> bool:
+        """等待 ``delay`` 秒；期间引擎停止（关闭信号 / 关键错误）时提前返回 False"""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + delay
+        while True:
+            if self._stopping():
+                return False
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                return True
+            await asyncio.sleep(min(remaining, _PUT_RETRY_STOP_CHECK_INTERVAL))
+
+    def _count_backend_unavailable(self) -> None:
+        """与出队侧共用 ``queue/backend_unavailable`` 计数（入队侧每次等待 Redis 恢复计一次）"""
+        if self.stats is not None:
+            try:
+                self.stats.inc_value('queue/backend_unavailable')
+            except Exception as e:
+                self.logger.debug("Suppressed exception: %s", e)
+
+    async def _discard_fingerprint(self, request) -> None:
+        """撤销请求的去重指纹（STAB-01）；失败记 ERROR 并计数 ``queue/dedup_discard_failed``"""
+        dupe_filter = self.dupe_filter
+        discard = getattr(dupe_filter, '_discard_fingerprint', None)
+        get_fp = getattr(dupe_filter, '_get_fingerprint', None)
+        if discard is None or get_fp is None:
+            return
+        try:
+            await asyncio.wait_for(
+                discard(get_fp(request)), timeout=_DISCARD_FINGERPRINT_TIMEOUT
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            self.logger.error(
+                f"Failed to discard dedup fingerprint of a request that was not enqueued; "
+                f"it will be filtered as duplicate for the rest of this run: "
+                f"{request.url} ({type(e).__name__}: {e})"
+            )
+            if self.stats is not None:
+                try:
+                    self.stats.inc_value('queue/dedup_discard_failed')
+                except Exception as stat_err:
+                    self.logger.debug("Suppressed exception: %s", stat_err)
 
     @staticmethod
     async def _wait_for_capacity(

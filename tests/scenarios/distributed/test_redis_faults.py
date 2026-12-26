@@ -78,6 +78,43 @@ def test_redis_frozen_10s_workers_wait_and_finish(
     assert max(parsed.values()) == 1
 
 
+@pytest.mark.parametrize("legacy", [False, True], ids=["runtime", "legacy"])
+def test_redis_client_pause_30s_backlog_not_idle_exit(
+    redis_server, site, workdir, project_name, spawn, legacy
+):
+    """STAB-02：``CLIENT PAUSE 30000``（Redis 卡住 30 秒，读队列超时 / 取不到连接；> 空闲超时 6 秒），
+    队列中仍有大量积压：worker 不把读队列失败当作空闲、不以 finished 提前退出，恢复后把积压处理完，
+    全部页面不漏。"""
+    n, f = 6000, 20
+    proj = make_project(
+        workdir,
+        dist_settings(
+            project_name,
+            redis_server.url,
+            DISTRIBUTED_WORKER_IDLE_TIMEOUT=IDLE,
+            CONCURRENCY=1000,
+            LEGACY_ENGINE=legacy,
+        ),
+    )
+    conf = {
+        "base": site.base,
+        "seeds": [f"/t/0?n={n}&f={f}&d=300"],
+        "follow": True,
+        "out_dir": str(workdir / "out"),
+    }
+    ws = spawn(proj, conf, n=1)
+    # 第三层（约 400 页）抓取期间暂停：此时队列中有上千条积压
+    assert wait_until(lambda: site.total("/t/") >= 300, timeout=60)
+    redis_server.client().execute_command("CLIENT", "PAUSE", 30000)
+    time.sleep(32)
+    assert all(w.alive() for w in ws), "Redis 卡住期间 worker 按空闲退出了"
+    wait_all(ws, timeout=240)
+    _assert_all_finished(ws)
+    expected = {site.base + p for p in tree_paths(n, f, "&d=300")}
+    missing = expected - set(parsed_urls(workdir / "out"))
+    assert not missing, f"漏抓 {len(missing)} 页"
+
+
 def test_redis_graceful_restart_keep_data(
     redis_server, site, workdir, project_name, spawn
 ):
@@ -91,14 +128,6 @@ def test_redis_graceful_restart_keep_data(
     assert not _missing(site, workdir)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SCN-C-01: Redis 不可达期间完成的请求，其子请求 XADD 失败后被丢弃（只记 ERROR 日志），"
-        "父消息 ACK 也失败、留在存活 worker 的 PEL 中（stale 扫描跳过存活 consumer），"
-        "Redis 恢复后本次运行不再重投，worker 仍以 finished 结束——漏抓"
-    ),
-)
 def test_redis_down_10s_keep_data_no_loss(
     redis_server, site, workdir, project_name, spawn
 ):
@@ -113,10 +142,36 @@ def test_redis_down_10s_keep_data_no_loss(
     assert all(w.alive() for w in ws), "Redis 不可用期间 worker 按空闲退出了"
     redis_server.start()
     wait_all(ws, timeout=180)
-    # 故障期间 worker 不崩溃、恢复后正常结束（这部分当前已满足）
+    # 故障期间 worker 不崩溃、恢复后正常结束
     _assert_all_finished(ws)
     stats = [w.result().get("stats") or {} for w in ws]
     assert sum(int(s.get("queue/backend_unavailable", 0)) for s in stats) >= 3
+    missing = _missing(site, workdir)
+    assert not missing, f"漏抓 {len(missing)} 页"
+
+
+@pytest.mark.parametrize("fault", ["client_pause", "sigstop"])
+def test_redis_stalled_beyond_socket_timeout_no_loss(
+    redis_server, site, workdir, project_name, spawn, fault
+):
+    """Redis 卡住 35 秒（超过客户端 socket_timeout=30 秒；``CLIENT PAUSE`` 或 SIGSTOP）后恢复（STAB-01）：
+    卡住期间发出的去重 SADD 超时，服务端恢复后才执行。此前 redis-py 超时重发的 SADD 返回 0，
+    请求被当作重复而丢失；入队写入失败的子请求也被丢弃。期望全部页面最终被抓到（至少一次）。"""
+    proj, conf = _setup(redis_server, site, workdir, project_name)
+    ws = spawn(proj, conf, n=3)
+    assert wait_until(lambda: site.total("/t/") >= 40, timeout=60)
+    if fault == "client_pause":
+        redis_server.client().execute_command("CLIENT", "PAUSE", 35000, "ALL")
+        time.sleep(36)
+    else:
+        redis_server.freeze()
+        try:
+            time.sleep(35)
+        finally:
+            redis_server.unfreeze()
+    assert all(w.alive() for w in ws), "Redis 卡住期间 worker 退出了"
+    wait_all(ws, timeout=240)
+    _assert_all_finished(ws)
     missing = _missing(site, workdir)
     assert not missing, f"漏抓 {len(missing)} 页"
 

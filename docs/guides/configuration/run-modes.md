@@ -117,7 +117,7 @@ REDIS_PORT = 6379
 
 1. **任务丢失风险**：请求出队即视为完成。需要"失败或崩溃后重投"时用分布式模式。
 2. **各进程独立退出**：先跑完的进程先退出，队尾的请求集中到剩余进程上。建议各进程配置一致。
-3. **Redis 故障**：运行中 Redis 不可用时队列操作报错；需要高可用时见 [Redis 高可用](../../deployment/redis-ha.md)。
+3. **Redis 故障**：运行中 Redis 不可用时出队报错、入队等待 Redis 恢复后重试；需要高可用时见 [Redis 高可用](../../deployment/redis-ha.md)。
 4. **队列大小**：`SCHEDULER_MAX_QUEUE_SIZE` 按 `ZCARD` 节流种子；积压很大时关注 Redis 内存。
 
 ---
@@ -233,8 +233,9 @@ leader 每 10 秒检查：
 ### 注意事项
 
 1. **Redis 版本**：需要 Redis 5.0+（Stream 与消费组）。故障回收只用 XPENDING + XCLAIM，各版本行为一致；生产推荐 7.x。
-2. **Redis 不可用**：分布式模式严格要求 Redis，启动时不可用会报错退出（不降级到内存）。运行中 Redis 短暂不可用时
-   worker 告警并退避重试，不计入空闲超时。生产环境请用 Sentinel / Cluster，见 [Redis 高可用](../../deployment/redis-ha.md)。
+2. **Redis 不可用**：分布式模式严格要求 Redis，启动时不可用会报错退出（不降级到内存）。运行中 Redis 短暂不可用或卡住时
+   worker 告警并退避重试，不计入空闲超时；有在途请求时也不算空闲。回调产出的子请求入队失败时暂存在 worker 中，Redis 恢复后再入队，
+   父请求在此之后才 ACK（等待期间收到停止信号则放弃，计入 `queue/put_failed`）。生产环境请用 Sentinel / Cluster，见 [Redis 高可用](../../deployment/redis-ha.md)。
 3. **至少一次**：同一请求可能被执行多次（ACK 前崩溃、NACK 重投），存储端请做幂等，见
    [分布式可靠性](../../concepts/distributed-reliability.md#3-重复处理与幂等)。
 4. **限速按 worker 生效**：`CONCURRENCY`、`DOWNLOAD_DELAY` 在每个 worker 上各自执行，N 个 worker 的总速率约为 N 倍；

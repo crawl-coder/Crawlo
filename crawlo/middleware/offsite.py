@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 
 from crawlo.logging import get_logger
 from crawlo.http.exceptions import IgnoreRequestError
+from crawlo.http._download_support import OFFSITE_REASON, set_redirect_guard
 
 
 class OffsiteMiddleware:
@@ -79,8 +80,12 @@ class OffsiteMiddleware:
         """
         Check if request is offsite (outside allowed domains)
         """
+        return self._is_offsite_url(request.url)
+
+    def _is_offsite_url(self, url):
+        """URL 是否在 allowed_domains 之外（无主机或无法解析也视为域外）"""
         try:
-            parsed_url = urlparse(request.url)
+            parsed_url = urlparse(url)
             hostname = parsed_url.hostname
 
             if not hostname:
@@ -96,28 +101,41 @@ class OffsiteMiddleware:
             # URL parsing failed, treat as offsite
             return True
 
+    def _record_offsite(self, url):
+        """记录被过滤的域外地址（总数 + 按域名）"""
+        self.stats.inc_value('offsite_request_count')
+        try:
+            hostname = urlparse(url).hostname or "unknown"
+            self.stats.inc_value(f'offsite_request_count/{hostname}')
+        except Exception:
+            self.stats.inc_value('offsite_request_count/invalid_url')
+
+    def _redirect_allowed(self, url):
+        """重定向守卫（SCN-A-04）：下载器跟随每一跳前调用，目标在域外时记录并返回 False"""
+        if not self._is_offsite_url(url):
+            return True
+        self._record_offsite(url)
+        self.logger.debug("Filtered offsite redirect: %s", url)
+        return False
+
     async def process_request(self, request, spider):
         """
         Process request, filter offsite requests
         """
         if self._is_offsite_request(request):
-            # Record filtered request
-            self.stats.inc_value('offsite_request_count')
-
-            # Record filtered domain
-            try:
-                parsed_url = urlparse(request.url)
-                hostname = parsed_url.hostname or "unknown"
-                self.stats.inc_value(f'offsite_request_count/{hostname}')
-            except Exception:
-                self.stats.inc_value('offsite_request_count/invalid_url')
-
+            self._record_offsite(request.url)
             self.logger.debug("Filtered offsite request: %s", request.url)
 
             # Raise exception to ignore this request
             # Optimization: only include reason to avoid generating separate stats per URL
-            raise IgnoreRequestError("Offsite request filtered")
+            raise IgnoreRequestError(OFFSITE_REASON)
 
+        # 重定向在下载器内部跟随：登记守卫，下载器逐跳检查目标是否仍在 allowed_domains 内（SCN-A-04）
+        set_redirect_guard(
+            self._redirect_allowed
+            if getattr(request, 'allow_redirects', True)
+            else None
+        )
         return None
 
     def process_exception(self, request, exception, spider):
@@ -125,9 +143,9 @@ class OffsiteMiddleware:
         Handle exception
         """
         # If this is IgnoreRequestError that we raised, handle it
-        if isinstance(
-            exception, IgnoreRequestError
-        ) and "Offsite request filtered" in str(exception):
+        if isinstance(exception, IgnoreRequestError) and OFFSITE_REASON in str(
+            exception
+        ):
             self.logger.debug("Filtered offsite request: %s", request.url)
             return None  # Exception has been handled
         return None

@@ -88,6 +88,8 @@ class GenericSQLPipeline(ResourceManagedPipeline):
         self.pool = None
         self._helper: Any = None
         self._fallback_failures = 0
+        # 写入失败日志按错误描述计数（STAB-03）：同类错误首次及每 100 次记一条 ERROR，避免刷屏
+        self._failure_log_counts: Dict[str, int] = {}
 
         # 单 item 处理延迟 RingBuffer（滑动窗口 1000 样本）
         self._latency_ringbuf = RingBuffer(1000)
@@ -330,7 +332,9 @@ class GenericSQLPipeline(ResourceManagedPipeline):
                     )
                     await asyncio.sleep(self.retry_delay * (attempt + 1))
                     continue
-                self.crawler.stats.inc_value(f'{self._PREFIX.lower()}/failed')
+                # STAB-03：此前只抛 ItemDiscard（管理器记 DEBUG），写入失败在日志中不可见
+                self._record_failure(1)
+                self._log_write_failure(e, "Insert failed, item discarded")
                 raise ItemDiscard(
                     f"Insert failed: {ErrorClassifier.get_error_description(e)}"
                 )
@@ -405,22 +409,33 @@ class GenericSQLPipeline(ResourceManagedPipeline):
             )
         except Exception as e:
             if ErrorClassifier.is_skipable(e):
+                # STAB-03：批内个别行"可跳过"（如重复、字段为空）时整条批量语句回滚，
+                # 此前整批被静默丢弃；改为逐条写入，只跳过有问题的行
                 self.logger.debug(
-                    f"[{spider_name}] 批量数据已跳过: "
+                    f"[{spider_name}] Batch hit skipable error, retrying row by row: "
                     f"{ErrorClassifier.get_error_description(e)}"
                 )
+                await self._fallback_insert(batch, spider_name)
                 return
             self._fallback_failures += 1
             self.logger.warning(
                 f"[{spider_name}] Batch failed (fallback {self._fallback_failures}/{self.fallback_threshold}): "
-                f"{ErrorClassifier.get_error_description(e)}"
+                f"table={self.table_name}, {self._describe_error(e)}"
             )
             if self._fallback_failures >= self.fallback_threshold:
+                # STAB-03：此前整批丢弃却不计数
+                self._record_failure(batch_size)
                 self.logger.error(
-                    f"[{spider_name}] Fallback threshold exceeded, aborting batch"
+                    f"[{spider_name}] Batch insert into table={self.table_name} failed "
+                    f"{self._fallback_failures} times in a row (fallback threshold "
+                    f"{self.fallback_threshold}), {batch_size} items discarded: "
+                    f"{self._describe_error(e)}"
                 )
                 raise ItemDiscard(f"Too many fallback failures: {e}")
-            await self._fallback_insert(batch, spider_name)
+            success = await self._fallback_insert(batch, spider_name)
+            if success:
+                # 逐条写入有成功：库可用，只是个别行有问题，不累计降级次数
+                self._fallback_failures = 0
 
     @abstractmethod
     async def _do_batch_insert(self, batch: List[Dict]) -> int:
@@ -436,26 +451,70 @@ class GenericSQLPipeline(ResourceManagedPipeline):
     # 降级插入
     # ═══════════════════════════════════════════════
 
-    async def _fallback_insert(self, datas: List[Dict], spider_name: str = 'unknown'):
-        """降级单条插入"""
+    async def _fallback_insert(
+        self, datas: List[Dict], spider_name: str = 'unknown'
+    ) -> int:
+        """降级单条插入，返回成功条数；失败的行计入 ``<前缀>/failed`` 并记 ERROR"""
         self.logger.info(
             f"[{spider_name}] Fallback to single insert for {len(datas)} items"
         )
         success = 0
         failed = 0
+        skipped = 0
         for data in datas:
             try:
                 await self._do_insert(data)
                 success += 1
             except Exception as e:
-                if not ErrorClassifier.is_skipable(e):
-                    failed += 1
-                    self.logger.error(
-                        f"[{spider_name}] Fallback insert failed: {ErrorClassifier.get_error_description(e)}"
-                    )
-        self.logger.info(
-            f"[{spider_name}] Fallback insert completed: {success}/{len(datas)} success, {failed} failed"
+                if ErrorClassifier.is_skipable(e):
+                    skipped += 1
+                    continue
+                failed += 1
+                self._log_write_failure(
+                    e, f"[{spider_name}] Fallback insert failed, item discarded"
+                )
+        if skipped:
+            self.crawler.stats.inc_value(f'{self._PREFIX.lower()}/skipped', skipped)
+        if failed:
+            self._record_failure(failed)
+        log = self.logger.warning if failed else self.logger.info
+        log(
+            f"[{spider_name}] Fallback insert completed: table={self.table_name}, "
+            f"{success}/{len(datas)} success, {failed} failed, {skipped} skipped"
         )
+        return success
+
+    # ═══════════════════════════════════════════════
+    # 写入失败记录（STAB-03）
+    # ═══════════════════════════════════════════════
+
+    @staticmethod
+    def _describe_error(error: BaseException) -> str:
+        """异常类型 + 描述（不含 item 数据；过长截断）"""
+        text = f"{type(error).__name__}: {ErrorClassifier.get_error_description(error)}"
+        return text if len(text) <= 300 else text[:297] + '...'
+
+    def _record_failure(self, count: int) -> None:
+        """写入失败的 item 计入 ``<前缀>/failed``"""
+        self.crawler.stats.inc_value(f'{self._PREFIX.lower()}/failed', count)
+
+    def _log_write_failure(self, error: BaseException, what: str) -> None:
+        """写入失败记 ERROR（含表名与异常）；同类错误首次及每 100 次记一条，其余 DEBUG"""
+        desc = self._describe_error(error)
+        n = self._failure_log_counts.get(desc, 0) + 1
+        if n > 1 or len(self._failure_log_counts) < 1000:
+            # 异常文本含可变内容时种类可能很多：只跟踪前 1000 种，其余每次都记 ERROR
+            self._failure_log_counts[desc] = n
+        msg = f"{what}: table={self.table_name}, {desc}"
+        if n == 1:
+            self.logger.error(msg)
+        elif n % 100 == 0:
+            self.logger.error(
+                f"{msg} (same error {n} times, see stats "
+                f"'{self._PREFIX.lower()}/failed')"
+            )
+        else:
+            self.logger.debug(msg)
 
     # ═══════════════════════════════════════════════
     # 钩子方法

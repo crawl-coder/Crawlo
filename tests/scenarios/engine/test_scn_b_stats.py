@@ -79,17 +79,22 @@ def test_stats_match_site_counts(site, legacy_engine, queue_backend):
     assert summary["item_successful_count"] == 30, summary
     assert summary["request_scheduler_count"] == 39, summary  # 不含重试副本与被过滤的
     assert summary["status/404"] == 5 and summary["status/503"] == 12, summary
+    # STAB-12：结束统计队列积压归零（此前新运行时停在第一个 tick 的值）；
+    # HealthCheck 的请求数（入队 + 重试）不小于响应数
+    assert r.stat("queue_size", 0) == 0 and r.stat("queue/backlog", 0) == 0, r.stat(
+        "queue/backlog"
+    )
+    assert (
+        summary["request_scheduler_count"] + summary["retry_count"]
+        == summary["response_received_count"]
+    ), summary
     assert_clean(r)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SCN-B-01：进程级共享 Redis 连接池按 URL 缓存、不区分事件循环且爬取结束时不关闭；同一进程中"
-    "第二次 asyncio.run 的爬取拿到绑定在已关闭循环上的连接：队列连接重试（Event loop is closed）、"
-    "AioRedisFilter 放行请求不去重（dedup_bypassed_count），导致重复抓取",
-)
 def test_sequential_runs_same_process_redis(site, legacy_engine, redis_server):
-    """同一进程连续两次爬取（各自 asyncio.run）、同一 Redis：第二次的去重应正常（不放行重复请求）"""
+    """同一进程连续两次爬取（各自 asyncio.run）、同一 Redis：第二次的去重应正常（不放行重复请求）
+
+    SCN-B-01（1.8.1 STAB-06 修复）：共享 Redis 连接池按事件循环区分，爬取结束时释放。"""
     results = []
     for _ in range(2):
         tag = unique("seq")
@@ -120,13 +125,13 @@ def test_sequential_runs_same_process_redis(site, legacy_engine, redis_server):
                     "PROJECT_NAME": unique("seq"),
                 },
             ),
-            close_pools=False,  # 复现：不手动关闭共享池（用户代码不会这样做）
+            close_pools=False,  # 不手动关闭共享池（用户代码不会这样做）
         )
         results.append((r, site.count(tag)))
-    # 收尾：在新循环中丢弃残留池（池内连接绑定在已关闭的循环上，只清空登记表），避免影响后续用例
+    # 爬取结束时已释放本循环的共享池，不残留绑定已关闭循环的池
     from crawlo.utils.app_state import runtime_state
 
-    runtime_state().connection_pools.clear()
+    assert not runtime_state().connection_pools
     for r, count in results:
         assert r.stat("AioRedisFilter/dedup_bypassed_count", 0) == 0, r.stats
         assert count == 23

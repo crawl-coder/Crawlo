@@ -658,7 +658,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting('DYNAMIC_CONFIG_ENABLED', False, '是否启用动态配置', comment=('动态配置',)),
     Section('3. 下载器配置'),
     Section('3.1 协议下载器通用配置', level=2),
-    Setting('DOWNLOAD_TIMEOUT', 15, '下载超时时间（秒）'),
+    Setting('DOWNLOAD_TIMEOUT', 15, '下载超时时间（秒，可为小数）', type=('float',)),
     Setting(
         'DOWNLOAD_HTTP2',
         False,
@@ -1135,8 +1135,14 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting('CSV_DELIMITER', ',', '分隔符'),
     Setting('CSV_QUOTECHAR', '"', '引号字符'),
     Setting('CSV_INCLUDE_HEADERS', True, '是否写入表头'),
-    Setting('CSV_USE_BUFFER', False, '是否启用批量缓冲（合并原 CsvBatchPipeline）'),
-    Setting('CSV_BATCH_SIZE', 100, '批量缓冲大小'),
+    Setting(
+        'CSV_USE_BUFFER',
+        False,
+        '兼容保留：1.8.1 起每行在 process_item 返回前写入、并发行自动合并写入，不再攒批',
+    ),
+    Setting(
+        'CSV_BATCH_SIZE', 100, '兼容保留：1.8.1 起不再推迟写入（见 CSV_USE_BUFFER）'
+    ),
     Section('6.10 JSON', level=2),
     Setting('JSON_FILE', None, 'JSON Lines 输出文件路径'),
     Setting('JSON_ADD_METADATA', False, '是否添加爬取元数据'),

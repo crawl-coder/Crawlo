@@ -34,7 +34,7 @@ from crawlo.core.runtime.lifecycle import LifecycleStack
 from crawlo.core.runtime.runner import RequestRunner
 from crawlo.core.runtime.seeds import SeedFeeder
 from crawlo.core.runtime.sink import RuntimeRequestSink
-from crawlo.core.engine_helpers import resolve_start_requests
+from crawlo.core.engine_helpers import refresh_queue_gauges, resolve_start_requests
 from crawlo.errors import Failure
 from crawlo.event import CrawlerEvent
 from crawlo.http.exceptions import HttpError, IgnoreRequestError
@@ -201,6 +201,8 @@ class RuntimeEngine(Engine):
                     # 关闭信号会取消爬取任务：取消落在等待在途这一步时继续完成关闭
                     # （检查点、spider_closed 钩子、组件关闭），与现有引擎一致
                     self.logger.debug("Waiting for in-flight tasks cancelled")
+            # 结束统计的队列 gauge 在调度器关闭前刷新一次（STAB-12）
+            await refresh_queue_gauges(self)
             if reason == "shutdown":
                 await self._checkpoint.save_checkpoint(
                     self.scheduler,

@@ -643,6 +643,23 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
             self.logger.error(f"检查队列是否为空时出错: {e}")
             return True
 
+    async def _backend_unreachable(self) -> bool:
+        """Redis 队列后端当前不可达（PING 失败）时返回 True（STAB-01）。
+
+        调度器据此区分入队失败是 Redis 暂时不可用（等待恢复后重试）还是其他原因（不重试）。
+        非 Redis 队列总是返回 False。
+        """
+        if self._queue_type not in (QueueType.REDIS, QueueType.REDIS_STREAM):
+            return False
+        client = getattr(self._queue, '_redis', None)
+        if client is None:
+            return True
+        try:
+            await client.ping()
+            return False
+        except Exception:
+            return True
+
     async def close(self) -> None:
         """Close queue"""
         if self._queue and hasattr(self._queue, 'close'):

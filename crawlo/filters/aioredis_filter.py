@@ -9,6 +9,8 @@ if TYPE_CHECKING:
     # filters 位于 crawler 之下，不能导入它（QUE-14）；这里只需要一个注解名
     Crawler = Any
 
+from redis.asyncio import Redis as _AsyncRedis
+
 # Try to import Redis cluster support
 try:
     from redis.asyncio.cluster import RedisCluster
@@ -241,9 +243,7 @@ class AioRedisFilter(BaseFilter):
         仅在新加入后再 EXPIRE，保证首次创建的集合也带 TTL（QUE-B15：旧版先 EXPIRE 再 SADD）。
         """
         redis_key = self._dedup_key()
-        added = redis_client.sadd(redis_key, fp)
-        if inspect.isawaitable(added):
-            added = await added
+        added = await self._sadd_without_retry(redis_client, redis_key, fp)
         self._pipeline_operations += 1
         added = bool(added)
         if added and self.ttl and self.ttl > 0:
@@ -251,6 +251,48 @@ class AioRedisFilter(BaseFilter):
             if inspect.isawaitable(expire_result):
                 await expire_result
         return added
+
+    @staticmethod
+    async def _sadd_without_retry(redis_client, redis_key: str, fp: str) -> Any:
+        """发送一次 SADD，命令发出后出错不自动重发（STAB-01）。
+
+        redis-py 对超时 / 连接断开会重发命令：服务端已执行、只是回复没回来（Redis 卡住 ≥
+        ``socket_timeout``、SIGSTOP 冻结后恢复）时，重发的 SADD 返回 0，请求被当作重复而丢失。
+        这里直接在池中的连接上收发，出错原样上抛，由 ``_add`` 按"Redis 不可用、放行"处理
+        （可能重复，不会丢失）。建立连接本身的重试不受影响（命令尚未发出，重试安全）。
+        集群客户端等没有单实例连接池的客户端仍走普通 ``sadd``。
+        """
+        # 先判断类型再读属性：非 redis-py 单实例客户端（集群客户端、测试替身等）直接走普通 sadd
+        pool = (
+            getattr(redis_client, 'connection_pool', None)
+            if isinstance(redis_client, _AsyncRedis)
+            else None
+        )
+        if pool is None or getattr(redis_client, 'connection', None) is not None:
+            added = redis_client.sadd(redis_key, fp)
+            if inspect.isawaitable(added):
+                added = await added
+            return added
+        conn = await pool.get_connection()
+        try:
+            await conn.send_command('SADD', redis_key, fp)
+            return await conn.read_response()
+        except BaseException:
+            # 回复状态未知的连接不能放回复用
+            await conn.disconnect(nowait=True)
+            raise
+        finally:
+            await pool.release(conn)
+
+    async def _discard_fingerprint(self, fp: str) -> Optional[bool]:
+        """撤销指纹（SREM，STAB-01）：请求通过去重后入队失败时由调度器调用；失败时抛出异常"""
+        redis_client = await self._get_redis_client()
+        if redis_client is None:
+            raise ConnectionError("Redis client unavailable")
+        removed = redis_client.srem(self._dedup_key(), str(fp))
+        if inspect.isawaitable(removed):
+            await removed
+        return True
 
     def _record_bypass(self, reason: str) -> None:
         """Redis 不可用、请求不去重直接放行：计数写 stats（QUE-B16）"""

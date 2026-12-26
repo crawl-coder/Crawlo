@@ -52,6 +52,7 @@ from crawlo.core.engine_generation import (
     RequestGenerationMixin as _RequestGenerationMixin,
 )
 from crawlo.core.engine_helpers import (
+    refresh_queue_gauges as _refresh_queue_gauges,
     safe_queue_size as _safe_queue_size,
     GenerationStats as _GenerationStats,
     EngineBackpressureAdapter as _EngineBackpressureAdapter,
@@ -555,6 +556,12 @@ class Engine(_RequestGenerationMixin):
             finally:
                 if finished:
                     self._checkpoint.request_finished(request)
+                # 请求结束：唤醒因分布式出队限额而等待的主循环（STAB-08）
+                notify = getattr(
+                    getattr(self, '_dispatcher', None), '_notify_slot_available', None
+                )
+                if callable(notify):
+                    notify()
 
         if self.task_manager:
             coro = crawl_task()
@@ -701,6 +708,9 @@ class Engine(_RequestGenerationMixin):
                     self.logger.debug(
                         "Task manager gather completed with errors: %s", e
                     )
+
+            # 结束统计的队列 gauge 在调度器关闭前刷新一次（STAB-12）
+            await _refresh_queue_gauges(self)
 
             if reason == 'shutdown':
                 await self._checkpoint.save_checkpoint(

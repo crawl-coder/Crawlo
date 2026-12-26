@@ -147,9 +147,12 @@ class ProductSpider(Spider):
 
 - 响应状态码在 `RETRY_HTTP_CODES`（默认 500/502/503/504/408/429）且不在 `IGNORE_HTTP_CODES` 中；
 - 下载异常属于内置可重试类型（超时、`DownloadError`、aiohttp / httpx 的连接类异常）或 `RETRY_EXCEPTIONS`；
+- **确定性错误不重试**（1.8.1）：证书校验失败、重定向环 / 超过最大跳数、URL 无主机或协议不支持，重试也必然失败，
+  `DownloadError`（原异常在 `.original`）直接交给 errback，记一条 INFO 日志；
 - `meta['dont_retry']=True` 的请求不重试；爬虫正在关闭时不再重试。
 
-退避只在 `RetryMiddleware` 一处计算：第 n 次重试等待 `min(2^(n-1), 30)` 秒。重试方式由 `RETRY_QUEUE_MODE` 决定：
+退避只在 `RetryMiddleware` 一处计算：第 n 次重试等待 `min(2^(n-1), 30)` 秒；429 / 503 响应带 `Retry-After`
+（秒数或 HTTP 日期）时，等待不短于服务端要求的时间，最长 60 秒（1.8.1）。重试方式由 `RETRY_QUEUE_MODE` 决定：
 
 | | `'inline'`（1.8 默认） | `'requeue'`（2.0 默认） |
 |---|---|---|

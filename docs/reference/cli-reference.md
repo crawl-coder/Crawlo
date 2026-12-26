@@ -107,8 +107,11 @@ crawlo run baidu --mode distributed
 
 | 退出码 | 情况 |
 |---|---|
-| `0` | 爬虫正常结束（关闭原因不是 `error`）；`run all` 时全部爬虫成功 |
-| `1` | 关闭原因为 `error`（关键错误、`start_requests` / 种子生成失败、爬取抛异常）；`run all` 任一爬虫失败；参数错误、不在项目目录、爬虫不存在、Redis 连接检查失败、项目 settings 模块导入失败等 |
+| `0` | 关闭原因不是 `error`：正常结束（`finished` 等），或被中断（`shutdown`：SIGINT / SIGTERM、`crawlo cluster shutdown`）且检查点未启用或已保存；`run all` 时没有爬虫属于下面的情况 |
+| `1` | 关闭原因为 `error`（关键错误、`start_requests` / 种子生成失败、爬取抛异常）；关闭时检查点保存失败（目录不可写、磁盘满等，1.8.1 起）；`run all` 任一爬虫属于上述情况；参数错误、不在项目目录、爬虫不存在、Redis 连接检查失败、项目 settings 模块导入失败等 |
+
+被中断仍以 0 退出，避免按非 0 自动重启的进程管理器（systemd `Restart=on-failure`、Docker `on-failure` 等）把主动停止的 worker 再拉起来；
+需要区分"爬完"与"被中断"时读取 `--json` 的 `success` / `reason`。
 
 **`--json` 输出**：
 
@@ -118,8 +121,10 @@ crawlo run baidu --mode distributed
 {"spider": "baidu", "success": true, "reason": "finished", "stats": {"...": "..."}}
 ```
 
-- `success`：按关闭原因判定（`reason != "error"`）；
-- `reason`：关闭原因（`finished` / `shutdown` / `error` 等）；
+- `success`：爬虫是否爬完——关闭原因不是 `error` / `shutdown`，且检查点没有保存失败。1.8.1 起被中断（`shutdown`）时为 `false`（1.8.0 为 `true`）；
+- `reason`：关闭原因（`finished` / `shutdown` / `error` / `closespider_*` 等）；
+- `checkpoint_saved`（1.8.1 起，可选）：本次关闭尝试保存检查点时出现（`CHECKPOINT_ENABLED = True`、`CHECKPOINT_SAVE_ON_SIGNAL = True` 且关闭原因为 `shutdown`），
+  `true` 为已保存，`false` 为保存失败（此时 `success` 为 `false`、退出码 1，日志中有 `Checkpoint NOT saved` ERROR）；未尝试保存时不出现该字段；
 - `stats`：最终统计；爬取抛出异常时为 `null`，并多一个 `error` 字段（`"<异常类型>: <消息>"`）。
 
 `crawlo run all`：
@@ -134,7 +139,7 @@ crawlo run baidu --mode distributed
 运行前失败（如 Redis 连接检查失败、项目错误）时输出 `{"success": false, "error": "<原因>"}`，退出码 1。
 
 **检查点**：检查点默认关闭。在 `settings.py` 中设置 `CHECKPOINT_ENABLED = True` 后，启动时自动恢复；
-收到 SIGINT（Ctrl+C）或 SIGTERM 时保存还需要 `CHECKPOINT_SAVE_ON_SIGNAL = True`。
+收到 SIGINT（Ctrl+C）或 SIGTERM 时保存还需要 `CHECKPOINT_SAVE_ON_SIGNAL = True`；保存失败时以退出码 1 结束，`--json` 中 `checkpoint_saved` 为 `false`。
 `--fresh` / `--no-resume` / `--clean-checkpoint` 都会**删除**检查点。详见[检查点持久化](../concepts/checkpoint-guide.md)。
 
 > `--fresh` 只删除检查点，不清除去重指纹；Redis 去重（distributed / auto 模式）的指纹跨运行保留。

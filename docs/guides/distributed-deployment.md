@@ -307,8 +307,12 @@ $ crawlo dead-letter retry my_project broken
 `CLUSTER_WORKER_TIMEOUT`，默认 90 秒，再经 30 秒确认）、空闲 worker 的主动扫描（pending 超过
 `DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE`，默认 120 秒）、以及新 worker 启动时的孤儿回收。投递语义是"至少一次"，被回收的任务可能被处理两次，
 写库请做幂等（见[可靠性与故障恢复](../concepts/distributed-reliability.md)）。
-但**已确认、仍在管道缓冲中的数据**会随进程一起丢失：例如 JSON Lines 管道每 100 条落盘一次，kill -9 时最多丢失最近未落盘的 99 条
-（实测中崩溃 worker 丢失了 29 条已确认的数据）。正常停止请用 Ctrl+C / SIGTERM（实测优雅退出 0 丢失），对数据完整性要求高时用数据库管道。
+管道层：默认引擎下，一个请求要等它产出的数据全部经过管道后才确认；1.8.1 起 JSON Lines / CSV 管道在每条数据写入文件
+（flush 到操作系统）后才返回，所以 kill -9 不会丢失已确认请求的数据（1.8.0 及以前 JSON Lines 每 100 条落盘一次，
+实测崩溃 worker 丢失了 29 条已确认的数据）。仍需注意：写入只保证交给操作系统，整机掉电不在保证范围内；
+`LEGACY_ENGINE = True` 时数据经内部队列异步进入管道，请求可能先于数据写入被确认；被杀 worker 的在途请求被回收重抓时，
+若它产出的数据已在 `RedisDedupPipeline` 登记过指纹，重抓的同内容数据会被当作重复丢弃。
+正常停止请用 Ctrl+C / SIGTERM，对数据完整性要求高时用数据库管道并做幂等写入。
 
 **Q：如何扩容、缩容？**
 扩容直接启动新的 worker，它会注册并开始从队列取任务；缩容向要下线的 worker 发送 SIGTERM，让它处理完在途请求后退出。

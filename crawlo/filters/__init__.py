@@ -173,6 +173,19 @@ class BaseFilter(ABC):
         self.add_fingerprint(fp)
         return True
 
+    async def _discard_fingerprint(self, fp: str) -> Optional[bool]:
+        """撤销一次登记的指纹（STAB-01：请求通过去重后入队失败时由调度器调用）。
+
+        默认实现从内存中的 ``fingerprints`` 集合移除；没有该集合的过滤器返回 None（不支持撤销）。
+
+        :return: True = 已撤销，None = 不支持；失败时抛出异常
+        """
+        fingerprints = getattr(self, 'fingerprints', None)
+        if isinstance(fingerprints, set):
+            fingerprints.discard(fp)
+            return True
+        return None
+
     def _finish_requested(self, request, added: bool) -> bool:
         """根据 ``_add`` 结果完成统计，返回是否重复"""
         self._record_request()

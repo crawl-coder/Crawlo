@@ -195,3 +195,40 @@ def test_runtime_worker_pel_bounded_by_ready_window(
     assert min(per_worker) > 0, per_worker
     leafs = {k: v for k, v in site.counts().items() if k.startswith("/s/")}
     assert len(leafs) == n and max(leafs.values()) == 1
+
+
+def test_legacy_worker_pel_bounded_by_ready_window(
+    redis_server, site, workdir, project_name, spawn
+):
+    """STAB-08：现有引擎（LEGACY_ENGINE=True）分布式出队同样按"在途 + 已出队未派发 ≤ 2×CONCURRENCY"
+    限额，每个 worker 的 PEL 峰值不超过 2×CONCURRENCY（+ 少量余量）；3 个 worker × 并发 8 都分到活，
+    600 页不重不漏（此前约 140 条囤在各 worker 的 PEL 中）。"""
+    n, concurrency = 600, 8
+    proj = make_project(
+        workdir,
+        dist_settings(
+            project_name,
+            redis_server.url,
+            CONCURRENCY=concurrency,
+            LEGACY_ENGINE=True,
+        ),
+    )
+    conf = {"base": site.base, "seed_range": ["/s/", 0, n, "?d=200"], "follow": False}
+    ws = spawn(proj, conf, n=3)
+    client = redis_server.client()
+    peak: dict = {}
+    deadline = time.time() + 180
+    while any(w.alive() for w in ws) and time.time() < deadline:
+        for name, count in _consumer_pending(client, project_name).items():
+            peak[name] = max(peak.get(name, 0), count)
+        time.sleep(0.1)
+    wait_all(ws, timeout=60)
+    _assert_finished(ws)
+    assert peak and max(peak.values()) <= 2 * concurrency + 2, peak
+    per_worker = [
+        int((w.result().get("stats") or {}).get("response_received_count", 0))
+        for w in ws
+    ]
+    assert min(per_worker) > 0, per_worker
+    leafs = {k: v for k, v in site.counts().items() if k.startswith("/s/")}
+    assert len(leafs) == n and max(leafs.values()) == 1

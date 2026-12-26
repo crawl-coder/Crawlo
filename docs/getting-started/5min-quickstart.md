@@ -131,7 +131,7 @@ crawlo run quotes
 
 **你会看到**：启动日志（启用的中间件 / 管道 / 扩展）、每 `LOG_INTERVAL` 秒（默认 60）一行的
 `Crawled N pages (at X pages/min), ...` 进度，以及结束时的统计汇总（`response_received_count`、`item_successful_count` 等）。
-只有爬虫的关闭原因为 `error`（关键错误、`start_requests` 抛异常、组件加载失败等）时，`crawlo run` 以退出码 1 结束；
+只有爬虫的关闭原因为 `error`（关键错误、`start_requests` 抛异常、组件加载失败等）或关闭时检查点保存失败时，`crawlo run` 以退出码 1 结束（Ctrl+C 中断退出码仍为 0，`--json` 的 `success` 为 `false`）；
 回调（`parse`）抛异常、下载失败不改变关闭原因，爬虫仍以 `finished` 结束、退出码为 0，请查看日志与统计中的
 `spider_exceptions/count`、`downloader/failed_urls_count`。
 

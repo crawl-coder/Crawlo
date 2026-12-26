@@ -100,13 +100,8 @@ def test_per_request_timeout_overrides_setting(servers, site, combo):
 
 
 @pytest.mark.timeout(60)
-@pytest.mark.xfail(
-    strict=True,
-    reason="SCN-A-01: DOWNLOAD_TIMEOUT 被三个协议下载器按 int() 读取，"
-    "小数超时被截断（0.5 → 0、1.5 → 1），0 时请求立即超时失败",
-)
 def test_fractional_download_timeout(servers, site, combo):
-    """DOWNLOAD_TIMEOUT=0.8（schema 未限定整数）：正常页面（延迟 0.1s）应成功、挂起页面应在 1s 级失败"""
+    """DOWNLOAD_TIMEOUT=0.8：正常页面（延迟 0.1s）应成功（SCN-A-01：此前按 int() 截断为 0）"""
     base = servers.base
     k = combo.id
 
@@ -125,18 +120,9 @@ def test_fractional_download_timeout(servers, site, combo):
 
 
 @pytest.mark.timeout(60)
-def test_timeout_semantics_consistent(servers, site, combo, request):
+def test_timeout_semantics_consistent(servers, site, combo):
     """同一个超时值在各下载器上应有相同含义：响应头前挂起时，DOWNLOAD_TIMEOUT=2 与
-    Request(timeout=2) 都应在约 2 秒（≥1.6s）时失败"""
-    if combo.lib in ("aiohttp", "httpx"):
-        request.applymarker(
-            pytest.mark.xfail(
-                strict=True,
-                reason="SCN-A-11: 超时语义随下载器不同——aiohttp 的 sock_read=50%×超时"
-                "（DOWNLOAD_TIMEOUT 与 Request(timeout=) 都在一半时失败），httpx 的 read=50%×DOWNLOAD_TIMEOUT"
-                "（重试时 33%），curl_cffi 为完整超时（重试时 67%）",
-            )
-        )
+    Request(timeout=2) 都应在约 2 秒（≥1.6s）时失败（SCN-A-11：此前 aiohttp / httpx 的读取超时为 50%）"""
     base = servers.base
     k = combo.id
 
@@ -242,12 +228,8 @@ def test_dns_failure(servers, combo):
 
 
 @pytest.mark.timeout(60)
-@pytest.mark.xfail(
-    strict=True,
-    reason="SCN-A-09: 下载器把协议库的所有异常统一包装为 DownloadError，RetryMiddleware 一律重试，"
-    "确定性错误（证书校验失败、重定向环 / 超过最大跳数、URL 无主机）也按退避重试 MAX_RETRY_TIMES 次",
-)
 def test_deterministic_errors_not_retried(servers, site, combo):
+    """SCN-A-09：确定性错误（证书校验失败、重定向环 / 超过最大跳数、URL 无主机）不重试，直接进 errback"""
     base = servers.base
     k = combo.id
 

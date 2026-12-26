@@ -1419,12 +1419,38 @@ class ClusterNode:
             return None
         return request
 
+    def mark_active(self) -> None:
+        """主循环取到请求：结束当前空闲期（下次取不到请求时重新计时，STAB-02）。
+
+        此前只有 :meth:`_on_idle` 自己读到请求时才重置空闲起点；主循环经非阻塞出队取到请求时
+        不重置，之前某次短暂空闲留下的起点一直保留，之后一次取不到请求（如 Redis 卡住导致读失败）
+        就按"已空闲超时"立即退出。
+        """
+        self.idle_since = None
+        self.idle_scan_counter = 0.0
+
+    def _locally_busy(self) -> bool:
+        """本 Worker 是否仍有在途请求（有在途时不算空闲：其子请求还会入队）"""
+        try:
+            count = self.hooks.inflight_count()
+        except Exception:
+            return False
+        return isinstance(count, int) and count > 0
+
+    #: 空闲阻塞出队比请求的等待时间多出这么多秒才返回、且没有读到消息时，视为队列后端卡住
+    #: （读超时 / 等待连接），这段时间不计入空闲（STAB-02）
+    _QUEUE_STALL_GRACE = 5.0
+
     async def _on_idle(self, idle_count: int) -> bool:
         """集成主动 XCLAIM 扫描（双层回收的主动层）：
 
         - 累计 idle 时间达到阈值后，扫描 stale pending 消息并重新入队
         - 回收到消息时重置 idle 计时器，避免在新任务消费前超时退出
+        - 本 Worker 仍有在途请求、或读队列失败 / 卡住期间不累计空闲（STAB-02）
         """
+        if self._locally_busy():
+            # 在途请求结束前不算空闲：它们的子请求会入队，且可能仍在等待卡住的 Redis
+            self.idle_since = None
         idle_timeout = self.idle_timeout
         if idle_timeout > 0:
             if self.idle_since is not None:
@@ -1464,8 +1490,20 @@ class ClusterNode:
             self.idle_since = None
             self.idle_scan_counter = 0.0
             self.hooks.dispatch(request)
+        elif actual_wait > wait_timeout + self._QUEUE_STALL_GRACE:
+            # 读超时 / 等待连接远超请求的阻塞时间：队列后端卡住（如 CLIENT PAUSE），不是队列空
+            self.logger.warning(
+                "Queue read stalled for %.0fs (requested %.0fs); not counted as idle",
+                actual_wait,
+                wait_timeout,
+            )
+            if self.idle_since is not None:
+                self.idle_since += actual_wait
         else:
-            if self.idle_since is None:
+            if self._locally_busy():
+                # 本 Worker 仍有在途请求：不开始空闲计时（stale 扫描照常）
+                self.idle_since = None
+            elif self.idle_since is None:
                 self.idle_since = time.monotonic()
 
             self.idle_scan_counter += actual_wait

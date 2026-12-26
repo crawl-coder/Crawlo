@@ -72,6 +72,11 @@ HEALTH_CHECK_INTERVAL = 60 # 检查间隔（秒）；默认启用（在默认 EX
 
 报告日志级别随错误率变化：错误率 > 10% 输出 WARNING，> 5% 输出 INFO，否则为 DEBUG。
 
+报告字段取自运行统计：`total_requests` 是发出的请求数 = `request_scheduler_count`（入队的请求，不含重试副本）+ `retry_count`（重试次数）；
+`total_responses` 是 `response_received_count`（含每次重试收到的响应；重定向在下载器内跟随，一个请求只计一个响应）；
+`error_responses` 是状态码 ≥ 400 的响应数。1.8.0 中 `total_requests` 不含重试，有重试时会出现响应数大于请求数，1.8.1 起已修正。
+分布式模式下各 worker 只统计自己入队的请求，处理了其他 worker 入队的请求时两者仍可能不一致。
+
 ### 4. MemoryMonitorExtension — 内存监控
 
 监控进程内存使用与增长趋势（需安装 psutil）：

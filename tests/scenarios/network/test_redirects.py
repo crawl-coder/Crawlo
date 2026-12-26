@@ -146,12 +146,8 @@ def test_redirect_loop_and_limit(servers, site, combo):
 
 
 @pytest.mark.timeout(60)
-@pytest.mark.xfail(
-    strict=True,
-    reason="SCN-A-04: 重定向在下载器内部跟随，OffsiteMiddleware 只检查原始请求，"
-    "跳转到 allowed_domains 之外的站点不会被拦截（目标站被实际请求且进 callback）",
-)
 def test_cross_domain_redirect_respects_allowed_domains(servers, site, combo):
+    """SCN-A-04：下载器跟随重定向前检查目标，跳到 allowed_domains 之外时拦截（进 errback，目标站不被请求）"""
     base = servers.base
     k = combo.id
     target = f"{servers.alt_base}/page?title=offsite%26k%3Doff-{k}"

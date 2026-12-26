@@ -129,6 +129,22 @@ class StatsCollector:
             # 获取并发统计
             tm_stats = task_manager.get_stats()
 
+            # 新运行时：TaskManager 只做在途登记（含等槽、回调中的任务），实际下载并发由
+            # Limiter 控制，峰值按 Limiter 的下载槽位统计（STAB-12 / EXT-API-06）；现有引擎口径不变
+            limiter = getattr(engine, 'limiter', None)
+            if getattr(engine, 'is_runtime_engine', False) and limiter is not None:
+                limit = int(tm_stats.get('concurrency_limit') or 0) or int(
+                    getattr(limiter, 'capacity', 0) or 0
+                )
+                peak = int(getattr(limiter, 'max_in_use', 0) or 0)
+                tm_stats = dict(tm_stats)
+                tm_stats['concurrency_limit'] = limit
+                tm_stats['max_concurrent_seen'] = peak
+                # 运行中经 set_concurrency 调大上限时峰值可能超过初始上限，利用率封顶 100%
+                tm_stats['concurrency_utilization'] = min(
+                    100.0, round(peak / max(1, limit) * 100, 2)
+                )
+
             # 集成到统计后端
             self.backend.set_value(
                 'concurrency_limit', tm_stats.get('concurrency_limit', 0)

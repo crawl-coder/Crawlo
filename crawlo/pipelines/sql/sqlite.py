@@ -85,9 +85,10 @@ class SQLitePipeline(GenericSQLPipeline):
             )
             row = await cursor.fetchone()
             if not row:
+                # STAB-03：此前写"首次 INSERT 时自动建表"，实际不建表，写入全部失败
                 self.logger.warning(
-                    f"Table not found: {self.table_name}. "
-                    f"Will auto-create on first INSERT."
+                    f"Table not found: {self.table_name}. SQLitePipeline does not "
+                    f"create tables; create it before crawling, otherwise every insert fails"
                 )
             await cursor.close()
         except Exception as e:

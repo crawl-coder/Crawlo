@@ -235,6 +235,26 @@ DOWNLOADER = 'crawlo.downloader.HttpXDownloader'
 DOWNLOADER = 'crawlo.downloader.CurlCffiDownloader'
 ```
 
+### 协议下载器的共同行为
+
+**超时**：`DOWNLOAD_TIMEOUT`（默认 15，可为小数）与 `Request(timeout=)` / `meta['download_timeout']`（优先）
+是单次尝试的超时。三个协议下载器含义一致：等待响应（读取）最长为完整超时，aiohttp 另以它作为单次请求的总时长上限；
+建立连接的超时更短（aiohttp 为 33%、上限 10 秒，httpx 为 17%、上限 5 秒），连不上时尽快失败。
+1.8.1 起超时按浮点数读取（此前按整数截断，`0.5` 变成 `0`），aiohttp / httpx 的读取超时由 50% 改为完整超时。
+重试请求与经代理的请求在 httpx / curl_cffi 上仍使用更严格的超时（沿用 1.8.0）。
+
+协议库自身超时之外还有一层"绝对超时"兜底（`DOWNLOAD_TIMEOUT` × 2，重试 / 经代理时 × 2.67），只在协议库没能按时结束
+时触发。超时失败时 errback 收到 `DownloadError`，原异常在 `failure.value.original`（也在 `__cause__`），
+文案说明是哪一阶段超时、超时多少秒；绝对超时兜底的文案会注明直连还是经代理。
+
+**重定向**：重定向由协议库在下载器内部跟随（`allow_redirects=False` 时返回 3xx 本身）。启用 `allowed_domains`
+（`OffsiteMiddleware`）时，下载器在跟随每一跳之前检查目标，跳到域外时停止并交给 errback（`IgnoreRequestError`，
+计入 `offsite_request_count`），目标站不会被请求。重定向环 / 超过最大跳数是确定性错误，不重试。
+
+**连接池**：`CONNECTION_POOL_LIMIT` 限制同时在用的连接数。aiohttp 下载器（及默认的 HybridDownloader）还限制空闲
+keep-alive 连接总数：超过进程文件描述符软上限的一半减去在用连接数时（FD 上限 1024、连接池 100 时约 400 个），
+关闭最久未用的空闲连接，访问上万个不同域名时 FD 数保持有界。单域名或少量域名时不会触发，连接复用不受影响。
+
 ---
 
 ## 浏览器下载器

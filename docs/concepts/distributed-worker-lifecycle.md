@@ -61,7 +61,7 @@ Engine.crawl
 | 控制状态 | 启动时读一次 `control:state`，之后由 Pub/Sub 推送即时更新暂停 / 恢复 / 停止；另按 `CLUSTER_CONTROL_POLL_INTERVAL`（默认 5 秒，0 = 每轮都读）兜底读取 |
 | 暂停 | 不再出队，每 0.5 秒复查；在途请求继续完成 |
 | 出队 | 与单机相同（预取预算、Limiter），见[并发与限流模型](concurrency.md) |
-| 空闲 | 取不到请求且本 worker 种子已生成完毕时进入 `on_idle`：阻塞出队（每次至多 30 秒，且不超过 `CLUSTER_CONTROL_POLL_INTERVAL`；收到停止信号时立即中断）；累计空闲达 `DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL` 秒时主动回收 stale 消息；连续空闲 `DISTRIBUTED_WORKER_IDLE_TIMEOUT` 秒（默认 120，0 = 不按空闲退出）后本 worker 退出 |
+| 空闲 | 取不到请求且本 worker 种子已生成完毕时进入 `on_idle`：阻塞出队（每次至多 30 秒，且不超过 `CLUSTER_CONTROL_POLL_INTERVAL`；收到停止信号时立即中断）；累计空闲达 `DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL` 秒时主动回收 stale 消息；连续空闲 `DISTRIBUTED_WORKER_IDLE_TIMEOUT` 秒（默认 120，0 = 不按空闲退出）后本 worker 退出。"空闲"指取不到请求且本 worker 无在途请求；主循环取到请求即结束空闲期，读队列失败或卡住（Redis 不可用 / 冻结 / `CLIENT PAUSE`）期间不计入空闲 |
 | 请求结束 | `ClusterNode.ack`：成功 XACK，失败 NACK（见[队列后端](queues.md#3-stream-的确认重投与回收)） |
 
 ### 每个 worker 各自限速

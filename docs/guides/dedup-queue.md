@@ -105,6 +105,10 @@ crawlo run site --mode standalone \
 - `REDIS_TTL`（秒，默认 0 = 永不过期）：大于 0 时每次写入新指纹都把整个指纹集合的过期时间重置为该值，
   即"连续 N 秒没有新请求后整体过期"，不是逐条过期。
 - **Redis 不可用时放行**：判重出错的请求按新请求处理（宁可重复，不丢请求），计入 `AioRedisFilter/dedup_bypassed_count`。
+  判重写入（SADD）发出后超时（Redis 卡住超过 `socket_timeout`）也按出错处理，不再自动重发——重发的写入在服务端已执行时
+  返回"已存在"，请求会被误判为重复而丢失。
+- **入队失败撤销指纹**：请求通过判重后入队失败时撤销其指纹（撤销失败计入 `queue/dedup_discard_failed`）；
+  Redis 队列不可达时请求先等待 Redis 恢复再入队，见[运行统计字段](../reference/stats-fields.md)中的 `queue/put_failed`。
 
 `FILTER_DEBUG = True` 时逐条输出被过滤的请求（DEBUG 级别）。
 
@@ -223,6 +227,10 @@ class UtmSpider(Spider):
 
 - `QUEUE_TYPE` 可取 `memory`、`redis`、`redis_stream`、`auto`。在 settings.py 中显式写出时运行模式的预设不会覆盖它，
   去重组件按它推导：例如 `RUN_MODE = 'standalone'` + `QUEUE_TYPE = 'redis'` 得到 Redis ZSET 队列 + Redis 去重。
+  命令行 `crawlo run <spider> --mode standalone -s QUEUE_TYPE=redis` 得到相同的组件（1.8.0 得到内存去重）。
+- 非分布式模式下 `QUEUE_TYPE` 为 `redis` / `auto` 而启动时 Redis 不可用、回退为内存队列时，Redis 去重组件
+  （`AioRedisFilter` / `RedisDedupPipeline`）随之换成内存组件并记一条 WARNING；其余组合按配置保留（例如显式写出的
+  "内存队列 + Redis 去重"）。
 - `distributed` 模式下 `QUEUE_TYPE = 'redis'` 会自动升级为 Stream。Stream 的 ACK、重投与回收只在
   `RUN_MODE = 'distributed'` 下启用，其他模式显式设 `redis_stream` 得不到这些能力。
 - 内存队列在进程退出时清空；需要中断后续爬时启用检查点。Redis ZSET 队列中尚未取出的请求保留在 Redis，

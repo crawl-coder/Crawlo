@@ -32,6 +32,26 @@ FEISHU_WEBHOOK = "https://open.feishu.cn/open-apis/bot/v2/hook/YOUR_HOOK_ID"
 FEISHU_SECRET = "YOUR_SECRET"
 ```
 
+### 配置来源与优先级
+
+通知配置（`NOTIFICATION_ENABLED`、`NOTIFICATION_CHANNELS`、`DINGTALK_WEBHOOK` 等）按发送时所在的上下文取值：
+
+- **在爬虫运行中发送**（爬虫回调、管道、扩展、内置自动告警）：取**该爬虫**的 settings，即项目 settings 叠加 `custom_settings`
+  与 `crawl(settings=...)`。同一进程运行多个爬虫时各用各的配置，互不影响；
+- **在爬虫之外发送**（脚本中直接调用 `send_crawler_status` 等）：取项目 settings（`settings.py`）；
+- 已在代码中用 `get_dingtalk_channel().set_config(...)` 等配置的渠道，优先于 settings，且只影响该渠道，其余渠道仍从 settings 加载。
+
+```python
+class NewsSpider(Spider):
+    name = 'news'
+    custom_settings = {
+        'NOTIFICATION_ENABLED': True,
+        'DINGTALK_WEBHOOK': 'https://oapi.dingtalk.com/robot/send?access_token=NEWS_TOKEN',
+    }
+```
+
+> 1.8.0 及之前：`custom_settings` 中的通知配置不生效（只读项目 settings）；用代码配置了钉钉后，飞书 / 企业微信等不再从 settings 加载。1.8.1 起已修正。
+
 ## 渠道配置
 
 ### 钉钉

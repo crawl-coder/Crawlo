@@ -1,13 +1,17 @@
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
 import asyncio
-from typing import List, Type
+import time
+from datetime import timezone
+from email.utils import parsedate_to_datetime
+from typing import List, Optional, Type
 
 from crawlo.utils.redact import redact_url
 from crawlo.middleware import BaseMiddleware
 from crawlo.logging import get_logger
 from crawlo.stats import StatsCollector
 from crawlo.http.exceptions import DownloadError
+from crawlo.http._download_support import is_deterministic_error
 
 # ---- 收集可用的库异常类型（仅导入成功时才加入重试列表） ----
 
@@ -98,6 +102,55 @@ def _is_mw_assigned_proxy(request) -> bool:
     return bool(proxy) and request.meta.get(_MW_PROXY_META_KEY) == proxy
 
 
+# SCN-A-02：429 / 503 响应的 Retry-After（秒数或 HTTP 日期）作为重试退避的下限；
+# 服务端给出的等待超过上限时按上限等待，避免一个超长的 Retry-After 把请求挂住
+_RETRY_AFTER_STATUSES = (429, 503)
+_RETRY_AFTER_MAX_SECONDS = 60.0
+
+
+def _parse_retry_after(value) -> Optional[float]:
+    """解析 Retry-After：``"120"``（秒）或 HTTP 日期；无法解析时返回 None"""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        seconds = float(text)
+    except ValueError:
+        try:
+            when = parsedate_to_datetime(text)
+        except (TypeError, ValueError, IndexError, OverflowError):
+            return None
+        if when is None:
+            return None
+        if when.tzinfo is None:  # "-0000" 等无时区写法：HTTP 日期一律为 UTC
+            when = when.replace(tzinfo=timezone.utc)
+        seconds = when.timestamp() - time.time()
+    if seconds != seconds:  # NaN
+        return None
+    return max(0.0, seconds)
+
+
+def _retry_after_seconds(response) -> Optional[float]:
+    """429 / 503 响应的 Retry-After 秒数（已按上限截断）；没有或无法解析时返回 None"""
+    if getattr(response, 'status', None) not in _RETRY_AFTER_STATUSES:
+        return None
+    values: List[str] = []
+    get_list = getattr(response, 'get_header_list', None)
+    if callable(get_list):
+        values = get_list('Retry-After')
+    else:
+        for key, value in (getattr(response, 'headers', None) or {}).items():
+            if isinstance(key, str) and key.lower() == 'retry-after':
+                values = [value]
+    for value in values:
+        seconds = _parse_retry_after(value)
+        if seconds is not None:
+            return min(seconds, _RETRY_AFTER_MAX_SECONDS)
+    return None
+
+
 class RetryMiddleware(BaseMiddleware):
     def __init__(
         self,
@@ -160,7 +213,12 @@ class RetryMiddleware(BaseMiddleware):
         if response.status in self.retry_http_codes:
             # Retry logic
             reason = f"response code {response.status}"
-            return self._retry(request, reason, spider) or response
+            # 429 / 503 带 Retry-After 时，退避不短于服务端要求的等待（上限 _RETRY_AFTER_MAX_SECONDS）
+            retry_after = _retry_after_seconds(response)
+            return (
+                self._retry(request, reason, spider, min_backoff=retry_after)
+                or response
+            )
 
         # Check if this is a successful retry
         if request.meta.get('retry_times', 0) > 0:
@@ -175,11 +233,21 @@ class RetryMiddleware(BaseMiddleware):
         if isinstance(exc, self.retry_exceptions) and not request.meta.get(
             'dont_retry', False
         ):
+            # SCN-A-09：证书校验失败、重定向环 / 超过最大跳数、URL 无主机等确定性错误重试也必然失败，
+            # 不重试，原异常直接交给 errback
+            if is_deterministic_error(exc):
+                self.logger.info(
+                    "%s %s: %s，确定性错误，不重试",
+                    redact_url(request.url),
+                    type(exc).__name__,
+                    exc,
+                )
+                return None
             return self._retry(
                 request=request, reason=type(exc).__name__, spider=spider
             )
 
-    def _retry(self, request, reason, spider):
+    def _retry(self, request, reason, spider, min_backoff: Optional[float] = None):
         # 检查爬虫是否正在关闭，如果是则不重试
         if getattr(spider, '_closing', False):
             self.logger.debug("爬虫正在关闭，跳过重试: %s", request.url)
@@ -239,6 +307,12 @@ class RetryMiddleware(BaseMiddleware):
             # 3rd retry: wait 4s
             # 退避只在这里计算（MW-04）：MiddlewareManager 按它等待（inline）或写入 _not_before（requeue）
             backoff_time = min(2 ** (retry_times - 1), 30)
+            if min_backoff is not None and min_backoff > backoff_time:
+                # Retry-After（SCN-A-02）：按服务端要求的等待重试
+                self.logger.debug(
+                    "Retry-After %.1fs for %s", min_backoff, redact_url(request.url)
+                )
+                backoff_time = min_backoff
             request_copy.meta['retry_backoff'] = backoff_time
 
             # 优先级调整：作用于"用户优先级"标度（正值更高；内部存储已取反，

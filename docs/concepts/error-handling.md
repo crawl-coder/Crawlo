@@ -65,7 +65,8 @@ CrawloException
 | callback / 输出处理异常 | ERROR | `spider_exceptions/count`、`spider_exceptions/<类型>` |
 | 重试 | DEBUG | `retry_count` |
 | 种子入队因队列满被丢弃 | ERROR | `scheduler/enqueue_dropped_count` |
-| 请求已通过去重但入队失败（如 Redis 写入重试后仍失败） | ERROR | `queue/put_failed` |
+| 请求已通过去重但入队失败（Redis 可达但写入失败，或等待 Redis 恢复期间爬虫停止）；其去重指纹随即撤销 | ERROR | `queue/put_failed` |
+| 撤销上述请求的去重指纹失败（本次运行中该请求会被当作重复） | ERROR | `queue/dedup_discard_failed` |
 | 分布式 ACK / NACK 写入失败（Redis Stream 的 ACK 重试后仍失败） | WARNING | `scheduler/ack_failure_count` |
 
 单个输出（一个 Item 或一个子请求）处理失败只记 ERROR 日志并继续，不影响同一 callback 的其他输出。
@@ -98,6 +99,11 @@ class MySpider(Spider):
             yield {'url': request.url, 'error': failure.getErrorMessage()}
 ```
 
+- 协议下载器（aiohttp / httpx / curl_cffi，含默认的 HybridDownloader）的网络异常统一包装为 `DownloadError`，
+  原异常在 `failure.value.original`（也在 `__cause__`）。超时的文案以原异常类型开头（如 `ConnectTimeout`、
+  `ReadTimeout`、`SocketTimeoutError`）并带本次超时秒数；只有协议库超时之外的"绝对超时"兜底触发时，文案才是
+  `Absolute timeout (...)`，并注明是直连还是经代理；
+- 确定性错误（证书校验失败、重定向环 / 超过最大跳数、URL 无主机）不重试，直接进 errback；
 - errback 只接收一个 `Failure` 参数，可以是同步或异步函数、普通函数或生成器；
 - errback 自身抛出的异常只记 ERROR 日志，不会再次触发 errback；
 - 请求经 Redis 队列传递时只能恢复爬虫实例上的方法，见[请求生命周期 · 跨进程传递](request-lifecycle.md#6-跨进程传递)。

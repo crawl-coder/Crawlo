@@ -502,7 +502,7 @@ len([k for k in dir(d) if k.isupper() and not k.startswith('_')])  # 321
 |---|---|---|---|
 | `crawlo startproject` | `crawlo.commands.startproject` | frozen | `startproject [name] [template] [--modules M1,M2]`；模板 default / simple / minimal / distributed / high-performance / gentle（后 4 个为配置 profile） |
 | `crawlo genspider` | `crawlo.commands.genspider` | frozen | `genspider [name] [domain]` |
-| `crawlo run` | `crawlo.commands.run` | frozen | `run <spider>\|all\|schedule [--json] [--no-stats] [-L/--log-level LEVEL] [--concurrency NUM] [-s/--set KEY=VALUE ...] [-a KEY=VALUE ...] [--mode standalone\|distributed\|auto] [--fresh] [--no-resume] [--clean-checkpoint]`；1.8 起 `-s` / `-a` / `-L` / `--mode` 真正生效；`--config` 接受但提示已忽略；1.8.0rc1 起关闭原因为 `error` 时退出码 1，`--json` 含 `success` / `reason` / `stats`（`run all` 含 `results`），见 [CLI 参考](cli-reference.md#crawlo-run) |
+| `crawlo run` | `crawlo.commands.run` | frozen | `run <spider>\|all\|schedule [--json] [--no-stats] [-L/--log-level LEVEL] [--concurrency NUM] [-s/--set KEY=VALUE ...] [-a KEY=VALUE ...] [--mode standalone\|distributed\|auto] [--fresh] [--no-resume] [--clean-checkpoint]`；1.8 起 `-s` / `-a` / `-L` / `--mode` 真正生效；`--config` 接受但提示已忽略；1.8.0rc1 起关闭原因为 `error` 时退出码 1，`--json` 含 `success` / `reason` / `stats`（`run all` 含 `results`）；1.8.1 起关闭原因为 `shutdown` 时 `success` 为 false（退出码仍 0），关闭时检查点保存失败以 1 退出并输出 `checkpoint_saved`，见 [CLI 参考](cli-reference.md#crawlo-run) |
 | `crawlo check` | `crawlo.commands.check` | frozen | `check [spider] [-f/--fix] [--ci] [--json] [--watch]` |
 | `crawlo list` | `crawlo.commands.list` | frozen | `list [--json]` |
 | `crawlo stats` | `crawlo.commands.stats` | frozen | `stats [spider] [-a/--all]` |
