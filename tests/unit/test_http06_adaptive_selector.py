@@ -32,8 +32,15 @@ URL = 'https://http06.example/list.html'
 @pytest.fixture
 def adaptive_settings(tmp_path, monkeypatch):
     """模拟 Crawler 注入 settings（不调用 configure_adaptive）；CWD 指向另一个空目录"""
+    from crawlo.logging.manager import LogManager
+
     cwd = tmp_path / 'cwd'
     cwd.mkdir()
+    # 全局日志配置可能残留相对 LOG_FILE（如 'logs/crawlo.log'），chdir 后会在 cwd 里建 logs/
+    config = LogManager().config
+    old_file_path = config.file_path if config else None
+    if config and config.file_path and not os.path.isabs(config.file_path):
+        config.file_path = str(tmp_path / 'logs' / 'crawlo.log')
     monkeypatch.chdir(cwd)
     Response._cleanup_adaptive()
     db = str(tmp_path / 'from_settings.db')
@@ -46,6 +53,8 @@ def adaptive_settings(tmp_path, monkeypatch):
     yield db, cwd
     Response._cleanup_adaptive()
     ResponseAdaptiveMixin._adaptive_settings = None
+    if config and old_file_path is not None:
+        config.file_path = old_file_path
 
 
 def test_all_three_elements_relocated_using_injected_settings(adaptive_settings):
@@ -63,9 +72,9 @@ def test_all_three_elements_relocated_using_injected_settings(adaptive_settings)
         'Charlie third report',
     } <= texts
 
-    # 指纹写到 ADAPTIVE_SQLITE_PATH，而不是 CWD 下的默认文件
+    # 指纹写到 ADAPTIVE_SQLITE_PATH，而不是 CWD 下的默认文件（忽略无关的日志目录）
     assert os.path.exists(db)
-    assert os.listdir(cwd) == []
+    assert [p for p in os.listdir(cwd) if os.path.isfile(cwd / p)] == []
     assert Response._adaptive_config_key == ('sqlite', db, 0.0)
 
 
