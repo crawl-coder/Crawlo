@@ -115,8 +115,10 @@
 | `queue_size` | 当前队列中的待处理请求数 | 瞬时整数 | `LogIntervalExtension` 每个 tick 写入；1.8.1 起引擎关闭时（在途请求结束、调度器关闭之前）再刷新一次，结束统计反映最终积压 | `0` |
 | `queue/backlog` | 队列积压大小；与 `queue_size` 取值相同，用于监控侧区分语义 | 瞬时整数 | 同上 | `0` |
 | `queue/pending_count` | Redis Stream 中已投递但尚未 ACK 的消息数；非 Stream 队列为 0 | 瞬时整数 | `LogIntervalExtension` 每个 tick 从 QueueManager 读取 | `0` |
-| `queue/put_failed` | 请求已通过去重、但入队失败的次数（Redis 可达但写入失败，或等待 Redis 恢复期间爬虫停止）。Redis 不可达时请求不计入这里，而是等待恢复后重试入队；放弃入队时撤销其去重指纹，之后再产出的同一请求仍可入队 | 累计计数 | 调度器入队失败时累加，只在发生时出现 | `0` |
-| `queue/dedup_discard_failed` | 入队失败后撤销去重指纹也失败的次数（通常是 Redis 仍不可用）；这些请求本次运行会被当作重复过滤 | 累计计数 | 调度器撤销指纹失败时累加，只在发生时出现 | `0` |
+| `queue/put_failed` | 请求已通过去重、但入队失败的次数（Redis 可达但写入失败，或等待 Redis 恢复期间爬虫停止）。Redis 不可达时请求不计入这里，而是等待恢复后重试入队；放弃入队后，之后再产出的同一请求仍可入队（Redis 去重在入队成功后才登记指纹；内存去重撤销已登记的指纹） | 累计计数 | 调度器入队失败时累加，只在发生时出现 | `0` |
+| `queue/dedup_discard_failed` | 入队失败后撤销去重指纹也失败的次数；这些请求本次运行会被当作重复过滤。内置过滤器不会出现（1.8.1 起 `AioRedisFilter` 入队成功后才登记指纹，无需撤销），只见于自定义的"判重即登记"过滤器 | 累计计数 | 调度器撤销指纹失败时累加，只在发生时出现 | `0` |
+| `queue/backend_unavailable` | 队列后端（Redis）不可达或卡住的次数：分布式 worker 出队失败退避、调度器入队时检测到 Redis 不可达而等待恢复时各累加一次 | 累计计数 | 集群节点出队退避与调度器入队等待时累加，只在发生时出现 | `0` |
+| `cluster/seed_takeover` | 本 worker 接手生成种子的次数：原种子 worker 在 `start_requests` 执行完之前退出（种子锁失效），本 worker 抢到锁并重新运行 `start_requests` | 累计计数 | 分布式 worker 接手种子生成时累加，只在发生时出现 | `0` |
 
 一次性单机爬虫结束时 `queue_size`、`queue/backlog`、`queue/pending_count` 都为 0，说明没有未处理请求，也没有未确认消息。（1.8.0 中这两个 gauge 在最后一个 tick 之后不再刷新，新运行时种子已入队时第一个 tick 就读到几十上百，运行不足一个 `LOG_INTERVAL` 时结束统计不归零；1.8.1 已修正。）分布式运行时如果 `queue/pending_count` 长时间大于 0 且不下降，通常意味着有 worker 崩溃或 XCLAIM 回收失败。
 

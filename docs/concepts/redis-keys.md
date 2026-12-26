@@ -21,7 +21,8 @@ crawlo:{project}[:{spider}]:<组件>:<子组件>
 
 | Key | 类型 | 写入方 | 用途 |
 |---|---|---|---|
-| `{ns}:dedup:request` | SET | `AioRedisFilter` | 请求指纹（入队前去重）；`REDIS_TTL` > 0 时带过期时间 |
+| `{ns}:dedup:request` | SET | `AioRedisFilter` | 请求指纹（入队前检查、入队成功后登记）；`REDIS_TTL` > 0 时带过期时间 |
+| `{ns}:dedup:request:claim:{指纹}` | STRING | `AioRedisFilter` | 请求入队期间的占位（1.8.1），入队成功后随指纹登记删除；持有者崩溃时按租期（1～15 秒）自动过期 |
 | `{ns}:dedup:item` | SET | `RedisDedupPipeline` | 数据项指纹 |
 
 运行结束后保留（跨运行去重）。需要从头重抓时手动删除（`redis-cli DEL crawlo:{project}:{spider}:dedup:request`）。

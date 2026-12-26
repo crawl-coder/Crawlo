@@ -35,13 +35,15 @@ _DEFAULT_DEPTH_PRIORITY = 0
 
 
 class _EnqueueProgress:
-    """一次受保护入队的进度（SCN-B-06）：是否正在等待队列容量 / 等待 Redis 恢复（STAB-01）"""
+    """一次受保护入队的进度（SCN-B-06）：是否正在等待队列容量 / 等待 Redis 恢复（STAB-01）；
+    等容量时被取消、改为不阻塞入队是否成功（STAB-16：成功则照常登记指纹）"""
 
-    __slots__ = ('waiting_capacity', 'waiting_backend')
+    __slots__ = ('waiting_capacity', 'waiting_backend', 'put_on_cancel')
 
     def __init__(self) -> None:
         self.waiting_capacity = False
         self.waiting_backend = False
+        self.put_on_cancel = False
 
 
 # 入队失败且 Redis 队列后端不可达时的重试退避（STAB-01）：1→2→4…≤30 秒，与出队侧一致
@@ -76,6 +78,12 @@ _MODE_CONFIG = {
         'source_dedup_pattern': 'redisdeduppipeline',
     },
 }
+
+
+def _register_after_enqueue(dupe_filter) -> bool:
+    """过滤器是否走"先占位、入队成功后再登记"（STAB-16，见 BaseFilter._reserve_fingerprint）"""
+    uses = getattr(dupe_filter, '_uses_register_after_enqueue', None)
+    return callable(uses) and uses() is True
 
 
 def _component_matches(path, patterns) -> bool:
@@ -475,6 +483,10 @@ class Scheduler:
         去重之后、入队完成之前（Redis 去重的 SADD 已执行），请求的指纹已登记却不在队列中，续爬时
         被去重过滤而漏抓。此时等本次入队完成（去重与入队各是一次有界的往返）再继续上抛取消；
         正在等队列容量（可能长时间阻塞）时不再等待，改为不阻塞入队（队列允许暂时超限）。
+
+        Redis 去重（``AioRedisFilter``）先占位（worker 间互斥、带租期）、入队成功后再登记指纹（STAB-16）：
+        进程在入队前被杀（kill -9，屏蔽取消也无能为力）时不会留下"已登记却不在队列中"的指纹，占位到期后
+        重放的同一请求照常入队；入队与登记之间被杀只会多一条重复请求（至少一次）。
         """
         if not self._complete_enqueue:
             return await self._enqueue_request(request, block)
@@ -494,18 +506,47 @@ class Scheduler:
         self, request, block: bool, progress: Optional['_EnqueueProgress'] = None
     ):
         # 去重检查
-        deduped = not request.dont_filter
-        if deduped:
-            if hasattr(self.dupe_filter, 'requested_async'):
-                is_duplicate = await self.dupe_filter.requested_async(request)
+        dupe_filter = self.dupe_filter
+        claim = None
+        # 已登记指纹（"判重即登记"）：入队失败时需要撤销（STAB-01）
+        registered = False
+        if not request.dont_filter:
+            if _register_after_enqueue(dupe_filter):
+                # STAB-16：只占位，入队成功后再登记（进程在入队前被杀不会留下孤儿指纹）
+                claim = await dupe_filter._reserve_fingerprint(request)
+                is_duplicate = claim is None
+            elif hasattr(dupe_filter, 'requested_async'):
+                is_duplicate = await dupe_filter.requested_async(request)
+                registered = True
             else:
-                is_duplicate = await common_call(self.dupe_filter.requested, request)
+                is_duplicate = await common_call(dupe_filter.requested, request)
+                registered = True
             if is_duplicate:
-                self.dupe_filter.log_stats(request)
+                dupe_filter.log_stats(request)
                 self._duplicate_filtered_count += 1
                 self.logger.debug("Filtered duplicate request: %s", request.url)
                 return False
 
+        if claim is None:
+            return await self._put_request(request, block, progress, registered)
+        enqueued = False
+        try:
+            enqueued = await self._put_request(request, block, progress, False)
+        finally:
+            if enqueued or (progress is not None and progress.put_on_cancel):
+                await dupe_filter._commit_fingerprint(claim)
+            else:
+                await dupe_filter._release_fingerprint(claim)
+        return enqueued
+
+    async def _put_request(
+        self,
+        request,
+        block: bool,
+        progress: Optional['_EnqueueProgress'],
+        registered: bool,
+    ) -> bool:
+        """入队（去重之后）。``registered``：指纹已登记，入队失败时撤销（STAB-01）"""
         if not self.queue_manager:
             self.logger.error("Queue manager not initialized")
             return False
@@ -539,7 +580,7 @@ class Scheduler:
                 )
             if not success:
                 success = await self._retry_put_until_backend_back(
-                    request, deduped, progress
+                    request, registered, progress
                 )
             if success and getattr(
                 self.queue_manager, 'use_priority_calculator', False
@@ -557,7 +598,7 @@ class Scheduler:
                 if self.stats is not None:
                     # 已通过去重却没有入队：计数，不再无痕丢失（SCN-C-07）
                     self.stats.inc_value('queue/put_failed')
-                if deduped:
+                if registered:
                     # 撤销指纹，使之后再产出的同一请求还能入队（STAB-01）
                     await self._discard_fingerprint(request)
             return success
@@ -565,7 +606,7 @@ class Scheduler:
             return await self._handle_queue_full_timeout(e, request, policy)
 
     async def _retry_put_until_backend_back(
-        self, request, deduped: bool, progress: Optional['_EnqueueProgress']
+        self, request, registered: bool, progress: Optional['_EnqueueProgress']
     ) -> bool:
         """入队失败后：Redis 队列后端不可达时退避等待、恢复后重试，直到入队成功（STAB-01）。
 
@@ -607,7 +648,7 @@ class Scheduler:
                         await queue_manager.put(request, priority=priority, block=False)
                     )
         except asyncio.CancelledError:
-            if deduped:
+            if registered:
                 await self._discard_fingerprint(request)
             raise
         finally:
@@ -682,8 +723,10 @@ class Scheduler:
         except asyncio.CancelledError:
             # SCN-B-06：关闭时被取消（见 enqueue_request）：请求已通过去重，不阻塞入队后继续上抛
             progress.waiting_capacity = False
-            await queue_manager.put(
-                request, priority=getattr(request, 'priority', 0), block=False
+            progress.put_on_cancel = bool(
+                await queue_manager.put(
+                    request, priority=getattr(request, 'priority', 0), block=False
+                )
             )
             raise
         finally:

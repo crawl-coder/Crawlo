@@ -18,7 +18,7 @@ Core Interface:
 
 import inspect
 from abc import ABC, abstractmethod
-from typing import Iterable, Optional, Set
+from typing import Any, Iterable, Optional, Set
 
 from crawlo.utils.request.fingerprint import generate_request_fingerprint
 
@@ -46,6 +46,8 @@ class BaseFilter(ABC):
         self._duplicate_count = 0
         # 最近一次已由 requested* 计数的重复请求（见 log_stats）
         self._counted_request = None
+        # 已占位、正在入队（尚未登记）的指纹（STAB-16，见 _reserve_fingerprint）
+        self._pending_fingerprints: Set[str] = set()
 
     @classmethod
     def create_instance(cls, *args, **kwargs) -> 'BaseFilter':
@@ -185,6 +187,65 @@ class BaseFilter(ABC):
             fingerprints.discard(fp)
             return True
         return None
+
+    # ------------------------------------------------------------------
+    # 先占位、入队成功后再登记（STAB-16，框架内部协议，供调度器使用）
+    #
+    # 指纹持久化在进程外（Redis）时，"判重即登记"后、入队前进程被杀（kill -9）会留下
+    # "已登记却不在队列中"的指纹：父请求回收重抓 / 种子接手重跑时该请求被过滤而永久漏抓。
+    # 这类过滤器把 ``_register_after_enqueue`` 设为 True，调度器改为
+    # ``_reserve_fingerprint``（检查并占位，不登记）→ 入队 → 成功后 ``_commit_fingerprint``
+    # 登记并释放占位 / 失败时 ``_release_fingerprint`` 只释放占位。占位使并发产出的同一请求
+    # 只有一个入队；入队与登记之间被杀只会多一条重复请求（至少一次），不会丢。
+    # 内存类过滤器（指纹随进程消失）保持原子的"检查并添加"。
+    # ------------------------------------------------------------------
+
+    _register_after_enqueue: bool = False
+
+    def _uses_register_after_enqueue(self) -> bool:
+        """是否走"先占位、入队后登记"；重写了 ``requested_async`` 的自定义子类仍走旧路径"""
+        cls = type(self)
+        return (
+            bool(cls._register_after_enqueue)
+            and cls.requested_async is BaseFilter.requested_async
+        )
+
+    async def _reserve_fingerprint(self, request) -> Optional[Any]:
+        """检查请求是否重复，不登记；新请求占位并返回占位句柄（交回 ``_commit_fingerprint`` /
+        ``_release_fingerprint``），重复返回 None（统计同 requested_async）"""
+        fp = self._get_fingerprint(request)
+        self._record_request()
+        claim = await self._claim_fingerprint(fp)
+        if claim is not None:
+            return claim
+        self._record_duplicate(request)
+        return None
+
+    async def _claim_fingerprint(self, fp: str) -> Optional[Any]:
+        """原子地"未登记且未被占位则占位"；返回占位句柄，失败返回 None。默认实现为进程内占位"""
+        pending = self._pending()
+        if fp in pending or fp in self:
+            return None
+        pending.add(fp)
+        return fp
+
+    async def _commit_fingerprint(self, claim: Any) -> None:
+        """入队成功后登记指纹并释放占位"""
+        try:
+            await self._add(claim)
+        finally:
+            self._pending().discard(claim)
+
+    async def _release_fingerprint(self, claim: Any) -> None:
+        """入队失败 / 被取消：只释放占位（指纹本就未登记）"""
+        self._pending().discard(claim)
+
+    def _pending(self) -> Set[str]:
+        # 未调用 BaseFilter.__init__ 的子类按需创建
+        pending = getattr(self, '_pending_fingerprints', None)
+        if pending is None:
+            pending = self._pending_fingerprints = set()
+        return pending
 
     def _finish_requested(self, request, added: bool) -> bool:
         """根据 ``_add`` 结果完成统计，返回是否重复"""

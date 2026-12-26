@@ -1,6 +1,8 @@
 import asyncio
+import hashlib
 import inspect
 import time
+import uuid
 from typing import Optional, Dict, Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -10,6 +12,7 @@ if TYPE_CHECKING:
     Crawler = Any
 
 from redis.asyncio import Redis as _AsyncRedis
+from redis.exceptions import NoScriptError
 
 # Try to import Redis cluster support
 try:
@@ -32,6 +35,50 @@ from crawlo.utils.redis import (
 )
 
 
+# STAB-16 占位：KEYS[1]=指纹集合，KEYS[2]=占位键；ARGV[1]=指纹，ARGV[2]=租期（毫秒），ARGV[3]=占位令牌。
+# 返回 1=占位成功（新请求），0=已登记或正被他人占位（重复）。占位键已是本令牌时返回 1：
+# redis-py 超时重发（Redis 卡住超过 socket_timeout，服务端稍后执行了第一次）不会把自己的占位当作重复
+_CLAIM_LUA = (
+    "if redis.call('SISMEMBER', KEYS[1], ARGV[1]) == 1 then return 0 end "
+    "if redis.call('SET', KEYS[2], ARGV[3], 'NX', 'PX', ARGV[2]) then return 1 end "
+    "if redis.call('GET', KEYS[2]) == ARGV[3] then return 1 end "
+    "return 0"
+)
+# STAB-16 登记：KEYS 同上；ARGV[1]=指纹，ARGV[2]=REDIS_TTL（秒，0=不过期）。
+# SADD（新加入时续期）后删除占位键：指纹已登记，此后的占位都会先被 SISMEMBER 判为重复，
+# 即使占位已过期并被他人重新占位，删除也无害。可安全重发
+_COMMIT_LUA = (
+    "local added = redis.call('SADD', KEYS[1], ARGV[1]) "
+    "local ttl = tonumber(ARGV[2]) "
+    "if added == 1 and ttl > 0 then redis.call('EXPIRE', KEYS[1], ttl) end "
+    "redis.call('DEL', KEYS[2]) "
+    "return added"
+)
+# STAB-16 释放：占位键仍是本令牌时删除（KEYS[1]=占位键，ARGV[1]=占位令牌）
+_RELEASE_LUA = (
+    "if redis.call('GET', KEYS[1]) == ARGV[1] then "
+    "return redis.call('DEL', KEYS[1]) end "
+    "return 0"
+)
+_CLAIM_SHA = hashlib.sha1(_CLAIM_LUA.encode(), usedforsecurity=False).hexdigest()
+_COMMIT_SHA = hashlib.sha1(_COMMIT_LUA.encode(), usedforsecurity=False).hexdigest()
+_RELEASE_SHA = hashlib.sha1(_RELEASE_LUA.encode(), usedforsecurity=False).hexdigest()
+
+
+def _claim_lease_from_settings(settings) -> int:
+    """占位租期（毫秒）：持有者被 kill -9 后，占位须在父请求被回收 / 种子被接手之前失效。
+
+    最早的重放发生在心跳超时（``CLUSTER_WORKER_TIMEOUT``，持有者最后一次心跳最多早于被杀
+    ``CLUSTER_HEARTBEAT_INTERVAL``）或 PEL 空闲回收（``DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE``）之后；
+    租期取其中最短者的一半，限制在 1～15 秒（默认配置为 15 秒）。正常入队只需毫秒级。
+    """
+    worker_timeout = safe_get_config(settings, 'CLUSTER_WORKER_TIMEOUT', 90, float)
+    heartbeat = safe_get_config(settings, 'CLUSTER_HEARTBEAT_INTERVAL', 15, float)
+    min_idle = safe_get_config(settings, 'DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE', 120, float)
+    shortest = min(worker_timeout - heartbeat, min_idle)
+    return int(min(max(shortest / 2, 1.0), 15.0) * 1000)
+
+
 class AioRedisFilter(BaseFilter):
     """
     Async request deduplication filter based on Redis sets
@@ -46,6 +93,11 @@ class AioRedisFilter(BaseFilter):
 
     # 连接失败后的重试间隔（秒）；期间请求放行不去重
     _CONNECTION_RETRY_INTERVAL: float = 30.0
+
+    # STAB-16：调度器先占位、入队成功后再登记（SADD），见 BaseFilter._reserve_fingerprint
+    _register_after_enqueue: bool = True
+    # 占位租期（毫秒）；create_instance 按集群回收的最短时延设置（见 _claim_lease_from_settings）
+    _claim_lease_ms: int = 10_000
 
     def __init__(
         self,
@@ -80,6 +132,10 @@ class AioRedisFilter(BaseFilter):
         # Performance counters
         self._redis_operations: int = 0
         self._pipeline_operations: int = 0
+
+        # STAB-16 占位令牌：进程内唯一前缀 + 序号（区分本次占位与他人的占位）
+        self._claim_token_prefix: str = f"{uuid.uuid4().hex[:12]}:"
+        self._claim_seq: int = 0
 
         # Connection status flag to avoid repeated connection attempts to failed Redis
         self._connection_failed: bool = False
@@ -141,6 +197,7 @@ class AioRedisFilter(BaseFilter):
         instance._dupe_include_meta = safe_get_config(
             settings, 'DUPEFILTER_INCLUDE_META', [], list
         )
+        instance._claim_lease_ms = _claim_lease_from_settings(settings)
 
         # Get Redis connection pool
         try:
@@ -333,6 +390,113 @@ class AioRedisFilter(BaseFilter):
             )
             self._record_bypass(str(e))
             return True
+
+    # ---- STAB-16：先占位、入队成功后再登记（见 BaseFilter._reserve_fingerprint）----
+
+    def _claim_key(self, fp: str) -> str:
+        """占位键（每个正在入队的指纹一个，PX 自动过期）；集群模式与指纹集合同槽"""
+        if self._is_cluster_mode():
+            return f"{self.redis_key}:claim:{fp}{{filter}}"
+        return f"{self.redis_key}:claim:{fp}"
+
+    async def _eval(self, redis_client, script: str, sha: str, keys, args) -> Any:
+        """EVALSHA，脚本未缓存时回退 EVAL"""
+        try:
+            result = redis_client.evalsha(sha, len(keys), *keys, *args)
+            if inspect.isawaitable(result):
+                result = await result
+            return result
+        except NoScriptError:
+            result = redis_client.eval(script, len(keys), *keys, *args)
+            if inspect.isawaitable(result):
+                result = await result
+            return result
+
+    def _new_claim_token(self) -> str:
+        # getattr：兼容未调用本类 __init__ 的子类
+        prefix = getattr(self, '_claim_token_prefix', None)
+        if prefix is None:
+            prefix = self._claim_token_prefix = f"{uuid.uuid4().hex[:12]}:"
+        self._claim_seq = getattr(self, '_claim_seq', 0) + 1
+        return f"{prefix}{self._claim_seq}"
+
+    async def _claim_fingerprint(self, fp: str) -> Optional[Any]:
+        """一次 EVALSHA：指纹未登记且没有被占位时占位（占位键 = 本次令牌，PX 租期）。
+
+        占位在 worker 之间互斥，并发产出的同一请求只有一个入队；持有者在入队前被 kill -9 时
+        占位在租期后自动失效，父请求被回收重抓 / 种子被接手重跑时（晚于租期）该请求可以重新入队。
+        Redis 不可用 / 出错时按新请求放行（计入 ``dedup_bypassed_count``）：宁可重复，不可丢失。
+
+        :return: 占位句柄 ``(指纹, 令牌)``；重复时返回 None
+        """
+        fp = str(fp)
+        claim = (fp, self._new_claim_token())
+        try:
+            redis_client = await self._get_redis_client()
+            if redis_client is None:
+                self._record_bypass("redis client unavailable")
+                return claim
+            self._redis_operations += 1
+            claimed = await self._eval(
+                redis_client,
+                _CLAIM_LUA,
+                _CLAIM_SHA,
+                (self._dedup_key(), self._claim_key(fp)),
+                (fp, self._claim_lease_ms, claim[1]),
+            )
+            return claim if int(claimed or 0) else None
+        except Exception as e:
+            self.logger.warning(
+                f"Redis unavailable, allowing request without dedup "
+                f"(fingerprint {fp[:20]}...). "
+                f"Duplicates possible but no data will be lost: {e}"
+            )
+            self._record_bypass(str(e))
+            return claim
+
+    async def _commit_fingerprint(self, claim: Any) -> None:
+        """请求已入队：一次 EVALSHA 登记指纹（SADD，新加入时按 ``REDIS_TTL`` 续期）并删除占位。
+
+        失败只记 WARNING：请求已在队列中，占位到期后同一请求可能再入队一次。
+        """
+        fp = claim[0]
+        try:
+            redis_client = await self._get_redis_client()
+            if redis_client is None:
+                raise ConnectionError("Redis client unavailable")
+            self._redis_operations += 1
+            await self._eval(
+                redis_client,
+                _COMMIT_LUA,
+                _COMMIT_SHA,
+                (self._dedup_key(), self._claim_key(fp)),
+                (fp, int(self.ttl or 0)),
+            )
+        except Exception as e:
+            self.logger.warning(
+                f"Failed to register dedup fingerprint after enqueue "
+                f"(fingerprint {fp[:20]}...); the request is queued, "
+                f"but may be fetched again if produced again: {e}"
+            )
+
+    async def _release_fingerprint(self, claim: Any) -> None:
+        """入队失败 / 被取消：删除自己的占位（指纹本就未登记）；失败时占位到期自动失效"""
+        fp, token = claim
+        try:
+            redis_client = await self._get_redis_client()
+            if redis_client is None:
+                return
+            await self._eval(
+                redis_client,
+                _RELEASE_LUA,
+                _RELEASE_SHA,
+                (self._claim_key(fp),),
+                (token,),
+            )
+        except Exception as e:
+            self.logger.debug(
+                "Failed to release dedup claim (expires by itself): %s", e
+            )
 
     # requested_async：使用 BaseFilter 默认实现（fp → await _add → 统计单点）
 
