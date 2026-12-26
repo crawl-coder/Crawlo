@@ -9,8 +9,8 @@
 ### 1. 安装依赖
 
 ```bash
-pip install crawlo[monitoring]
-# 或单独安装：pip install prometheus-client>=0.19.0
+pip install "crawlo[monitoring]"
+# 或单独安装：pip install "prometheus-client>=0.19.0"
 ```
 
 ### 2. 配置爬虫
@@ -28,10 +28,10 @@ PROMETHEUS_METRICS_PORT = 9100 # 指标暴露端口
 crawlo run myspider
 ```
 
-启动日志中应看到：
+启动日志中应看到（`spider` 标签的值取自 `PROJECT_NAME`，即项目名，默认 `'crawlo'`，不是爬虫名）：
 
 ```
-Prometheus metrics endpoint started on http://localhost:9100/metrics (labels={'spider': 'myspider', 'worker_id': 'oscar-mbp-12345'})
+Prometheus metrics endpoint started on http://localhost:9100/metrics (labels={'spider': 'myproject', 'worker_id': 'oscar-mbp-12345'})
 ```
 
 ### 4. 验证指标
@@ -45,16 +45,16 @@ curl http://localhost:9100/metrics
 ```
 # HELP crawlo_response_received_count_total Auto-generated from "response_received_count"
 # TYPE crawlo_response_received_count_total counter
-crawlo_response_received_count_total{spider="myspider",worker_id="oscar-mbp-12345"} 1427
+crawlo_response_received_count_total{spider="myproject",worker_id="oscar-mbp-12345"} 1427
 # HELP crawlo_item_successful_count_total Auto-generated from "item_successful_count"
 # TYPE crawlo_item_successful_count_total counter
-crawlo_item_successful_count_total{spider="myspider",worker_id="oscar-mbp-12345"} 138
+crawlo_item_successful_count_total{spider="myproject",worker_id="oscar-mbp-12345"} 138
 # HELP crawlo_memory_rss_mb Auto-generated from "memory_rss_mb"
 # TYPE crawlo_memory_rss_mb gauge
-crawlo_memory_rss_mb{spider="myspider",worker_id="oscar-mbp-12345"} 256.5
+crawlo_memory_rss_mb{spider="myproject",worker_id="oscar-mbp-12345"} 256.5
 # HELP crawlo_queue_size Auto-generated from "queue_size"
 # TYPE crawlo_queue_size gauge
-crawlo_queue_size{spider="myspider",worker_id="oscar-mbp-12345"} 0
+crawlo_queue_size{spider="myproject",worker_id="oscar-mbp-12345"} 0
 ```
 
 ---
@@ -65,8 +65,8 @@ crawlo_queue_size{spider="myspider",worker_id="oscar-mbp-12345"} 0
 |--------|--------|------|
 | `STATS_BACKEND` | `'memory'` | 统计后端类型。设为 `'prometheus'` 启用 |
 | `PROMETHEUS_METRICS_PORT` | `9100` | 指标暴露端口。设为 `0` 自动分配可用端口（多 worker 同机部署时使用） |
-| `PROMETHEUS_LABELS` | `{}` | 额外标签，如 `{'env': 'production', 'dc': 'shanghai'}`。注意不会覆盖 `spider`/`worker_id` 内置标签 |
-| `MEMORY_MONITOR_ENABLED` | `False` | 启用内存监控（建议开启以暴露 `memory_rss_mb` 指标） |
+| `PROMETHEUS_LABELS` | `{}` | 额外标签，如 `{'env': 'production', 'dc': 'shanghai'}`。内置标签 `spider`（取 `PROJECT_NAME`）与 `worker_id`（`WORKER_ID` 或 `主机名-PID`）之后合并，同名键会覆盖内置标签 |
+| `EXTENSIONS` | 默认列表 | 加入 `'crawlo.extensions.MemoryMonitorExtension'` 启用内存监控（建议开启以暴露 `memory_rss_mb` 指标；默认不启用） |
 | `MEMORY_MONITOR_INTERVAL` | `60` | 内存监控采样间隔（秒） |
 
 ### 完整配置示例
@@ -81,8 +81,8 @@ PROMETHEUS_METRICS_PORT = 9100
 # 额外标签
 PROMETHEUS_LABELS = {'env': 'staging', 'team': 'crawler'}
 
-# 开启内存监控（暴露 memory_rss_mb / memory_percent / thread_count）
-MEMORY_MONITOR_ENABLED = True
+# 开启内存监控（暴露 memory_rss_mb / memory_percent / thread_count）：列入 EXTENSIONS 即启用
+EXTENSIONS = ['crawlo.extensions.MemoryMonitorExtension']
 MEMORY_MONITOR_INTERVAL = 60
 ```
 
@@ -129,35 +129,40 @@ MEMORY_MONITOR_INTERVAL = 60
 
 | Prometheus 指标名 | 框架统计 key | 依赖扩展/开关 |
 |-------------------|-------------|--------------|
-| `crawlo_memory_rss_mb` | `memory_rss_mb` | `MEMORY_MONITOR_ENABLED = True` |
+| `crawlo_memory_rss_mb` | `memory_rss_mb` | `EXTENSIONS` 中加入 `MemoryMonitorExtension` |
 | `crawlo_memory_percent` | `memory_percent` | 同上 |
 | `crawlo_thread_count` | `thread_count` | 同上 |
 | `crawlo_queue_size` | `queue_size` | 默认启用的 `LogIntervalExtension`（内置） |
+| `crawlo_queue_pending_count` | `queue/pending_count` | 同上（分布式 Stream 已读未 ACK 消息数；非分布式为 0） |
 
-> `queue_size` 由 `LogIntervalExtension` 每周期自动写入，该扩展默认启用，无需额外配置。
-> 注意：爬虫空闲（无请求、无产出、队列为空）时跳过写入，此时队列指标在 Prometheus 中保留上一周期值。
+> `queue_size`、`queue/backlog`、`queue/pending_count` 由 `LogIntervalExtension` 每个 `LOG_INTERVAL` 周期写入（在“闲置跳过”判断之前，爬虫空闲时也会更新），该扩展默认启用，无需额外配置。
+> 分布式模式下这几个值来自共享的 Redis Stream，各 Worker 上报的是同一个全局值。
 
-### P4 D 方向新增指标（v1.7.3+）
+### 队列 / 集群 / 延迟指标（v1.7.3+）
 
-以下 11 个指标在 P4 Week2 D 方向补齐，覆盖队列、XCLAIM、集群心跳、去重 RPS、响应/管道 P99 延迟、事件循环 Lag：
+以下 11 个指标覆盖队列、XCLAIM、集群心跳、去重 RPS、响应/管道 P99 延迟、事件循环 Lag（`crawlo_queue_pending_count` 见上表，其余 10 个如下）：
 
-**Counter（累计型，`inc_value` 写入）：**| Prometheus 指标名 | 框架统计 key | 说明 | 写入位置 |
+**Counter（累计型，`inc_value` 写入）：**
+
+| Prometheus 指标名 | 框架统计 key | 说明 | 写入位置 |
 |-------------------|-------------|------|---------|
-| `crawlo_queue_xclaim_recovered_total` | `queue/xclaim/recovered_total` | XCLAIM 主动回收的 stale pending 消息累计数 | `RedisStreamQueue.claim_stale_pending()` + `DistributedCoordinator.try_claim_stale_pending()` |
-| `crawlo_queue_xclaim_scan_runs_total` | `queue/xclaim/scan_runs` | XCLAIM 主动扫描触发次数 | `DistributedCoordinator.handle_distributed_idle()` |
-| `crawlo_cluster_worker_heartbeat_lost_total` | `cluster/worker/heartbeat_lost` | 心跳过期被移除的 Worker 累计数 | `FailoverManager.check_and_recover()` |
+| `crawlo_queue_xclaim_recovered_total` | `queue/xclaim/recovered_total` | XCLAIM 主动回收的 stale pending 消息累计数 | `ClusterNode.on_idle()`（按 `ClusterNode.claim_stale_pending()` 的回收数累加） |
+| `crawlo_queue_xclaim_scan_runs_total` | `queue/xclaim/scan_runs` | XCLAIM 主动扫描触发次数 | `ClusterNode.on_idle()` |
+| `crawlo_cluster_worker_heartbeat_lost_total` | `cluster/worker/heartbeat_lost` | 心跳过期被移除的 Worker 累计数 | `ClusterNode._on_failover_stats()`（故障转移回收了死亡 Worker 时） |
 
-**Gauge（瞬时值，`set_value` 写入）：**| Prometheus 指标名 | 框架统计 key | 说明 | 写入位置 |
+**Gauge（瞬时值，`set_value` 写入）：**
+
+| Prometheus 指标名 | 框架统计 key | 说明 | 写入位置 |
 |-------------------|-------------|------|---------|
 | `crawlo_queue_backlog` | `queue/backlog` | 当前队列积压大小（每 tick 更新） | `LogIntervalExtension.interval_log()` |
-| `crawlo_filter_duplicate_rps` | `filter/duplicate_rps` | 最近 60s 窗口去重 RPS | `HealthCheckExtension._dedup_rps_loop()` |
+| `crawlo_filter_duplicate_rps` | `filter/duplicate_rps` | 上一个日志周期（`LOG_INTERVAL`，默认 60s）内的去重 RPS；需要更细粒度时对 `*/filtered_count` 用 `rate()` | `LogIntervalExtension` 每个周期写入（1.8 起） |
 | `crawlo_downloader_p99_response_ms` | `downloader/p99_response_ms` | 下载器最近 1000 条响应 RT 的 P99 | `LogIntervalExtension._write_p99_metrics()` ← `AioHttpDownloader.p99_response_ms` |
 | `crawlo_pipeline_item_p99_latency_ms` | `pipeline/item/p99_latency_ms` | Pipeline 单 item 处理延迟 P99 | `LogIntervalExtension._write_p99_metrics()` ← `GenericSQLPipeline.p99_latency_ms` |
 | `crawlo_resource_eventloop_lag_ms_p50` | `resource/eventloop_lag_ms_p50` | 事件循环 Lag P50（60s 窗口） | `EventloopLagProbe._publish_loop()` |
 | `crawlo_resource_eventloop_lag_ms_p95` | `resource/eventloop_lag_ms_p95` | 事件循环 Lag P95 | 同上 |
 | `crawlo_resource_eventloop_lag_ms_p99` | `resource/eventloop_lag_ms_p99` | 事件循环 Lag P99 | 同上 |
 
-> **EventloopLagProbe**默认启用（`EVENTLOOP_LAG_PROBE_ENABLED=True`），每 1s 采样事件循环延迟，每 5s 计算 P50/P95/P99 写入 stats。
+> **EventloopLagProbe**默认启用（在默认 `EXTENSIONS` 中），每 1s 采样事件循环延迟，每 5s 计算 P50/P95/P99 写入 stats。
 > 当 P99 >= `EVENTLOOP_LAG_WARN_THRESHOLD_MS`（默认 200ms）持续 `EVENTLOOP_LAG_WARN_CONSECUTIVE`（默认 3）个周期时打 WARN 日志。
 > **RingBuffer**容量：Downloader/Pipeline = 1000 样本，EventloopLag = 60 样本（1 分钟窗口）。
 
@@ -169,38 +174,37 @@ MEMORY_MONITOR_INTERVAL = 60
 version: '3.8'
 
 services:
- crawlo-worker:
- build: .
- command: crawlo run myspider
- ports:
+  crawlo-worker:
+    build: .
+    # settings 不读取 STATS_BACKEND 等环境变量：用 -s 覆盖，或直接写进 settings.py
+    command: crawlo run myspider -s STATS_BACKEND=prometheus -s PROMETHEUS_METRICS_PORT=9100
+    ports:
       - "9100:9100"
- environment:
-      - STATS_BACKEND=prometheus
-      - PROMETHEUS_METRICS_PORT=9100
-      - MEMORY_MONITOR_ENABLED=true
 
- prometheus:
- image: prom/prometheus:latest
- volumes:
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
- ports:
+    ports:
       - "9090:9090"
 
- grafana:
- image: grafana/grafana:latest
- ports:
+  grafana:
+    image: grafana/grafana:latest
+    ports:
       - "3000:3000"
- depends_on:
+    depends_on:
       - prometheus
 ```
+
+> 容器中的配置推荐用 `crawlo run <spider> --mode ... --concurrency ... -s KEY=VALUE` 传入，或在 settings.py 中使用 `CrawloConfig.from_env()`。`CRAWLO_*` 环境变量只有 `CrawloConfig.from_env()` 读取（`CRAWLO_MODE` / `CRAWLO_PROJECT_NAME` / `CRAWLO_CONCURRENCY` 另作框架默认值，但会被 settings.py 中的显式值覆盖）。
 
 `prometheus.yml`：
 
 ```yaml
 scrape_configs:
   - job_name: 'crawlo'
- scrape_interval: 15s
- static_configs:
+    scrape_interval: 15s
+    static_configs:
       - targets: ['crawlo-worker:9100']
 ```
 
@@ -225,11 +229,11 @@ PROMETHEUS_METRICS_PORT = 9102
 ```yaml
 scrape_configs:
   - job_name: 'crawlo'
- scrape_interval: 15s
- static_configs:
+    scrape_interval: 15s
+    static_configs:
       - targets:
-        - 'worker1-host:9101'
-        - 'worker2-host:9102'
+          - 'worker1-host:9101'
+          - 'worker2-host:9102'
 ```
 
 各 worker 的指标通过 `worker_id` 标签区分，PromQL 中可用 `sum by(worker_id)(...)` 聚合。
@@ -262,7 +266,7 @@ scrape_configs:
 
 ### 看板配置建议
 
-- **模板变量**：`spider` 和 `worker_id` 作为下拉筛选器
+- **模板变量**：`spider`（项目名）和 `worker_id` 作为下拉筛选器
 - **刷新间隔**：30s（与 Prometheus scrape interval 对齐）
 - **时间范围**：最近 6 小时
 
@@ -283,63 +287,62 @@ scrape_configs:
 ```yaml
 groups:
   - name: crawlo_alerts
- rules:
+    rules:
       - alert: HighErrorRate
- expr: rate(crawlo_response_status_code_4xx_total[5m]) / rate(crawlo_response_received_count_total[5m]) > 0.1
- for: 5m
- labels:
- severity: warning
- annotations:
- summary: "爬虫 {{ $labels.spider }} 错误率超过 10%"
+        expr: rate(crawlo_response_status_code_4xx_total[5m]) / rate(crawlo_response_received_count_total[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "项目 {{ $labels.spider }} 错误率超过 10%"
 
       - alert: MemoryLeak
- expr: crawlo_memory_rss_mb > 1024
- for: 10m
- labels:
- severity: critical
- annotations:
- summary: "Worker {{ $labels.worker_id }} 内存超过 1GB"
+        expr: crawlo_memory_rss_mb > 1024
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Worker {{ $labels.worker_id }} 内存超过 1GB"
 
       - alert: QueueBacklog
- expr: crawlo_queue_size > 10000
- for: 5m
- labels:
- severity: warning
- annotations:
- summary: "队列积压 {{ $value }} 条"
+        expr: crawlo_queue_size > 10000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "队列积压 {{ $value }} 条"
 
- # P4 D 方向新增告警规则（v1.7.3+）
       - alert: EventloopLagHigh
- expr: crawlo_resource_eventloop_lag_ms_p99 > 200
- for: 15s
- labels:
- severity: warning
- annotations:
- summary: "事件循环 Lag P99={{ $value }}ms (>200ms, 15s)"
- description: "Worker {{ $labels.worker_id }} 事件循环卡顿，可能存在 GC 压力/阻塞 IO/大同步函数"
+        expr: crawlo_resource_eventloop_lag_ms_p99 > 200
+        for: 15s
+        labels:
+          severity: warning
+        annotations:
+          summary: "事件循环 Lag P99={{ $value }}ms (>200ms, 15s)"
+          description: "Worker {{ $labels.worker_id }} 事件循环卡顿，可能存在 GC 压力/阻塞 IO/大同步函数"
 
       - alert: QueueBacklogHigh
- expr: crawlo_queue_backlog > 8000
- for: 5m
- labels:
- severity: warning
- annotations:
- summary: "队列积压 {{ $value }} 条（>80% MaxQueueSize）"
- description: "检查下游 Pipeline 是否阻塞或并发不足"
+        expr: crawlo_queue_backlog > 40000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "队列积压 {{ $value }} 条（>80% SCHEDULER_MAX_QUEUE_SIZE，默认 50000）"
+          description: "检查下游 Pipeline 是否阻塞或并发不足"
 
       - alert: HeartbeatLost
- expr: increase(crawlo_cluster_worker_heartbeat_lost_total[15m]) > 3
- labels:
- severity: critical
- annotations:
- summary: "15 分钟内 {{ $value }} 个 Worker 心跳丢失"
- description: "集群可能存在 Worker 崩溃或网络分区，检查 FailoverManager 和 XCLAIM 回收"
+        expr: increase(crawlo_cluster_worker_heartbeat_lost_total[15m]) > 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "15 分钟内 {{ $value }} 个 Worker 心跳丢失"
+          description: "集群可能存在 Worker 崩溃或网络分区，检查故障转移与 XCLAIM 回收"
 ```
 
 ### scrape interval 调优
 
 - 爬虫运行中，15s 的 scrape interval 足够捕捉趋势
-- 如需更高精度（如 < 5s），需同步减小 `MEMORY_MONITOR_INTERVAL` 和 `INTERVAL`
+- 如需更高精度（如 < 5s），需同步减小 `MEMORY_MONITOR_INTERVAL` 和 `LOG_INTERVAL`
 - 注意：过短的 interval 会增加 Prometheus server 和爬虫的负担
 
 ### 与通知系统共存

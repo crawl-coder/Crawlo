@@ -4,7 +4,9 @@
 Redis Monitor Extension
 Monitor Redis connection pool and performance
 """
+
 import asyncio
+import warnings
 from typing import Any, Optional, Tuple
 
 from .base import BaseMonitorExtension
@@ -17,13 +19,21 @@ class RedisMonitorExtension(BaseMonitorExtension):
     """
 
     monitor_id = 'redis_monitor'
-    config_key = 'REDIS_MONITOR_ENABLED'
-    default_enabled = False
+    # 列入 EXTENSIONS 即启用；旧的 *_ENABLED 开关由 ExtensionManager 处理（SET-09）
+    default_enabled = True
 
     def __init__(self, crawler: Any):
+        # b1 核对补警告：它读取的 redis/connections_used、redis/pool_size 统计键框架从不写入，
+        # 监控从未生效（方案 5.4）
+        warnings.warn(
+            "RedisMonitorExtension 已弃用（计划 2.0 删除）：它读取的 redis/connections_used / "
+            "redis/pool_size 统计键框架从不写入，监控从未生效；请从 EXTENSIONS 中移除",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         super().__init__(crawler)
 
-        self.interval = self.settings.get_int('REDIS_MONITOR_INTERVAL', 60)
+        self.interval = self.settings.get_int('REDIS_MONITOR_INTERVAL', 300)
         # 连接池使用趋势追踪
         self.pool_usage_history: list = []
         self.max_history_points = 50
@@ -43,9 +53,13 @@ class RedisMonitorExtension(BaseMonitorExtension):
         """Redis monitoring loop – monitor connection pool resource leaks"""
         while True:
             try:
-                connections_used = self.crawler.stats.get_value('redis/connections_used', 0)
+                connections_used = self.crawler.stats.get_value(
+                    'redis/connections_used', 0
+                )
                 pool_size = self.crawler.stats.get_value('redis/pool_size', 10)
-                pool_usage = (connections_used / pool_size * 100) if pool_size > 0 else 0
+                pool_usage = (
+                    (connections_used / pool_size * 100) if pool_size > 0 else 0
+                )
 
                 self.pool_usage_history.append(pool_usage)
                 if len(self.pool_usage_history) > self.max_history_points:
@@ -86,6 +100,12 @@ class RedisMonitorExtension(BaseMonitorExtension):
 
 def create_redis_monitor(crawler: Any) -> Optional[RedisMonitorExtension]:
     """便捷函数：创建 Redis 监控器（如果启用）"""
-    if crawler.settings.get_bool('REDIS_MONITOR_ENABLED', False):
+    # 与 ExtensionManager 同一判定：列入 EXTENSIONS（或显式设置旧开关）即启用（SET-09）
+    from crawlo.settings.setting_manager import enabled_extensions
+
+    if any(
+        p.rsplit('.', 1)[-1] == 'RedisMonitorExtension'
+        for p in enabled_extensions(crawler.settings)
+    ):
         return RedisMonitorExtension(crawler)
     return None

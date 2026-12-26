@@ -2,10 +2,12 @@
 Monitor Manager
 Manages the lifecycle of monitoring extensions to avoid duplicate instance creation
 """
+
 import threading
 from typing import Dict, Optional, Any
 
 from crawlo.logging import get_logger
+from crawlo.utils.app_state import runtime_state
 
 
 class MonitorManager:
@@ -107,36 +109,23 @@ class MonitorManager:
                     get_logger(__name__).debug("Suppressed exception: %s", e)
 
 
-def _resolve_runtime_context():
-    """优先从容器拿 RuntimeContext，否则 fallback ctx.runtime。"""
-    try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import RuntimeContext
-        if default_container.is_registered(RuntimeContext):
-            return default_container.resolve(RuntimeContext)
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
-    from crawlo.core.application import get_global_context
-    return get_global_context().runtime
-
-
 def get_monitor_manager() -> MonitorManager:
-    """获取全局 MonitorManager 单例（DI 容器优先 + RuntimeContext fallback）。"""
-    try:
-        from crawlo.core.application import default_container
-        if default_container.is_registered(MonitorManager):
-            return default_container.resolve(MonitorManager)
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
-    rctx = _resolve_runtime_context()
+    """获取全局 MonitorManager 单例（实例存于 RuntimeContext）。
+
+    1.8 起已弃用（EXT-03）：监控扩展每个 crawler 一个实例，框架不再使用进程级去重；计划 2.0 删除。
+    """
+    import warnings
+
+    warnings.warn(
+        "MonitorManager / get_monitor_manager() 已弃用：1.8 起监控扩展每个 crawler 一个实例"
+        "（PeriodicExtension），不再经进程级去重；计划 2.0 删除",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    rctx = runtime_state()
     if rctx._monitor_manager is None:
         inst = MonitorManager()
         rctx._monitor_manager = inst
-        try:
-            from crawlo.core.application import default_container as _c
-            _c.register_instance(MonitorManager, inst)
-        except Exception as e:
-            get_logger(__name__).debug("Suppressed exception: %s", e)
     return rctx._monitor_manager
 
 

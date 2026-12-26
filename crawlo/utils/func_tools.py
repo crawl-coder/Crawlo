@@ -1,5 +1,13 @@
 # -*- coding: UTF-8 -*-
+"""回调输出转换工具。
+
+``transform`` 1.8 起弃用（方案 5.5，b1 核对补警告）：新运行时用
+``crawlo.core.runtime.outputs.iter_outputs`` 统一处理回调与 errback 输出；调用公开名时发出
+DeprecationWarning，计划 2.0 删除。现有引擎内部使用不告警的 ``_transform``。
+"""
+
 import asyncio
+import warnings
 from typing import Union, AsyncGenerator, Generator
 from inspect import isgenerator, isasyncgen
 from crawlo import Response, Request, Item
@@ -8,9 +16,21 @@ from crawlo.errors import TransformTypeError
 T = Union[Request, Item]
 
 
-async def transform(
-        func: Union[Generator[T, None, None], AsyncGenerator[T, None]],
-        response: Response
+def transform(
+    func: Union[Generator[T, None, None], AsyncGenerator[T, None]], response: Response
+) -> AsyncGenerator[Union[T, Exception], None]:
+    """转换回调函数的输出为统一异步生成器（已弃用，计划 2.0 删除；行为同 ``_transform``）"""
+    warnings.warn(
+        "crawlo.utils.func_tools.transform 已弃用（计划 2.0 删除）：框架内部输出处理见 "
+        "crawlo.core.runtime.outputs.iter_outputs；用户代码请直接迭代回调结果",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return _transform(func, response)
+
+
+async def _transform(
+    func: Union[Generator[T, None, None], AsyncGenerator[T, None]], response: Response
 ) -> AsyncGenerator[Union[T, Exception], None]:
     """
     转换回调函数的输出为统一异步生成器

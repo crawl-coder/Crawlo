@@ -4,7 +4,7 @@
 10 Worker 分布式测试 — 启动 10 个子进程运行 run.py
 
 v2.0 改进：
-1. 使用指定 Python 解释器路径（避免 sys.executable 混用虚拟环境）
+1. 可用环境变量 PYTHON_BIN 指定 Python 解释器（默认 sys.executable）
 2. 每个 worker 输出重定向到独立日志文件，便于排查
 3. 汇总展示每个 worker 的退出状态与处理统计
 
@@ -12,13 +12,15 @@ v2.0 改进：
     cd examples/ofweek_distributed
     python run_10_workers.py
 """
+
 import os
 import sys
 import subprocess
 import time
 from pathlib import Path
 
-PYTHON_BIN = "/Users/oscar/software/miniconda3/envs/crawlo/bin/python"
+# 默认使用当前解释器；需要指定其他虚拟环境时设置环境变量 PYTHON_BIN
+PYTHON_BIN = os.environ.get('PYTHON_BIN') or sys.executable
 
 example_root = os.path.dirname(os.path.abspath(__file__))
 crawlo_root = os.path.dirname(os.path.dirname(example_root))
@@ -40,6 +42,7 @@ def main():
     print("  10 Worker Distributed Test")
     print(f"  Python: {PYTHON_BIN}")
     print(f"  WORKER_COUNT: {WORKER_COUNT}")
+    print(f"  OFWEEK_MAX_PAGES={os.environ.get('OFWEEK_MAX_PAGES', '50')} (list pages)")
     print(f"  RUN_MODE=distributed, QUEUE_TYPE=redis_stream")
     print(f"  Worker logs: {LOG_DIR}")
     print("=" * 72)
@@ -60,7 +63,9 @@ def main():
             stderr=subprocess.STDOUT,
         )
         processes.append((p, worker_id, log_f, log_path))
-        print(f"  Worker {worker_id:02d} started (PID={p.pid:>6}) -> {os.path.basename(log_path)}")
+        print(
+            f"  Worker {worker_id:02d} started (PID={p.pid:>6}) -> {os.path.basename(log_path)}"
+        )
         # 错开启动，避免同时争夺种子锁 / Redis 连接波峰
         time.sleep(1.0)
 
@@ -75,7 +80,9 @@ def main():
             log_f.close()
             results.append((worker_id, p.pid, p.returncode, log_path))
             status = "✅ OK" if p.returncode == 0 else f"❌ FAIL(code={p.returncode})"
-            print(f"  Worker {worker_id:02d} (PID={p.pid:>6}) {status} -> {os.path.basename(log_path)}")
+            print(
+                f"  Worker {worker_id:02d} (PID={p.pid:>6}) {status} -> {os.path.basename(log_path)}"
+            )
     except KeyboardInterrupt:
         print("\n  Interrupted, terminating all workers...")
         for p, worker_id, log_f, log_path in processes:
@@ -106,20 +113,36 @@ def main():
     for worker_id, pid, rc, log_path in results:
         marker = "✅" if rc == 0 else "❌"
         print()
-        print(f"  {marker} Worker {worker_id:02d} (PID={pid}, rc={rc}) {os.path.basename(log_path)}:")
+        print(
+            f"  {marker} Worker {worker_id:02d} (PID={pid}, rc={rc}) {os.path.basename(log_path)}:"
+        )
         try:
             with open(log_path) as f:
                 lines = f.readlines()
             # 关键信息抓取
             interesting = []
             for line in lines:
-                if any(k in line for k in [
-                    'of_week stats', 'reason', 'request_scheduler_count',
-                    'response_received_count', 'item_successful_count',
-                    'Run mode:', 'Queue type:', 'All components are idle',
-                    'Coordinated shutdown', 'Consumer group', 'seed lock', 'Seed',
-                    'ERROR', 'Error', 'Exception', 'Traceback',
-                ]):
+                if any(
+                    k in line
+                    for k in [
+                        'of_week stats',
+                        'reason',
+                        'request_scheduler_count',
+                        'response_received_count',
+                        'item_successful_count',
+                        'Run mode:',
+                        'Queue type:',
+                        'All components are idle',
+                        'Coordinated shutdown',
+                        'Consumer group',
+                        'seed lock',
+                        'Seed',
+                        'ERROR',
+                        'Error',
+                        'Exception',
+                        'Traceback',
+                    ]
+                ):
                     interesting.append(line.rstrip())
             for line in interesting[-8:]:  # 最后 8 条关键行
                 print(f"      {line}")

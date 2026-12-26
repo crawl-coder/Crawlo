@@ -22,6 +22,7 @@ def main():
     except Exception as exc:
         print(f"运行失败: {exc}")
         import traceback
+
         traceback.print_exc()
         sys.exit(1)
 

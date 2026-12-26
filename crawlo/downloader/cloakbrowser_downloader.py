@@ -30,6 +30,7 @@ import time
 import asyncio
 from typing import Optional, Dict, List, Set
 
+from crawlo.utils.redact import redact_url
 from crawlo.logging import get_logger
 from crawlo.http.response import Response
 from crawlo.downloader import DownloaderBase, _utf8_content_type_headers
@@ -46,9 +47,14 @@ from crawlo.utils.misc import (
 
 # Cloudflare 挑战特征检测模式
 CLOUDFLARE_CHALLENGE_PATTERNS = [
-    'cf_chl_opt', 'just a moment', 'checking your browser',
-    'challenge-platform', '__cf_bm', 'cf_clearance',
-    'turnstile', 'verify you are a human',
+    'cf_chl_opt',
+    'just a moment',
+    'checking your browser',
+    'challenge-platform',
+    '__cf_bm',
+    'cf_clearance',
+    'turnstile',
+    'verify you are a human',
 ]
 
 
@@ -72,6 +78,9 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
     - 需要持久化浏览器身份的场景
     - Playwright/Camoufox 被检测后的降级方案
     """
+
+    #: 下载器能力（DL-12）：真实浏览器（HTTP/2 由浏览器协商，执行 JavaScript）
+    capabilities = frozenset({'http2', 'javascript'})
 
     def __init__(self, crawler):
         super().__init__(crawler)
@@ -97,21 +106,39 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
         # 代理配置：优先使用 CLOAKBROWSER_PROXY（直接代理地址），
         # 未配置时自动从 PROXY_API_URL 获取（浏览器启动时解析）
         self.proxy = get_browser_config(s, "CLOAKBROWSER", "PROXY", None)
-        self.proxy_api_url = s.get("PROXY_API_URL", None)
+        self.proxy_api_url = s.get("PROXY_API_URL", "")
         self.timeout = get_browser_config_int(s, "CLOAKBROWSER", "TIMEOUT", 30000)
-        self.load_timeout = get_browser_config_int(s, "CLOAKBROWSER", "LOAD_TIMEOUT", 60000)
-        self.viewport_width = get_browser_config_int(s, "CLOAKBROWSER", "VIEWPORT_WIDTH", 1280)
-        self.viewport_height = get_browser_config_int(s, "CLOAKBROWSER", "VIEWPORT_HEIGHT", 720)
+        self.load_timeout = get_browser_config_int(
+            s, "CLOAKBROWSER", "LOAD_TIMEOUT", 10000
+        )
+        self.viewport_width = get_browser_config_int(
+            s, "CLOAKBROWSER", "VIEWPORT_WIDTH", 1280
+        )
+        self.viewport_height = get_browser_config_int(
+            s, "CLOAKBROWSER", "VIEWPORT_HEIGHT", 720
+        )
         self.max_pages = get_browser_config_int(s, "CLOAKBROWSER", "MAX_PAGES", 10)
         self.humanize = get_browser_config_bool(s, "CLOAKBROWSER", "HUMANIZE", False)
-        self.wait_strategy = get_browser_config(s, "CLOAKBROWSER", "WAIT_STRATEGY", WaitStrategy.AUTO)
-        self.wait_timeout = get_browser_config_int(s, "CLOAKBROWSER", "WAIT_TIMEOUT", 10000)
-        self.wait_for_element = get_browser_config(s, "CLOAKBROWSER", "WAIT_FOR_ELEMENT", None)
-        self.block_resources: Set[str] = set(
-            get_browser_config_list(s, "CLOAKBROWSER", "BLOCK_RESOURCES", ["image", "font", "media"])
+        self.wait_strategy = get_browser_config(
+            s, "CLOAKBROWSER", "WAIT_STRATEGY", WaitStrategy.AUTO
         )
-        self.auto_scroll = get_browser_config_bool(s, "CLOAKBROWSER", "AUTO_SCROLL", False)
-        self.scroll_delay = get_browser_config_int(s, "CLOAKBROWSER", "SCROLL_DELAY", 500)
+        self.wait_timeout = get_browser_config_int(
+            s, "CLOAKBROWSER", "WAIT_TIMEOUT", 10000
+        )
+        self.wait_for_element = get_browser_config(
+            s, "CLOAKBROWSER", "WAIT_FOR_ELEMENT", None
+        )
+        self.block_resources: Set[str] = set(
+            get_browser_config_list(
+                s, "CLOAKBROWSER", "BLOCK_RESOURCES", ["image", "font", "media"]
+            )
+        )
+        self.auto_scroll = get_browser_config_bool(
+            s, "CLOAKBROWSER", "AUTO_SCROLL", False
+        )
+        self.scroll_delay = get_browser_config_int(
+            s, "CLOAKBROWSER", "SCROLL_DELAY", 500
+        )
 
         # === CloakBrowser 特有配置 ===
         self.human_preset = s.get("CLOAKBROWSER_HUMAN_PRESET", "default")
@@ -180,7 +207,7 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
             launch_timeout = self.timeout / 1000.0  # ms -> s
             self.logger.info(
                 f"Launching CloakBrowser (headless={self.headless}, "
-                f"proxy={proxy or 'none'}, humanize={self.humanize}, "
+                f"proxy={redact_url(proxy or 'none')}, humanize={self.humanize}, "
                 f"geoip={self.geoip}, timeout={launch_timeout}s)..."
             )
 
@@ -197,7 +224,9 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
                 if proxy:
                     launch_kwargs["proxy"] = proxy
                 self._context = await self._launch_with_timeout(
-                    launch_persistent_context_async(self.user_data_dir, **launch_kwargs),
+                    launch_persistent_context_async(
+                        self.user_data_dir, **launch_kwargs
+                    ),
                     timeout=launch_timeout,
                 )
                 self._browser = None  # 持久化模式无独立 Browser 对象
@@ -223,9 +252,9 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
         except ImportError:
             raise
         except asyncio.TimeoutError:
-            proxy_info = f" with proxy {proxy}" if proxy else ""
+            proxy_info = f" with proxy {redact_url(proxy)}" if proxy else ""
             self.logger.error(
-                f"CloakBrowser launch timed out after {self.timeout/1000:.0f}s"
+                f"CloakBrowser launch timed out after {self.timeout / 1000:.0f}s"
                 f"{proxy_info}. "
                 f"Check if the proxy is reachable, or increase CLOAKBROWSER_TIMEOUT."
             )
@@ -267,9 +296,11 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
         try:
             killed = kill_descendant_browsers()
             if killed:
-                self.logger.warning(f"Cleaned up {killed} orphan Chromium process(es) after launch timeout")
+                self.logger.warning(
+                    f"Cleaned up {killed} orphan Chromium process(es) after launch timeout"
+                )
         except Exception as e:
-            self.logger.debug(f"Failed to clean up orphan processes: {e}")
+            self.logger.debug("Failed to clean up orphan processes: %s", e)
 
     async def download(self, request) -> Optional[Response]:
         """下载动态内容"""
@@ -281,7 +312,9 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
                     try:
                         await self._initialize_browser()
                     except Exception as e:
-                        self.logger.error(f"Failed to initialize CloakBrowser for {request.url}: {e}")
+                        self.logger.error(
+                            f"Failed to initialize CloakBrowser for {request.url}: {e}"
+                        )
                         return None
 
         # 检测代理变化：如果 request.proxy 与当前 Context 的代理不同，重建 Context
@@ -302,10 +335,12 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
             page.set_default_navigation_timeout(self.load_timeout)
 
             # 设置视口
-            await page.set_viewport_size({
-                "width": self.viewport_width,
-                "height": self.viewport_height,
-            })
+            await page.set_viewport_size(
+                {
+                    "width": self.viewport_width,
+                    "height": self.viewport_height,
+                }
+            )
 
             # 请求级设置
             await self._apply_request_settings(page, request)
@@ -336,14 +371,17 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
                         await asyncio.sleep(1)
                         try:
                             current_url = page.url
-                            if (current_url != initial_url
-                                    and current_url != 'about:blank'
-                                    and 'security' not in current_url.lower()
-                                    and 'challenge' not in current_url.lower()):
+                            if (
+                                current_url != initial_url
+                                and current_url != 'about:blank'
+                                and 'security' not in current_url.lower()
+                                and 'challenge' not in current_url.lower()
+                            ):
                                 # 绕过成功，等待页面稳定
                                 try:
                                     await page.wait_for_load_state(
-                                        'networkidle', timeout=5000)
+                                        'networkidle', timeout=5000
+                                    )
                                 except Exception:
                                     await page.wait_for_timeout(500)
                                 cf_bypassed = True
@@ -394,7 +432,9 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
             page_url = page.url
             # CF 绕过后，状态码改为 200（原 response 仍为 403）
             status_code = 200 if cf_bypassed else (response.status if response else 200)
-            headers = _utf8_content_type_headers(dict(response.headers) if response else {})
+            headers = _utf8_content_type_headers(
+                dict(response.headers) if response else {}
+            )
             cookies = await self._get_cookies()
 
             # 构造响应
@@ -409,12 +449,14 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
 
             if start_time:
                 download_time = time.time() - start_time
-                self.logger.debug(f"Downloaded {request.url} in {download_time:.3f}s")
+                self.logger.debug("Downloaded %s in %.3fs", request.url, download_time)
 
             return crawlo_response
 
         except Exception as e:
-            self.logger.debug(f"Download error for {request.url}: {type(e).__name__}: {e}")
+            self.logger.debug(
+                "Download error for %s: %s: %s", request.url, type(e).__name__, e
+            )
             raise
         finally:
             if page:
@@ -451,7 +493,9 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
 
         context = await self._browser.new_context(**context_kwargs)
         self._current_proxy = proxy
-        self.logger.info(f"Created browser context (proxy={proxy or 'direct'})")
+        self.logger.info(
+            f"Created browser context (proxy={redact_url(proxy or 'direct')})"
+        )
         return context
 
     async def _check_proxy_change(self, request):
@@ -475,10 +519,12 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
 
         # 持久化模式无法重建 Context
         if self.persistent_context and self.user_data_dir:
-            if (request_proxy and request_proxy != self._current_proxy) or proxy_downgraded:
+            if (
+                request_proxy and request_proxy != self._current_proxy
+            ) or proxy_downgraded:
                 self.logger.warning(
                     f"Proxy change detected but persistent context "
-                    f"does not support context rebuild. Current proxy: {self._current_proxy}"
+                    f"does not support context rebuild. Current proxy: {redact_url(self._current_proxy)}"
                 )
             return
 
@@ -500,7 +546,7 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
         if target_proxy != self._current_proxy:
             old_proxy = self._current_proxy
             self.logger.info(
-                f"Proxy changed: {old_proxy or 'direct'} → {target_proxy or 'direct'}, "
+                f"Proxy changed: {redact_url(old_proxy or 'direct')} → {redact_url(target_proxy or 'direct')}, "
                 f"rebuilding context..."
             )
             await self._rebuild_context(target_proxy)
@@ -518,7 +564,6 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
             except Exception as e:
                 self.logger.debug("Suppressed exception: %s", e)
         self._page_pool.clear()
-        self._used_pages.clear()
 
         # 2. 关闭旧 Context
         if self._context:
@@ -531,10 +576,20 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
         # 3. 创建新 Context
         self._context = await self._create_context(new_proxy)
 
-        # 4. 重置信号量
-        self._page_semaphore = asyncio.Semaphore(self.max_pages)
+        # 4. 归还旧页面占用的信号量名额（DL-B10）：保留原信号量而非新建，
+        #    否则旧信号量上的等待者永远等不到 release 而挂起
+        async with self._page_semaphore_lock:
+            stale = len(self._used_pages)
+            self._used_pages.clear()
+            if self._page_semaphore is not None:
+                for _ in range(stale):
+                    self._page_semaphore.release()
+            else:
+                self._page_semaphore = asyncio.Semaphore(self.max_pages)
 
-        self.logger.info(f"Context rebuilt with proxy: {new_proxy or 'direct'}")
+        self.logger.info(
+            f"Context rebuilt with proxy: {redact_url(new_proxy or 'direct')}"
+        )
 
     async def _resolve_proxy(self):
         """解析代理地址
@@ -550,14 +605,14 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
         """
         # 1. 直接指定的代理
         if self.proxy:
-            self.logger.info(f"Using configured proxy: {self.proxy}")
+            self.logger.info(f"Using configured proxy: {redact_url(self.proxy)}")
             return self.proxy
 
         # 2. 从代理 API 获取
         if not self.proxy_api_url:
             return None
 
-        self.logger.info(f"Fetching proxy from API: {self.proxy_api_url}")
+        self.logger.info(f"Fetching proxy from API: {redact_url(self.proxy_api_url)}")
         try:
             import aiohttp
             import json
@@ -565,7 +620,9 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
             connector = aiohttp.TCPConnector(limit=5, force_close=True)
             timeout = aiohttp.ClientTimeout(total=10)
 
-            async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
+            async with aiohttp.ClientSession(
+                connector=connector, timeout=timeout
+            ) as session:
                 async with session.get(self.proxy_api_url) as resp:
                     if resp.status == 200:
                         content_type = resp.headers.get('content-type', '')
@@ -591,10 +648,14 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
                                 proxy_value = str(proxy_value)
                                 if not proxy_value.startswith("http"):
                                     proxy_value = f"http://{proxy_value}"
-                                self.logger.info(f"Resolved proxy from API: {proxy_value}")
+                                self.logger.info(
+                                    f"Resolved proxy from API: {redact_url(proxy_value)}"
+                                )
                                 return proxy_value
 
-                        self.logger.warning(f"Proxy API response missing proxy field: {list(data.keys())}")
+                        self.logger.warning(
+                            f"Proxy API response missing proxy field: {list(data.keys())}"
+                        )
                     else:
                         self.logger.warning(f"Proxy API returned status {resp.status}")
         except Exception as e:
@@ -643,8 +704,9 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
                 if self._page_semaphore:
                     self._page_semaphore.release()
                     self.logger.debug(
-                        f"Released page, pool size: {len(self._page_pool)}, "
-                        f"used: {len(self._used_pages)}"
+                        "Released page, pool size: %s, used: %s",
+                        len(self._page_pool),
+                        len(self._used_pages),
                     )
                 # 标记需要导航到空白页（在锁外执行）
                 should_navigate_to_blank = True
@@ -658,7 +720,9 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
         # 在锁外导航到空白页，准备下次使用
         if should_navigate_to_blank:
             try:
-                await page.goto("about:blank", timeout=BROWSER_PAGE_GOTO_BLANK_TIMEOUT_MS)
+                await page.goto(
+                    "about:blank", timeout=BROWSER_PAGE_GOTO_BLANK_TIMEOUT_MS
+                )
             except Exception as e:
                 self.logger.debug("Suppressed exception: %s", e)
 
@@ -687,11 +751,17 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
             elif strategy == WaitStrategy.NETWORK_IDLE:
                 await page.wait_for_load_state("networkidle", timeout=self.wait_timeout)
             elif strategy == WaitStrategy.DOM_READY:
-                await page.wait_for_load_state("domcontentloaded", timeout=self.wait_timeout)
+                await page.wait_for_load_state(
+                    "domcontentloaded", timeout=self.wait_timeout
+                )
             elif strategy == WaitStrategy.ELEMENT:
-                element_selector = request.meta.get("cloakbrowser_wait_element", self.wait_for_element)
+                element_selector = request.meta.get(
+                    "cloakbrowser_wait_element", self.wait_for_element
+                )
                 if element_selector:
-                    await page.wait_for_selector(element_selector, timeout=self.wait_timeout)
+                    await page.wait_for_selector(
+                        element_selector, timeout=self.wait_timeout
+                    )
             elif strategy == WaitStrategy.CUSTOM:
                 custom_wait = request.meta.get("cloakbrowser_custom_wait")
                 if custom_wait and callable(custom_wait):
@@ -700,20 +770,26 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
             # 如果配置了全局等待特定元素
             if self.wait_for_element and strategy != WaitStrategy.ELEMENT:
                 try:
-                    await page.wait_for_selector(self.wait_for_element, timeout=self.load_timeout)
+                    await page.wait_for_selector(
+                        self.wait_for_element, timeout=self.load_timeout
+                    )
                 except Exception:
                     self.logger.warning(
                         f"Wait element '{self.wait_for_element}' not found, continuing..."
                     )
 
         except Exception as e:
-            self.logger.warning(f"Page load wait issue: {e}, continuing with current content")
+            self.logger.warning(
+                f"Page load wait issue: {e}, continuing with current content"
+            )
 
     # ---- 资源屏蔽（覆盖 SmartWaitMixin，使用 cloakbrowser_ 前缀）----
 
     async def _setup_resource_blocking(self, page, request):
         """设置资源屏蔽"""
-        block_resources = request.meta.get("cloakbrowser_block_resources", self.block_resources)
+        block_resources = request.meta.get(
+            "cloakbrowser_block_resources", self.block_resources
+        )
 
         if not block_resources:
             return
@@ -770,15 +846,19 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
                 if new_height > current_height:
                     consecutive_no_content = 0
                     self.logger.debug(
-                        f"Scroll: {current_height} -> {new_height}px (new content loaded)"
+                        "Scroll: %s -> %spx (new content loaded)",
+                        current_height,
+                        new_height,
                     )
                 else:
                     consecutive_no_content += 1
                     self.logger.debug(
-                        f"No new content ({consecutive_no_content}/{max_no_content})"
+                        "No new content (%s/%s)", consecutive_no_content, max_no_content
                     )
                     if consecutive_no_content >= max_no_content:
-                        self.logger.debug("Reached page bottom after detecting no new content")
+                        self.logger.debug(
+                            "Reached page bottom after detecting no new content"
+                        )
                         break
 
                 # 安全检查：防止无限滚动
@@ -798,6 +878,7 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
 
         if request.cookies:
             from urllib.parse import urlparse
+
             parsed_url = urlparse(request.url)
             cookies = [
                 {"name": k, "value": v, "domain": parsed_url.netloc, "path": "/"}
@@ -828,7 +909,9 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
                 action_type = action.get("type")
                 action_params = action.get("params", {})
 
-                self.logger.info(f"  [{i}/{len(custom_actions)}] Executing: {action_type}")
+                self.logger.info(
+                    f"  [{i}/{len(custom_actions)}] Executing: {action_type}"
+                )
 
                 if action_type == "scroll_to_bottom":
                     await self._scroll_to_bottom(page, action_params)
@@ -875,7 +958,9 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
                 elif action_type == "scroll":
                     position = action_params.get("position", "bottom")
                     if position == "bottom":
-                        await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                        await page.evaluate(
+                            "window.scrollTo(0, document.body.scrollHeight)"
+                        )
                     elif position == "top":
                         await page.evaluate("window.scrollTo(0, 0)")
                 elif action_type == "click_in_frame":
@@ -884,7 +969,9 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
                     selector = action_params.get("selector", "")
                     if frame_selector and selector:
                         # 按 name/url 查找 iframe
-                        target = page.frame(name=frame_selector) or page.frame(url=frame_selector)
+                        target = page.frame(name=frame_selector) or page.frame(
+                            url=frame_selector
+                        )
                         if target:
                             await target.click(selector)
                         else:

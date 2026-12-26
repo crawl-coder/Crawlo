@@ -174,9 +174,7 @@ class TestMultipleScenarios:
     def setup(self):
         """配置自适应追踪"""
         Response.configure_adaptive(
-            backend='sqlite',
-            storage_file=self.temp_db,
-            threshold=0.0
+            backend='sqlite', storage_file=self.temp_db, threshold=0.0
         )
 
     def cleanup(self):
@@ -184,26 +182,28 @@ class TestMultipleScenarios:
         Response._adaptive_enabled_global = None
         Response._adaptive_storage = None
         Response._adaptive_matcher = None
-        
+
         import time
+
         time.sleep(0.5)
-        
+
         if os.path.exists(self.temp_db):
             try:
                 os.remove(self.temp_db)
             except:
                 pass
 
-    def test_scenario(self, name, original_html, modified_html, selector, identifier, extract_xpath):
+    def test_scenario(
+        self, name, original_html, modified_html, selector, identifier, extract_xpath
+    ):
         """测试单个场景"""
-        print(f"\n{'='*60}")
+        print(f"\n{'=' * 60}")
         print(f"场景：{name}")
-        print(f"{'='*60}")
+        print(f"{'=' * 60}")
 
         # 阶段1：原始页面保存指纹
         response1 = Response(
-            url='https://test.com/page.html',
-            body=original_html.encode('utf-8')
+            url='https://test.com/page.html', body=original_html.encode('utf-8')
         )
 
         items1 = response1.xpath(selector, adaptive=True, identifier=identifier)
@@ -220,8 +220,7 @@ class TestMultipleScenarios:
 
         # 阶段2：改版页面自适应匹配
         response2 = Response(
-            url='https://test.com/page.html',
-            body=modified_html.encode('utf-8')
+            url='https://test.com/page.html', body=modified_html.encode('utf-8')
         )
 
         # 先测试原始选择器是否失效
@@ -241,12 +240,14 @@ class TestMultipleScenarios:
         else:
             print(f"\n✗ 场景测试失败")
 
-        self.results.append({
-            'name': name,
-            'original_count': len(items1),
-            'adaptive_count': len(adaptive_items),
-            'success': success
-        })
+        self.results.append(
+            {
+                'name': name,
+                'original_count': len(items1),
+                'adaptive_count': len(adaptive_items),
+                'success': success,
+            }
+        )
 
         return success
 
@@ -262,7 +263,7 @@ class TestMultipleScenarios:
                 SCENARIO_1_MODIFIED,
                 '//div[@class="model_right model_right2"]',
                 'scenario1_list',
-                './h3/a/text()'
+                './h3/a/text()',
             )
 
             # 场景2：DOM 结构层级调整
@@ -272,7 +273,7 @@ class TestMultipleScenarios:
                 SCENARIO_2_MODIFIED,
                 '//div[@class="item"]',
                 'scenario2_item',
-                './/a/text()'
+                './/a/text()',
             )
 
             # 场景3：标签类型变化
@@ -282,7 +283,7 @@ class TestMultipleScenarios:
                 SCENARIO_3_MODIFIED,
                 '//div[@class="article"]',
                 'scenario3_article',
-                './/a/text()'
+                './/a/text()',
             )
 
             # 场景4：属性变化
@@ -292,7 +293,7 @@ class TestMultipleScenarios:
                 SCENARIO_4_MODIFIED,
                 '//div[@class="item"]',
                 'scenario4_item',
-                './a/text()'
+                './a/text()',
             )
 
             # 场景5：文本内容微调
@@ -302,7 +303,7 @@ class TestMultipleScenarios:
                 SCENARIO_5_MODIFIED,
                 '//div[@class="news-item"]',
                 'scenario5_news',
-                './h3/a/text()'
+                './h3/a/text()',
             )
 
             # 场景6：混合变化
@@ -312,13 +313,13 @@ class TestMultipleScenarios:
                 SCENARIO_6_MODIFIED,
                 '//div[@class="model_right model_right2"]',
                 'scenario6_mixed',
-                './/a/text()'
+                './/a/text()',
             )
 
             # 汇总结果
-            print(f"\n{'='*60}")
+            print(f"\n{'=' * 60}")
             print("测试汇总")
-            print(f"{'='*60}")
+            print(f"{'=' * 60}")
 
             for result in self.results:
                 status = "✓ 通过" if result['success'] else "✗ 失败"
@@ -330,9 +331,9 @@ class TestMultipleScenarios:
             success_count = sum(1 for r in self.results if r['success'])
             total_count = len(self.results)
 
-            print(f"\n{'='*60}")
+            print(f"\n{'=' * 60}")
             print(f"总计: {success_count}/{total_count} 个场景通过")
-            print(f"{'='*60}")
+            print(f"{'=' * 60}")
 
             if success_count == total_count:
                 print("\n✓✓✓ 所有场景测试通过！自适应元素追踪功能强大！")
@@ -347,7 +348,7 @@ class TestMultipleScenarios:
 
 if __name__ == '__main__':
     print("自适应元素追踪 - 多场景支持测试")
-    print("="*60)
+    print("=" * 60)
 
     test = TestMultipleScenarios()
     success_count = test.run_all()

@@ -11,15 +11,16 @@ class {{project_name|title}}Pipeline(BasePipeline):
     """
     {{project_name}} 项目的数据管道
 
-    继承 BasePipeline 获得：
-    - from_crawler() 方法（框架要求）
-    - 标准的异步接口
-    - 类型提示支持
+    启用：在 settings.py 的 PIPELINES 中加入
+    '{{project_name}}.pipelines.{{project_name|title}}Pipeline': 600
+
+    BasePipeline 规定了接口：子类必须实现 from_crawler()（框架用它创建实例）
+    和 process_item()；open_spider() / close_spider() 可选。
     """
 
     @classmethod
     def from_crawler(cls, crawler):
-        """创建 Pipeline 实例（框架要求）"""
+        """创建 Pipeline 实例（必须实现；可在此读取 crawler.settings）"""
         return cls()
 
     def __init__(self):
@@ -33,7 +34,7 @@ class {{project_name|title}}Pipeline(BasePipeline):
             Item: 返回处理后的 item
             None: 丢弃该 item
         """
-        self.logger.info(f"处理数据项: {item}")
+        self.logger.debug(f"处理数据项: {item}")
         return item
 
     async def open_spider(self, spider):

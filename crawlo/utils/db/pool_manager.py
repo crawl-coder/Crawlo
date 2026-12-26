@@ -18,11 +18,15 @@
             await pool.wait_closed()
 
 设计文档：docs/internal/db-pipelines-design.md §4.3
+
+1.8 起弃用（框架内没有任何子类，方案 5.5，b1 核对补警告）：定义子类时发出
+DeprecationWarning，计划 2.0 删除。内置 MySQL / Mongo 连接池管理器各自实现引用计数。
 """
 
-import asyncio
+import warnings
 from typing import Dict, Any
 from crawlo.logging import get_logger
+from crawlo.utils.concurrency.async_lock import PerLoopLock
 
 
 class BasePoolManager:
@@ -37,14 +41,26 @@ class BasePoolManager:
     """
 
     _POOL_TYPE: str = 'base'  # 子类覆盖
-    _pool_lock = asyncio.Lock()
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        warnings.warn(
+            f"{cls.__name__} 继承的 crawlo.utils.db.BasePoolManager 已弃用（计划 2.0 删除）："
+            "框架内没有任何子类；内置 MySQLConnectionPoolManager / MongoConnectionPoolManager "
+            "各自管理连接池，自定义连接池请自行实现引用计数",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+
+    _pool_lock = PerLoopLock()  # 按事件循环惰性创建，避免跨 asyncio.run 复用报错
 
     @classmethod
     def _config_key(cls, **config) -> str:
         """生成配置键（用于区分不同的连接配置）"""
         # 排除 minsize/maxsize 等运行时参数，仅用连接参数区分
         key_parts = sorted(
-            (k, v) for k, v in config.items()
+            (k, v)
+            for k, v in config.items()
             if k not in ('minsize', 'maxsize', 'min_size', 'max_size')
         )
         return f"{cls._POOL_TYPE}:" + str(key_parts)
@@ -133,7 +149,6 @@ class BasePoolManager:
             'pool_type': cls._POOL_TYPE,
             'active_pools': len(cls._pools),
             'pools': {
-                key: {'ref_count': cls._ref_counts.get(key, 0)}
-                for key in cls._pools
-            }
+                key: {'ref_count': cls._ref_counts.get(key, 0)} for key in cls._pools
+            },
         }

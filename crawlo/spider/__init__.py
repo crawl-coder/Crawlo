@@ -16,17 +16,18 @@ Crawlo Spider Module
     class MySpider(Spider):
         name = 'my_spider'
         start_urls = ['http://example.com']
-        
+
         # 自定义配置
         custom_settings = {
             'DOWNLOADER_TYPE': 'httpx',
             'CONCURRENCY': 10
         }
-        
+
         def parse(self, response):
             # 解析逻辑
             yield Item(data=response.json())
 """
+
 from .spider import (
     Spider,
     SpiderMeta,
@@ -46,7 +47,7 @@ from .resolver import SpiderResolver
 
 __all__ = [
     'Spider',
-    'SpiderMeta', 
+    'SpiderMeta',
     'SpiderStatsTracker',
     'SpiderDiscoveryState',
     'SpiderLoader',
@@ -58,5 +59,5 @@ __all__ = [
     'get_spider_names',
     'is_spider_registered',
     'unregister_spider',
-    'reset_spider_registry'
+    'reset_spider_registry',
 ]

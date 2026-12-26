@@ -4,12 +4,11 @@ Phase 8 Step 8.4 验收：连接池 & 资源组（C 组 7 处）迁移
 
 断言：
 1. ``get_redis_pool(shared=True)`` / ``close_all_pools()`` 读写 RuntimeContext.connection_pools（而非 ApplicationContext 顶栏）
-2. ``get_redis_manager()`` 懒创建 + rebind，容器 resolve 同源
+2. ``get_redis_manager()`` 懒创建并存于 RuntimeContext（BOOT-03 起不再写 DI 容器）
 3. ``get_resource_manager(name)`` / ``cleanup_all_managers()`` 读写 RuntimeContext.resource_managers（而非顶栏）
-4. ``_get_global_error_handler()`` 懒创建 + rebind，容器 resolve 同源
-5. ``get_module_error_handler()`` 懒创建 + rebind（通过 ``_QueueErrorHandlerTag`` 单独 key，不与全局 ErrorHandler 类冲突）
-6. 容器未绑定时 fallback 仍工作（与 Phase 8.3 模式一致）
-7. ``RuntimeContext`` 直接 resolve 的对象，与 ApplicationContext.runtime 为同一引用
+4. ``_get_global_error_handler()`` 为模块级单例（UTIL-04）
+5. （QUE-12 已删除 ``get_module_error_handler()`` 死代码及其用例）
+6. 各模块取到的 RuntimeContext 即默认上下文的 ``runtime``；另行构造的 ApplicationContext 不会顶替它（[02 BUG-4]）
 8. 多次调用 getter 返回的仍然是同一实例（SINGLETON 语义保持）
 """
 
@@ -19,16 +18,28 @@ import asyncio
 
 import pytest
 
+# 本文件核对的 get_redis_manager / get_resource_manager / cleanup_all_managers /
+# ErrorHandler / _get_global_error_handler 已弃用（b1 核对补警告，弃用测试见
+# tests/unit/test_b1_deprecation_backfill.py）；这里只验证状态落点，忽略这些警告
+pytestmark = [
+    pytest.mark.filterwarnings(
+        r"ignore:get_redis_manager\(\) 已弃用:DeprecationWarning"
+    ),
+    pytest.mark.filterwarnings(
+        r"ignore:crawlo\.utils\.resource_manager\.\w+ 已弃用:DeprecationWarning"
+    ),
+    pytest.mark.filterwarnings(
+        r"ignore:crawlo\.utils\.errors\.\w+ 已弃用:DeprecationWarning"
+    ),
+]
+
 
 @pytest.fixture(autouse=True)
-def _clean_container_and_global_ctx():
-    from crawlo.core.application import default_container
+def _clean_global_ctx():
     from crawlo.core import application as app_mod
 
     app_mod.reset_global_context()
-    default_container.clear()
     yield
-    default_container.clear()
     app_mod.reset_global_context()
 
 
@@ -49,8 +60,10 @@ def test_get_redis_pool_shared_writes_to_runtime_connection_pools():
     assert pool_a is pool_b
     assert len(ctx.runtime.connection_pools) == 1
     # ApplicationContext 顶栏没有 connection_pools 这个属性（完全委托 runtime）
-    assert not hasattr(ctx, "connection_pools") or getattr(ctx, "connection_pools", None) is None or ctx.runtime.connection_pools is getattr(
-        ctx, "connection_pools"
+    assert (
+        not hasattr(ctx, "connection_pools")
+        or getattr(ctx, "connection_pools", None) is None
+        or ctx.runtime.connection_pools is getattr(ctx, "connection_pools")
     )
 
 
@@ -72,12 +85,11 @@ async def test_close_all_pools_clears_runtime_connection_pools():
     assert len(ctx.runtime.connection_pools) == 0
 
 
-# ---------------------------------------------------------------- 2) GlobalRedisManager 单例 + rebind
+# ---------------------------------------------------------------- 2) GlobalRedisManager 单例
 
 
-def test_get_redis_manager_lazy_rebind_singleton():
-    """get_redis_manager() 懒创建 → rebind，后续 resolve 拿到同一引用。"""
-    from crawlo.core.application import default_container
+def test_get_redis_manager_lazy_singleton():
+    """get_redis_manager() 懒创建并存于 RuntimeContext，再调用返回同一引用。"""
     from crawlo.core import application as app_mod
     from crawlo.core.application import ApplicationContext
     from crawlo.utils.redis.pool import GlobalRedisManager, get_redis_manager
@@ -89,8 +101,6 @@ def test_get_redis_manager_lazy_rebind_singleton():
     m1 = get_redis_manager()
     assert isinstance(m1, GlobalRedisManager)
     assert ctx.runtime.redis_manager is m1
-    # rebind 后容器里的 GlobalRedisManager 单例就是它
-    assert default_container.resolve(GlobalRedisManager) is m1
     # 再调用仍一致
     assert get_redis_manager() is m1
 
@@ -139,72 +149,38 @@ async def test_cleanup_all_managers_operates_on_runtime_resource_managers():
 # ---------------------------------------------------------------- 4) 全局 ErrorHandler 单例
 
 
-def test_global_error_handler_lazy_rebind_singleton():
-    """_get_global_error_handler() 懒创建 ErrorHandler 并 rebind。"""
-    from crawlo.core.application import default_container
+def test_global_error_handler_is_module_level_singleton():
+    """UTIL-04：_get_global_error_handler() 为模块级单例，不再写入上下文 / DI 容器"""
     from crawlo.core import application as app_mod
     from crawlo.core.application import ApplicationContext
     from crawlo.utils.errors import ErrorHandler, _get_global_error_handler
 
     ctx = ApplicationContext()
     app_mod.set_global_context(ctx)
-    assert ctx.runtime.error_handler_instance is None
 
     h = _get_global_error_handler()
     assert isinstance(h, ErrorHandler)
-    assert ctx.runtime.error_handler_instance is h
-    assert default_container.resolve(ErrorHandler) is h
-    # Singleton: 再拿还是它
     assert _get_global_error_handler() is h
+    assert ctx.runtime.error_handler_instance is None
 
 
-# ---------------------------------------------------------------- 5) 队列模块级 ErrorHandler（单独 tag）
+# ---------------------------------------------------------------- 6) 取到的 RuntimeContext 即默认上下文的 runtime
 
 
-def test_module_error_handler_uses_queue_tag_and_does_not_conflict_global():
-    """get_module_error_handler() 用 _QueueErrorHandlerTag 注册，与全局 ErrorHandler 类不冲突。"""
-    from crawlo.core.application import default_container
+def test_runtime_context_is_default_ctx_runtime():
+    """C 组函数取的 RuntimeContext 即默认上下文的 runtime；另行构造的 ctx 不会顶替（[02 BUG-4]）。"""
     from crawlo.core import application as app_mod
     from crawlo.core.application import ApplicationContext
-    from crawlo.queue.backends.redis_priority import (
-        _QueueErrorHandlerTag,
-        get_module_error_handler,
-    )
-    from crawlo.utils.errors import ErrorHandler, _get_global_error_handler
+    from crawlo.utils.app_state import runtime_state
+    from crawlo.utils.redis.pool import get_redis_manager
+    from crawlo.utils.resource_manager import get_resource_manager
 
     ctx = ApplicationContext()
     app_mod.set_global_context(ctx)
-
-    # 先把全局 ErrorHandler 构造出来（走 ErrorHandler 类 key）
-    global_h = _get_global_error_handler()
-    # 再构造队列模块级 ErrorHandler（走 _QueueErrorHandlerTag key）
-    queue_h = get_module_error_handler()
-
-    # 两个单例不是同一个
-    assert global_h is not queue_h
-    assert ctx.runtime.queue_error_handler is queue_h
-    # 容器里两个 key 分别绑定到对应单例
-    assert default_container.resolve(ErrorHandler) is global_h
-    assert default_container.resolve(_QueueErrorHandlerTag) is queue_h
-    # 再调用一致
-    assert get_module_error_handler() is queue_h
-
-
-# ---------------------------------------------------------------- 6) RuntimeContext 通过容器直接 resolve 同源
-
-
-def test_runtime_context_resolve_same_as_ctx_runtime():
-    """Phase 8.2 注册 RuntimeContext 进容器；所有 C 组函数取的 RuntimeContext 与 ctx.runtime 一致。"""
-    from crawlo.core.application import default_container
-    from crawlo.core.application import ApplicationContext, RuntimeContext
-    from crawlo.utils.redis.pool import _resolve_runtime_context as _pool_ctx
-    from crawlo.utils.resource_manager import (
-        _resolve_runtime_context as _rm_ctx,
-    )
-
-    ctx = ApplicationContext()
-    # default_container 已在 __post_init__ 注册 RuntimeContext 单例
-    assert default_container.is_registered(RuntimeContext)
-    assert default_container.resolve(RuntimeContext) is ctx.runtime
-    assert _pool_ctx() is ctx.runtime
-    assert _rm_ctx() is ctx.runtime
+    other = ApplicationContext()
+    assert runtime_state() is ctx.runtime
+    assert runtime_state() is not other.runtime
+    # BOOT-05：各模块经 app_state 取默认上下文的 runtime，实例落在 ctx.runtime
+    assert get_redis_manager() is ctx.runtime.redis_manager
+    assert get_resource_manager('boot05') is ctx.runtime.resource_managers['boot05']
+    assert other.runtime.redis_manager is None

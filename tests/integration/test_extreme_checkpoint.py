@@ -36,22 +36,10 @@ class _MockQueueManager:
 
 
 def _make_request(url):
-    """构造带 url 属性的请求对象（序列化回退路径可处理）"""
-    return SimpleNamespace(
-        url=url,
-        method='GET',
-        headers={},
-        meta={},
-        priority=0,
-        dont_filter=False,
-        encoding='utf-8',
-        body=None,
-        cookies=None,
-        timeout=None,
-        proxy=None,
-        callback=None,
-        errback=None,
-    )
+    """检查点只保存 Request.to_dict() 格式（CKPT-02），队列中放真实请求"""
+    from crawlo import Request
+
+    return Request(url)
 
 
 def _make_scheduler(urls, fingerprints=None):
@@ -168,7 +156,7 @@ class TestCheckpointExtremeScenarios:
             "http://example.com/page?query=<script>alert('xss')</script>",
             "http://example.com/page?query='; DROP TABLE urls; --",
             "http://example.com/page/path/../../../etc/passwd",
-            "http://example.com/page?query=" + "x" * 10000,
+            "http://example.com/page?query=" + "x" * 8000,  # Request 上限 8192 字符
         ]
         data = self._save_load(scheduler=_make_scheduler(special_urls))
         assert data['pending_count'] == len(special_urls)
@@ -180,7 +168,9 @@ class TestCheckpointExtremeScenarios:
         def writer(thread_id):
             try:
                 urls = [f'http://example.com/{thread_id}/{i}' for i in range(50)]
-                data = self._save_load(spider=f'spider_{thread_id}', scheduler=_make_scheduler(urls))
+                data = self._save_load(
+                    spider=f'spider_{thread_id}', scheduler=_make_scheduler(urls)
+                )
                 assert data['pending_count'] == 50
             except Exception as e:  # pragma: no cover
                 errors.append(str(e))
@@ -198,7 +188,9 @@ class TestCheckpointExtremeScenarios:
         manager = CheckpointManager('test_spider', self.settings)
         scheduler = _make_scheduler([f'http://example.com/{i}' for i in range(100)])
 
-        with patch("os.fdopen", side_effect=OSError("[Errno 28] No space left on device")):
+        with patch(
+            "os.fdopen", side_effect=OSError("[Errno 28] No space left on device")
+        ):
             result = asyncio.run(manager.save(scheduler))
         assert result is False
 
@@ -227,7 +219,9 @@ class TestCheckpointExtremeScenarios:
         """测试: 海量 URL + 指纹压力 (10,000 条)"""
         urls = [f'http://example.com/page/{i % 5000}' for i in range(10000)]
         fingerprints = [f'fp_{i}' for i in range(10000)]
-        data = self._save_load(scheduler=_make_scheduler(urls, fingerprints=fingerprints))
+        data = self._save_load(
+            scheduler=_make_scheduler(urls, fingerprints=fingerprints)
+        )
         assert data['pending_count'] == 10000
         assert len(data['fingerprints']) == 10000
 
@@ -235,7 +229,10 @@ class TestCheckpointExtremeScenarios:
         """测试: 统计数据完整性"""
         scheduler = _make_scheduler([f'http://example.com/{i}' for i in range(100)])
         stats = Mock()
-        stats.get_stats.return_value = {'item_scraped_count': 100, 'downloader/response_count': 120}
+        stats.get_stats.return_value = {
+            'item_scraped_count': 100,
+            'downloader/response_count': 120,
+        }
         manager = CheckpointManager('test_spider', self.settings)
         result = asyncio.run(manager.save(scheduler, stats))
         assert result is True

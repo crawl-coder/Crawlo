@@ -165,6 +165,4 @@ CanvasRenderingContext2D.prototype.measureText = function(text) {
         ideographicBaseline: metrics.ideographicBaseline || 0
     };
 };
-
-console.log('[Stealth] Canvas anti-detection scripts injected');
 """

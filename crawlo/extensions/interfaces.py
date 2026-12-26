@@ -5,9 +5,8 @@
 ==============
 IExtension（扩展接口）。
 """
-from typing import (
-    Protocol, runtime_checkable, TYPE_CHECKING
-)
+
+from typing import Protocol, runtime_checkable, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from crawlo.items import Item
@@ -17,6 +16,7 @@ if TYPE_CHECKING:
 
 
 # ==================== 扩展接口 ====================
+
 
 @runtime_checkable
 class IExtension(Protocol):

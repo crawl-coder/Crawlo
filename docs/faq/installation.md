@@ -15,16 +15,16 @@
 pip install crawlo
 ```
 
-包含核心功能：异步请求、CSS/XPath 选择器、数据管道等。
+包含核心功能：异步请求、CSS/XPath 选择器、数据管道等。安装预发布版本见[安装指南](../getting-started/installation.md#安装预发布版本)。
 
 ### 完整安装（推荐）
 
 ```bash
-pip install crawlo[render] # 浏览器渲染
+pip install "crawlo[render]" # 浏览器渲染
 playwright install # 安装浏览器内核
 
 # 或者安装全部依赖
-pip install crawlo[all]
+pip install "crawlo[all]"
 ```
 
 包含：浏览器渲染、AI 集成等高级功能。
@@ -51,6 +51,8 @@ ERROR: Could not find a version that satisfies the requirement crawlo
 pip install --upgrade pip
 pip install crawlo
 ```
+
+> 注意：Crawlo 1.8 要求 Python 3.10+，Python 版本过低时同样会出现上面的报错。
 
 ### 问题 2: Python 版本不兼容
 
@@ -149,7 +151,8 @@ crawlo genspider test example.com
 crawlo run test
 ```
 
-如果能看到爬虫运行日志，说明安装成功！ 
+如果能看到爬虫运行日志，说明安装成功！
+
 ## Crawlo 可以和其他爬虫框架共存吗？
 
 可以！Crawlo 使用独立的命名空间，不会与 Scrapy 等框架冲突。
@@ -161,11 +164,11 @@ pip install crawlo scrapy # 可以同时安装
 ## 如何升级 Crawlo？
 
 ```bash
-# 升级到最新版
+# 升级到 PyPI 最新版本
 pip install --upgrade crawlo
 
-# 升级到指定版本
-pip install crawlo==1.6.0
+# 安装指定版本
+pip install crawlo==1.8.0
 ```
 
 ## 如何卸载 Crawlo？
@@ -204,14 +207,23 @@ pip install --force-reinstall crawlo
 
 | 依赖 | 功能 | 安装命令 |
 |------|------|---------|
-| **render**| 浏览器渲染 | `pip install crawlo[render]` |
-| **mcp**| AI 集成 | `pip install crawlo[mcp]` |
-| **all**| 全部依赖 | `pip install crawlo[all]` |
+| **render**| 浏览器渲染（Playwright / Camoufox / DrissionPage） | `pip install "crawlo[render]"` |
+| **stealth**| CloakBrowser 隐身浏览器 | `pip install "crawlo[stealth]"` |
+| **mcp**| AI 集成 | `pip install "crawlo[mcp]"` |
+| **database**| MySQL / MongoDB / PostgreSQL / SQLite / ClickHouse / Elasticsearch / HBase 驱动 | `pip install "crawlo[database]"` |
+| **sqlite** / **postgresql** / **clickhouse** / **elasticsearch** / **hbase** | 单个数据库驱动 | 如 `pip install "crawlo[sqlite]"` |
+| **monitoring**| Prometheus 指标、内存监控（psutil） | `pip install "crawlo[monitoring]"` |
+| **cli** / **dates** / **bloom** | `crawlo check --watch` 文件监听 / 日期解析 / Bloom 去重管道 | 如 `pip install "crawlo[cli]"` |
+| **all**| 全部依赖 | `pip install "crawlo[all]"` |
 
-> **说明**：Redis、MySQL、MongoDB 等数据库支持已包含在基础安装中，无需额外安装。 
-> **MCP 场景（max-stealth 模式）**：首次使用 Camoufox 浏览器时，需要下载约 300MB 的浏览器二进制。在 MCP（Claude Desktop / Cursor）中触发下载时，进度条会直接打到 stdout，可能干扰 stdio 协议的 JSON-RPC 消息流。**建议提前手动预下载**： >
+多个 extras 用逗号分隔，如 `pip install "crawlo[render,database]"`。
+
+> **说明**：基础安装只包含 Redis 客户端（`redis`）；MySQL（asyncmy）、MongoDB（motor / pymongo）等数据库驱动需安装 `database` extra 或单独安装对应驱动。
+>
+> **MCP 场景（max-stealth 模式）**：首次使用 Camoufox 浏览器时，需要下载约 300MB 的浏览器二进制。在 MCP（Claude Desktop / Cursor）中触发下载时，进度条会直接打到 stdout，可能干扰 stdio 协议的 JSON-RPC 消息流。**建议提前手动预下载**：
+>
 > ```bash
-> pip install camoufox
+> pip install "camoufox>=0.4,<0.5"   # 与 crawlo[render] 锁定的版本范围一致
 > python -m camoufox fetch
 > ```
 >
@@ -224,12 +236,14 @@ pip install --force-reinstall crawlo
 ```dockerfile
 FROM python:3.11-slim
 
+# slim 镜像没有 git，从 Git tag 安装前先装 git
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 RUN pip install crawlo
 
 WORKDIR /app
 COPY . /app
 
-CMD ["crawlo", "crawl", "my_spider"]
+CMD ["crawlo", "run", "my_spider"]
 ```
 
 构建和运行：

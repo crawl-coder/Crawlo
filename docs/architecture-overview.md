@@ -1,264 +1,162 @@
 # Crawlo 三种部署模式详解
 
-> 从单机调试到千节点集群，一份文档讲透三种部署模式的设计差异。
+> 从单机调试到多节点集群，说明三种部署模式的设计差异。本文描述 1.8 默认的新运行时（`LEGACY_ENGINE = False`）。
+> 运行时组件见[核心架构](concepts/architecture.md)，队列语义见[队列后端与投递语义](concepts/queues.md)。
 
 ---
 
 ## 目录
 
-- [1. 设计哲学](#1-设计哲学)
+- [1. 设计原则](#1-设计原则)
 - [2. 三种部署模式总览](#2-三种部署模式总览)
-- [3. 单机模式（Standalone）](#3-单机模式standalone)
-- [4. 多节点协作模式（Auto + Redis）](#4-多节点协作模式auto--redis)
-- [5. 分布式系统模式（Distributed）](#5-分布式系统模式distributed)
+- [3. 单机模式（standalone）](#3-单机模式standalone)
+- [4. 多进程共享队列（auto + Redis）](#4-多进程共享队列auto--redis)
+- [5. 分布式模式（distributed）](#5-分布式模式distributed)
 - [6. 三种模式对比](#6-三种模式对比)
-- [7. 模式切换：零代码改动](#7-模式切换零代码改动)
-- [8. 共享引擎层](#8-共享引擎层)
+- [7. 模式切换：只改配置](#7-模式切换只改配置)
+- [8. 共享的运行时](#8-共享的运行时)
 
 ---
 
-## 1. 设计哲学
+## 1. 设计原则
 
-Crawlo 的核心设计原则只有一条：
+> **同一份爬虫代码，能跑在单机上，也能跑在集群上。**
 
-> **同一份爬虫代码，能跑在单机上，也能跑在集群上。**这意味着：
-
-- 爬虫的 `parse()` 逻辑不需要关心自己跑在哪
-- 队列、去重、调度等基础设施根据配置自动切换
-- 从单机扩展到集群时，只需要改配置文件，不需要重构代码
-
-为了实现这一点，Crawlo 将爬虫的执行分为两层：
+- 爬虫的 `parse()` 逻辑不需要关心自己跑在哪；
+- 队列、去重、集群协调由 `RUN_MODE` 决定，从单机扩展到集群只改配置。
 
 ```
-┌─────────────────────────────────────────┐
-│ 业务层（不变） │
-│ Spider.parse() / Item / Pipeline │
-├─────────────────────────────────────────┤
-│ 基础设施层（可切换） │
-│ Queue / Filter / Coordinator / Lock │
-└─────────────────────────────────────────┘
+┌─────────────────────────────────────────────┐
+│ 业务层（不变）                               │
+│ Spider.parse() / Item / Pipeline             │
+├─────────────────────────────────────────────┤
+│ 基础设施层（按 RUN_MODE 切换）                │
+│ 队列后端 / 去重过滤器 / ClusterNode           │
+└─────────────────────────────────────────────┘
 ```
-
-业务层写一次就够了。基础设施层根据 `RUN_MODE` 和 `QUEUE_TYPE` 的组合自动选择实现。
 
 ---
 
 ## 2. 三种部署模式总览
 
-| 维度 | 单机模式 | 多节点协作 | 分布式系统 |
-|------|---------|-----------|-----------|
-| **配置**| `standalone` + `memory` | `auto` + `redis` | `distributed` + `redis_stream` |
-| **队列**| 内存 PriorityQueue | Redis ZSET | Redis Streams + Consumer Groups |
-| **去重**| 内存 Set | Redis SET | Redis SET |
-| **任务确认**| 无需（进程内） | 无 ACK | XACK 确认 |
-| **崩溃恢复**| 进程重启 → 从头开始 | 任务丢失 | XAUTOCLAIM 自动回收 |
-| **节点协调**| 无 | 竞争消费 | Leader 选举 + 心跳 + 故障转移 |
-| **外部依赖**| 无 | Redis | Redis 5.0+ |
-| **适用场景**| 开发调试 | 多机分摊压力 | 生产环境 |
-| **任务可靠性**| N/A | 最多一次 | 至少一次 |
+| 维度 | 单机 | 多进程共享队列 | 分布式 |
+|------|------|---------------|--------|
+| **配置** | `RUN_MODE='standalone'`（默认） | `RUN_MODE='auto'` | `RUN_MODE='distributed'` |
+| **队列** | 内存优先级队列 | Redis ZSET（Redis 不可达时退回内存） | Redis Stream + 消费组 |
+| **去重** | `MemoryFilter`（进程内） | `AioRedisFilter`（Redis SET） | `AioRedisFilter`（Redis SET） |
+| **任务确认** | 无（进程内） | 无（出队即完成） | ACK / NACK |
+| **投递语义** | 进程内 | 至多一次 | 至少一次 |
+| **崩溃恢复** | 检查点续爬（需开启） | 已出队未完成的请求丢失 | 未确认消息被其他 worker 回收 |
+| **节点协调** | 无 | 无（竞争消费） | 注册心跳、种子锁、leader（failover + 协调退出） |
+| **外部依赖** | 无 | Redis | Redis 5.0+ |
+| **适用场景** | 开发调试、单机抓取 | 多进程分担、可接受崩溃时丢失在途请求 | 生产环境、可靠性要求高 |
+
+`RUN_MODE` 的预设只填补未显式设置的 `QUEUE_TYPE` / `FILTER_CLASS` / `DEFAULT_DEDUP_PIPELINE`；
+settings.py 中显式写出的值保留（`LEGACY_RUN_MODE_OVERRIDES = True` 恢复 1.7 的无条件覆盖）。
 
 ---
 
-## 3. 单机模式（Standalone）
+## 3. 单机模式（standalone）
 
-### 设计目标
-
-零外部依赖、零配置、即装即用。适合开发调试、快速验证和单机小规模采集。
-
-### 架构图
+零外部依赖、即装即用，适合开发调试与单机抓取。
 
 ```
-┌──────────────────────────────────────────────┐
-│ 单进程 │
-│ │
-│ Spider → Scheduler(memory) → Engine │
-│ ↓ │
-│ Downloader(aiohttp) │
-│ ↓ │
-│ Processor → Pipeline(MySQL/CSV/...) │
-│ │
-│ 去重：MemoryFilter (Python set) │
-│ 队列：PriorityQueue (heapq) │
-│ 检查点：本地 JSON/SQLite 文件 │
-└──────────────────────────────────────────────┘
+┌───────────────────────── 单进程 ─────────────────────────┐
+│ start_requests → SeedFeeder → Scheduler(内存队列 + MemoryFilter) │
+│ RuntimeDispatcher → Limiter → 中间件 → Downloader          │
+│ callback / errback → 子请求入队 / Item → Pipeline           │
+│ 检查点（可选）：本地文件                                      │
+└──────────────────────────────────────────────────────────┘
 ```
 
-### 核心设计
-
-**内存优先级队列**：基于 `asyncio.PriorityQueue` 实现，数值越小优先级越高。支持优先级分组（CRITICAL / HIGH / NORMAL / LOW / BACKGROUND），与分布式模式完全一致。
-
-**内存去重**：`MemoryFilter` 使用 Python `set` 存储请求指纹（URL + method 的 SHA1），进程结束即释放。适合一次性采集，不适合需要跨运行去重的场景。
-
-**退出条件**：当队列为空 **且**所有组件空闲（无在途请求、无 Pipeline 写入）时，引擎自动退出。这是三种模式中唯一会自动退出的模式。
-
-**检查点**：可选启用（`CHECKPOINT_ENABLED=True`），将请求队列序列化到本地文件（JSON 或 SQLite）。重启时 `resume=True` 自动恢复。
-
-### 配置
+- **内存优先级队列**（`SpiderPriorityQueue`，基于 `asyncio.PriorityQueue`）：用户优先级数值越大越先出队，
+  同优先级按入队顺序；支持按域名感知出队。
+- **内存去重**：`MemoryFilter` 在进程内保存请求指纹，进程结束即释放；需要跨运行去重时用
+  `MemoryFileFilter` 或 Redis 过滤器。
+- **退出条件**：种子耗尽、无在途请求且队列为空时关闭。
+- **检查点**：`CHECKPOINT_ENABLED = True` 时，关闭（如 Ctrl+C）会把队列与去重状态写入检查点，下次启动续爬，
+  见[检查点系统](concepts/checkpoint-guide.md)。
 
 ```python
-RUN_MODE = "standalone"
-QUEUE_TYPE = "memory"
-FILTER_CLASS = "crawlo.filters.MemoryFilter"
+RUN_MODE = 'standalone'   # 默认值，可不写
 ```
 
-### 局限性
-
-- 单进程，无法利用多机 IP 分散
-- 进程崩溃后未完成的任务丢失（除非启用检查点）
-- 去重集合随采集量线性增长，长时间运行可能占用大量内存
+局限：单进程；未开启检查点时进程崩溃会丢失队列；去重集合随抓取量增长。
 
 ---
 
-## 4. 多节点协作模式（Auto + Redis）
+## 4. 多进程共享队列（auto + Redis）
 
-### 设计目标
-
-多台机器分摊采集压力，共享去重，但不需要复杂的集群管理。适合可接受任务偶发丢失的场景。
-
-### 架构图
+多个进程（可在多台机器上）共用一个 Redis 队列与去重集合，不需要集群管理，适合可接受偶发丢失的场景。
 
 ```
  ┌──────────────────────────┐
- │ Redis │
- │ │
- │ ZSET (任务队列) │
- │ SET (全局去重) │
+ │ Redis                    │
+ │ ZSET queue:requests      │
+ │ SET  dedup:request       │
  └──────────────────────────┘
- ▲ ▲
- BZPOPMIN BZPOPMIN
- │ │
- ┌───────┴──┐ ┌─────┴────┐
- │ Worker 1 │ │ Worker N │
- │ (独立进程) │ │ (独立进程) │
- └──────────┘ └──────────┘
+     ▲ 出队（Lua ZPOPMIN）  ▲
+ ┌───┴──────┐          ┌────┴─────┐
+ │ Worker 1 │   ...    │ Worker N │
+ └──────────┘          └──────────┘
 ```
 
-### 核心设计
-
-**Redis ZSET 队列**：任务以 `member=序列化请求, score=优先级` 的形式存入 Redis Sorted Set（`RedisPriorityQueue` 类）。Worker 通过 `BZPOPMIN` 阻塞弹出最小 score 的任务，实现优先级消费。
-
-**竞争消费**：多个 Worker 监听同一个 ZSET，谁先 `BZPOPMIN` 谁获得任务。没有任务分配器，纯竞争模式。
-
-**全局去重**：`AioRedisFilter` 将请求指纹写入 Redis SET（`SADD`），所有 Worker 共享同一个去重集合。同一个 URL 只会被采集一次。
-
-**无 ACK**：任务一旦从 ZSET 弹出，就不再属于队列。如果 Worker 在处理过程中崩溃，这个任务就丢失了——没有 PENDING 列表、没有重试机制。
-
-**无心跳**：Worker 之间不知道彼此的存在。没有注册、没有心跳检测、没有故障转移。一个 Worker 崩溃了，其他 Worker 不会感知到。
-
-### 配置
+- **Redis ZSET 队列**（`RedisPriorityQueue`）：载荷存在 `queue:requests:data` HASH 中，出队用 Lua 原子地
+  弹出 member 并取走载荷。
+- **竞争消费**：谁先弹出谁处理，没有任务分配器。
+- **全局去重**：`AioRedisFilter` 用 `SADD` 写入 `dedup:request`，所有进程共享。
+- **无 ACK**：请求出队即视为完成；进程在处理中崩溃时，这个请求丢失。没有注册、心跳与故障转移。
+- **启动时探测 Redis**：Redis 可达时用 ZSET 队列与 Redis 去重，否则退回内存队列与 `MemoryFilter`。
 
 ```python
-RUN_MODE = "auto"
-QUEUE_TYPE = "redis"
-REDIS_HOST = "127.0.0.1"
+RUN_MODE = 'auto'
+REDIS_HOST = '127.0.0.1'
 REDIS_PORT = 6379
 ```
 
-### 适用场景
-
-- 同一个爬虫需要在多台机器上同时运行
-- 可以接受偶发的任务丢失（如全量采集可以重跑）
-- 不需要 Worker 管理、不需要动态扩缩容
-- Redis 已有但不想引入复杂的分布式协调
-
-### 局限性
-
-- **任务丢失**：Worker 崩溃时正在处理的任务直接丢失
-- **无协调退出**：每个 Worker 独立判断队列空就退出，可能导致提前退出或永远不退出
-- **无故障转移**：没有心跳检测，其他 Worker 无法接管崩溃 Worker 的任务
-- **无动态配置**：无法运行时调整并发、限速、暂停
+局限：至多一次投递；各进程独立判断"队列空且空闲"后退出，不协调；不能运行时暂停、限速或停止整个集群。
+需要可靠性时用分布式模式。
 
 ---
 
-## 5. 分布式系统模式（Distributed）
+## 5. 分布式模式（distributed）
 
-### 设计目标
-
-生产级可靠性。任务不丢失、崩溃可恢复、集群可管理。适合 7×24 小时长期运行的采集系统。
-
-### 架构图
+生产级可靠性：至少一次投递、崩溃可恢复、集群可管理。
 
 ```
-┌─────────────────────────────────────────────────────┐
-│ Redis (5.0+) │
-│ │
-│ Streams (任务队列) Registry (Worker 注册表) │
-│ Consumer Groups Heartbeats (心跳) │
-│ Locks (分布式锁) Config (动态配置) │
-│ Filters (去重 SET) Control (控制状态) │
-└─────────────────────────────────────────────────────┘
- ▲ ▲ ▲
- │ │ │
-┌────┴────┐ ┌────┴────┐ ┌────┴────┐
-│Worker 1 │ │Worker 2 │ │Worker N │
-│ │ │ │ │ │
-│Coordinator│ │Coordinator│ │Coordinator│
-│Engine │ │Engine │ │Engine │
-│Spider │ │Spider │ │Spider │
-└─────────┘ └─────────┘ └─────────┘
+┌──────────────────────────── Redis 5.0+ ────────────────────────────┐
+│ Stream + 消费组（tasks / tasks:high / failed）   dedup:*             │
+│ registry:workers / heartbeats   lock:leader   seed:generator         │
+│ control:state + Pub/Sub   config:*   rate:{domain}                   │
+└─────────────────────────────────────────────────────────────────────┘
+        ▲                       ▲                       ▲
+┌───────┴───────┐       ┌───────┴───────┐       ┌───────┴───────┐
+│ Worker 1      │       │ Worker 2      │       │ Worker N      │
+│ 新运行时       │       │ 新运行时       │       │ 新运行时       │
+│ ClusterNode   │       │ ClusterNode   │       │ ClusterNode   │
+└───────────────┘       └───────────────┘       └───────────────┘
 ```
 
-> 每个 Worker 内嵌一组集群组件（WorkerRegistry、HeartbeatDaemon、FailoverManager、DistributedLock、ClusterMessenger、DynamicConfig），通过 Engine 的 ClusterMixin 组合使用，而非单一 Coordinator 类。
+每个 worker 的集群职责由 `ClusterNode`（`crawlo/core/cluster_node.py`）承担：注册与心跳、种子锁、
+leader 维护循环（failover 检测与协调退出）、控制消息、分布式 ACK 与可选的全局限速。引擎以组合方式持有它
+（`engine._cluster_node`）；1.7 的 `ClusterMixin` 与 `DistributedCoordinator` 已并入 ClusterNode。
 
-### 核心设计
+### 核心机制（摘要）
 
-**Redis Streams + Consumer Groups**：
+- **Stream + 消费组**：任务 `XADD` 进 Stream，worker 用 `XREADGROUP` 读取；成功 XACK + XDEL，可重试的失败 NACK 重投，
+  达到 `STREAM_DELIVERY_COUNT_LIMIT`（默认 5）转入死信 `stream:failed`。
+- **注册与心跳、两阶段故障检测**：心跳超过 `CLUSTER_WORKER_TIMEOUT` 先标记 suspect，观察期后仍未恢复才回收该 worker 的未确认消息。
+- **leader**：持有 `lock:leader` 的 worker 执行 failover 检测与协调退出；锁过期后由其他 worker 接任。
+- **种子锁**：只有抢到 `seed:generator` 的 worker 运行 `start_requests`，可以随时加入新 worker。
+- **双流优先级**：用户优先级 ≥ `STREAM_HIGH_PRIORITY_THRESHOLD`（默认 100）进高优流，worker 先读高优流。
+- **控制**：`crawlo cluster pause / resume / shutdown` 写入持久化的 `control:state`，并经 Pub/Sub 即时通知。
 
-每个 Worker 属于同一个 Consumer Group。任务通过 `XADD` 写入 Stream，Worker 通过 `XREADGROUP` 消费。消费后必须 `XACK` 确认，否则任务留在 PENDING 列表中。
-
-```
-XADD → Stream → XREADGROUP → PROCESSING → XACK → DONE
- ↓ (未 ACK)
- PENDING 列表
- ↓ (超时)
- XAUTOCLAIM → 重新分配
-```
-
-这是与多节点协作模式最本质的区别：**任务有状态**。不是弹出就消失，而是要确认才完成。ACK 通过 Lua 脚本在 Redis 服务端原子执行 XACK+XDEL，消除进程崩溃窗口。
-
-**心跳注册**：每个 Worker 启动时向 Redis Hash 注册自己（`HSET registry:workers worker_id info`），然后每 15 秒（±20% Jitter）更新心跳时间戳。其他组件通过心跳判断 Worker 是否存活。
-
-**两阶段故障检测**：
-
-```
-Worker 心跳超时（90s 未更新）
- → 标记为 suspect（怀疑）
- → 等待 30 秒二次确认
- → 仍无心跳 → 确认死亡
- → XAUTOCLAIM 回收其 PENDING 任务
- → 重新分配给其他 Worker
-```
-
-两阶段设计避免了网络抖动导致的误判。
-
-**Leader 选举**：使用 Redis `SETNX` 实现。第一个成功设置 `lock:leader` 的 Worker 成为 Leader。Leader 负责：
-
-1. 判断集群是否应该退出（队列空 + 所有 Worker 空闲）
-2. 广播 shutdown 信号
-3. 清理本轮运行的 Redis 数据
-
-**双 Stream 优先级路由**：
-
-```
-Stream:tasks:high ← 优先级 < 0 的任务（CRITICAL/HIGH）
-Stream:tasks ← 优先级 >= 0 的任务（NORMAL/LOW/BACKGROUND）
-```
-
-Worker 先读 high Stream，无任务时再读 normal Stream，保证高优先级任务优先处理。
-
-**动态配置**：通过 Pub/Sub + 持久化 Key 双通道实现运行时配置变更：
-
-- Pub/Sub：即时通知所有 Worker
-- 持久化 Key：断连重连后恢复状态
-
-支持运行时暂停/恢复/停止、调整并发、调整限速、动态注入种子 URL。
-
-### 配置
+各机制的完整说明（含 Redis 命令序列与时序）见[分布式架构设计文档](distributed_architecture.md)；
+操作步骤见[分布式部署指南](guides/distributed-deployment.md)。
 
 ```python
-RUN_MODE = "distributed"
-QUEUE_TYPE = "redis_stream"
-REDIS_HOST = "127.0.0.1"
+RUN_MODE = 'distributed'
+REDIS_HOST = '127.0.0.1'
 REDIS_PORT = 6379
 ```
 
@@ -266,143 +164,111 @@ REDIS_PORT = 6379
 
 ```python
 from crawlo.core.config import CrawloConfig
+
 config = CrawloConfig.distributed(
- redis_host="10.0.0.1",
- redis_port=6379,
- concurrency=16,
+    redis_host='10.0.0.1',
+    redis_port=6379,
+    concurrency=16,
 )
 ```
 
-### 适用场景
-
-- 7×24 小时长期运行的采集系统
-- 任务不能丢失（如订单监控、价格追踪）
-- 需要动态扩缩容（白天加机器、晚上减机器）
-- 需要运行时管理（暂停、限速调整、紧急停止）
-
-> **详细设计文档**：[分布式架构设计文档](distributed_architecture.md)（架构概览 / 任务生命周期 / 协调退出 / 配置参考）
+详细规则见[分布式 Worker 生命周期](concepts/distributed-worker-lifecycle.md)、
+[分布式可靠性与故障恢复](concepts/distributed-reliability.md)与[分布式架构设计文档](distributed_architecture.md)。
 
 ---
 
 ## 6. 三种模式对比
 
-### 任务可靠性对比
+### 任务可靠性
 
-| 场景 | 单机模式 | 多节点协作 | 分布式系统 |
-|------|---------|-----------|-----------|
+| 场景 | 单机 | 多进程共享队列 | 分布式 |
+|------|------|---------------|--------|
 | 正常完成 | ✅ | ✅ | ✅ |
-| Worker 崩溃 | ❌ 任务丢失 | ❌ 任务丢失 | ✅ XAUTOCLAIM 回收 |
-| Redis 重启 | N/A | ❌ ZSET 丢失 | ✅ Stream 持久化 |
-| 网络抖动 | N/A | ❌ 无检测 | ✅ 两阶段确认 |
-| 进程重启续爬 | ⚠️ 需检查点 | ❌ | ✅ PENDING 恢复 |
+| 进程崩溃 | ⚠️ 未开检查点时队列丢失 | ❌ 在途请求丢失，队列中的保留 | ✅ 未确认消息被回收 |
+| 下载失败 | 中间件重试（`MAX_RETRY_TIMES`） | 同左 | 同左，耗尽后 NACK 重投，最多 `STREAM_DELIVERY_COUNT_LIMIT` 次后进死信 |
+| Redis 重启 | N/A | 取决于 Redis 持久化 | 取决于 Redis 持久化；消费组丢失时自动重建 |
+| 重启续爬 | ⚠️ 需检查点 | ✅ 队列在 Redis 中 | ✅ 队列与 PEL 在 Redis 中 |
 
-### 集群管理能力对比
+至少一次投递意味着同一请求可能被处理多次，存储端请做幂等，见
+[分布式可靠性 · 重复处理与幂等](concepts/distributed-reliability.md#3-重复处理与幂等)。
 
-| 能力 | 单机模式 | 多节点协作 | 分布式系统 |
-|------|---------|-----------|-----------|
-| Worker 注册 | N/A | ❌ | ✅ |
-| 心跳检测 | N/A | ❌ | ✅ 15s + Jitter |
-| 故障转移 | N/A | ❌ | ✅ 两阶段 |
-| Leader 选举 | N/A | ❌ | ✅ SETNX |
-| 协调退出 | 自动 | ❌ 各自退出 | ✅ Leader 广播 |
-| 动态扩缩容 | N/A | ⚠️ 可加可减 | ✅ 有数据丢失分析 |
-| 动态配置 | N/A | ❌ | ✅ Pub/Sub + Key |
-| 死信队列 | N/A | ❌ | ✅ 最多 3 次重试 |
+### 集群管理能力
 
-### 性能对比
+| 能力 | 单机 | 多进程共享队列 | 分布式 |
+|------|------|---------------|--------|
+| worker 注册 / 心跳 | N/A | ❌ | ✅ |
+| 故障转移 | N/A | ❌ | ✅ 两阶段确认 |
+| 只一个 worker 生成种子 | N/A | ❌（每个进程都运行 `start_requests`，靠去重过滤） | ✅ 种子锁 |
+| 协调退出 | 自动 | ❌ 各自退出 | ✅ leader |
+| 动态扩缩容 | N/A | ⚠️ 可加可减，减时丢在途请求 | ✅ |
+| 暂停 / 恢复 / 停止 | N/A | ❌ | ✅ `crawlo cluster` |
+| 死信 | N/A | ❌ | ✅ `crawlo dead-letter` |
+| 全局限速 | N/A | ❌ | ✅ `DISTRIBUTED_RATE_LIMIT_ENABLED` |
 
-| 指标 | 单机模式 | 多节点协作 | 分布式系统 |
-|------|---------|-----------|-----------|
-| 单机 QPS | 500+ | 500+ | 500+ |
-| 扩展性 | 1x | ~Nx（无协调开销） | ~Nx（有协调开销） |
-| Redis 延迟 | 0 | ~1ms/操作 | ~1ms/操作 |
-| 内存占用 | 随采集量增长 | 固定 | 固定 |
-| 启动时间 | <1s | <2s | <3s（含集群初始化） |
+`CONCURRENCY`、`DOWNLOAD_DELAY` 在多进程与分布式模式下都按进程各自生效，N 个 worker 的总速率约为单个的 N 倍，
+见[并发与限流模型](concepts/concurrency.md)。
 
 ---
 
-## 7. 模式切换：零代码改动
-
-三种模式的切换**只改配置，不改代码**：
+## 7. 模式切换：只改配置
 
 ```python
-# 单机模式
-RUN_MODE = "standalone"
-QUEUE_TYPE = "memory"
+# 单机
+RUN_MODE = 'standalone'
 
-# 多节点协作
-RUN_MODE = "auto"
-QUEUE_TYPE = "redis"
+# 多进程共享队列
+RUN_MODE = 'auto'
 
-# 分布式系统
-RUN_MODE = "distributed"
-QUEUE_TYPE = "redis_stream"
+# 分布式
+RUN_MODE = 'distributed'
 ```
 
-爬虫代码完全不变：
+命令行可临时覆盖：`crawlo run my_spider --mode distributed`；也可用环境变量 `CRAWLO_MODE`。
+
+爬虫代码不变：
 
 ```python
+from crawlo import Spider
+
+
 class MySpider(Spider):
- name = "my_spider"
+    name = 'my_spider'
 
- async def parse(self, response):
- yield Item(title=response.css("h1::text").get())
- yield response.follow(response.css(".next::attr(href)").get())
+    async def parse(self, response):
+        yield {'title': response.css('h1::text').get()}
+        next_href = response.css('.next::attr(href)').get()
+        if next_href:
+            yield response.follow(next_href)
 ```
 
-框架根据配置自动选择对应的队列实现、去重过滤器、协调器。业务层完全无感知。
+注意 1.8 之前 `crawlo startproject` 生成的 settings.py 显式写了 `QUEUE_TYPE = 'memory'` 等，切换到
+`'distributed'` 时请一并删除这几行（框架会对分布式模式下显式的内存组件告警），见[迁移指南](migration/1.7-to-1.8.md)。
 
 ### 切换路径建议
 
 ```
-开发阶段 生产阶段 大规模阶段
- │ │ │
- ▼ ▼ ▼
-standalone auto + redis distributed + redis_stream
-(memory) (ZSET) (Streams + CG)
- │ │ │
- └── 验证逻辑 ──────────┘ │
- └── 多机分摊 ──────────┘
- └── 集群管理
+开发阶段             多进程分担              生产 / 大规模
+standalone    →     auto + Redis     →     distributed
+（内存）              （ZSET）                （Stream + 消费组）
 ```
 
 ---
 
-## 8. 共享引擎层
+## 8. 共享的运行时
 
-无论哪种模式，爬虫的执行引擎是同一套：
+三种模式运行同一套新运行时（`crawlo/core/runtime/`），组件与数据流见[核心架构](concepts/architecture.md)。
+差异只在可替换的部件：
 
-```
-Spider.start_requests()
- ↓
-Scheduler (去重 + 入队)
- ↓
-Engine (调度循环)
- ↓
-Middleware (process_request)
- ↓
-Downloader (aiohttp / Playwright / Camoufox)
- ↓
-Middleware (process_response)
- ↓
-Spider.parse()
- ↓
-Pipeline (清洗 → 入库)
- ↓
-新的 Request → 回到 Scheduler
-```
-
-差异只在于 Scheduler 的内部实现：
-
-| 组件 | 单机 | 多节点协作 | 分布式 |
-|------|------|-----------|--------|
-| 队列 | `asyncio.PriorityQueue` | `RedisPriorityQueue` | `RedisStreamQueue` |
+| 部件 | 单机 | 多进程共享队列 | 分布式 |
+|------|------|---------------|--------|
+| 队列后端 | `SpiderPriorityQueue` | `RedisPriorityQueue` | `RedisStreamQueue` |
 | 去重 | `MemoryFilter` | `AioRedisFilter` | `AioRedisFilter` |
-| 协调器 | 无 | 无 | 集群组件集群（WorkerRegistry / HeartbeatDaemon / FailoverManager 等） |
-| 检查点 | 本地文件 | 本地文件 | 本地文件 + Redis PENDING |
+| 集群协调 | 无 | 无 | `ClusterNode` |
+| 检查点 | 本地文件 | 本地文件 | 本地文件；未确认消息留在 Redis PEL |
 
-引擎层的代码不需要 `if mode == 'distributed'` 这样的分支——它只调用 `scheduler.get()` 和 `scheduler.put()`，具体实现由配置决定。
+`QueueManager` 按后端声明的能力（`crawlo.queue.protocol`）调用后端，运行时不按模式分支。
 
 ---
 
-*更多详情：[分布式架构设计文档](distributed_architecture.md) | [部署模式配置指南](guides/configuration/run-modes.md) | [生产部署](deployment.md)*
+*更多详情：[核心架构](concepts/architecture.md) | [分布式架构设计文档](distributed_architecture.md) |
+[部署模式配置指南](guides/configuration/run-modes.md) | [分布式部署指南](guides/distributed-deployment.md) | [生产部署](deployment.md)*

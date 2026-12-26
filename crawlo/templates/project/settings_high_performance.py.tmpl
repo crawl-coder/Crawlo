@@ -24,9 +24,13 @@ RANDOMNESS = False              # 禁用随机延迟以保证性能
 # #############################################################################
 
 DOWNLOADER = 'crawlo.downloader.AioHttpDownloader'
-QUEUE_TYPE = 'auto'             # 自动：Redis 可用 → 多节点协作，否则 → 内存
-FILTER_CLASS = 'crawlo.filters.AioRedisFilter'
-DEFAULT_DEDUP_PIPELINE = 'crawlo.pipelines.RedisDedupPipeline'
+# QUEUE_TYPE / FILTER_CLASS / DEFAULT_DEDUP_PIPELINE 由 RUN_MODE 决定（standalone：内存队列与内存去重，
+# distributed：Redis Stream 队列与 Redis 去重）；显式写出时以写出的值为准，例如：
+# QUEUE_TYPE = 'memory'
+# FILTER_CLASS = 'crawlo.filters.MemoryFilter'
+# DEFAULT_DEDUP_PIPELINE = 'crawlo.pipelines.MemoryDedupPipeline'
+# 需要多进程 / 多节点共享队列与去重时，把 RUN_MODE 改为 'auto'（Redis 可用时自动启用
+# Redis 队列与去重）或 'distributed'，并在第 5 节填写 Redis 连接参数。
 
 
 # #############################################################################
@@ -35,8 +39,16 @@ DEFAULT_DEDUP_PIPELINE = 'crawlo.pipelines.RedisDedupPipeline'
 
 SPIDER_MODULES = ['{{project_name}}.spiders']
 
+# 如需启用管道，取消注释对应行（数字越小越先执行）：
 # PIPELINES = {
-#     '{{project_name}}.pipelines.CustomPipeline': 600,
+#     'crawlo.pipelines.JsonLinesPipeline': 300,          # 输出到 JSON Lines（JSON_FILE 指定路径）
+#     '{{project_name}}.pipelines.{{project_name|title}}Pipeline': 600,
+# }
+
+# 如需启用中间件，取消注释 MIDDLEWARES 及需要的行（优先级越小越先执行）：
+# MIDDLEWARES = {
+#     'crawlo.middleware.ProxyMiddleware': 500,             # 代理（PROXY_LIST / PROXY_API_URL）
+#     '{{project_name}}.middlewares.{{project_name|title}}Middleware': 600,
 # }
 
 
@@ -53,55 +65,42 @@ LOG_ENCODING = 'utf-8'
 # 5. 数据库配置
 # #############################################################################
 
-# Redis（多节点协作 / 分布式模式推荐）
-REDIS_HOST = '127.0.0.1'                                # Redis 主机地址
-REDIS_PORT = 6379                                       # Redis 端口
-REDIS_PASSWORD = ''                                     # Redis 密码
-REDIS_USER = ''                                         # Redis 用户名（Redis 6.0+ ACL）
-REDIS_DB = 0                                            # Redis 数据库编号
+# Redis（单机模式不使用；改用 RUN_MODE = 'auto' / 'distributed' 时取消注释并填写）
+# REDIS_HOST = '127.0.0.1'
+# REDIS_PORT = 6379
+# REDIS_PASSWORD = ''
+# REDIS_USER = ''                                       # Redis 用户名（Redis 6.0+ ACL）
+# REDIS_DB = 0
 
-# MySQL
-MYSQL_HOST = '127.0.0.1'
-MYSQL_PORT = 3306
-MYSQL_USER = 'root'
-MYSQL_PASSWORD = '123456'
-MYSQL_DB = '{{project_name}}'
-MYSQL_TABLE = '{{project_name}}_data'
-MYSQL_BATCH_SIZE = 100
-MYSQL_USE_BATCH = True
+# MySQL（启用 crawlo.pipelines.MySQLPipeline 时取消注释并填写）
+# MYSQL_HOST = 'localhost'
+# MYSQL_PORT = 3306
+# MYSQL_USER = 'root'
+# MYSQL_PASSWORD = ''
+# MYSQL_DB = '{{project_name}}'
+# MYSQL_TABLE = '{{project_name}}_data'                   # 默认 {spider_name}_items
 
 
 # #############################################################################
 # 6. 下载器与网络配置
 # #############################################################################
 
-# Curl-Cffi 指纹模拟
-CURL_BROWSER_TYPE = "chrome"
-CURL_BROWSER_VERSION_MAP = {
-    "chrome": "chrome136",
-    "edge": "edge101",
-    "safari": "safari184",
-    "firefox": "firefox135",
-}
-
 # 健康检查（更频繁以快速恢复）
 HEALTH_CHECK_INTERVAL = 30
 
-# 代理（需注册中间件后才生效，见 docs/guides/proxy-guide.md）
-# MIDDLEWARES = {
-#     'crawlo.middleware.ProxyMiddleware': 500,
-# }
-PROXY_LIST = []
-PROXY_API_URL = ""
+# 代理（需在上面的 MIDDLEWARES 中启用 ProxyMiddleware 后才生效，见 docs/guides/proxy-guide.md）
+# PROXY_LIST = ["http://proxy1:8080", "http://proxy2:8080"]
+# PROXY_API_URL = "http://your-proxy-api.com/get-proxy"
 
 
 # #############################################################################
 # 7. 定时任务配置
 # #############################################################################
 
-SCHEDULER_ENABLED = False
+CRON_ENABLED = False
 
-SCHEDULER_JOBS = [
+# args：本次运行的 settings 覆盖（键为配置名），不是爬虫参数
+CRON_JOBS = [
     {
         'spider': 'spider_name_1',
         'cron': '*/5 * * * *',          # 每 5 分钟执行一次
@@ -111,7 +110,6 @@ SCHEDULER_JOBS = [
         'max_retries': 3,
         'retry_delay': 60,
         'args': {},
-        'kwargs': {},
     },
     {
         'spider': 'spider_name_2',
@@ -121,7 +119,6 @@ SCHEDULER_JOBS = [
         'timeout': 7200,                # 单次超时（秒），不同爬虫可设不同值
         'max_retries': 2,
         'retry_delay': 120,
-        'args': {'daily': True},
-        'kwargs': {},
+        'args': {'CONCURRENCY': 2},     # 本次运行并发改为 2
     },
 ]

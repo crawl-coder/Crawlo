@@ -1,6 +1,6 @@
 # 扩展系统 (Extensions)
 
-> Crawlo 内置 8 个扩展，覆盖日志、监控、健康检查和请求录制等场景。
+> Crawlo 内置日志、监控、健康检查和请求录制等扩展。
 
 ## 概述
 
@@ -16,19 +16,27 @@
 
 ## 使用方式
 
+**是否启用扩展只由 `EXTENSIONS` 决定**：列入即启用，项目中的 `EXTENSIONS` 与默认列表合并。
+默认列表为 `LogIntervalExtension`、`LogStats`、`CustomLoggerExtension`、`HealthCheckExtension`、
+`EventloopLagProbe`；内存 / MySQL / Redis 监控默认不启用，需要时加入：
+
 ```python
 # settings.py
 EXTENSIONS = [
- 'crawlo.extension.LogIntervalExtension',
- 'crawlo.extension.HealthCheckExtension',
+    'crawlo.extensions.MemoryMonitorExtension',
+    'crawlo.extensions.RedisMonitorExtension',
 ]
 ```
+
+> 1.8 起（SET-09）监控扩展不再另设 `*_ENABLED` 开关。旧开关 `MEMORY_MONITOR_ENABLED` 等仍兼容：
+> 显式设为 True 时把扩展加入列表、设为 False 时从列表移除，并给出 DeprecationWarning，计划 2.0 删除。
+> 关闭默认扩展：在 `EXTENSIONS` 字典中把它的优先级设为 `None`，如 `{'crawlo.extensions.HealthCheckExtension': None}`。
 
 ## 内置扩展
 
 ### 1. LogIntervalExtension — 定期日志输出
 
-定时输出爬取进度，显示：已抓取页面数、每分钟速率、Item 数、队列 pending 数。
+定时输出爬取进度，显示：已抓取页面数及速率、Item 数及速率、队列 pending 数、背压（BP）状态；分布式 Stream 有未 ACK 消息时追加 `Pending: N`。
 
 ```python
 LOG_INTERVAL = 60 # 输出间隔（秒，默认 60）
@@ -36,7 +44,7 @@ LOG_INTERVAL = 60 # 输出间隔（秒，默认 60）
 
 输出示例：
 ```
-Crawled 239 pages (at 239 pages/min), Got 179 items, Queue: 0 pending
+Crawled 239 pages (at 239 pages/min), Got 179 items (at 179 items/min), Queue: 0 pending, BP: off (0%)
 ```
 
 ### 2. LogStats — 统计收集
@@ -56,36 +64,34 @@ Crawled 239 pages (at 239 pages/min), Got 179 items, Queue: 0 pending
 
 ### 3. HealthCheckExtension — 健康检查
 
-定期上报 Worker 健康状态：
+定期汇总请求 / 响应数、每秒速率与错误响应率：
 
 ```python
-HEALTH_CHECK_INTERVAL = 60 # 检查间隔（秒）
-HEALTH_CHECK_CRITICAL_TASKS_THRESHOLD = 100 # 任务堆积告警阈值
+HEALTH_CHECK_INTERVAL = 60 # 检查间隔（秒）；默认启用（在默认 EXTENSIONS 中）
 ```
 
-检测项：
-- Worker 是否正常收发请求
-- 队列是否堆积
-- 连续空闲时间是否过长
-- 任务成功率是否过低
+报告日志级别随错误率变化：错误率 > 10% 输出 WARNING，> 5% 输出 INFO，否则为 DEBUG。
 
 ### 4. MemoryMonitorExtension — 内存监控
 
-自动监控进程内存使用情况：
+监控进程内存使用与增长趋势（需安装 psutil）：
 
 ```python
-MEMORY_MONITOR_THRESHOLD_MB = 1024 # 内存告警阈值（MB）
-MEMORY_MONITOR_CHECK_INTERVAL = 30 # 检查间隔（秒）
+EXTENSIONS = ['crawlo.extensions.MemoryMonitorExtension'] # 默认不启用，加入即启用
+MEMORY_MONITOR_INTERVAL = 60 # 检查间隔（秒）
+MEMORY_WARNING_THRESHOLD = 80.0 # 内存使用率警告阈值（百分比）
+MEMORY_CRITICAL_THRESHOLD = 90.0 # 内存使用率严重阈值（百分比）
 ```
 
-超阈值时自动记录告警日志，并可选执行垃圾回收。
+超阈值或检测到持续增长（疑似泄漏）时记录告警日志，并把 `memory_rss_mb`、`memory_percent` 写入统计。
 
 ### 5. MySQLMonitorExtension — MySQL 连接池监控
 
 监控 MySQLPipeline 的连接池状态：
 
 ```python
-MYSQL_MONITOR_INTERVAL = 60 # 监控间隔（秒）
+EXTENSIONS = ['crawlo.extensions.MySQLMonitorExtension'] # 默认不启用，加入即启用
+MYSQL_MONITOR_INTERVAL = 300 # 监控间隔（秒，默认 300）
 ```
 
 监控指标：活跃连接数、空闲连接数、等待队列长度、执行耗时分布。
@@ -95,7 +101,8 @@ MYSQL_MONITOR_INTERVAL = 60 # 监控间隔（秒）
 监控 Redis 连接状态和去重集合大小：
 
 ```python
-REDIS_MONITOR_INTERVAL = 60 # 监控间隔（秒）
+EXTENSIONS = ['crawlo.extensions.RedisMonitorExtension'] # 默认不启用，加入即启用
+REDIS_MONITOR_INTERVAL = 300 # 监控间隔（秒，默认 300）
 ```
 
 监控指标：去重集合大小、内存使用、命中率、连接数。
@@ -105,19 +112,23 @@ REDIS_MONITOR_INTERVAL = 60 # 监控间隔（秒）
 记录所有发出的请求，便于事后分析：
 
 ```python
-REQUEST_RECORDER_ENABLED = True # 启用录制
-REQUEST_RECORDER_DIR = 'requests_record' # 存储目录
-REQUEST_RECORDER_FORMAT = 'json' # 输出格式: json / csv
+EXTENSIONS = [
+    # ……保留默认扩展……
+    'crawlo.extensions.RequestRecorderExtension', # 不在默认 EXTENSIONS 中，需手动加入
+]
+REQUEST_RECORDER_ENABLED = True # 启用录制（默认 False）
+REQUEST_RECORDER_OUTPUT_DIR = 'requests_log' # 存储目录（默认 requests_log）
+REQUEST_RECORDER_MAX_FILE_SIZE = 10 * 1024 * 1024 # 单文件上限（字节，默认 10 MB）
 ```
 
-每条记录包含：URL、方法、请求头、状态码、响应时间、重试次数。
+请求与响应以 JSON Lines 格式写入 `requests_<时间戳>.jsonl`，超过单文件上限后滚动到新文件。
 
-### 8. PerformanceMonitor — 性能监控
+### 8. EventloopLagProbe — 事件循环延迟探针
 
-实时监控爬虫整体的 CPU、内存、网络 I/O 性能指标：
+默认启用，采样事件循环延迟，P99 持续超阈值时输出 WARNING：
 
 ```python
-PERFORMANCE_MONITOR_INTERVAL = 30 # 采集间隔（秒）
+EVENTLOOP_LAG_WARN_THRESHOLD_MS = 200 # P99 延迟阈值（毫秒）
 ```
 
 ## ExtensionManager 架构
@@ -127,7 +138,7 @@ from crawlo.extensions import ExtensionManager
 
 # 内部流程：
 # 1. ExtensionManager 从 settings 加载 EXTENSIONS 列表
-# 2. 实例化每个扩展，调用 from_crawler() 或 __init__()
+# 2. 实例化每个扩展：调用 create_instance(crawler) 或 from_crawler(crawler)（二者必须有一个，不会直接调用 __init__）
 # 3. 根据扩展实现的方法自动订阅对应事件
 # 4. 事件发生时按优先级通知所有订阅者
 ```
@@ -145,26 +156,31 @@ from crawlo.extensions import ExtensionManager
 
 ## 自定义扩展
 
-扩展采用鸭子类型设计（无需继承特定基类），实现对应事件方法即可。推荐通过 `__init__(self, crawler)` 接收 crawler 实例：
+扩展采用鸭子类型设计（无需继承特定基类），实现对应事件方法即可。扩展类必须提供 `create_instance(crawler)` 或 `from_crawler(crawler)` 类方法（框架不会直接调用 `__init__`），在其中把 crawler 传给 `__init__`。事件钩子必须是 `async def`；`spider_opened` 不带参数，`spider_closed` 只收到关键字参数 `reason`，需要 spider 时从 `self.crawler.spider` 取：
 
 ```python
 # myextensions.py
 import time
 from crawlo.logging import get_logger
 
+
 class CustomExtension:
- def __init__(self, crawler):
- self.crawler = crawler
- self.logger = get_logger(__name__)
- self.start_time = None
+    def __init__(self, crawler):
+        self.crawler = crawler
+        self.logger = get_logger(__name__)
+        self.start_time = None
 
- async def spider_opened(self, spider):
- self.start_time = time.time()
- self.logger.info(f"爬虫 {spider.name} 启动")
+    @classmethod
+    def create_instance(cls, crawler):
+        return cls(crawler)
 
- async def spider_closed(self, spider):
- elapsed = time.time() - self.start_time
- self.logger.info(f"爬虫 {spider.name} 结束，耗时 {elapsed:.0f}s")
+    async def spider_opened(self):
+        self.start_time = time.time()
+        self.logger.info(f"爬虫 {self.crawler.spider.name} 启动")
+
+    async def spider_closed(self, reason=None):
+        elapsed = time.time() - self.start_time
+        self.logger.info(f"爬虫 {self.crawler.spider.name} 结束（{reason}），耗时 {elapsed:.0f}s")
 ```
 
 ```python

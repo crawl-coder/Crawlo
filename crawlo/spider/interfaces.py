@@ -5,10 +5,9 @@
 ==============
 ISpiderLoader（Spider 加载器接口）。
 """
+
 from abc import abstractmethod
-from typing import (
-    Type, List, Protocol, runtime_checkable, TYPE_CHECKING
-)
+from typing import Type, List, Protocol, runtime_checkable, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from crawlo.spider import Spider
@@ -16,6 +15,7 @@ if TYPE_CHECKING:
 
 
 # ==================== 爬虫加载器接口 ====================
+
 
 @runtime_checkable
 class ISpiderLoader(Protocol):

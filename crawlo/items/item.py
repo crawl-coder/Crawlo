@@ -3,6 +3,7 @@
 """
 Item Class Definition
 """
+
 from copy import deepcopy
 from pprint import pformat
 from typing import Any, Iterator, Dict
@@ -16,9 +17,10 @@ from crawlo.items.exceptions import ItemInitError, ItemAttributeError
 class Item(MutableMapping, metaclass=ItemMeta):
     """
     Base data item class for defining structured data
-    
+
     支持动态字段：未声明的字段会自动创建（allow_dynamic=True 时）
     """
+
     FIELDS: Dict[str, Any] = {}
     allow_dynamic: bool = True  # 是否允许动态字段
 
@@ -57,7 +59,9 @@ class Item(MutableMapping, metaclass=ItemMeta):
                 # 原实现 self.__class__.FIELDS[key] = Field() 会导致跨实例污染 + 内存泄漏
                 self._dynamic_fields[key] = Field()
             else:
-                raise KeyError(f"{self.__class__.__name__} does not contain field: {key}")
+                raise KeyError(
+                    f"{self.__class__.__name__} does not contain field: {key}"
+                )
 
         field = self._dynamic_fields.get(key) or self.FIELDS[key]
         try:
@@ -72,7 +76,7 @@ class Item(MutableMapping, metaclass=ItemMeta):
                 f"Original Value:   {repr(value)}",
                 f"Nullable: {field.nullable}",
                 f"Error Reason: {str(e)}",
-                ""
+                "",
             ]
             detailed_error = "\n".join(error_lines)
             raise type(e)(detailed_error) from e
@@ -82,9 +86,7 @@ class Item(MutableMapping, metaclass=ItemMeta):
 
     def __setattr__(self, key: str, value: Any) -> None:
         if not key.startswith("_"):
-            raise AttributeError(
-                f"Use item[{key!r}] = {value!r} to set field values"
-            )
+            raise AttributeError(f"Use item[{key!r}] = {value!r} to set field values")
         super().__setattr__(key, value)
 
     def __getattr__(self, item: str) -> Any:
@@ -98,9 +100,7 @@ class Item(MutableMapping, metaclass=ItemMeta):
         try:
             field = super().__getattribute__("FIELDS")
             if isinstance(field, dict) and item in field:
-                raise ItemAttributeError(
-                    f"Use item[{item!r}] to access field values"
-                )
+                raise ItemAttributeError(f"Use item[{item!r}] to access field values")
         except AttributeError:
             pass  # If FIELDS is not yet defined, continue with normal logic
         return super().__getattribute__(item)

@@ -12,6 +12,7 @@
 6. DEPTH_PRIORITY=-1 时广度优先（列表页优先）
 7. DEPTH_PRIORITY=0 时不按深度调整优先级
 """
+
 import pytest
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -30,9 +31,9 @@ class TestSetRequestDepth:
         """depth 未设置时应初始化为 1（向后兼容 start_requests）"""
         request = Request(url="http://example.com/page1")
         assert 'depth' not in request.meta
-        
+
         set_request(request, priority=1)
-        
+
         assert request.meta['depth'] == 1
         # priority = 0 - depth * DEPTH_PRIORITY = 0 - 1*1 = -1
         assert request.priority == -1
@@ -41,9 +42,9 @@ class TestSetRequestDepth:
         """depth 已设置时不应被覆盖（框架层面已注入）"""
         request = Request(url="http://example.com/page1")
         request.meta['depth'] = 5  # 框架层面已设置
-        
+
         set_request(request, priority=1)
-        
+
         # depth 应保持为 5，不被重置为 1
         assert request.meta['depth'] == 5
         # priority = 0 - 5*1 = -5
@@ -53,9 +54,9 @@ class TestSetRequestDepth:
         """DEPTH_PRIORITY=0 时不应调整优先级"""
         request = Request(url="http://example.com/page1")
         original_priority = request.priority  # 默认 0
-        
+
         set_request(request, priority=0)
-        
+
         assert request.meta['depth'] == 1
         # priority 不应被调整
         assert request.priority == original_priority
@@ -67,13 +68,13 @@ class TestSetRequestDepth:
         req1.meta['depth'] = 1
         set_request(req1, priority=-1)
         # priority = 0 - 1*(-1) = 1
-        
+
         # depth=2 的请求
         req2 = Request(url="http://example.com/page2")
         req2.meta['depth'] = 2
         set_request(req2, priority=-1)
         # priority = 0 - 2*(-1) = 2
-        
+
         # 广度优先：depth 小的 priority 小，先出队
         assert req1.priority < req2.priority  # 1 < 2
 
@@ -91,7 +92,7 @@ class TestEngineDepthPropagation:
         mock_crawler.settings = {}
         mock_crawler.subscriber = MagicMock()
         mock_crawler.subscriber.notify = AsyncMock()
-        
+
         engine = Engine(crawler=mock_crawler)
         engine.processor = MagicMock()
         engine.processor.enqueue = AsyncMock()
@@ -102,17 +103,18 @@ class TestEngineDepthPropagation:
     @pytest.mark.asyncio
     async def test_start_request_depth_default_0(self, mock_engine):
         """start_requests 的请求（无 parent）depth 应为 0"""
+
         # 模拟 start_requests 的输出（没有 parent_request）
         async def mock_outputs():
             yield Request(url="http://example.com/list1")
             yield Request(url="http://example.com/list2")
-        
+
         await mock_engine._handle_spider_output(mock_outputs(), parent_request=None)
-        
+
         # 验证所有请求的 depth 都是 1（0 + 1）
         calls = mock_engine.processor.enqueue.call_args_list
         assert len(calls) == 2
-        
+
         req1 = calls[0][0][0]
         req2 = calls[1][0][0]
         assert req1.meta['depth'] == 1
@@ -124,18 +126,20 @@ class TestEngineDepthPropagation:
         # 模拟一个 depth=3 的父请求
         parent_request = Request(url="http://example.com/parent")
         parent_request.meta['depth'] = 3
-        
+
         async def mock_outputs():
             yield Request(url="http://example.com/child1")
             yield Request(url="http://example.com/child2")
             yield Request(url="http://example.com/child3")
-        
-        await mock_engine._handle_spider_output(mock_outputs(), parent_request=parent_request)
-        
+
+        await mock_engine._handle_spider_output(
+            mock_outputs(), parent_request=parent_request
+        )
+
         # 验证所有子请求的 depth 都是 4（3 + 1）
         calls = mock_engine.processor.enqueue.call_args_list
         assert len(calls) == 3
-        
+
         for call in calls:
             req = call[0][0]
             assert req.meta['depth'] == 4
@@ -145,15 +149,17 @@ class TestEngineDepthPropagation:
         """用户手动设置的 depth 不应被框架覆盖"""
         parent_request = Request(url="http://example.com/parent")
         parent_request.meta['depth'] = 2
-        
+
         async def mock_outputs():
             # 用户手动设置了 depth=10
             req = Request(url="http://example.com/custom")
             req.meta['depth'] = 10
             yield req
-        
-        await mock_engine._handle_spider_output(mock_outputs(), parent_request=parent_request)
-        
+
+        await mock_engine._handle_spider_output(
+            mock_outputs(), parent_request=parent_request
+        )
+
         # 验证手动设置的 depth=10 未被覆盖
         call = mock_engine.processor.enqueue.call_args_list[0]
         req = call[0][0]
@@ -164,17 +170,19 @@ class TestEngineDepthPropagation:
         """Item 类型输出不应设置 depth"""
         parent_request = Request(url="http://example.com/parent")
         parent_request.meta['depth'] = 1
-        
+
         async def mock_outputs():
             yield Item(title="test item")
             yield Request(url="http://example.com/child")
-        
-        await mock_engine._handle_spider_output(mock_outputs(), parent_request=parent_request)
-        
+
+        await mock_engine._handle_spider_output(
+            mock_outputs(), parent_request=parent_request
+        )
+
         calls = mock_engine.processor.enqueue.call_args_list
         item = calls[0][0][0]
         req = calls[1][0][0]
-        
+
         # Item 不应有 depth
         assert not hasattr(item, 'meta') or 'depth' not in item.meta
         # Request 应有 depth=2
@@ -194,7 +202,7 @@ class TestErrbackDepthPropagation:
         mock_crawler.settings = {}
         mock_crawler.subscriber = MagicMock()
         mock_crawler.subscriber.notify = AsyncMock()
-        
+
         engine = Engine(crawler=mock_crawler)
         engine.processor = MagicMock()
         engine.processor.enqueue = AsyncMock()
@@ -207,12 +215,14 @@ class TestErrbackDepthPropagation:
         """errback 返回单个 Request 时应传播 depth"""
         parent_request = Request(url="http://example.com/failed")
         parent_request.meta['depth'] = 3
-        
+
         # errback 返回一个重试请求
         retry_request = Request(url="http://example.com/retry")
-        
-        await mock_engine._handle_errback_output(retry_request, parent_request=parent_request)
-        
+
+        await mock_engine._handle_errback_output(
+            retry_request, parent_request=parent_request
+        )
+
         call = mock_engine.processor.enqueue.call_args_list[0]
         req = call[0][0]
         # depth 应为 parent_depth + 1 = 4
@@ -223,17 +233,19 @@ class TestErrbackDepthPropagation:
         """errback 返回 Request 列表时应传播 depth"""
         parent_request = Request(url="http://example.com/failed")
         parent_request.meta['depth'] = 2
-        
+
         retry_requests = [
             Request(url="http://example.com/retry1"),
             Request(url="http://example.com/retry2"),
         ]
-        
-        await mock_engine._handle_errback_output(retry_requests, parent_request=parent_request)
-        
+
+        await mock_engine._handle_errback_output(
+            retry_requests, parent_request=parent_request
+        )
+
         calls = mock_engine.processor.enqueue.call_args_list
         assert len(calls) == 2
-        
+
         for call in calls:
             req = call[0][0]
             assert req.meta['depth'] == 3  # 2 + 1
@@ -243,16 +255,18 @@ class TestErrbackDepthPropagation:
         """errback 返回异步生成器时应传播 depth"""
         parent_request = Request(url="http://example.com/failed")
         parent_request.meta['depth'] = 1
-        
+
         async def errback_gen():
             yield Request(url="http://example.com/retry1")
             yield Request(url="http://example.com/retry2")
-        
-        await mock_engine._handle_errback_output(errback_gen(), parent_request=parent_request)
-        
+
+        await mock_engine._handle_errback_output(
+            errback_gen(), parent_request=parent_request
+        )
+
         calls = mock_engine.processor.enqueue.call_args_list
         assert len(calls) == 2
-        
+
         for call in calls:
             req = call[0][0]
             assert req.meta['depth'] == 2  # 1 + 1
@@ -278,7 +292,7 @@ class TestOfWeekScenario:
             req.meta['depth'] = 1
             set_request(req, priority=1)
             list_pages.append(req)
-        
+
         # 模拟从第一个列表页解析出的 20 个详情页
         detail_pages = []
         for i in range(20):
@@ -286,7 +300,7 @@ class TestOfWeekScenario:
             req.meta['depth'] = 2
             set_request(req, priority=1)
             detail_pages.append(req)
-        
+
         # 验证详情页 priority 更小（-2 < -1）
         assert list_pages[0].priority == -1
         assert detail_pages[0].priority == -2
@@ -302,11 +316,11 @@ class TestOfWeekScenario:
         list_req = Request(url="http://example.com/list")
         list_req.meta['depth'] = 1
         set_request(list_req, priority=-1)
-        
+
         detail_req = Request(url="http://example.com/detail")
         detail_req.meta['depth'] = 2
         set_request(detail_req, priority=-1)
-        
+
         # 验证列表页 priority 更小（1 < 2）
         assert list_req.priority == 1
         assert detail_req.priority == 2
@@ -323,17 +337,17 @@ class TestOfWeekScenario:
         list_req = Request(url="http://example.com/list")
         list_req.meta['depth'] = 1
         set_request(list_req, priority=1)
-        
+
         # 详情页
         detail_req = Request(url="http://example.com/detail")
         detail_req.meta['depth'] = 2
         set_request(detail_req, priority=1)
-        
+
         # 评论页
         comment_req = Request(url="http://example.com/comment")
         comment_req.meta['depth'] = 3
         set_request(comment_req, priority=1)
-        
+
         # 验证优先级顺序：评论页 < 详情页 < 列表页
         assert comment_req.priority < detail_req.priority < list_req.priority
         # -3 < -2 < -1
@@ -352,18 +366,18 @@ class TestEdgeCases:
         mock_crawler.settings = {}
         mock_crawler.subscriber = MagicMock()
         mock_crawler.subscriber.notify = AsyncMock()
-        
+
         engine = Engine(crawler=mock_crawler)
         engine.processor = MagicMock()
         engine.processor.enqueue = AsyncMock()
         engine.spider = MagicMock()
         engine.crawler = mock_crawler
-        
+
         async def mock_outputs():
             yield Request(url="http://example.com/start")
-        
+
         await engine._handle_spider_output(mock_outputs(), parent_request=None)
-        
+
         call = engine.processor.enqueue.call_args_list[0]
         req = call[0][0]
         assert req.meta['depth'] == 1  # 0 + 1
@@ -375,21 +389,23 @@ class TestEdgeCases:
         mock_crawler.settings = {}
         mock_crawler.subscriber = MagicMock()
         mock_crawler.subscriber.notify = AsyncMock()
-        
+
         engine = Engine(crawler=mock_crawler)
         engine.processor = MagicMock()
         engine.processor.enqueue = AsyncMock()
         engine.spider = MagicMock()
         engine.crawler = mock_crawler
-        
+
         # 创建一个没有 meta 的 mock 对象
         parent_request = MagicMock(spec=[])  # 空 spec，没有 meta
-        
+
         async def mock_outputs():
             yield Request(url="http://example.com/child")
-        
-        await engine._handle_spider_output(mock_outputs(), parent_request=parent_request)
-        
+
+        await engine._handle_spider_output(
+            mock_outputs(), parent_request=parent_request
+        )
+
         call = engine.processor.enqueue.call_args_list[0]
         req = call[0][0]
         assert req.meta['depth'] == 1  # 0 + 1
@@ -399,7 +415,7 @@ class TestEdgeCases:
         req = Request(url="http://example.com/deep")
         req.meta['depth'] = 100
         set_request(req, priority=1)
-        
+
         # priority = 0 - 100*1 = -100
         assert req.priority == -100
 
@@ -408,7 +424,7 @@ class TestEdgeCases:
         req = Request(url="http://example.com/zero")
         req.meta['depth'] = 0
         set_request(req, priority=1)
-        
+
         # priority = 0 - 0*1 = 0
         assert req.priority == 0
 

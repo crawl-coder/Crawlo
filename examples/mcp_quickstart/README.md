@@ -14,7 +14,9 @@ pip install "crawlo[mcp]"
 crawlo-mcp
 ```
 
-正常启动后无输出（stdio 模式等待客户端连接）。Ctrl+C 退出。
+正常启动后无输出（stdio 模式等待客户端连接）。stdin 收到 EOF 时退出：在终端中按 Ctrl+D（Windows 为 Ctrl+Z 后回车）；
+由客户端拉起时，客户端关闭会话即退出。Ctrl+C 不能结束它（上游 `mcp` 库的 stdio 读取不响应 SIGINT），
+无响应时请关闭终端或用 `kill` 结束进程。
 
 ## 2. 运行客户端示例
 

@@ -3,6 +3,7 @@
 """
 Response.follow 方法测试
 """
+
 import unittest
 from unittest.mock import Mock
 
@@ -46,12 +47,14 @@ class TestResponseFollow(unittest.TestCase):
             url="https://example.com/test",
             body=html_content.encode('utf-8'),
             headers={"content-type": "text/html; charset=utf-8"},
-            request=mock_request
+            request=mock_request,
         )
 
     def test_follow_absolute_url(self):
         """测试处理绝对URL"""
-        request = self.response.follow("https://other.com/page", callback=lambda r: None)
+        request = self.response.follow(
+            "https://other.com/page", callback=lambda r: None
+        )
         self.assertEqual(request.url, "https://other.com/page")
         self.assertIsNotNone(request.callback)
 
@@ -83,7 +86,7 @@ class TestResponseFollow(unittest.TestCase):
             "/path",
             callback=lambda r: None,
             method="POST",
-            headers={"User-Agent": "test"}
+            headers={"User-Agent": "test"},
         )
         self.assertEqual(request.url, "https://example.com/path")
         self.assertEqual(request.method, "POST")

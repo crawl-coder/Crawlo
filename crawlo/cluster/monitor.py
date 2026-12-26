@@ -6,6 +6,7 @@
 提供集群状态总览、队列详情、Worker 列表、Pending 任务查询等功能。
 聚合 WorkerRegistry + ProgressAggregator + Stream Queue 的数据。
 """
+
 from typing import Dict, Any, List
 
 from crawlo.logging import get_logger
@@ -50,7 +51,9 @@ class ClusterMonitor:
             }
         """
         # Worker 统计
-        active_workers = await self._registry.get_active_workers() if self._registry else []
+        active_workers = (
+            await self._registry.get_active_workers() if self._registry else []
+        )
         idle_count = sum(1 for w in active_workers if w.get("status") == "idle")
         total_workers = len(active_workers)
 
@@ -64,7 +67,8 @@ class ClusterMonitor:
         # 死信统计
         dead_letter = (
             await self._failover.get_dead_letter_stats()
-            if self._failover else {"total": 0}
+            if self._failover
+            else {"total": 0}
         )
 
         # 进度统计
@@ -143,18 +147,26 @@ class ClusterMonitor:
             result = await self._stream_queue._redis.xpending_range(
                 self._stream_queue.stream,
                 self._stream_queue.group_name,
-                min="-", max="+", count=count,
+                min="-",
+                max="+",
+                count=count,
             )
             if result:
                 for entry in result:
-                    tasks.append({
-                        "message_id": entry.get("message_id"),
-                        "consumer": entry.get("consumer"),
-                        # redis-py 的 XPENDING 明细字段：time_since_delivered / times_delivered
-                        "idle_ms": entry.get("time_since_delivered", entry.get("idle", 0)),
-                        "delivery_count": entry.get("times_delivered", entry.get("delivery_count", 0)),
-                        "stream": self._stream_queue.stream,
-                    })
+                    tasks.append(
+                        {
+                            "message_id": entry.get("message_id"),
+                            "consumer": entry.get("consumer"),
+                            # redis-py 的 XPENDING 明细字段：time_since_delivered / times_delivered
+                            "idle_ms": entry.get(
+                                "time_since_delivered", entry.get("idle", 0)
+                            ),
+                            "delivery_count": entry.get(
+                                "times_delivered", entry.get("delivery_count", 0)
+                            ),
+                            "stream": self._stream_queue.stream,
+                        }
+                    )
         except Exception as e:
             self.logger.debug("Suppressed exception: %s", e)
 
@@ -187,7 +199,10 @@ class ClusterMonitor:
             )
 
         # 检查速率
-        if status["progress"]["items_per_sec"] == 0 and status["progress"]["elapsed"] > 60:
+        if (
+            status["progress"]["items_per_sec"] == 0
+            and status["progress"]["elapsed"] > 60
+        ):
             issues.append("No progress in last 60s")
 
         return {
@@ -208,9 +223,15 @@ class ClusterMonitor:
         print("\n" + "=" * 55)
         print("  Crawlo Cluster Status")
         print("=" * 55)
-        print(f"  Workers:   {w['active']} active / {w['idle']} idle / {w['total']} total")
-        print(f"  Queue:     {q['pending']} pending / {q['processing']} processing / {q['failed']} failed")
-        print(f"  Progress:  {p['completed']} completed ({p['items_per_sec']}/s) / {p['elapsed']}s elapsed")
+        print(
+            f"  Workers:   {w['active']} active / {w['idle']} idle / {w['total']} total"
+        )
+        print(
+            f"  Queue:     {q['pending']} pending / {q['processing']} processing / {q['failed']} failed"
+        )
+        print(
+            f"  Progress:  {p['completed']} completed ({p['items_per_sec']}/s) / {p['elapsed']}s elapsed"
+        )
         if p.get("failed", 0) > 0:
             print(f"  Failed:    {p['failed']} tasks")
         print("=" * 55 + "\n")

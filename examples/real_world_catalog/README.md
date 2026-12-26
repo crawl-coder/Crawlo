@@ -16,9 +16,12 @@ python run.py                         # 终端 2：跑爬虫（JSONL 输出）
 
 ```bash
 docker compose up -d redis
-python run.py --distributed           # 终端 1（Leader，生成种子）
-python run.py --distributed           # 终端 2+（Worker）
+python run.py --distributed           # 终端 1
+python run.py --distributed           # 终端 2+
 ```
+
+`--distributed` 使用 `CrawloConfig.distributed()`（`RUN_MODE='distributed'` + Redis Stream 队列），
+启用集群组件（种子锁、ACK、故障回收、Leader 协调退出）；Redis 地址取 `REDIS_HOST` / `REDIS_PORT`，详见教程第 7 节。
 
 ## MySQL 存储（可选）
 

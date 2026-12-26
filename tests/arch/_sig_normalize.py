@@ -76,19 +76,20 @@ def _rewrite_type_expr(expr: str) -> str:
             while j < n and (expr[j].isalnum() or expr[j] in '_.'):
                 j += 1
             word = expr[i:j]
-            if j < n and expr[j] == '[' and (
-                word.endswith('Optional') or word.endswith('Union')
+            if (
+                j < n
+                and expr[j] == '['
+                and (word.endswith('Optional') or word.endswith('Union'))
             ):
                 end = _matching_bracket(expr, j)
                 if end != -1:
-                    inner = expr[j + 1:end]
+                    inner = expr[j + 1 : end]
                     if word.endswith('Optional'):
                         out.append(_rewrite_type_expr(inner) + ' | None')
                     else:
                         out.append(
                             ' | '.join(
-                                _rewrite_type_expr(p)
-                                for p in _split_top_level(inner)
+                                _rewrite_type_expr(p) for p in _split_top_level(inner)
                             )
                         )
                     i = end + 1

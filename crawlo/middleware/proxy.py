@@ -24,6 +24,7 @@ v1.7.4 rework (dev/V1.7.4_PLAN.md M2):
 - B5 proxy credentials are masked in all log output
 - B6 direct-downgrade events are recorded to stats
 """
+
 import asyncio
 import json
 import random
@@ -33,8 +34,10 @@ from urllib.parse import urlsplit, urlunsplit
 
 import aiohttp
 
+from crawlo.utils.redact import redact_url
 from crawlo.http import Request, Response
 from crawlo.logging import get_logger
+from crawlo.middleware.retry import _MW_PROXY_META_KEY
 from crawlo.middleware.retry import _retry_exceptions as _RETRYABLE_EXCEPTIONS
 
 # 归因为"代理侧问题"的异常集合：与 RetryMiddleware 的可重试异常同源，
@@ -52,12 +55,15 @@ def mask_proxy(proxy: Optional[str]) -> str:
     try:
         parts = urlsplit(proxy)
         if parts.username is None and parts.password is None:
-            return proxy
+            return redact_url(proxy)
         host = parts.hostname or ""
         netloc = f"***:***@{host}"
         if parts.port:
             netloc = f"{netloc}:{parts.port}"
-        return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+        # 查询参数中的凭据（?token= 等）同样打码
+        return redact_url(
+            urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+        )
     except ValueError:
         return "***masked***"
 
@@ -76,7 +82,9 @@ class ProxyMiddleware:
         self.proxy_extractor = settings.get("PROXY_EXTRACTOR", "proxy")
         # 失败阈值：达到后拉黑
         try:
-            self.max_failed_attempts = max(1, int(settings.get("PROXY_MAX_FAILED_ATTEMPTS", 3)))
+            self.max_failed_attempts = max(
+                1, int(settings.get("PROXY_MAX_FAILED_ATTEMPTS", 3))
+            )
         except (TypeError, ValueError):
             self.max_failed_attempts = 3
         # 拉黑恢复 TTL（秒）：过期后代理重新可用（B2）
@@ -103,11 +111,15 @@ class ProxyMiddleware:
         if self.proxies:
             self.mode = "static"
             self.enabled = True
-            self.logger.info(f"ProxyMiddleware enabled (static mode) with {len(self.proxies)} proxies")
+            self.logger.info(
+                f"ProxyMiddleware enabled (static mode) with {len(self.proxies)} proxies"
+            )
         elif self.api_url:
             self.mode = "dynamic"
             self.enabled = True
-            self.logger.info(f"ProxyMiddleware enabled (dynamic mode) | API: {self.api_url}")
+            self.logger.info(
+                f"ProxyMiddleware enabled (dynamic mode) | API: {redact_url(self.api_url)}"
+            )
         else:
             self.mode = None
             self.enabled = False
@@ -142,7 +154,9 @@ class ProxyMiddleware:
             # TTL 过期：恢复代理并清零计数
             del self.failed_proxies[proxy]
             self.proxy_failure_count.pop(proxy, None)
-            self.logger.info(f"Proxy {mask_proxy(proxy)} recovered after TTL ({self.failed_ttl:.0f}s)")
+            self.logger.info(
+                f"Proxy {mask_proxy(proxy)} recovered after TTL ({self.failed_ttl:.0f}s)"
+            )
             return False
         return True
 
@@ -159,12 +173,21 @@ class ProxyMiddleware:
             return True
         return False
 
+    def _is_managed_proxy(self, request: Request) -> bool:
+        """请求代理是否归本中间件管理：由本中间件分配，或属于静态代理池"""
+        proxy = request.proxy
+        if request.meta.get(_MW_PROXY_META_KEY) == proxy:
+            return True
+        return bool(self.proxies) and proxy in self.proxies
+
     def _reset_failure(self, proxy: str) -> None:
         self.failed_proxies.pop(proxy, None)
         self.proxy_failure_count.pop(proxy, None)
 
     def _fallback_direct(self, request: Request, reason: str) -> None:
-        self.logger.warning(f"No proxy available ({reason}), request connecting directly: {request.url}")
+        self.logger.warning(
+            f"No proxy available ({reason}), request connecting directly: {request.url}"
+        )
         self._inc_stat("proxy/direct_downgrade")
 
     # ------------------------------------------------------------------
@@ -176,7 +199,9 @@ class ProxyMiddleware:
             connector = aiohttp.TCPConnector(force_close=True)
             timeout = aiohttp.ClientTimeout(total=10)
 
-            async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
+            async with aiohttp.ClientSession(
+                connector=connector, timeout=timeout
+            ) as session:
                 async with session.get(self.api_url) as resp:
                     if resp.status != 200:
                         self.logger.warning(f"Proxy API returned status {resp.status}")
@@ -188,7 +213,9 @@ class ProxyMiddleware:
                         data = json.loads(await resp.text())
 
                     proxy = self._extract_proxy_from_data(data)
-                    if isinstance(proxy, str) and proxy.startswith(("http://", "https://")):
+                    if isinstance(proxy, str) and proxy.startswith(
+                        ("http://", "https://")
+                    ):
                         return proxy
                     self.logger.warning(
                         f"Proxy API response has no usable http(s) proxy (extractor={self.proxy_extractor!r})"
@@ -292,11 +319,15 @@ class ProxyMiddleware:
 
         if proxy:
             request.proxy = proxy
-            self.logger.info(f"Assigned proxy {mask_proxy(proxy)} to {request.url}")
+            # SCN-A-08：标记为中间件分配，重试时 RetryMiddleware 才会清空以便轮换
+            request.meta[_MW_PROXY_META_KEY] = proxy
+            self.logger.debug("Assigned proxy %s to %s", mask_proxy(proxy), request.url)
 
         return None
 
-    async def process_response(self, request: Request, response: Response, spider) -> Response:
+    async def process_response(
+        self, request: Request, response: Response, spider
+    ) -> Response:
         """Handle response: success recovers the proxy; ban signals count as failures"""
         if not request.proxy:
             return response
@@ -309,11 +340,17 @@ class ProxyMiddleware:
                 f"{mask_proxy(request.proxy)} | {request.url}"
             )
         else:
-            self.logger.debug(f"Proxy request successful: {mask_proxy(request.proxy)} | {request.url}")
+            self.logger.debug(
+                "Proxy request successful: %s | %s",
+                mask_proxy(request.proxy),
+                request.url,
+            )
             self._reset_failure(request.proxy)
         return response
 
-    async def process_exception(self, request: Request, exception: Exception, spider) -> Optional[Request]:
+    async def process_exception(
+        self, request: Request, exception: Exception, spider
+    ) -> Optional[Request]:
         """Handle proxy failure and downgrade to direct connection (B1/B4)"""
         if not request.proxy:
             return None
@@ -321,13 +358,24 @@ class ProxyMiddleware:
         # B4：仅连接类异常归因于代理；目标站故障/业务异常不拉黑代理
         if not isinstance(exception, CONNECTION_EXCEPTIONS):
             self.logger.debug(
-                f"Non-connection exception {type(exception).__name__} via proxy "
-                f"{mask_proxy(request.proxy)}, not attributed to proxy: {request.url}"
+                "Non-connection exception %s via proxy %s, not attributed to proxy: %s",
+                type(exception).__name__,
+                mask_proxy(request.proxy),
+                request.url,
             )
             return None
 
         blacklisted = self._record_failure(request.proxy, type(exception).__name__)
         if not blacklisted:
+            return None
+
+        # SCN-A-08：用户显式设置的代理（非本中间件分配、也不在静态代理池中）
+        # 不降级直连，避免暴露出口 IP；交由 RetryMiddleware 按原代理重试
+        if not self._is_managed_proxy(request):
+            self.logger.warning(
+                f"Explicit proxy {mask_proxy(request.proxy)} failed, "
+                f"not downgrading to direct connection: {request.url}"
+            )
             return None
 
         # 防环：同一请求的代理降级次数有上限（与 MAX_RETRY_TIMES 对齐）

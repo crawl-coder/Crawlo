@@ -70,8 +70,10 @@ class CatalogSpider(Spider):
         summary = response.meta.get("listing_summary") or {}
         item = CatalogItem(
             url=response.url,
-            title=response.css("h1.product-title::text").get("").strip() or summary.get("title", ""),
-            price=response.css(".product-price::text").get("").strip() or summary.get("price", ""),
+            title=response.css("h1.product-title::text").get("").strip()
+            or summary.get("title", ""),
+            price=response.css(".product-price::text").get("").strip()
+            or summary.get("price", ""),
             category=summary.get("category", ""),
             description=response.css(".product-description::text").get("").strip(),
             sku=response.css(".product-sku::text").get("").strip(),

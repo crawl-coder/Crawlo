@@ -4,10 +4,17 @@
 Log Statistics Extension
 Provides detailed crawler runtime statistics
 """
+
+import time
+from datetime import datetime
 from typing import Any
 
 from crawlo.logging import get_logger
-from crawlo.utils.time_utils import now, time_diff
+
+# 1.8（UTIL-09，[10 UB-8]）：耗时改用 time.monotonic()，不再把时间格式化成字符串后
+# 交给 time_utils.time_diff（dateparser）解析回来；关闭路径不再加载 dateparser。
+# start_time / end_time 的字符串格式与 cost_time(s) 的类型（int 秒）保持不变。
+_TIME_FMT = '%Y-%m-%d %H:%M:%S'
 
 
 class LogStats:
@@ -19,7 +26,20 @@ class LogStats:
         self.crawler = crawler
         self.logger = get_logger(self.__class__.__name__)
         self._stats = crawler.stats
-        self._stats['start_time'] = now(fmt='%Y-%m-%d %H:%M:%S')
+        self._start_monotonic = time.monotonic()
+        self._stats['start_time'] = datetime.now().strftime(_TIME_FMT)
+
+    def subscribed_handlers(self):
+        """1.8 起 item / 调度计数由 PipelineManager / Scheduler 直接累加，
+        默认只订阅 spider_closed；LEGACY_EVENT_COUNTERS=True 时恢复经事件计数"""
+        if self.crawler.settings.get_bool('LEGACY_EVENT_COUNTERS', False):
+            return (
+                'spider_closed',
+                'item_successful',
+                'item_discard',
+                'request_scheduled',
+            )
+        return ('spider_closed',)
 
     @classmethod
     def create_instance(cls, crawler):
@@ -29,8 +49,8 @@ class LogStats:
 
     async def spider_closed(self, reason: str = 'finished') -> None:
         try:
-            self._stats['end_time'] = now(fmt='%Y-%m-%d %H:%M:%S')
-            self._stats['cost_time(s)'] = time_diff(start=self._stats['start_time'], end=self._stats['end_time'])
+            self._stats['end_time'] = datetime.now().strftime(_TIME_FMT)
+            self._stats['cost_time(s)'] = int(time.monotonic() - self._start_monotonic)
             self._stats['reason'] = reason
         except Exception as e:
             # Log for debugging, silently handle to avoid affecting crawler
@@ -48,11 +68,6 @@ class LogStats:
             self._stats.inc_value('item_discard_count')
         except Exception as e:
             self.logger.debug("Suppressed exception: %s", e)
-
-    async def response_received(self, _response: Any, _spider: Any) -> None:
-        # Remove duplicate counting: response_received_count already counted in middleware_manager.py
-        # Keep this method for event subscription compatibility, but don't double count
-        pass
 
     async def request_scheduled(self, _request: Any, _spider: Any) -> None:
         try:

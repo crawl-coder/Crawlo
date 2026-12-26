@@ -8,6 +8,7 @@
     crawlo shell                    # 启动空 Shell
     crawlo shell https://example.com # 启动并预抓取 URL
 """
+
 import asyncio
 import sys
 
@@ -26,84 +27,74 @@ def logger():
 
 
 def _load_project_settings():
-    """尝试加载项目配置"""
+    """尝试加载项目配置（不在项目内或项目无法加载时返回 None）"""
     try:
-        from crawlo.project import _find_project_root
-        from crawlo.core.application import initialize_framework
-        
-        project_root = _find_project_root()
-        if not project_root:
+        from crawlo.commands._project import ProjectContext
+
+        ctx = ProjectContext.discover_optional()
+        if ctx is None:
             return None
-        
-        # 将项目根目录加入 sys.path
-        project_root_str = str(project_root)
-        if project_root_str not in sys.path:
-            sys.path.insert(0, project_root_str)
-        
-        # 初始化框架并加载 settings
-        settings = initialize_framework()
-        return settings
-        
+        return ctx.settings
     except Exception as e:
         logger().debug(f"Failed to load project settings: {e}")
         return None
 
 
+def build_parser():
+    """``crawlo shell`` 的 parser（CLI-03）"""
+    from crawlo.commands._cli_parser import build_command_parser
+
+    parser = build_command_parser(
+        'shell',
+        '启动交互式抓取终端（可选预抓取一个 URL 或 curl 命令）',
+        "示例:\n  crawlo shell\n  crawlo shell https://example.com\n"
+        "  crawlo shell --curl 'curl https://example.com -H \"Key: val\"'",
+    )
+    parser.add_argument('url', nargs='?', help='预抓取的 URL')
+    parser.add_argument('--curl', metavar='CMD', help='用 curl 命令预抓取')
+    return parser
+
+
 def main(args):
     """
     主函数：启动交互式终端
-    
+
     用法:
         crawlo shell [url]
         crawlo shell --curl 'curl https://example.com -H "Key: val"'
     """
-    # 解析参数
-    url = None
-    curl_cmd = None
-    
-    i = 0
-    while i < len(args):
-        arg = args[i]
-        if arg == '--curl' and i + 1 < len(args):
-            curl_cmd = args[i + 1]
-            i += 2
-        elif not arg.startswith('-') and url is None:
-            url = arg
-            i += 1
-        else:
-            i += 1
-    
+    from crawlo.commands._cli_parser import parse_command_args
+
+    ns = parse_command_args(build_parser(), args)
+    url = ns.url
+    curl_cmd = ns.curl
+
     print("\n" + "=" * 50)
     print("  Crawlo Shell - Interactive Console")
     print("=" * 50)
-    
+
     # 尝试加载项目配置
     settings = _load_project_settings()
-    
+
     if settings:
-        print(f"  Settings loaded: {settings.get('PROJECT_NAME', 'unknown')}")
+        print(f"  Settings loaded: {settings.get('PROJECT_NAME', 'crawlo')}")
     else:
         print("  No project settings found (running in standalone mode)")
-    
+
     if url:
         print(f"  Pre-fetch URL: {url}")
     if curl_cmd:
         print("  Pre-fetch via: curl command")
-    
+
     print("=" * 50 + "\n")
-    
+
     # 创建 Shell 实例
     shell = CrawloShell(settings=settings)
-    
+
     try:
-        if curl_cmd:
-            # 先通过 curl 命令预抓取，再启动 Shell
-            async def _start_with_curl():
-                await shell.from_curl(curl_cmd)
-                await shell.start(url=None)
-            asyncio.run(_start_with_curl())
-        else:
-            asyncio.run(shell.start(url=url))
+        # 控制台在主线程同步运行；抓取在 shell 的后台常驻事件循环上执行（CLI-04）
+        # 同时给出 URL 与 --curl 时只用 curl 预抓取（历史行为）
+        shell.run(url=None if curl_cmd else url, curl_cmd=curl_cmd)
     except KeyboardInterrupt:
         print("\nShell interrupted by user")
     except SystemExit:

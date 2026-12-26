@@ -6,7 +6,9 @@ Camoufox 下载器 (v0.4+ 同步 API)
 基于 Camoufox 的隐身浏览器下载器。
 
 Camoufox v0.4+ 变更为同步 API（camoufox.sync_api），
-所有浏览器调用通过 `asyncio.to_thread()` 在后台线程执行。
+所有浏览器调用（创建、下载、关闭）提交到同一个专用后台线程执行：
+Playwright 同步 API 对象有线程亲和性，不能跨线程使用（DL-B13）；
+单线程同时也让共用页面的下载串行执行。
 
 Camoufox 特性:
 - 基于 Firefox 的隐身浏览器
@@ -22,9 +24,14 @@ Camoufox 特性:
     CAMOUFOX_HEADLESS = True
     CAMOUFOX_HUMANIZE = True
 """
+
 import asyncio
+import contextvars
+import functools
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional, Set
 
+from crawlo.utils.redact import redact_url
 from crawlo.downloader import DownloaderBase, _utf8_content_type_headers
 from crawlo.http.response import Response
 from crawlo.logging import get_logger
@@ -41,6 +48,9 @@ class CamoufoxDownloader(DownloaderBase):
     基于 Camoufox (v0.4+ sync API) 的隐身浏览器下载器
     """
 
+    #: 下载器能力（DL-12）：真实浏览器（HTTP/2 由浏览器协商，执行 JavaScript）
+    capabilities = frozenset({'http2', 'javascript'})
+
     def __init__(self, crawler):
         super().__init__(crawler)
         self.logger = get_logger(self.__class__.__name__)
@@ -50,24 +60,45 @@ class CamoufoxDownloader(DownloaderBase):
         self._page = None
         self._init_lock = asyncio.Lock()
         self._current_proxy = None
+        # DL-B13：浏览器专用线程（同步 API 对象只能在创建它的线程中使用）
+        self._executor: Optional[ThreadPoolExecutor] = None
 
         s = crawler.settings
         self.headless = get_browser_config_bool(s, "CAMOUFOX", "HEADLESS", True)
         self.proxy = get_browser_config(s, "CAMOUFOX", "PROXY", None)
         self.humanize = get_browser_config_bool(s, "CAMOUFOX", "HUMANIZE", True)
         self.timeout = get_browser_config_int(s, "CAMOUFOX", "TIMEOUT", 30000)
-        self.load_timeout = get_browser_config_int(s, "CAMOUFOX", "LOAD_TIMEOUT", 60000)
-        self.viewport_width = get_browser_config_int(s, "CAMOUFOX", "VIEWPORT_WIDTH", 1280)
-        self.viewport_height = get_browser_config_int(s, "CAMOUFOX", "VIEWPORT_HEIGHT", 720)
+        self.load_timeout = get_browser_config_int(s, "CAMOUFOX", "LOAD_TIMEOUT", 10000)
+        self.viewport_width = get_browser_config_int(
+            s, "CAMOUFOX", "VIEWPORT_WIDTH", 1280
+        )
+        self.viewport_height = get_browser_config_int(
+            s, "CAMOUFOX", "VIEWPORT_HEIGHT", 720
+        )
         self.block_resources: Set[str] = set(
-            get_browser_config_list(s, "CAMOUFOX", "BLOCK_RESOURCES", ["image", "font", "media"])
+            get_browser_config_list(
+                s, "CAMOUFOX", "BLOCK_RESOURCES", ["image", "font", "media"]
+            )
         )
         self.auto_scroll = get_browser_config_bool(s, "CAMOUFOX", "AUTO_SCROLL", False)
         self.scroll_delay = get_browser_config_int(s, "CAMOUFOX", "SCROLL_DELAY", 500)
         self.wait_strategy = get_browser_config(s, "CAMOUFOX", "WAIT_STRATEGY", "auto")
         self.wait_timeout = get_browser_config_int(s, "CAMOUFOX", "WAIT_TIMEOUT", 10000)
-        self.wait_for_element = get_browser_config(s, "CAMOUFOX", "WAIT_FOR_ELEMENT", None)
-        self.solve_cloudflare = s.get_bool("CAMOUFOX_SOLVE_CLOUDFLARE", True)
+        self.wait_for_element = get_browser_config(
+            s, "CAMOUFOX", "WAIT_FOR_ELEMENT", None
+        )
+
+    async def _run_in_browser_thread(self, fn, *args):
+        """在浏览器专用线程中执行同步调用（创建、下载、关闭共用同一线程）"""
+        if self._executor is None:
+            self._executor = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="crawlo-camoufox"
+            )
+        ctx = contextvars.copy_context()
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            self._executor, functools.partial(ctx.run, fn, *args)
+        )
 
     def open(self):
         super().open()
@@ -97,6 +128,7 @@ class CamoufoxDownloader(DownloaderBase):
         # 排除内置插件（UBO 下载常因网络问题失败）
         try:
             from camoufox.addons import DefaultAddons
+
             config["exclude_addons"] = [DefaultAddons.UBO]
         except ImportError:
             pass
@@ -109,17 +141,17 @@ class CamoufoxDownloader(DownloaderBase):
             page = browser_instance.new_page()
             return browser, page
 
-        self._browser, self._page = await asyncio.to_thread(_create)
+        self._browser, self._page = await self._run_in_browser_thread(_create)
         self._current_proxy = effective_proxy
         self.logger.info(
             f"Camoufox initialized (headless={self.headless}, "
-            f"proxy={effective_proxy or 'direct'})"
+            f"proxy={redact_url(effective_proxy or 'direct')})"
         )
 
     # ---- 同步下载核心（在后台线程运行）----
 
     def _sync_download(self, request) -> Optional[Response]:
-        """同步执行下载（在 asyncio.to_thread 中运行）"""
+        """同步执行下载（在浏览器专用线程中运行）"""
         page = self._page
         if page is None:
             return None
@@ -129,7 +161,9 @@ class CamoufoxDownloader(DownloaderBase):
             page_content = page.content()
             page_url = page.url
             status_code = response.status if response else 200
-            headers = _utf8_content_type_headers(dict(response.headers) if response else {})
+            headers = _utf8_content_type_headers(
+                dict(response.headers) if response else {}
+            )
 
             crawlo_response = Response(
                 url=page_url,
@@ -140,7 +174,9 @@ class CamoufoxDownloader(DownloaderBase):
             )
             return crawlo_response
         except Exception as e:
-            self.logger.debug(f"Sync download error for {request.url}: {type(e).__name__}: {e}")
+            self.logger.debug(
+                "Sync download error for %s: %s: %s", request.url, type(e).__name__, e
+            )
             raise
 
     async def download(self, request) -> Optional[Response]:
@@ -152,7 +188,9 @@ class CamoufoxDownloader(DownloaderBase):
                     try:
                         await self._initialize_browser()
                     except Exception as e:
-                        self.logger.error(f"Failed to initialize Camoufox for {request.url}: {e}")
+                        self.logger.error(
+                            f"Failed to initialize Camoufox for {request.url}: {e}"
+                        )
                         return None
 
         # 代理切换检测（浏览器重启式：Camoufox 代理在浏览器实例级，变更需重启）
@@ -160,9 +198,11 @@ class CamoufoxDownloader(DownloaderBase):
 
         # 后台线程执行同步下载
         try:
-            return await asyncio.to_thread(self._sync_download, request)
+            return await self._run_in_browser_thread(self._sync_download, request)
         except Exception as e:
-            self.logger.debug(f"Download error for {request.url}: {type(e).__name__}: {e}")
+            self.logger.debug(
+                "Download error for %s: %s: %s", request.url, type(e).__name__, e
+            )
             raise
 
     async def _check_proxy_change(self, request):
@@ -198,19 +238,27 @@ class CamoufoxDownloader(DownloaderBase):
         if target_proxy != self._current_proxy:
             old_proxy = self._current_proxy
             self.logger.info(
-                f"Proxy changed: {old_proxy or 'direct'} → {target_proxy or 'direct'}, "
+                f"Proxy changed: {redact_url(old_proxy or 'direct')} → {redact_url(target_proxy or 'direct')}, "
                 f"restarting browser..."
             )
             await self._restart_browser(target_proxy)
 
     async def _restart_browser(self, proxy=None):
         """重启浏览器：关闭旧实例，用新代理重新初始化"""
-        await self.close()
+        await self._close_browser()
         await self._initialize_browser(proxy=proxy)
 
     async def close(self) -> None:
         """关闭浏览器资源"""
         self.logger.info("Closing CamoufoxDownloader...")
+        await self._close_browser()
+        if self._executor is not None:
+            self._executor.shutdown(wait=False)
+            self._executor = None
+        self.logger.info("CamoufoxDownloader closed successfully")
+
+    async def _close_browser(self) -> None:
+        """关闭浏览器与页面（在浏览器专用线程中执行），保留线程供重启复用"""
 
         def _close():
             if self._page:
@@ -225,9 +273,8 @@ class CamoufoxDownloader(DownloaderBase):
                     self.logger.debug("Suppressed exception: %s", e)
 
         if self._browser or self._page:
-            await asyncio.to_thread(_close)
+            await self._run_in_browser_thread(_close)
 
         self._page = None
         self._browser = None
         self._current_proxy = None
-        self.logger.info("CamoufoxDownloader closed successfully")

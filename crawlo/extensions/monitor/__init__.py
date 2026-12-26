@@ -12,6 +12,7 @@ def __getattr__(name):
     }
     if name in _MAPPING:
         import importlib
+
         return getattr(importlib.import_module(_MAPPING[name]), name)
     raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
 

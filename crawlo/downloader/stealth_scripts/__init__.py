@@ -19,7 +19,11 @@ from .navigator import NAVIGATOR_STEALTH_SCRIPT
 from .chrome_runtime import CHROME_RUNTIME_SCRIPT
 from .webgl import WEBGL_STEALTH_SCRIPT
 from .canvas import CANVAS_STEALTH_SCRIPT
-from .drissionpage import DRISSIONPAGE_STEALTH_SCRIPT, DRISSIONPAGE_ADVANCED_SCRIPT, get_drissionpage_stealth_script
+from .drissionpage import (
+    DRISSIONPAGE_STEALTH_SCRIPT,
+    DRISSIONPAGE_ADVANCED_SCRIPT,
+    get_drissionpage_stealth_script,
+)
 
 __all__ = [
     'NAVIGATOR_STEALTH_SCRIPT',
@@ -36,23 +40,25 @@ __all__ = [
 def get_stealth_scripts(level: str = 'basic') -> str:
     """
     根据反检测级别获取脚本组合（Playwright 专用）
-    
+
     Args:
         level: 'none' | 'basic' | 'advanced'
-        
+
     Returns:
         组合后的脚本字符串
     """
     if level == 'none':
         return ''
-    
+
     scripts = [NAVIGATOR_STEALTH_SCRIPT]
-    
+
     if level == 'advanced':
-        scripts.extend([
-            CHROME_RUNTIME_SCRIPT,
-            WEBGL_STEALTH_SCRIPT,
-            CANVAS_STEALTH_SCRIPT,
-        ])
-    
+        scripts.extend(
+            [
+                CHROME_RUNTIME_SCRIPT,
+                WEBGL_STEALTH_SCRIPT,
+                CANVAS_STEALTH_SCRIPT,
+            ]
+        )
+
     return '\n\n'.join(scripts)

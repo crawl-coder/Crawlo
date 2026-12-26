@@ -15,7 +15,7 @@ LOG_FILE_WORKER_ID 动态更新测试
 - 动态更新保留配置的文件级别（不硬编码 INFO）
 - 旧日志文件不被删除（无数据丢失）
 - worker_log_path 对无扩展名/多扩展名/特殊字符的处理
-- ClusterLifecycleMixin._apply_worker_id_to_log_file 的开启/关闭/无文件/无 worker_id
+- ClusterNode.apply_worker_id_to_log_file 的开启/关闭/无文件/无 worker_id
 """
 
 import logging
@@ -26,10 +26,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from crawlo.cluster.coordinator_lifecycle import ClusterLifecycleMixin
 from crawlo.logging.config import LogConfig
 from crawlo.logging.factory import LoggerFactory
 from crawlo.logging.manager import LogManager, worker_log_path
+from tests.fixtures.cluster_node import make_node
 
 
 @pytest.fixture(autouse=True)
@@ -55,13 +55,16 @@ def test_set_file_path_updates_handler(tmp_path):
     old_path = tmp_path / "app.log"
     new_path = tmp_path / "app.worker-1-abc123.log"
 
-    settings = _FakeSettings({
-        'LOG_FILE': str(old_path),
-        'LOG_FILE_WHEN': 'midnight',
-        'LOG_FILE_BACKUP_COUNT': 7,
-        'LOG_CONSOLE_ENABLED': False,
-    })
+    settings = _FakeSettings(
+        {
+            'LOG_FILE': str(old_path),
+            'LOG_FILE_WHEN': 'midnight',
+            'LOG_FILE_BACKUP_COUNT': 7,
+            'LOG_CONSOLE_ENABLED': False,
+        }
+    )
     from crawlo.logging import configure_logging
+
     configure_logging(settings)
 
     logger = LoggerFactory.get_logger("test_worker_id")
@@ -111,16 +114,23 @@ def test_file_worker_id_config_read():
 def test_set_file_path_idempotent(tmp_path):
     """连续调用 set_file_path 多次：handler 只保留一个、路径为最新值。"""
     from crawlo.logging import configure_logging
-    configure_logging(_FakeSettings({
-        'LOG_FILE': str(tmp_path / "a.log"),
-        'LOG_CONSOLE_ENABLED': False,
-    }))
+
+    configure_logging(
+        _FakeSettings(
+            {
+                'LOG_FILE': str(tmp_path / "a.log"),
+                'LOG_CONSOLE_ENABLED': False,
+            }
+        )
+    )
     logger = LoggerFactory.get_logger("test_idempotent")
     new_path = str(tmp_path / "b.log")
     for _ in range(3):
         assert LogManager().set_file_path(new_path) is True
 
-    file_handlers = [h for h in logger.handlers if isinstance(h, TimedRotatingFileHandler)]
+    file_handlers = [
+        h for h in logger.handlers if isinstance(h, TimedRotatingFileHandler)
+    ]
     assert len(file_handlers) == 1, f"handler 应唯一，实际 {len(file_handlers)}"
     assert file_handlers[0].baseFilename == new_path
 
@@ -133,35 +143,50 @@ def test_set_file_path_not_configured_returns_false():
 def test_set_file_path_file_disabled_returns_false(tmp_path):
     """LOG_FILE_ENABLED=False 时 set_file_path 返回 False。"""
     from crawlo.logging import configure_logging
-    configure_logging(_FakeSettings({
-        'LOG_FILE': str(tmp_path / "off.log"),
-        'LOG_FILE_ENABLED': False,
-        'LOG_CONSOLE_ENABLED': False,
-    }))
+
+    configure_logging(
+        _FakeSettings(
+            {
+                'LOG_FILE': str(tmp_path / "off.log"),
+                'LOG_FILE_ENABLED': False,
+                'LOG_CONSOLE_ENABLED': False,
+            }
+        )
+    )
     assert LogManager().set_file_path(str(tmp_path / "off2.log")) is False
 
 
 def test_set_file_path_preserves_configured_level(tmp_path):
     """动态换路径不丢失配置的文件级别（DEBUG 必须仍是 DEBUG）。"""
     from crawlo.logging import configure_logging
-    configure_logging(_FakeSettings({
-        'LOG_FILE': str(tmp_path / "lv.log"),
-        'LOG_LEVEL': 'DEBUG',
-        'LOG_CONSOLE_ENABLED': False,
-    }))
+
+    configure_logging(
+        _FakeSettings(
+            {
+                'LOG_FILE': str(tmp_path / "lv.log"),
+                'LOG_LEVEL': 'DEBUG',
+                'LOG_CONSOLE_ENABLED': False,
+            }
+        )
+    )
     logger = LoggerFactory.get_logger("test_level")
     LogManager().set_file_path(str(tmp_path / "lv2.log"))
-    file_handlers = [h for h in logger.handlers if isinstance(h, TimedRotatingFileHandler)]
+    file_handlers = [
+        h for h in logger.handlers if isinstance(h, TimedRotatingFileHandler)
+    ]
     assert file_handlers and file_handlers[0].level == logging.DEBUG
 
 
-@pytest.mark.parametrize("file_path,worker_id,expected", [
-    ("logs/app.log", "w1", "logs/app.w1.log"),
-    ("logs/app", "w1", "logs/app.w1"),
-    ("logs/a.b.c.log", "w-x", "logs/a.b.c.w-x.log"),
-    ("logs/app.log", "host name-123-abc.def", "logs/app.host name-123-abc.def.log"),
-    ("/abs/path/app.log", "w1", "/abs/path/app.w1.log"),
-])
+@pytest.mark.parametrize(
+    "file_path,worker_id,expected",
+    [
+        ("logs/app.log", "w1", "logs/app.w1.log"),
+        ("logs/app", "w1", "logs/app.w1"),
+        ("logs/a.b.c.log", "w-x", "logs/a.b.c.w-x.log"),
+        ("logs/app.log", "host name-123-abc.def", "logs/app.host name-123-abc.def.log"),
+        ("/abs/path/app.log", "w1", "/abs/path/app.w1.log"),
+    ],
+)
 def test_worker_log_path_helper(file_path, worker_id, expected):
     """worker 日志路径拼接：只改文件名、保留目录与扩展名。"""
     assert worker_log_path(file_path, worker_id) == expected
@@ -170,11 +195,16 @@ def test_worker_log_path_helper(file_path, worker_id, expected):
 def test_old_file_preserved_after_set_file_path(tmp_path):
     """动态换路径后旧日志文件保留（不删除、不覆盖），无数据丢失。"""
     from crawlo.logging import configure_logging
+
     old_path = tmp_path / "old.log"
-    configure_logging(_FakeSettings({
-        'LOG_FILE': str(old_path),
-        'LOG_CONSOLE_ENABLED': False,
-    }))
+    configure_logging(
+        _FakeSettings(
+            {
+                'LOG_FILE': str(old_path),
+                'LOG_CONSOLE_ENABLED': False,
+            }
+        )
+    )
     logger = LoggerFactory.get_logger("test_old_preserve")
     logger.info("old content")
     for h in logger.handlers:
@@ -194,11 +224,9 @@ def test_old_file_preserved_after_set_file_path(tmp_path):
 
 
 def _make_mixin_stub(settings_data, worker_id="w-1-abc", logger=None):
-    """构造 ClusterLifecycleMixin 桩：settings / _cluster_state / logger。"""
-    stub = object.__new__(ClusterLifecycleMixin)
-    stub.settings = _FakeSettings(settings_data)
-    stub._cluster_state = MagicMock()
-    stub._cluster_state.worker_id = worker_id
+    """构造 ClusterNode 桩：settings / state.worker_id / logger。"""
+    stub = make_node(_FakeSettings(settings_data))
+    stub.state.worker_id = worker_id
     stub.logger = logger or MagicMock()
     return stub
 
@@ -206,12 +234,17 @@ def _make_mixin_stub(settings_data, worker_id="w-1-abc", logger=None):
 def test_apply_worker_id_updates_file_path(tmp_path):
     """进集群后 LOG_FILE 自动追加 worker_id（跟随模式默认开启）。"""
     from crawlo.logging import configure_logging
-    configure_logging(_FakeSettings({
-        'LOG_FILE': str(tmp_path / "app.log"),
-        'LOG_CONSOLE_ENABLED': False,
-    }))
+
+    configure_logging(
+        _FakeSettings(
+            {
+                'LOG_FILE': str(tmp_path / "app.log"),
+                'LOG_CONSOLE_ENABLED': False,
+            }
+        )
+    )
     stub = _make_mixin_stub({}, worker_id="host-123-abc12345")
-    stub._apply_worker_id_to_log_file()
+    stub.apply_worker_id_to_log_file()
 
     config = LogManager().config
     assert config.file_path == str(tmp_path / "app.host-123-abc12345.log")
@@ -220,12 +253,17 @@ def test_apply_worker_id_updates_file_path(tmp_path):
 def test_apply_worker_id_disabled_noop(tmp_path):
     """显式 LOG_FILE_WORKER_ID=False 时不修改日志路径。"""
     from crawlo.logging import configure_logging
-    configure_logging(_FakeSettings({
-        'LOG_FILE': str(tmp_path / "app.log"),
-        'LOG_CONSOLE_ENABLED': False,
-    }))
+
+    configure_logging(
+        _FakeSettings(
+            {
+                'LOG_FILE': str(tmp_path / "app.log"),
+                'LOG_CONSOLE_ENABLED': False,
+            }
+        )
+    )
     stub = _make_mixin_stub({'LOG_FILE_WORKER_ID': False}, worker_id="w-1")
-    stub._apply_worker_id_to_log_file()
+    stub.apply_worker_id_to_log_file()
     assert LogManager().config.file_path == str(tmp_path / "app.log")
 
 
@@ -233,31 +271,43 @@ def test_apply_worker_id_no_file_configured_noop():
     """日志系统未配置 / 无文件日志时静默跳过，不抛异常。"""
     LogManager().reset()
     stub = _make_mixin_stub({}, worker_id="w-1")
-    stub._apply_worker_id_to_log_file()  # 不应抛异常
+    stub.apply_worker_id_to_log_file()  # 不应抛异常
 
 
 def test_apply_worker_id_no_worker_id_noop(tmp_path):
     """没有拿到 worker_id 时不改路径。"""
     from crawlo.logging import configure_logging
-    configure_logging(_FakeSettings({
-        'LOG_FILE': str(tmp_path / "app.log"),
-        'LOG_CONSOLE_ENABLED': False,
-    }))
+
+    configure_logging(
+        _FakeSettings(
+            {
+                'LOG_FILE': str(tmp_path / "app.log"),
+                'LOG_CONSOLE_ENABLED': False,
+            }
+        )
+    )
     stub = _make_mixin_stub({}, worker_id=None)
-    stub._apply_worker_id_to_log_file()
+    stub.apply_worker_id_to_log_file()
     assert LogManager().config.file_path == str(tmp_path / "app.log")
 
 
 def test_apply_worker_id_special_chars(tmp_path):
     """worker_id 含空格/点号等特殊字符时路径仍正确拼接。"""
     from crawlo.logging import configure_logging
-    configure_logging(_FakeSettings({
-        'LOG_FILE': str(tmp_path / "app.log"),
-        'LOG_CONSOLE_ENABLED': False,
-    }))
+
+    configure_logging(
+        _FakeSettings(
+            {
+                'LOG_FILE': str(tmp_path / "app.log"),
+                'LOG_CONSOLE_ENABLED': False,
+            }
+        )
+    )
     stub = _make_mixin_stub({}, worker_id="host name-123-abc.def")
-    stub._apply_worker_id_to_log_file()
-    assert LogManager().config.file_path == str(tmp_path / "app.host name-123-abc.def.log")
+    stub.apply_worker_id_to_log_file()
+    assert LogManager().config.file_path == str(
+        tmp_path / "app.host name-123-abc.def.log"
+    )
 
 
 def test_log_manager_api_integrity():
@@ -287,3 +337,59 @@ def test_cleanup_old_logs_removes_expired_only(tmp_path):
     assert deleted == 1
     assert not old.exists(), "过期文件应被清理"
     assert recent.exists(), "新文件不应被清理"
+
+
+def _configure_file_log(path):
+    from crawlo.logging import configure_logging
+
+    configure_logging(
+        _FakeSettings({'LOG_FILE': str(path), 'LOG_CONSOLE_ENABLED': False})
+    )
+
+
+def test_apply_worker_id_does_not_stack_across_nodes(tmp_path):
+    """同一进程先后启动多个节点：后缀基于原始路径，不叠加成 app.<w1>.<w2>.log"""
+    _configure_file_log(tmp_path / "app.log")
+    n1 = _make_mixin_stub({}, worker_id="w1")
+    n2 = _make_mixin_stub({}, worker_id="w2")
+    n1.apply_worker_id_to_log_file()
+    n1.apply_worker_id_to_log_file()  # 重复调用幂等
+    assert LogManager().config.file_path == str(tmp_path / "app.w1.log")
+    n2.apply_worker_id_to_log_file()
+    assert LogManager().config.file_path == str(tmp_path / "app.w2.log")
+
+
+def test_worker_log_path_restored_when_nodes_stop(tmp_path):
+    """节点停止时还原：仍有其他节点在运行则用它的后缀，全部停止后回到原始路径"""
+    import asyncio
+
+    _configure_file_log(tmp_path / "app.log")
+    n1 = _make_mixin_stub({}, worker_id="w1")
+    n2 = _make_mixin_stub({}, worker_id="w2")
+    n1.apply_worker_id_to_log_file()
+    n2.apply_worker_id_to_log_file()
+    asyncio.run(n2.stop())
+    assert LogManager().config.file_path == str(tmp_path / "app.w1.log")
+    asyncio.run(n1.stop())
+    assert LogManager().config.file_path == str(tmp_path / "app.log")
+    # 再启动一个节点：仍基于原始路径
+    n3 = _make_mixin_stub({}, worker_id="w3")
+    n3.apply_worker_id_to_log_file()
+    assert LogManager().config.file_path == str(tmp_path / "app.w3.log")
+    asyncio.run(n3.stop())
+    assert LogManager().config.file_path == str(tmp_path / "app.log")
+
+
+def test_worker_log_path_follows_reconfigured_logging(tmp_path):
+    """节点运行期间日志被重新配置（新的 LOG_FILE）：以新路径为原始路径，停止时不改回旧路径"""
+    import asyncio
+
+    _configure_file_log(tmp_path / "app.log")
+    n1 = _make_mixin_stub({}, worker_id="w1")
+    n1.apply_worker_id_to_log_file()
+    _configure_file_log(tmp_path / "other.log")
+    asyncio.run(n1.stop())
+    assert LogManager().config.file_path == str(tmp_path / "other.log")
+    n2 = _make_mixin_stub({}, worker_id="w2")
+    n2.apply_worker_id_to_log_file()
+    assert LogManager().config.file_path == str(tmp_path / "other.w2.log")

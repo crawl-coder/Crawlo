@@ -6,6 +6,7 @@
 - create_initialization_result: 创建标准化的初始化结果
 - InitializationTimer: 初始化计时器
 """
+
 import time as _time
 from typing import Any, Dict, Optional
 
@@ -17,7 +18,7 @@ def create_initialization_result(
     success: bool,
     duration: float = 0.0,
     artifacts: Optional[Dict[str, Any]] = None,
-    error: Optional[Exception] = None
+    error: Optional[Exception] = None,
 ) -> PhaseResult:
     """创建标准化的初始化结果"""
     return PhaseResult(
@@ -25,7 +26,7 @@ def create_initialization_result(
         success=success,
         duration=duration,
         artifacts=artifacts or {},
-        error=error
+        error=error,
     )
 
 

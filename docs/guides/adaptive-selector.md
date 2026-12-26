@@ -22,7 +22,7 @@
 | 属性新增/变化 | `class="btn"` → `class="btn primary"` | ✅ |
 | 文本微调 | `"Price: $10"` → `"Price: $12"` | ✅ |
 | 标签类型变化 | `<h3>` → `<h2>` | ⚠️ 需重新抓取指纹 |
-| 相邻结构元素 | 找到第一个商品后自动定位其余 | ✅ [find_similar()](#find_similar) |
+| 相邻结构元素 | 找到第一个商品后自动定位其余 | ✅ [find_similar()](#find_similar--相邻结构元素查找) |
 
 > 标签类型变化受同标签预过滤策略影响，详见[算法设计](#算法设计)。
 
@@ -32,15 +32,25 @@
 
 ```python
 class MySpider(Spider):
- def parse(self, response):
- # 自适应模式：首次命中时保存指纹，失效时自动匹配恢复
- items = response.css('.product-list li', adaptive=True, identifier='products')
+    name = 'products'
 
- for item in items:
- title = item.xpath('.//h2/a/text()', adaptive=True, identifier='title').get()
- price = item.css('.price', adaptive=True, identifier='price').get()
- yield {'title': title, 'price': price}
+    def parse(self, response):
+        # 自适应模式：首次命中时保存指纹，失效时自动匹配恢复。
+        # 每个字段在 response 上单独查询并使用不同的 identifier，选中元素节点（不要带 ::text / /text()）
+        titles = response.css('.product-list li h2 a', adaptive=True, identifier='title')
+        prices = response.css('.product-list li .price', adaptive=True, identifier='price')
+
+        for title, price in zip(titles, prices):
+            # 拿到元素后再用普通子选择器取文本
+            yield {'title': title.css('::text').get(), 'price': price.css('::text').get()}
 ```
+
+!!! warning "只有 `response.css()` / `response.xpath()` 支持 `adaptive`"
+
+    `adaptive` / `identifier` / `percentage` 是 `Response` 上的参数。`response.css(...)` 返回的元素是普通的
+    parsel `Selector`，在它上面继续调用 `.css(..., adaptive=True)` 会抛 `TypeError`，
+    `.xpath(..., adaptive=True)` 则会把这些参数当作 XPath 变量忽略掉，**都没有自适应效果**。
+    需要改版后仍能找到的字段，请像上例一样直接在 `response` 上查询；子选择器只用于从已定位的元素中取文本或属性。
 
 ### 参数说明
 
@@ -87,26 +97,30 @@ matcher = SimilarityMatcher(ignore_attributes={'href', 'src'})
 # settings.py — 无需额外配置即可使用（默认 SQLite 存储）
 # 高级配置（可选）：
 ADAPTIVE_STORAGE_BACKEND = 'sqlite' # 'sqlite'（单机）或 'redis'（分布式）
-ADAPTIVE_SQLITE_PATH = 'adaptive_fingerprints.db'
+ADAPTIVE_SQLITE_PATH = '' # 默认空 = ~/.crawlo/adaptive/<PROJECT_NAME>.db
 ADAPTIVE_SIMILARITY_THRESHOLD = 30.0 # 全局最低相似度阈值（0-100，与查询 percentage 取大值）
 ADAPTIVE_MAX_FINGERPRINT_ELEMENTS = 10 # 每个选择器最多保存的元素指纹数
 ```
 
+> 1.8 起 `ADAPTIVE_SQLITE_PATH` 默认为空，指纹库位于 `~/.crawlo/adaptive/<PROJECT_NAME>.db`；若当前工作目录已有 1.8 之前默认写入的 `adaptive_fingerprints.db`，则继续使用该文件。
+
 ### 手动配置（不使用 settings）
+
+仅适用于脱离 crawler 独立使用 `Response` 的场景（如脚本 / 单元测试）。在 crawler 中运行时，框架会按 settings 为每个 crawler 绑定 `AdaptiveSelectorService`，读写都走该服务，类级的手动配置不生效——请改用上面的 `ADAPTIVE_*` 配置。
 
 ```python
 from crawlo.http import Response
 
 Response.configure_adaptive(
- backend='sqlite', # 或 'redis'
- storage_file='my_fingerprints.db', # SQLite 路径
- threshold=30.0, # 相似度阈值
+    backend='sqlite', # 或 'redis'
+    storage_file='my_fingerprints.db', # SQLite 路径
+    threshold=30.0, # 相似度阈值
 )
 ```
 
 ## 算法设计
 
-### 1. 元素指纹（8 维度）
+### 1. 元素指纹（7 维度）
 
 从 lxml 元素中提取结构特征，排除框架动态属性：
 
@@ -139,7 +153,7 @@ Response.configure_adaptive(
 - **同标签预过滤**：只扫描与目标标签相同的元素（`xpath('.//tag')`）
 - **扫描上限**：单次匹配最多扫描 `MAX_SCAN_ELEMENTS = 5000` 个元素
 - **LRU 缓存**：内存缓存 128 条指纹，避免频繁磁盘 I/O
-- **指纹保存上限**：每个选择器最多保存 `ADAPTIVE_MAX_FINGERPRINT_ELEMENTS`（默认 10）个元素的指纹；超过上限的选择器结果不保存指纹
+- **指纹保存上限**：每个选择器最多保存 `ADAPTIVE_MAX_FINGERPRINT_ELEMENTS`（默认 10）个元素的指纹；结果超过上限时只保存前 N 个元素的指纹
 
 ### 4. 指纹锁定
 
@@ -169,7 +183,7 @@ effective_threshold = max(ADAPTIVE_SIMILARITY_THRESHOLD, percentage)
 
 ```python
 ADAPTIVE_STORAGE_BACKEND = 'sqlite'
-ADAPTIVE_SQLITE_PATH = 'adaptive_fingerprints.db'
+ADAPTIVE_SQLITE_PATH = '' # 默认 ~/.crawlo/adaptive/<PROJECT_NAME>.db；也可写绝对/相对路径
 ```
 
 - WAL 模式，支持并发
@@ -184,7 +198,7 @@ ADAPTIVE_STORAGE_BACKEND = 'redis'
 # 复用项目已有的 Redis 配置
 ```
 
-- Hash 结构：`crawlo:adaptive:{domain}` → `{sha256(identifier)[:32]}` → JSON
+- Hash 结构：`crawlo:adaptive:{domain}` → field `sha256(identifier@path_hash)[:32]` → 指纹 JSON；同一 hash 中另存 `{field}__selector` 记录原始 identifier
 - 多 Worker 共享指纹，一台抓取保存，所有 Worker 受益
 
 ## 独立使用核心类
@@ -195,20 +209,24 @@ from crawlo.utils.adaptive_selector.similarity_matcher import SimilarityMatcher
 from crawlo.utils.adaptive_selector.storage import FingerprintStorage
 from lxml.html import fromstring
 
+url = 'https://example.com/products'
+old_html = '<html><body><div class="product">iPhone 15</div></body></html>'
+new_html = '<html><body><section><div class="item-card">iPhone 15</div></section></body></html>'
+
 # 1. 保存指纹
-html = fromstring(response.body)
-element = html.xpath('//div[@class="product"]')[0]
+element = fromstring(old_html).xpath('//div[@class="product"]')[0]
 fp = ElementFingerprint.from_element(element)
 
-storage = FingerprintStorage(backend='sqlite')
-storage.save(response.url, 'product_list', fp)
+storage = FingerprintStorage(backend='sqlite', storage_file='my_fingerprints.db')
+storage.save(url, 'product_list', fp)
 
-# 2. 改版后恢复
+# 2. 改版后恢复（find_best_matches 的第二个参数是 lxml 根元素）
 matcher = SimilarityMatcher(threshold=30)
-data = storage.retrieve(response.url, 'product_list')
+data = storage.retrieve(url, 'product_list')
 if data:
- target = ElementFingerprint.from_dict(data)
- matches = matcher.find_best_matches(target, modified_html)
+    target = ElementFingerprint.from_dict(data)
+    matches = matcher.find_best_matches(target, fromstring(new_html))
+storage.close()
 ```
 
 ## 调试
@@ -234,7 +252,7 @@ LOG_LEVEL = 'DEBUG'
 | 标签变化 | 同标签预过滤会跳过不同标签的元素 | 标签变化后手动删除指纹或重命名 identifier |
 | 文本大幅变化 | 文本权重最高(2.0)，完全改版后可能低于阈值 | 降低 `percentage` 或使用更稳定的属性做 identifier |
 | 跨域不共享 | 指纹按域名分区存储 | 多域名网站为每个域名使用不同的 identifier |
-| 指纹不自动刷新 | 首次保存后锁定不覆盖 | 调用 `Response.cleanup_adaptive()` 清除所有指纹后重新建立 |
+| 指纹不自动刷新 | 首次保存后锁定不覆盖 | 换一个 identifier，或删除指纹库后重新建立：SQLite 删除 `ADAPTIVE_SQLITE_PATH` 指向的文件（默认 `~/.crawlo/adaptive/<PROJECT_NAME>.db`），Redis 删除 `crawlo:adaptive:{domain}` 键（`Response.cleanup_adaptive()` 只关闭存储连接，不删除指纹） |
 | URL 属性干扰 | `href`/`src` 变化降低匹配精度 | 使用 `ignore_attributes={'href', 'src'}` |
 
 ## 示例项目

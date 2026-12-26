@@ -4,21 +4,26 @@
 过滤器层接口定义
 ================
 IFilter（请求去重过滤器接口）。
-"""
-from abc import abstractmethod
-from typing import (
-    Protocol, runtime_checkable
-)
 
-# 注意：所有使用 Request 作签名的位置都使用 ``'Request'`` 字符串注解，
-# 避免在 TYPE_CHECKING 中 ``from crawlo.network.request import Request``
-# 被 lint-imports 计入 crawlo.filters -> crawlo.network 违规。
+QUE-12（1.8）：``IFilter`` 已弃用（框架内零引用，过滤器统一继承
+``crawlo.filters.BaseFilter``），计划 2.0 删除；仅通过模块 ``__getattr__`` 提供并发出
+DeprecationWarning，返回同一个类对象，isinstance 判断不受影响。
+"""
+
+import warnings
+from abc import abstractmethod
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+
+if TYPE_CHECKING:
+    # 只用于类型注解；crawlo.http 位于 filters 之下（方案 3.14.1），方向正确
+    from crawlo.http.request import Request
 
 
 # ==================== 过滤器接口 ====================
 
+
 @runtime_checkable
-class IFilter(Protocol):
+class _IFilter(Protocol):
     """
     请求去重过滤器接口
 
@@ -80,13 +85,24 @@ class IFilter(Protocol):
         ...
 
     @classmethod
-    def create_instance(cls, *args, **kwargs) -> 'IFilter':
+    def create_instance(cls, *args, **kwargs) -> '_IFilter':
         """
         创建过滤器实例的工厂方法
         """
         ...
 
 
-__all__ = [
-    'IFilter',
-]
+# QUE-12：IFilter 已弃用，不再列入 __all__，仍可经 __getattr__ 访问
+__all__: list = []
+
+
+def __getattr__(name: str) -> Any:
+    if name == 'IFilter':
+        warnings.warn(
+            "crawlo.filters.interfaces.IFilter 已弃用（计划 2.0 删除），"
+            "请改为继承 crawlo.filters.BaseFilter",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return _IFilter
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

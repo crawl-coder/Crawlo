@@ -11,15 +11,15 @@ CLI Redis URL 四级回退解析测试（v1.7.6 B5）
 
 run.py 走 settings 回退（有 crawl 上下文），此处只测纯 CLI 路径。
 """
+
 import os
 
 import pytest
 
-from crawlo.utils.redis_cli import DEFAULT_REDIS_URL, resolve_redis_url
+from crawlo.commands._redis_url import DEFAULT_REDIS_URL, resolve_redis_url
 
 
 class TestResolveRedisUrl:
-
     def test_cli_flag_highest_priority(self, monkeypatch):
         """--redis-url 参数优先于所有环境变量"""
         monkeypatch.setenv("CRAWLO_REDIS_URL", "redis://env-crawl/0")
@@ -77,3 +77,26 @@ class TestResolveRedisUrl:
         monkeypatch.delenv("CRAWLO_REDIS_URL", raising=False)
         monkeypatch.setenv("REDIS_URL", "redis://env/5")
         assert resolve_redis_url(["dead-letter", "list", "p", "s"]) == "redis://env/5"
+
+
+def test_equals_form_is_accepted():
+    """UTIL-11：支持 --redis-url=URL 写法"""
+    assert resolve_redis_url(["--redis-url=redis://h:1/2"]) == "redis://h:1/2"
+
+
+def test_old_paths_warn_and_forward():
+    import importlib
+    import sys
+
+    import pytest
+
+    for name in (
+        "crawlo.utils.redis_cli",
+        "crawlo.utils._compat",
+        "crawlo.utils.decorators",
+    ):
+        sys.modules.pop(name, None)
+        with pytest.warns(DeprecationWarning):
+            module = importlib.import_module(name)
+        if name == "crawlo.utils.redis_cli":
+            assert module.resolve_redis_url is resolve_redis_url

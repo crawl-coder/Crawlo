@@ -5,6 +5,7 @@
 缺少 nonlocal 时 settings 被视为局部变量，`if settings is None`
 抛 UnboundLocalError（ruff F823）。
 """
+
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest

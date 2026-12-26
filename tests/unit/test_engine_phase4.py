@@ -14,20 +14,20 @@ Phase 4: Engine 覆盖率补全测试
 """
 
 import asyncio
-import inspect
 import pytest
 from unittest.mock import Mock, AsyncMock, MagicMock, patch, PropertyMock
 
-from crawlo.core.engine import Engine, has_pending_enqueues, safe_queue_size
-from crawlo.core.engine_distributed import DistributedCoordinator
+from crawlo.core.engine import Engine
+from crawlo.core.engine_helpers import has_pending_enqueues, safe_queue_size
+from crawlo.core.cluster_node import ClusterNode, EngineClusterHooks
 from crawlo.core.engine_dispatch import RequestDispatcher
-from crawlo.cluster.coordinator import ClusterState
 from crawlo.core.errors import Failure
 
 
 # ========================================================================
 # 辅助函数：构造最小 Engine 实例（绕过真实 __init__）
 # ========================================================================
+
 
 def _make_minimal_engine(settings=None):
     """
@@ -48,14 +48,10 @@ def _make_minimal_engine(settings=None):
     engine.task_manager = None
     engine._start_requests_source = None
     engine._start_requests_is_async = False
-    engine._seed_lock_key = None
-    engine._seed_renewal_task = None
     engine._close_reason = 'finished'
     engine._spider_closed = False
     engine._background_tasks = set()
     engine._request_available = asyncio.Event()
-    engine._idle_since = None
-    engine._cluster_state = ClusterState()
     engine.logger = Mock()
     engine.days = 1
     engine.max_queue_size = 10000
@@ -66,16 +62,18 @@ def _make_minimal_engine(settings=None):
     engine.enable_controlled_generation = False
     engine.version = "test"
     engine.checkpoint_save_on_signal = True
-    engine._worker_idle_timeout = 300
     # CheckpointCoordinator mock
     engine._checkpoint = Mock()
     engine._checkpoint.save_checkpoint = AsyncMock()
     engine._checkpoint.clear_checkpoint = AsyncMock()
 
-    # P4 Week1 A2+A3：组合组件字段。Engine 薄代理 _exit/_should_exit/_check_components_idle
-    # 都会访问 self._dispatcher；_check_control_state/_handle_distributed_idle 会访问 self._distributed。
-    # 挂真实的 RequestDispatcher / DistributedCoordinator 实例，用真实断言逻辑（属性已 mock）。
-    engine._distributed = DistributedCoordinator(engine)
+    # 组合组件：集群协调由 ClusterNode 承担（CLU-03）；Engine 薄代理
+    # _exit/_should_exit/_check_components_idle 访问 self._dispatcher。
+    # 挂真实的 ClusterNode / RequestDispatcher 实例，用真实断言逻辑（属性已 mock）。
+    engine._cluster_node = ClusterNode(
+        engine.settings, EngineClusterHooks(engine), logger=engine.logger
+    )
+    engine._cluster_node.idle_timeout = 300
     engine._dispatcher = RequestDispatcher(engine)
 
     return engine
@@ -84,6 +82,7 @@ def _make_minimal_engine(settings=None):
 # ========================================================================
 # 1. _check_components_idle 测试
 # ========================================================================
+
 
 class TestCheckComponentsIdle:
     """Engine._check_components_idle 多场景测试"""
@@ -182,6 +181,7 @@ class TestCheckComponentsIdle:
 # 2. _exit 测试
 # ========================================================================
 
+
 class TestEngineExit:
     """Engine._exit 快速退出检查测试"""
 
@@ -231,6 +231,7 @@ class TestEngineExit:
 # ========================================================================
 # 3. _should_exit 测试
 # ========================================================================
+
 
 class TestEngineShouldExit:
     """Engine._should_exit 测试（standalone vs distributed）"""
@@ -290,6 +291,7 @@ class TestEngineShouldExit:
 # 4. _fetch 测试
 # ========================================================================
 
+
 class TestEngineFetch:
     """Engine._fetch 各种 guard 分支测试"""
 
@@ -319,9 +321,7 @@ class TestEngineFetch:
         # 只需保证两个属性之一是 RuntimeError，另一个是 request 即可
         attrs = [result.value, result.request]
         has_request = any(a is fake_request for a in attrs)
-        has_runtime_error = any(
-            isinstance(a, RuntimeError) for a in attrs
-        )
+        has_runtime_error = any(isinstance(a, RuntimeError) for a in attrs)
         assert has_request, "Failure 应包含原始 request"
         assert has_runtime_error, "Failure 应包含 RuntimeError"
         # 错误信息包含 URL
@@ -368,6 +368,7 @@ class TestEngineFetch:
 # ========================================================================
 # 5. enqueue_request 测试
 # ========================================================================
+
 
 class TestEngineEnqueueRequest:
     """Engine.enqueue_request / _schedule_request 测试"""
@@ -427,6 +428,7 @@ class TestEngineEnqueueRequest:
 # 6. close_spider 幂等 guard 测试
 # ========================================================================
 
+
 class TestEngineCloseSpider:
     """Engine.close_spider 幂等测试"""
 
@@ -471,6 +473,7 @@ class TestEngineCloseSpider:
 # ========================================================================
 # has_pending_enqueues / safe_queue_size 辅助函数测试
 # ========================================================================
+
 
 class TestHelperFunctions:
     """has_pending_enqueues / safe_queue_size 单元测试"""
@@ -524,9 +527,43 @@ class TestRequestDispatcherFlowControl:
         engine.task_manager.semaphore.current_value = 24
         assert dispatcher._current_max_inflight() == 27
 
-    def test_dispatch_requests_has_no_sleep_poll(self):
-        source = inspect.getsource(RequestDispatcher.dispatch_requests)
-        assert 'asyncio.sleep' not in source
+    @pytest.mark.asyncio
+    async def test_dispatch_requests_does_not_sleep_poll(self):
+        """槽位满时靠事件唤醒，而不是 asyncio.sleep 轮询"""
+        import crawlo.core.engine_dispatch as dispatch_mod
+
+        class _NoSleepAsyncio:
+            def __getattr__(self, name):
+                return getattr(asyncio, name)
+
+            async def sleep(self, *args, **kwargs):
+                raise AssertionError("dispatch_requests 不应 sleep 轮询")
+
+        engine = _make_minimal_engine()
+        engine._crawl = AsyncMock()
+        dispatcher = RequestDispatcher(engine)
+        blocker = asyncio.Event()
+
+        def create_task(coro):
+            task = asyncio.create_task(coro)
+            engine._background_tasks.add(task)
+            task.add_done_callback(engine._background_tasks.discard)
+            task.add_done_callback(dispatcher._notify_slot_available)
+            return task
+
+        engine._create_background_task = create_task
+        create_task(blocker.wait())
+
+        with patch.object(dispatch_mod, "asyncio", _NoSleepAsyncio()):
+            dispatch_task = asyncio.create_task(
+                dispatcher.dispatch_requests([Mock(), Mock()], max_inflight=1)
+            )
+            for _ in range(5):
+                await asyncio.sleep(0)
+            assert not dispatch_task.done()
+            blocker.set()
+            await asyncio.wait_for(dispatch_task, timeout=1)
+        assert engine._crawl.call_count == 2
 
     @pytest.mark.asyncio
     async def test_dispatch_waits_for_slot_event(self):

@@ -10,6 +10,7 @@
 
 本模块无内部依赖，可被任何 initialization 子模块安全引用。
 """
+
 from dataclasses import dataclass
 from enum import Enum
 from typing import Dict, List, Optional, Tuple
@@ -31,6 +32,7 @@ class InitializationPhase(Enum):
 @dataclass
 class PhaseResult:
     """阶段执行结果"""
+
     phase: InitializationPhase
     success: bool
     duration: float = 0.0
@@ -45,6 +47,7 @@ class PhaseResult:
 @dataclass
 class PhaseDefinition:
     """阶段定义"""
+
     phase: InitializationPhase
     name: str
     description: str
@@ -63,28 +66,28 @@ PHASE_DEFINITIONS = [
         name="准备阶段",
         description="初始化基础环境和检查前置条件",
         dependencies=[],
-        timeout=5.0
+        timeout=5.0,
     ),
     PhaseDefinition(
         phase=InitializationPhase.LOGGING,
         name="日志系统",
         description="配置和初始化日志系统",
         dependencies=[],
-        timeout=10.0
+        timeout=10.0,
     ),
     PhaseDefinition(
         phase=InitializationPhase.SETTINGS,
         name="配置系统",
         description="加载和验证配置",
         dependencies=[InitializationPhase.LOGGING],
-        timeout=15.0
+        timeout=15.0,
     ),
     PhaseDefinition(
         phase=InitializationPhase.CORE_COMPONENTS,
         name="核心组件",
         description="初始化框架核心组件",
         dependencies=[InitializationPhase.SETTINGS],
-        timeout=20.0
+        timeout=20.0,
     ),
     PhaseDefinition(
         phase=InitializationPhase.EXTENSIONS,
@@ -92,14 +95,14 @@ PHASE_DEFINITIONS = [
         description="加载和初始化扩展组件",
         dependencies=[InitializationPhase.CORE_COMPONENTS],
         optional=True,
-        timeout=15.0
+        timeout=15.0,
     ),
     PhaseDefinition(
         phase=InitializationPhase.FRAMEWORK_STARTUP_LOG,
         name="框架启动日志",
         description="记录框架启动相关信息",
         dependencies=[InitializationPhase.LOGGING, InitializationPhase.SETTINGS],
-        timeout=5.0
+        timeout=5.0,
     ),
     PhaseDefinition(
         phase=InitializationPhase.COMPLETED,
@@ -107,10 +110,10 @@ PHASE_DEFINITIONS = [
         description="框架初始化完成",
         dependencies=[
             InitializationPhase.CORE_COMPONENTS,
-            InitializationPhase.FRAMEWORK_STARTUP_LOG
+            InitializationPhase.FRAMEWORK_STARTUP_LOG,
         ],
-        timeout=5.0
-    )
+        timeout=5.0,
+    ),
 ]
 
 
@@ -132,7 +135,7 @@ def validate_dependencies() -> bool:
     phases = {definition.phase for definition in PHASE_DEFINITIONS}
 
     for definition in PHASE_DEFINITIONS:
-        for dependency in (definition.dependencies or []):
+        for dependency in definition.dependencies or []:
             if dependency not in phases:
                 return False
 
@@ -146,7 +149,9 @@ def detect_circular_dependencies() -> Optional[List[InitializationPhase]]:
         dependency_graph[definition.phase] = (definition.dependencies or []).copy()
 
     color: Dict[InitializationPhase, int] = {phase: 0 for phase in dependency_graph}
-    parent: Dict[InitializationPhase, Optional[InitializationPhase]] = {phase: None for phase in dependency_graph}
+    parent: Dict[InitializationPhase, Optional[InitializationPhase]] = {
+        phase: None for phase in dependency_graph
+    }
 
     def dfs(node: InitializationPhase) -> Optional[List[InitializationPhase]]:
         color[node] = 1

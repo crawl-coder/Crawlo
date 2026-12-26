@@ -8,6 +8,7 @@ CrawloFramework 门面类 + 全局便捷函数。
 - get_framework / reset_framework：全局框架实例管理（DCL）
 - run_spider / run_spiders / create_crawler / configure_framework：便捷函数
 """
+
 from __future__ import annotations
 
 import os
@@ -16,6 +17,7 @@ import threading
 from typing import TYPE_CHECKING, Any, Dict, List, Type, Union
 
 from crawlo.logging import get_logger
+from crawlo.utils.app_state import registry_state
 from crawlo.core.application import initialize_framework, is_framework_ready
 from crawlo.settings.setting_manager import EnvConfigManager
 
@@ -46,10 +48,10 @@ class CrawloFramework:
         self._process = CrawlerProcess(self._settings)
 
         self._logger.info(f"Crawlo Framework Started {version}")
-        run_mode = self._settings.get('RUN_MODE', 'unknown')
-        queue_type = self._settings.get('QUEUE_TYPE', 'unknown')
+        run_mode = self._settings.get('RUN_MODE', 'standalone')
+        queue_type = self._settings.get('QUEUE_TYPE', 'auto')
         self._logger.info(f"RunMode: {run_mode}, QueueType: {queue_type}")
-        project_name = self._settings.get('PROJECT_NAME', 'unknown')
+        project_name = self._settings.get('PROJECT_NAME', 'crawlo')
         self._logger.info(f"Project: {project_name}")
 
     def _load_project_config(self):
@@ -69,6 +71,7 @@ class CrawloFramework:
             settings_module_path.split(".")[0]
 
             import importlib
+
             settings_module = importlib.import_module(settings_module_path)
 
             project_config = {}
@@ -82,19 +85,9 @@ class CrawloFramework:
             return {}
 
     def _find_project_root(self):
-        current_path = os.getcwd()
-        checked_paths = set()
-        path = current_path
-        while path not in checked_paths:
-            checked_paths.add(path)
-            cfg_file = os.path.join(path, "crawlo.cfg")
-            if os.path.exists(cfg_file):
-                return path
-            parent = os.path.dirname(path)
-            if parent == path:
-                break
-            path = parent
-        return None
+        from crawlo.settings.loader import find_project_root
+
+        return find_project_root()
 
     @property
     def settings(self):
@@ -108,17 +101,23 @@ class CrawloFramework:
         if isinstance(spider_cls_or_name, str):
             spider_name = spider_cls_or_name
         else:
-            spider_name = getattr(spider_cls_or_name, 'name', spider_cls_or_name.__name__)
+            spider_name = getattr(
+                spider_cls_or_name, 'name', spider_cls_or_name.__name__
+            )
         self._logger.info(f"Starting spider: {spider_name}")
         return await self._process.crawl(spider_cls_or_name, settings)
 
-    async def run_multiple(self, spider_classes_or_names: List[Union[Type, str]], settings=None):
+    async def run_multiple(
+        self, spider_classes_or_names: List[Union[Type, str]], settings=None
+    ):
         spider_names = []
         for spider_cls_or_name in spider_classes_or_names:
             if isinstance(spider_cls_or_name, str):
                 spider_names.append(spider_cls_or_name)
             else:
-                spider_names.append(getattr(spider_cls_or_name, 'name', spider_cls_or_name.__name__))
+                spider_names.append(
+                    getattr(spider_cls_or_name, 'name', spider_cls_or_name.__name__)
+                )
         self._logger.info(f"Starting spiders: {', '.join(spider_names)}")
         try:
             return await self._process.crawl(spider_classes_or_names, settings)
@@ -130,9 +129,14 @@ class CrawloFramework:
         return Crawler(spider_cls, merged_settings)
 
     def _merge_settings(self, additional_settings):
-        if not additional_settings:
-            return self._settings
         from crawlo.settings.setting_manager import SettingManager
+
+        if not additional_settings:
+            # 每个 Crawler 持有独立的配置副本（运行时写入的 SPIDER_NAME 等不能串到兄弟爬虫）
+            if isinstance(self._settings, SettingManager):
+                return self._settings.copy()
+            return self._settings
+
         # 以框架配置为基础合并；SettingManager 取配置项而非实例 __dict__（BOOT-B2）
         if isinstance(self._settings, SettingManager):
             merged = self._settings.copy()
@@ -140,7 +144,12 @@ class CrawloFramework:
             merged = SettingManager()
             if self._settings:
                 merged.update_attributes(self._settings_to_dict(self._settings))
-        merged.update_attributes(self._settings_to_dict(additional_settings))
+        overrides = self._settings_to_dict(additional_settings)
+        merged.update_attributes(overrides)
+        # RUN_MODE 在运行时被改写时补齐该模式预设（BOOT-B19）
+        from crawlo.project import _apply_runtime_run_mode
+
+        _apply_runtime_run_mode(self._settings, merged, overrides)
         return merged
 
     @staticmethod
@@ -160,6 +169,7 @@ class CrawloFramework:
     async def _cleanup_global_resources(self):
         try:
             from crawlo.utils.redis import close_all_pools
+
             await close_all_pools()
             self._logger.debug("Global resources cleaned up")
         except Exception as e:
@@ -174,50 +184,22 @@ _framework_lock = threading.Lock()
 
 def get_framework(settings=None, **kwargs) -> CrawloFramework:
     """获取全局框架实例（DCL 线程安全）"""
-    try:
-        from crawlo.core.application import default_container
-        if default_container.is_registered(CrawloFramework):
-            return default_container.resolve(CrawloFramework)
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
-    reg_ctx = _resolve_registry_context()
+    reg_ctx = registry_state()
     if reg_ctx.framework is None:
         with _framework_lock:
             if reg_ctx.framework is None:
                 inst = CrawloFramework(settings, **kwargs)
                 reg_ctx.framework = inst
-                try:
-                    from crawlo.core.application import default_container as _c
-                    _c.register_instance(CrawloFramework, inst)
-                except Exception as e:
-                    get_logger(__name__).debug("Suppressed exception: %s", e)
     return reg_ctx.framework
-
-
-def _resolve_registry_context():
-    """优先从容器拿 RegistryContext，否则 fallback ctx.registries。"""
-    try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import RegistryContext
-        if default_container.is_registered(RegistryContext):
-            return default_container.resolve(RegistryContext)
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
-    from crawlo.core.application import get_global_context
-    return get_global_context().registries
 
 
 def reset_framework():
     """重置全局框架实例"""
-    reg_ctx = _resolve_registry_context()
+    reg_ctx = registry_state()
     reg_ctx.framework = None
     try:
-        from crawlo.core.application import default_container
-        default_container._registrations.pop(CrawloFramework, None)
-    except Exception as e:
-        get_logger(__name__).debug("Suppressed exception: %s", e)
-    try:
         from crawlo.core.application import CoreInitializer
+
         CoreInitializer().reset()
     except Exception as e:
         get_logger(__name__).debug("Suppressed exception: %s", e)
@@ -231,7 +213,9 @@ async def run_spider(spider_cls_or_name, settings=None, **kwargs):
     return await framework.run(spider_cls_or_name)
 
 
-async def run_spiders(spider_classes_or_names: List[Union[Type, str]], settings=None, **kwargs):
+async def run_spiders(
+    spider_classes_or_names: List[Union[Type, str]], settings=None, **kwargs
+):
     framework = get_framework(settings, **kwargs)
     return await framework.run_multiple(spider_classes_or_names)
 

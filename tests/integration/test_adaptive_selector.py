@@ -9,6 +9,7 @@
 3. 指纹存储（SQLite）
 4. Response 自适应选择器 API
 """
+
 import os
 import sys
 import tempfile
@@ -23,6 +24,7 @@ class TestElementFingerprint(unittest.TestCase):
 
     def setUp(self):
         from lxml.html import fromstring
+
         self.html = fromstring("""
         <html>
         <body>
@@ -76,10 +78,17 @@ class TestElementFingerprint(unittest.TestCase):
 
     def test_extract_domain(self):
         """测试域名提取"""
-        from crawlo.utils.adaptive_selector.element_fingerprint import extract_domain_from_url
+        from crawlo.utils.adaptive_selector.element_fingerprint import (
+            extract_domain_from_url,
+        )
 
-        self.assertEqual(extract_domain_from_url('https://www.example.com/page'), 'example.com')
-        self.assertEqual(extract_domain_from_url('http://sub.example.com:8080/path'), 'sub.example.com')
+        self.assertEqual(
+            extract_domain_from_url('https://www.example.com/page'), 'example.com'
+        )
+        self.assertEqual(
+            extract_domain_from_url('http://sub.example.com:8080/path'),
+            'sub.example.com',
+        )
         self.assertEqual(extract_domain_from_url(''), 'default')
         self.assertEqual(extract_domain_from_url('invalid'), 'default')
 
@@ -136,7 +145,10 @@ class TestElementFingerprint(unittest.TestCase):
 
     def test_clean_attributes_filters_forbidden(self):
         """测试禁用属性被清理"""
-        from crawlo.utils.adaptive_selector.element_fingerprint import _clean_attributes, _FORBIDDEN_ATTRS
+        from crawlo.utils.adaptive_selector.element_fingerprint import (
+            _clean_attributes,
+            _FORBIDDEN_ATTRS,
+        )
         from lxml.html import fromstring
 
         html = fromstring('<div data-reactid="abc" class="ok"></div>')
@@ -279,6 +291,7 @@ class TestSimilarityMatcher(unittest.TestCase):
 
         # 在只有 span 的页面上不应匹配
         from lxml.html import fromstring
+
         span_html = fromstring('<html><body><span>text</span></body></html>')
         matches = self.matcher.find_best_matches(fp, span_html)
         self.assertEqual(len(matches), 0)
@@ -378,12 +391,16 @@ class TestSqliteStorage(unittest.TestCase):
 
     def tearDown(self):
         import shutil
+
         if os.path.exists(self.temp_dir):
             shutil.rmtree(self.temp_dir)
 
     def test_save_and_retrieve(self):
         """测试保存和加载"""
-        from crawlo.utils.adaptive_selector import FingerprintStorage, ElementFingerprint
+        from crawlo.utils.adaptive_selector import (
+            FingerprintStorage,
+            ElementFingerprint,
+        )
         from lxml.html import fromstring
 
         storage = FingerprintStorage(backend='sqlite', storage_file=self.db_path)
@@ -409,7 +426,10 @@ class TestSqliteStorage(unittest.TestCase):
 
     def test_overwrite(self):
         """测试覆盖更新"""
-        from crawlo.utils.adaptive_selector import FingerprintStorage, ElementFingerprint
+        from crawlo.utils.adaptive_selector import (
+            FingerprintStorage,
+            ElementFingerprint,
+        )
         from lxml.html import fromstring
 
         storage = FingerprintStorage(backend='sqlite', storage_file=self.db_path)
@@ -432,7 +452,10 @@ class TestSqliteStorage(unittest.TestCase):
 
     def test_domain_isolation(self):
         """测试不同域名的数据隔离"""
-        from crawlo.utils.adaptive_selector import FingerprintStorage, ElementFingerprint
+        from crawlo.utils.adaptive_selector import (
+            FingerprintStorage,
+            ElementFingerprint,
+        )
         from lxml.html import fromstring
 
         storage = FingerprintStorage(backend='sqlite', storage_file=self.db_path)
@@ -452,11 +475,16 @@ class TestSqliteStorage(unittest.TestCase):
 
     def test_multiple_selectors_same_domain(self):
         """测试同一域名下多个选择器指纹"""
-        from crawlo.utils.adaptive_selector import FingerprintStorage, ElementFingerprint
+        from crawlo.utils.adaptive_selector import (
+            FingerprintStorage,
+            ElementFingerprint,
+        )
         from lxml.html import fromstring
 
         storage = FingerprintStorage(backend='sqlite', storage_file=self.db_path)
-        html = fromstring('<html><body><div class="a">A</div><p class="b">B</p></body></html>')
+        html = fromstring(
+            '<html><body><div class="a">A</div><p class="b">B</p></body></html>'
+        )
 
         fp_div = ElementFingerprint.from_element(html.xpath('//div')[0])
         fp_p = ElementFingerprint.from_element(html.xpath('//p')[0])
@@ -513,12 +541,14 @@ class TestResponseAdaptive(unittest.TestCase):
     def setUp(self):
         # 重置 Response 类级别的缓存
         from crawlo.http.response import Response
+
         Response._adaptive_storage = None
         Response._adaptive_matcher = None
         Response._adaptive_enabled_global = None
 
     def tearDown(self):
         from crawlo.http.response import Response
+
         if Response._adaptive_storage is not None:
             try:
                 Response._adaptive_storage.close()
@@ -591,11 +621,16 @@ class TestResponseAdaptive(unittest.TestCase):
         items_adaptive = response2.css('.product', adaptive=True)
         self.assertGreater(len(items_adaptive), 0)
         # 匹配到的应该包含 "产品A" 或 "产品B"
-        texts = [item.css('::text').get() for item in items_adaptive if item.css('::text').get()]
+        texts = [
+            item.css('::text').get()
+            for item in items_adaptive
+            if item.css('::text').get()
+        ]
         self.assertTrue(any('产品' in t for t in texts))
 
         # 清理
         import shutil
+
         shutil.rmtree(temp_dir, ignore_errors=True)
 
     def test_adaptive_disabled_warning(self):
@@ -662,6 +697,7 @@ class TestResponseAdaptive(unittest.TestCase):
         self.assertGreater(len(items_adaptive), 0)
 
         import shutil
+
         shutil.rmtree(temp_dir, ignore_errors=True)
 
     def test_adaptive_with_identifier(self):
@@ -702,6 +738,7 @@ class TestResponseAdaptive(unittest.TestCase):
         self.assertGreater(len(items), 0)
 
         import shutil
+
         shutil.rmtree(temp_dir, ignore_errors=True)
 
     def test_adaptive_with_percentage(self):
@@ -739,6 +776,7 @@ class TestResponseAdaptive(unittest.TestCase):
         self.assertEqual(len(items), 0)
 
         import shutil
+
         shutil.rmtree(temp_dir, ignore_errors=True)
 
     def test_normal_selector_unaffected(self):

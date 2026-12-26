@@ -10,12 +10,13 @@ MySQL Pipeline - 异步 MySQL 数据管道
 
 GenericSQLPipeline 提供：批量缓冲、重试、降级、事务控制、错误分类、统计记录。
 """
+
 from typing import List, Dict
 
 from crawlo.utils.db.mysql_helper import MySQLHelper
 from crawlo.utils.db.mysql_connection_pool import (
     MySQLConnectionPoolManager,
-    is_pool_active
+    is_pool_active,
 )
 from crawlo.pipelines.generic_sql import GenericSQLPipeline
 
@@ -24,6 +25,14 @@ class MySQLPipeline(GenericSQLPipeline):
     """MySQL 管道实现"""
 
     _PREFIX = 'MYSQL'
+    #: MYSQL_UPSERT_ALIAS（_init_config 读取；类属性兜底绕过 __init__ 构造的实例）
+    upsert_alias: bool = True
+
+    def _init_config(self):
+        """扩展配置 — MySQL 特有：UPSERT 写法（UTILA-B21）"""
+        super()._init_config()
+        # True：AS `excluded` 别名写法（MySQL 8.0.19+）；False：VALUES(col)（5.7 / MariaDB）
+        self.upsert_alias = self.settings.get_bool('MYSQL_UPSERT_ALIAS', True)
 
     # ═══════════════════════════════════════════════
     # 连接池
@@ -37,8 +46,8 @@ class MySQLPipeline(GenericSQLPipeline):
             user=self.settings.get('MYSQL_USER', 'root'),
             password=self.settings.get('MYSQL_PASSWORD', ''),
             db=self.settings.get('MYSQL_DB', 'crawlo_db'),
-            minsize=self.settings.get_int('MYSQL_POOL_MIN', 3),
-            maxsize=self.settings.get_int('MYSQL_POOL_MAX', 10),
+            minsize=self.settings.get_int('MYSQL_POOL_MIN', 2),
+            maxsize=self.settings.get_int('MYSQL_POOL_MAX', 30),
         )
         self.pool = await MySQLConnectionPoolManager.get_pool(**self._pool_config)
         self.logger.debug("MySQL connection pool initialized (shared via ref_count)")
@@ -101,7 +110,7 @@ class MySQLPipeline(GenericSQLPipeline):
                     await cur.execute(
                         "SELECT 1 FROM information_schema.tables "
                         "WHERE table_schema = DATABASE() AND table_name = %s",
-                        (self.table_name,)
+                        (self.table_name,),
                     )
                     if not await cur.fetchone():
                         self.logger.warning(f"Table not found: {self.table_name}")
@@ -119,17 +128,20 @@ class MySQLPipeline(GenericSQLPipeline):
             data=data,
             auto_update=self.auto_update,
             update_columns=self.update_columns,
-            insert_ignore=self.insert_ignore
+            insert_ignore=self.insert_ignore,
+            prefer_alias=self.upsert_alias,
         )
 
     async def _do_batch_insert(self, batch: List[Dict]) -> int:
         """批量事务插入"""
         async with self._helper.transaction() as cursor:
             sql, params = self._helper._sql_builder.make_batch(
-                self.table_name, batch,
+                self.table_name,
+                batch,
                 auto_update=self.auto_update,
                 update_columns=self.update_columns,
-                insert_ignore=self.insert_ignore
+                insert_ignore=self.insert_ignore,
+                prefer_alias=self.upsert_alias,
             )
             if sql is None:
                 return 0
@@ -144,5 +156,6 @@ class MySQLPipeline(GenericSQLPipeline):
             auto_update=self.auto_update,
             update_columns=self.update_columns,
             insert_ignore=self.insert_ignore,
-            batch_size=len(batch)
+            batch_size=len(batch),
+            prefer_alias=self.upsert_alias,
         )

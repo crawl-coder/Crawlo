@@ -13,10 +13,12 @@ Key 设计：
     crawlo:{project}:config:rate_limits    HASH     域名级速率覆盖
     crawlo:{project}:config:seed_urls      LIST     动态种子 URL
 """
+
 import json
 from typing import Dict, Optional, List
 
 from crawlo.logging import get_logger
+from crawlo.utils.redis.keys import ClusterKeys
 
 
 class DynamicConfig:
@@ -55,10 +57,11 @@ class DynamicConfig:
         self._enabled = enabled
 
         # Keys
-        self._control_key = f"{self._ns}:control:state"
-        self._rate_key = f"{self._ns}:config:rate_limits"
-        self._seed_key = f"{self._ns}:config:seed_urls"
-        self._concurrency_key = f"{self._ns}:config:concurrency"
+        self._keys = ClusterKeys.from_base(namespace)
+        self._control_key = self._keys.control_state
+        self._rate_key = self._keys.config_rate_limits
+        self._seed_key = self._keys.config_seed_urls
+        self._concurrency_key = self._keys.config_concurrency
 
         self.logger = get_logger(self.__class__.__name__)
 
@@ -84,11 +87,16 @@ class DynamicConfig:
 
     async def shutdown_cluster(self, cleanup: bool = True):
         """
-        通知所有 Worker 停止，并清理运行数据。
+        通知所有 Worker 停止（关闭原因记为 ``shutdown``）。
+
+        双通道通知：SET control:state = "shutdown"（轮询兜底）+ PUBLISH control {action: "shutdown"}。
+        ``control:state`` 保持 ``shutdown``，直到下次启动时被
+        ``CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START`` 自动清除或执行 ``crawlo cluster reset``；
+        清理不会把它改回 ``running``（否则只靠轮询的 Worker 读不到停止信号）。
 
         Args:
-            cleanup: 是否清理 Redis 中的运行数据（stream、dedup、registry 等）。
-                     默认 True。设为 False 可保留数据用于调试。
+            cleanup: 是否同时删除 leader 锁（``lock:leader``）。默认 True。
+                     dedup / registry / stream 等数据无论如何都保留。
         """
         await self._redis.set(self._control_key, "shutdown")
         await self._publish("control", {"action": "shutdown"})
@@ -96,6 +104,13 @@ class DynamicConfig:
 
         if cleanup:
             await self._cleanup_run_data()
+
+    async def _announce_finished(self):
+        """Leader 协调退出（全部任务完成）：与 :meth:`shutdown_cluster` 相同的双通道，
+        但 Pub/Sub 消息带 ``reason: finished``，收到的 Worker 按正常完成（``finished``）关闭"""
+        await self._redis.set(self._control_key, "shutdown")
+        await self._publish("control", {"action": "shutdown", "reason": "finished"})
+        self.logger.warning("Cluster finished signal sent")
 
     async def get_control_state(self) -> str:
         """
@@ -113,13 +128,13 @@ class DynamicConfig:
 
     async def _cleanup_run_data(self):
         """
-        清理本轮运行的 Redis 数据。
-
-        在 Leader 确认所有任务完成后调用。
+        清理本轮运行的 Redis 数据（:meth:`shutdown_cluster` 的 ``cleanup=True``）。
 
         清理策略：
-        - control:state  → 必须清理（残留 shutdown 会导致下次启动立即退出）
-        - lock:leader    → 清理（释放 leader 锁；DistributedLock 键为 {ns}:lock:leader）
+        - lock:leader    → 删除（释放 leader 锁；DistributedLock 键为 {ns}:lock:leader）
+        - control:state  → 不改动：刚写入的 shutdown 必须保留到所有 Worker 读到为止
+          （此前在这里重置为 running，只靠轮询的 Worker 读不到停止信号）；
+          下次启动由 CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START 清除，或执行 ``crawlo cluster reset``
         - 其他 key 均保留：
           - stream:tasks        → ACK+XDEL 已逐条删除，空 Stream 下次启动可直接复用
           - registry:workers/heartbeats → 保留 Worker 信息供运维查看
@@ -128,31 +143,26 @@ class DynamicConfig:
         注意：不删除 config:rate_limits 和 config:seed_urls，这些是用户配置。
         """
         keys_to_delete = [
-            f"{self._ns}:lock:leader",
+            self._keys.lock("leader"),
         ]
 
         try:
             deleted = await self._redis.delete(*keys_to_delete)
-            # 重置 control:state 为 running（而非删除），防止后续 Worker
-            # 在 Leader 退出后获取锁时误判为 running 并重复触发 shutdown
-            await self._redis.set(f"{self._ns}:control:state", "running")
-
-            # 不清理以下 key：
-            # - stream:tasks：ACK+XDEL 已逐条删除消息，空 Stream 下次启动复用（XGROUP CREATE MKSTREAM）
-            # - registry:workers / registry:heartbeats：保留 Worker 信息供运维查看
-            # - dedup:request / dedup:item：跨运行去重有价值
-
             self.logger.info(
-                f"Cleanup: deleted {deleted} Redis keys for completed run "
-                f"(namespace={self._ns}, dedup_preserved=True, "
+                f"Cleanup: deleted {deleted} Redis keys "
+                f"(namespace={self._ns}, control_state_preserved=True, dedup_preserved=True, "
                 f"stream_preserved=True, registry_preserved=True)"
             )
         except Exception as e:
-            self.logger.warning(f"Cleanup failed (data will persist until TTL expires): {e}")
+            self.logger.warning(
+                f"Cleanup failed (data will persist until TTL expires): {e}"
+            )
 
     # ---- 限速调整（双通道） ----
 
-    async def set_rate_limit(self, domain: str, rate: float, capacity: Optional[int] = None):
+    async def set_rate_limit(
+        self, domain: str, rate: float, capacity: Optional[int] = None
+    ):
         """
         动态调整域名级速率限制。
 
@@ -166,12 +176,15 @@ class DynamicConfig:
 
         await self._redis.hset(self._rate_key, domain, json.dumps(data))
 
-        await self._publish("config", {
-            "action": "rate_limit",
-            "domain": domain,
-            "rate": rate,
-            "capacity": capacity,
-        })
+        await self._publish(
+            "config",
+            {
+                "action": "rate_limit",
+                "domain": domain,
+                "rate": rate,
+                "capacity": capacity,
+            },
+        )
 
         # 同步到限流器
         if self._rate_limiter:
@@ -207,10 +220,13 @@ class DynamicConfig:
         for url in urls:
             await self._redis.rpush(self._seed_key, url)
 
-        await self._publish("config", {
-            "action": "seed_urls",
-            "count": len(urls),
-        })
+        await self._publish(
+            "config",
+            {
+                "action": "seed_urls",
+                "count": len(urls),
+            },
+        )
         self.logger.info(f"{len(urls)} seed URLs added dynamically")
 
     async def pop_seed_urls(self, count: int = 10) -> List[str]:
@@ -229,11 +245,14 @@ class DynamicConfig:
     async def set_concurrency(self, worker_id: str, concurrency: int):
         """调整指定 Worker 的并发度"""
         await self._redis.hset(self._concurrency_key, worker_id, concurrency)
-        await self._publish("config", {
-            "action": "concurrency",
-            "worker_id": worker_id,
-            "concurrency": concurrency,
-        })
+        await self._publish(
+            "config",
+            {
+                "action": "concurrency",
+                "worker_id": worker_id,
+                "concurrency": concurrency,
+            },
+        )
 
     async def get_concurrency(self, worker_id: str) -> int:
         """获取 Worker 的并发度配置"""

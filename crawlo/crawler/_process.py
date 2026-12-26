@@ -4,7 +4,12 @@
 CrawlerProcess 进程管理器子模块（管理多个 Crawler）。
 
 管理信号处理 / Windows asyncio 修复 / 信号量并发 / 多爬虫并行。
+
+BOOT-03：每个 CrawlerProcess 创建并持有一个 ``Application``（``process.app``），
+未显式传入 settings 时使用框架全局配置的独立副本，多个 CrawlerProcess 的配置互不影响；
+``LEGACY_SHARED_SETTINGS=True`` 恢复共享 ``Application.default()`` 的配置对象。
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -13,10 +18,14 @@ import time
 import threading  # noqa: F401 (kept for backward-compat alias at runtime)
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Type, Union, cast
 
-from crawlo.core.application import initialize_framework
+from crawlo.core.application import Application
 from crawlo.logging import get_logger
 from crawlo.settings.setting_manager import SettingManager
-from crawlo.utils.concurrency import ProcessSignalHandler, SpiderDiscoveryUtils, SettingsUtils
+from crawlo.utils.concurrency import (
+    ProcessSignalHandler,
+    SpiderDiscoveryUtils,
+    SettingsUtils,
+)
 from crawlo.spider import get_global_spider_registry, SpiderResolver
 
 from ._crawler import Crawler
@@ -34,7 +43,8 @@ class CrawlerProcess:
         max_spiders: int = None,
         spider_modules: Optional[List[str]] = None,
     ) -> None:
-        self._settings: Optional['SettingManager'] = settings or initialize_framework()
+        self._app: Application = Application.for_process(settings)
+        self._settings: Optional['SettingManager'] = self._app.settings
 
         if max_spiders is not None:
             effective_max_spiders = max_spiders
@@ -50,6 +60,7 @@ class CrawlerProcess:
 
         self._signal_handler = ProcessSignalHandler(self._logger, self._crawlers)
         self._shutdown_event: asyncio.Event = self._signal_handler.shutdown_event
+        self._signal_handler.on_shutdown = self._request_runtime_stop
 
         self._apply_windows_asyncio_fix()
 
@@ -64,10 +75,20 @@ class CrawlerProcess:
         self._start_time: Optional[float] = None
         self._end_time: Optional[float] = None
 
-        self._setup_signal_handlers()
-
-    def _setup_signal_handlers(self):
         self._signal_handler.set_crawlers(self._crawlers)
+
+    @property
+    def app(self) -> Application:
+        """本进程持有的 Application（settings 与共享资源；``await process.app.close()`` 释放）"""
+        return self._app
+
+    def _request_runtime_stop(self) -> None:
+        """关闭信号：新运行时（LEGACY_ENGINE=False）的引擎直接收到 request_stop('shutdown')，
+        不再由引擎反查本进程的私有信号标志（CORE-08）；现有引擎行为不变"""
+        for crawler in list(self._crawlers):
+            engine = getattr(crawler, 'engine', None)
+            if getattr(engine, 'is_runtime_engine', False) is True:
+                engine.request_stop('shutdown')
 
     @property
     def _shutdown_requested(self) -> bool:
@@ -93,7 +114,10 @@ class CrawlerProcess:
 
             try:
                 import asyncio.base_subprocess
-                _original_sub_del = asyncio.base_subprocess.BaseSubprocessTransport.__del__
+
+                _original_sub_del = (
+                    asyncio.base_subprocess.BaseSubprocessTransport.__del__
+                )
 
                 def _patched_sub_del(self):
                     try:
@@ -101,11 +125,15 @@ class CrawlerProcess:
                     except (ValueError, OSError):
                         pass
 
-                asyncio.base_subprocess.BaseSubprocessTransport.__del__ = _patched_sub_del
+                asyncio.base_subprocess.BaseSubprocessTransport.__del__ = (
+                    _patched_sub_del
+                )
             except Exception as e:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
 
-            warnings.filterwarnings('ignore', message='unclosed transport', category=ResourceWarning)
+            warnings.filterwarnings(
+                'ignore', message='unclosed transport', category=ResourceWarning
+            )
             self._logger.debug("已自动应用 Windows asyncio 传输关闭警告修复")
         except Exception as e:
             self._logger.debug(f"应用 Windows asyncio 修复失败(可忽略): {e}")
@@ -114,7 +142,9 @@ class CrawlerProcess:
             if hasattr(self, '_signal_handler') and self._signal_handler is not None:
                 self._signal_handler.setup_signal_handlers()
         except RuntimeError:
-            self._logger.debug("Event loop not running, signal handlers will be set up later")
+            self._logger.debug(
+                "Event loop not running, signal handlers will be set up later"
+            )
 
     async def _graceful_shutdown(self):
         self._signal_handler.set_crawlers(self._crawlers)
@@ -122,9 +152,6 @@ class CrawlerProcess:
 
     def _register_spider_modules(self, spider_modules: List[str]) -> None:
         SpiderDiscoveryUtils.register_spider_modules(spider_modules, self._logger)
-
-    def _auto_discover_spider_modules(self, spider_modules: List[str]) -> None:
-        SpiderDiscoveryUtils.auto_discover_spider_modules(spider_modules, self._logger)
 
     def is_spider_registered(self, name: str) -> bool:
         registry = get_global_spider_registry()
@@ -140,7 +167,9 @@ class CrawlerProcess:
 
     async def crawl(
         self,
-        spider_cls_or_name: Union[Type['Spider'], str, List[Union[Type['Spider'], str]]],
+        spider_cls_or_name: Union[
+            Type['Spider'], str, List[Union[Type['Spider'], str]]
+        ],
         settings: Optional[Dict[str, Any]] = None,
     ) -> Union[Crawler, List[Union[Crawler, BaseException]]]:
         if sys.platform.lower().startswith('win'):
@@ -192,16 +221,20 @@ class CrawlerProcess:
             try:
                 done, pending = await asyncio.wait(
                     [crawl_task, shutdown_wait_task],
-                    return_when=asyncio.FIRST_COMPLETED
+                    return_when=asyncio.FIRST_COMPLETED,
                 )
 
                 if self._shutdown_event.is_set() and not crawl_task.done():
-                    self._logger.info(f"Shutdown requested, cancelling spider: {spider_cls.name}")
+                    self._logger.info(
+                        f"Shutdown requested, cancelling spider: {spider_cls.name}"
+                    )
                     crawl_task.cancel()
                     try:
                         await crawl_task
                     except asyncio.CancelledError:
-                        self._logger.debug(f"Spider {spider_cls.name} cancelled successfully")
+                        self._logger.debug(
+                            f"Spider {spider_cls.name} cancelled successfully"
+                        )
 
                 if crawl_task.done() and not crawl_task.cancelled():
                     exc = crawl_task.exception()
@@ -263,7 +296,9 @@ class CrawlerProcess:
 
             successful = sum(1 for r in results if not isinstance(r, Exception))
             failed = len(results) - successful
-            self._logger.info(f"Crawl completed: {successful} successful, {failed} failed")
+            self._logger.info(
+                f"Crawl completed: {successful} successful, {failed} failed"
+            )
 
             return cast(List[Union[Crawler, BaseException]], results)
 
@@ -307,7 +342,9 @@ class CrawlerProcess:
                     if hasattr(rm_backup, 'clear'):
                         rm_backup.clear()
                 except Exception as e:
-                    self._logger.warning(f"Fallback resource_manager.cleanup_all failed: {e}")
+                    self._logger.warning(
+                        f"Fallback resource_manager.cleanup_all failed: {e}"
+                    )
         except Exception as e:
             self._logger.warning(f"Failed to cleanup crawler: {e}")
 
@@ -354,12 +391,25 @@ class CrawlerProcess:
         spider_cls: Optional[Type['Spider']] = None,
     ) -> Optional['SettingManager']:
         """合并配置，优先级从低到高：项目配置 < Spider.custom_settings < crawl(settings=...)"""
-        spider_settings = getattr(spider_cls, 'custom_settings', None) if spider_cls else None
+        spider_settings = (
+            getattr(spider_cls, 'custom_settings', None) if spider_cls else None
+        )
         if spider_settings:
             combined = dict(spider_settings)
             combined.update(additional_settings or {})
             additional_settings = combined
-        return SettingsUtils.merge_settings(self._settings, additional_settings)
+        merged = SettingsUtils.merge_settings(self._settings, additional_settings)
+        if merged is self._settings and isinstance(merged, SettingManager):
+            # 每个 Crawler 持有独立的配置副本：调度器写入的 SPIDER_NAME、模式切换改写的
+            # FILTER_CLASS / PIPELINES 等运行时配置不能串到同进程的兄弟爬虫（否则队列键 /
+            # 去重键取到别的爬虫名，请求被别的爬虫消费或当作重复丢弃）
+            merged = merged.copy()
+        if additional_settings and isinstance(merged, SettingManager):
+            # RUN_MODE 在运行时被改写时补齐该模式预设（BOOT-B19）
+            from crawlo.project import _apply_runtime_run_mode
+
+            _apply_runtime_run_mode(self._settings, merged, additional_settings)
+        return merged
 
     def get_metrics(self) -> Dict[str, Any]:
         total_duration = 0.0
@@ -374,8 +424,10 @@ class CrawlerProcess:
             'total_requests': sum(m.request_count for m in crawler_metrics),
             'total_success': sum(m.success_count for m in crawler_metrics),
             'total_errors': sum(m.error_count for m in crawler_metrics),
-            'average_success_rate': sum(m.get_success_rate() for m in crawler_metrics) / len(crawler_metrics)
-            if crawler_metrics else 0.0,
+            'average_success_rate': sum(m.get_success_rate() for m in crawler_metrics)
+            / len(crawler_metrics)
+            if crawler_metrics
+            else 0.0,
         }
 
 

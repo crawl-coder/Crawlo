@@ -4,6 +4,7 @@
 ResponseCodeMiddleware 中间件
 用于处理HTTP响应状态码，记录统计信息并支持特殊状态码处理
 """
+
 from crawlo.logging import get_logger
 
 
@@ -11,7 +12,7 @@ class ResponseCodeMiddleware:
     """
     ResponseCodeMiddleware 中间件
     用于处理HTTP响应状态码，记录统计信息并支持特殊状态码处理
-    
+
     功能特性:
     - 记录各种HTTP状态码的出现次数
     - 支持特殊状态码的详细处理
@@ -22,7 +23,7 @@ class ResponseCodeMiddleware:
     def __init__(self, stats):
         """
         初始化中间件
-        
+
         Args:
             stats: 统计信息收集器
         """
@@ -33,10 +34,10 @@ class ResponseCodeMiddleware:
     def create_instance(cls, crawler):
         """
         创建中间件实例
-        
+
         Args:
             crawler: 爬虫实例
-            
+
         Returns:
             ResponseCodeMiddleware: 中间件实例
         """
@@ -46,10 +47,10 @@ class ResponseCodeMiddleware:
     def _get_status_category(self, status_code):
         """
         获取状态码分类
-        
+
         Args:
             status_code (int): HTTP状态码
-            
+
         Returns:
             str: 状态码分类 (2xx, 3xx, 4xx, 5xx, other)
         """
@@ -67,10 +68,10 @@ class ResponseCodeMiddleware:
     def _is_success_response(self, status_code):
         """
         判断是否为成功响应
-        
+
         Args:
             status_code (int): HTTP状态码
-            
+
         Returns:
             bool: 是否为成功响应
         """
@@ -79,10 +80,10 @@ class ResponseCodeMiddleware:
     def _is_redirect_response(self, status_code):
         """
         判断是否为重定向响应
-        
+
         Args:
             status_code (int): HTTP状态码
-            
+
         Returns:
             bool: 是否为重定向响应
         """
@@ -91,10 +92,10 @@ class ResponseCodeMiddleware:
     def _is_client_error(self, status_code):
         """
         判断是否为客户端错误
-        
+
         Args:
             status_code (int): HTTP状态码
-            
+
         Returns:
             bool: 是否为客户端错误
         """
@@ -103,10 +104,10 @@ class ResponseCodeMiddleware:
     def _is_server_error(self, status_code):
         """
         判断是否为服务器错误
-        
+
         Args:
             status_code (int): HTTP状态码
-            
+
         Returns:
             bool: 是否为服务器错误
         """

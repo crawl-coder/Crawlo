@@ -3,6 +3,7 @@ Pipeline 极限场景测试
 
 测试数据处理管道在各种异常和边界条件下的健壮性
 """
+
 import asyncio
 import pytest
 from unittest.mock import Mock, patch, AsyncMock
@@ -29,7 +30,9 @@ def _make_crawler(overrides=None, spider_name='test'):
     crawler.settings.get.side_effect = _get
     crawler.settings.get_bool.side_effect = _get
     crawler.settings.get_int.side_effect = _get
-    crawler.settings.get_list.side_effect = lambda key, default=None: list(overrides.get(key, default or []))
+    crawler.settings.get_list.side_effect = lambda key, default=None: list(
+        overrides.get(key, default or [])
+    )
     return crawler
 
 
@@ -56,7 +59,7 @@ class TestCSVPipelineExtreme:
             # 应该有清晰的错误，不崩溃
             assert 'csv' in str(e).lower() or 'file' in str(e).lower()
 
-        await pipeline._on_spider_closed()
+        await pipeline._close_pipeline()
 
     @pytest.mark.asyncio
     async def test_csv_special_characters(self, tmp_path):
@@ -76,7 +79,7 @@ class TestCSVPipelineExtreme:
         # 应该能正确处理特殊字符
         await pipeline.process_item(item, crawler.spider)
 
-        await pipeline._on_spider_closed()
+        await pipeline._close_pipeline()
 
     @pytest.mark.asyncio
     async def test_csv_many_fields(self, tmp_path):
@@ -94,7 +97,7 @@ class TestCSVPipelineExtreme:
         # 应该能处理超多字段
         await pipeline.process_item(item, crawler.spider)
 
-        await pipeline._on_spider_closed()
+        await pipeline._close_pipeline()
 
 
 class TestJSONPipelineExtreme:
@@ -108,13 +111,7 @@ class TestJSONPipelineExtreme:
         item = Item()
         item['url'] = 'http://example.com'
         item['data'] = {
-            'level1': {
-                'level2': {
-                    'level3': {
-                        'value': 'deep'
-                    }
-                }
-            },
+            'level1': {'level2': {'level3': {'value': 'deep'}}},
             'list': [1, 2, 3, {'nested': True}],
         }
 
@@ -125,7 +122,7 @@ class TestJSONPipelineExtreme:
         # 应该能处理嵌套结构
         await pipeline.process_item(item, crawler.spider)
 
-        await pipeline._on_spider_closed()
+        await pipeline._close_pipeline()
 
     @pytest.mark.asyncio
     async def test_json_many_items(self, tmp_path):
@@ -143,12 +140,14 @@ class TestJSONPipelineExtreme:
             item['url'] = f'http://example.com/{i}'
             await pipeline.process_item(item, crawler.spider)
 
-        await pipeline._on_spider_closed()
+        await pipeline._close_pipeline()
 
 
-@pytest.mark.skip(reason="过时用例：按旧 API 编写（把 settings 当 crawler 传入、patch 不存在的 AsyncIOMotorClient），"
-                         "此前因未安装 pymongo 一直被跳过；Mongo 批量写入由 tests/unit/test_175_p0_fixes.py 覆盖，"
-                         "1.8 PIPE 工作项中重写")
+@pytest.mark.skip(
+    reason="过时用例：按旧 API 编写（把 settings 当 crawler 传入、patch 不存在的 AsyncIOMotorClient），"
+    "此前因未安装 pymongo 一直被跳过；Mongo 批量写入由 tests/unit/test_175_p0_fixes.py 覆盖，"
+    "1.8 PIPE 工作项中重写"
+)
 class TestMongoPipelineExtreme:
     """MongoDB Pipeline 极限测试"""
 
@@ -201,7 +200,7 @@ class TestMongoPipelineExtreme:
                 item['id'] = i
                 await pipeline.process_item(item, None)
 
-            await pipeline._on_spider_closed()
+            await pipeline._close_pipeline()
 
 
 class TestPipelineManagerExtreme:

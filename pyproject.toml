@@ -1,5 +1,7 @@
 [build-system]
-requires = ["setuptools>=68.0.0", "wheel"]
+# setuptools 77.0.3+：setup.cfg 的 license_expression（PEP 639 License-Expression）；
+# 更早版本会静默丢弃许可证字段。wheel 由 setuptools 自带的 bdist_wheel 构建，不再单列
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [tool.pytest.ini_options]
@@ -24,7 +26,18 @@ filterwarnings = [
 markers = [
     "browser: heavy browser / live-network integration tests (skipped in CI)",
     "realsite: 依赖外网真实站点的测试（CI 跳过，本地可跑）",
+    "examples: examples/ 冒烟（DOC-05；子进程 -W error::DeprecationWarning 对本地 mock 站运行每个示例，并入 CI test job）",
+    "mixed_version: 1.7.5 与当前分支混合集群（TEST-13；需 CRAWLO_MIXED_PY175 + CRAWLO_MIXED_REDIS_URL，CI 单独 job 运行）",
 ]
+
+[tool.ruff]
+line-length = 88
+target-version = "py310"
+extend-exclude = ["crawlo/templates"]
+
+[tool.ruff.format]
+# 保留现有引号风格：降低一次性格式化的改动量，也减少 release/1.7 修复 cherry-pick 到 develop 时的冲突
+quote-style = "preserve"
 
 [tool.ruff.lint.per-file-ignores]
 # 惰性加载（__getattr__）模式：__all__/延迟导入中的名字在运行时解析
@@ -74,86 +87,43 @@ exclude_lines = [
 root_package = "crawlo"
 
 # 分层契约：上层可导入下层，下层禁止反向导入上层。
-# CI 通过 lint-imports 强制守护；仅保留 66 条已确认的延迟导入/类型注解例外，
+# CI 通过 lint-imports 强制守护；仅保留 ignore_imports 中已确认的存量例外（条数只减不增，见 tests/arch/test_runtime_coupling.py），
 # 新增反向依赖必须重构，不得直接追加白名单。
 [[tool.importlinter.contracts]]
 name = "Layered architecture"
 type = "layers"
 layers = [
-    "crawlo.commands | crawlo.mcp | crawlo.cli",
+    "crawlo.cli",
+    "crawlo.commands | crawlo.mcp",
     "crawlo.crawler_process | crawlo.crawler | crawlo.framework",
     "crawlo.core",
     "crawlo.downloader | crawlo.middleware | crawlo.pipelines | crawlo.spider | crawlo.extensions | crawlo.checkpoint",
     "crawlo.queue | crawlo.filters | crawlo.items | crawlo.cluster | crawlo.stats",
-    "crawlo.settings | crawlo.utils",
+    "crawlo.http",
+    "crawlo.settings",
+    "crawlo.utils",
     "crawlo.logging",
 ]
 # 存量例外：逐条清零，每修一处删一条。
 ignore_imports = [
     "crawlo -> crawlo.core",
     "crawlo -> crawlo.core.application",
-    "crawlo.checkpoint.manager -> crawlo.commands.scheduler",
-    "crawlo.cli -> crawlo.commands",
-    "crawlo.cluster.coordinator -> crawlo.queue.task_tracker",
-    "crawlo.cluster.coordinator_lifecycle -> crawlo.queue.backends.redis_stream",
-    "crawlo.cluster.coordinator_lifecycle -> crawlo.queue.task_tracker",
-    "crawlo.cluster.coordinator_messaging -> crawlo.extensions.notifications",
-    "crawlo.core.application -> crawlo.commands.registry",
-    "crawlo.core.application -> crawlo.crawler._framework",
-    "crawlo.core.application -> crawlo.mcp.quick_fetcher",
     "crawlo.core.interfaces -> crawlo.crawler",
-    "crawlo.downloader -> crawlo",
-    "crawlo.downloader -> crawlo.middleware.middleware_manager",
-    "crawlo.downloader.aiohttp_downloader -> crawlo.crawler",
-    "crawlo.downloader.httpx_downloader -> crawlo.http.exceptions",
-    "crawlo.downloader.interfaces -> crawlo.crawler",
     "crawlo.extensions.interfaces -> crawlo.crawler",
     "crawlo.extensions.interfaces -> crawlo.http.response",
-    "crawlo.extensions.monitor.base -> crawlo.core.resource_scope",
-    "crawlo.extensions.monitor.monitor_manager -> crawlo.core.application",
-    "crawlo.extensions.monitor.performance_monitor -> crawlo.core.application",
-    "crawlo.extensions.notifications.channels.dingtalk -> crawlo.core.application",
-    "crawlo.extensions.notifications.channels.email -> crawlo.core.application",
-    "crawlo.extensions.notifications.channels.feishu -> crawlo.core.application",
-    "crawlo.extensions.notifications.channels.sms -> crawlo.core.application",
-    "crawlo.extensions.notifications.channels.wecom -> crawlo.core.application",
-    "crawlo.extensions.notifications.core.handlers -> crawlo.core.application",
-    "crawlo.extensions.notifications.core.notifier -> crawlo.core.application",
-    "crawlo.extensions.notifications.monitoring.templates -> crawlo.core.application",
-    "crawlo.extensions.notifications.templates.manager -> crawlo.core.application",
-    "crawlo.extensions.notifications.utils.config_loader -> crawlo.core.application",
     "crawlo.extensions.notifications.utils.config_loader -> crawlo.core.config",
-    "crawlo.extensions.notifications.utils.config_loader -> crawlo.project",
-    "crawlo.extensions.notifications.utils.deduplicator -> crawlo.core.application",
-    "crawlo.filters.aioredis_filter -> crawlo.crawler",
-    "crawlo.http.response -> crawlo.http.exceptions",
-    "crawlo.logging.manager -> crawlo.core.singleton",
     "crawlo.middleware.interfaces -> crawlo.crawler",
     "crawlo.middleware.middleware_manager -> crawlo",
-    "crawlo.middleware.middleware_manager -> crawlo.project",
-    "crawlo.middleware.retry -> crawlo.http.exceptions",
-    "crawlo.pipelines.base_pipeline -> crawlo.spider",
-    "crawlo.pipelines.console -> crawlo.spider",
-    "crawlo.pipelines.dedup.mysql -> crawlo.spider",
-    "crawlo.pipelines.manager -> crawlo.project",
-    "crawlo.project -> crawlo.core.application",
     "crawlo.project -> crawlo.core.config",
-    "crawlo.queue.backends.redis_priority -> crawlo.core.application",
-    "crawlo.queue.queue_manager -> crawlo",
     "crawlo.spider.loader -> crawlo.spider.interfaces",
-    "crawlo.spider.registry -> crawlo.core.application",
     "crawlo.spider.spider -> crawlo.crawler",
     "crawlo.spider.spider -> crawlo.http.response",
     "crawlo.utils -> crawlo.middleware.priority",
     "crawlo.utils.concurrency.process_utils -> crawlo.settings.setting_manager",
     "crawlo.utils.concurrency.process_utils -> crawlo.spider",
     "crawlo.utils.db.mysql_helper -> crawlo.settings.setting_manager",
-    "crawlo.utils.errors.error_handler -> crawlo.core.application",
     "crawlo.utils.func_tools -> crawlo",
-    "crawlo.utils.misc -> crawlo.plugin",
-    "crawlo.utils.misc -> crawlo.spider",
-    "crawlo.utils.redis.pool -> crawlo.core.application",
     "crawlo.utils.request.request -> crawlo",
+    "crawlo.utils.request.request_serializer -> crawlo.http.request",  # HTTP-04 消除
     "crawlo.utils.request.request_serializer -> crawlo.spider",
-    "crawlo.utils.resource_manager -> crawlo.core.application",
 ]

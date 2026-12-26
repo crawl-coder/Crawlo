@@ -35,10 +35,11 @@ from ..items import OfWeekStandaloneItem
 
 class OfWeekAdaptiveSpider(Spider):
     """使用自适应元素追踪的 ofweek 爬虫"""
+
     name = 'of_week_adaptive'
     allowed_domains = ['ee.ofweek.com']
     start_urls = ['https://ee.ofweek.com/']
-    
+
     # 自定义设置
     custom_settings = {
         # 自适应选择器：只要 css/xpath 传了 adaptive=True 就会自动启用
@@ -63,7 +64,9 @@ class OfWeekAdaptiveSpider(Spider):
         """解析列表页 - 使用自适应元素追踪"""
         # 检查响应状态
         if response.status != 200:
-            self.logger.warning(f"页面返回非200状态码: {response.status}, URL: {response.url}")
+            self.logger.warning(
+                f"页面返回非200状态码: {response.status}, URL: {response.url}"
+            )
             return
 
         # 检查页面内容是否为空
@@ -78,7 +81,7 @@ class OfWeekAdaptiveSpider(Spider):
             rows = response.xpath(
                 '//div[@class="main_left"]/div[@class="list_model"]/div[@class="model_right model_right2"]',
                 adaptive=True,
-                identifier='list_item_selector'  # 自定义标识符，用于指纹存储
+                identifier='list_item_selector',  # 自定义标识符，用于指纹存储
             )
             self.logger.info(f"在页面 {response.url} 中找到 {len(rows)} 个条目")
 
@@ -92,8 +95,12 @@ class OfWeekAdaptiveSpider(Spider):
                 try:
                     # 提取URL和标题（详情页选择器也使用自适应追踪）
                     # href 在不同文章间完全不同，ignore_attributes 提高匹配精度
-                    url = row.xpath('./h3/a/@href', adaptive=True, identifier='detail_link').extract_first()
-                    title = row.xpath('./h3/a/text()', adaptive=True, identifier='detail_title').extract_first()
+                    url = row.xpath(
+                        './h3/a/@href', adaptive=True, identifier='detail_link'
+                    ).extract_first()
+                    title = row.xpath(
+                        './h3/a/text()', adaptive=True, identifier='detail_title'
+                    ).extract_first()
 
                     # 容错处理
                     if not url:
@@ -116,9 +123,9 @@ class OfWeekAdaptiveSpider(Spider):
                         url=absolute_url,
                         meta={
                             "title": title.strip() if title else '',
-                            "parent_url": response.url
+                            "parent_url": response.url,
                         },
-                        callback=self.parse_detail
+                        callback=self.parse_detail,
                     )
                 except Exception as e:
                     self.logger.error(f"处理条目时出错: {e}, 条目内容: {row.get()}")
@@ -133,7 +140,9 @@ class OfWeekAdaptiveSpider(Spider):
 
         # 检查响应状态
         if response.status != 200:
-            self.logger.warning(f"详情页返回非200状态码: {response.status}, URL: {response.url}")
+            self.logger.warning(
+                f"详情页返回非200状态码: {response.status}, URL: {response.url}"
+            )
             return
 
         # 检查页面内容是否为空
@@ -148,7 +157,7 @@ class OfWeekAdaptiveSpider(Spider):
             content_elements = response.xpath(
                 '//div[@class="TRS_Editor"]|//*[@id="articleC"]',
                 adaptive=True,
-                identifier='article_content'
+                identifier='article_content',
             )
             if content_elements:
                 content = content_elements.xpath('.//text()').extract()
@@ -161,7 +170,7 @@ class OfWeekAdaptiveSpider(Spider):
             publish_time = response.xpath(
                 '//div[@class="time fl"]/text()',
                 adaptive=True,
-                identifier='publish_time'
+                identifier='publish_time',
             ).extract_first()
             if publish_time:
                 publish_time = publish_time.strip()
@@ -170,7 +179,7 @@ class OfWeekAdaptiveSpider(Spider):
             source = response.xpath(
                 '//div[@class="source-name"]/text()',
                 adaptive=True,
-                identifier='article_source'
+                identifier='article_source',
             ).extract_first()
 
             # 创建数据项

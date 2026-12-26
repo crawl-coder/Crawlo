@@ -5,9 +5,13 @@
 # @Author  : crawl-coder
 # @Desc    : 命令行入口：crawlo run <spider_name>|all，用于运行指定爬虫。
 """
+
+import argparse
+import ast
 import os
 import sys
 import asyncio
+from typing import Any, Dict, List
 from importlib import import_module
 
 from crawlo.project import read_crawlo_cfg
@@ -15,10 +19,12 @@ from crawlo.project import read_crawlo_cfg
 from rich.console import Console
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
+from rich.markup import escape
 from rich.text import Text
 
 from crawlo.crawler import CrawlerProcess
 from crawlo.project import _find_project_root
+
 # 使用新的统一初始化系统
 from crawlo.core.application import initialize_framework
 from crawlo.logging import get_logger
@@ -38,169 +44,393 @@ def logger():
 
 
 console = Console()
+# --json 模式下 stdout 只留一个 JSON 对象，提示 / 警告 / 进度改写 stderr
+stderr_console = Console(stderr=True)
 
 
-def check_redis_connection(settings):
-    """检查Redis连接（分布式模式下）"""
+def check_redis_connection(settings, quiet=False):
+    """检查Redis连接（分布式模式下）
+
+    quiet=True（--json）时进度信息不写 stdout（stdout 只留一个 JSON 对象），失败原因写 stderr。
+    """
+
+    def say(message, failure=False):
+        if not quiet:
+            console.print(message)
+        elif failure:
+            print(message, file=sys.stderr)
+
     try:
         # 检查是否为分布式模式
         run_mode = settings.get('RUN_MODE', 'standalone')
-        queue_type = settings.get('QUEUE_TYPE', 'memory')
+        queue_type = settings.get('QUEUE_TYPE', 'auto')
 
         if run_mode == 'distributed' or queue_type == 'redis':
             import redis.asyncio as redis
-            redis_url = os.environ.get("CRAWLO_REDIS_URL") or settings.get('REDIS_URL', 'redis://127.0.0.1:6379/0')
-            redis_host = settings.get('REDIS_HOST', '127.0.0.1')
-            redis_port = settings.get('REDIS_PORT', 6379)
 
-            console.print(f"检查 Redis 连接: {redis_host}:{redis_port}")
+            from crawlo.utils.redact import redact_url
+            from crawlo.utils.redis.config import redis_url_from_settings
+
+            redis_url = os.environ.get("CRAWLO_REDIS_URL") or redis_url_from_settings(
+                settings
+            )
+
+            say(f"检查 Redis 连接: {redact_url(redis_url)}")
 
             # 创建Redis连接进行测试
             async def _test_redis():
                 try:
-                    r = redis.from_url(redis_url, encoding="utf-8", decode_responses=True)
+                    r = redis.from_url(
+                        redis_url, encoding="utf-8", decode_responses=True
+                    )
                     await r.ping()
-                    await r.close()
+                    # redis-py 5.0.1+ 用 aclose()（close() 已弃用）；setup.cfg 允许 redis>=4.6
+                    _close = getattr(r, 'aclose', None) or r.close
+                    await _close()
                     return True
                 except Exception as e:
-                    console.print(f"Redis 连接失败: {e}")
+                    say(f"Redis 连接失败: {e}", failure=True)
                     return False
 
             # 运行异步测试
             if not asyncio.run(_test_redis()):
-                raise ConnectionError(f"无法连接到 Redis 服务器 {redis_host}:{redis_port}")
+                raise ConnectionError(
+                    f"无法连接到 Redis 服务器 {redact_url(redis_url)}"
+                )
 
-            console.print("Redis 连接正常")
+            say("Redis 连接正常")
             return True
         else:
             # 非分布式模式，跳过Redis检查
             return True
     except ImportError:
-        console.print("Redis 客户端未安装，跳过连接检查")
+        say("Redis 客户端未安装，跳过连接检查")
         return True
     except Exception as e:
-        console.print(f"Redis 连接检查失败: {e}")
+        say(f"Redis 连接检查失败: {e}", failure=True)
         return False
+
+
+RUN_MODES = ('standalone', 'distributed', 'auto')
+
+_RUN_EPILOG = """\
+示例:
+  crawlo run baidu
+  crawlo run all --json --no-stats
+  crawlo run schedule                       # 启动定时任务调度器
+  crawlo run baidu -L DEBUG --concurrency 32
+  crawlo run baidu -s DOWNLOAD_DELAY=1.5 -s LOG_LEVEL=DEBUG
+  crawlo run baidu -a category=books -a page=2
+  crawlo run baidu --mode distributed
+
+-s 的值按 Python 字面量解析（1 / 1.5 / True / None / [1, 2] / {"a": 1}），
+其余按字符串处理；需要字符串形式的数字时加引号：-s 'REDIS_PASSWORD="123"'。
+-a 的值始终为字符串，运行前设置为爬虫类属性（仅对单个爬虫生效）。
+
+命令行覆盖项（-L / --concurrency / --no-stats / -s / --mode）作用于项目配置层：
+覆盖 settings.py，但爬虫 custom_settings 中的同名键仍以 custom_settings 为准。
+"""
+
+
+def _key_value(text):
+    """argparse type：解析 KEY=VALUE"""
+    key, sep, value = text.partition('=')
+    key = key.strip()
+    if not sep or not key:
+        raise argparse.ArgumentTypeError(f"需要 KEY=VALUE 形式，收到 {text!r}")
+    return key, value
+
+
+def _setting_value(raw):
+    """-s 的值：Python 字面量优先（数字/布尔/None/列表/字典），否则原样字符串"""
+    lowered = raw.strip().lower()
+    if lowered in ('true', 'false'):
+        return lowered == 'true'
+    try:
+        value = ast.literal_eval(raw)
+    except (ValueError, SyntaxError, MemoryError, RecursionError):
+        return raw
+    return value
+
+
+def build_parser():
+    """``crawlo run`` 的 parser（CLI-03）"""
+    from crawlo.commands._cli_parser import build_command_parser
+
+    parser = build_command_parser(
+        'run', '运行指定爬虫、全部爬虫（all）或定时任务调度器（schedule）', _RUN_EPILOG
+    )
+    parser.add_argument(
+        'spider',
+        nargs='?',
+        help='爬虫名称；all = 运行全部爬虫；schedule = 启动定时调度器',
+    )
+    parser.add_argument('--json', action='store_true', help='以 JSON 输出运行结果')
+    parser.add_argument(
+        '--no-stats', action='store_true', help='不输出统计信息（STATS_DUMP=False）'
+    )
+    parser.add_argument(
+        '-L',
+        '--log-level',
+        metavar='LEVEL',
+        help='日志级别（DEBUG/INFO/WARNING/ERROR）',
+    )
+    parser.add_argument(
+        '--concurrency',
+        metavar='NUM',
+        help='并发数（正整数，覆盖 settings.py 的 CONCURRENCY；custom_settings 中的同名键优先）',
+    )
+    parser.add_argument(
+        '-s',
+        '--set',
+        dest='settings',
+        action='append',
+        type=_key_value,
+        default=[],
+        metavar='KEY=VALUE',
+        help='覆盖项目配置项，可重复（custom_settings 中的同名键优先）',
+    )
+    parser.add_argument(
+        '-a',
+        dest='spider_args',
+        action='append',
+        type=_key_value,
+        default=[],
+        metavar='KEY=VALUE',
+        help='爬虫参数，可重复（设置为爬虫属性，值为字符串）',
+    )
+    parser.add_argument(
+        '--mode',
+        choices=RUN_MODES,
+        help='运行模式，覆盖 RUN_MODE（含对应的队列/去重配置）',
+    )
+    parser.add_argument(
+        '--fresh', action='store_true', help='清除检查点后从头开始（单个爬虫）'
+    )
+    parser.add_argument(
+        '--no-resume', action='store_true', help='同 --fresh（兼容别名）'
+    )
+    parser.add_argument(
+        '--clean-checkpoint', action='store_true', help='清除检查点并提示（单个爬虫）'
+    )
+    # --config 从未实现（settings 模块由 crawlo.cfg 指定），接受但提示已忽略
+    parser.add_argument('--config', nargs='?', const='', help=argparse.SUPPRESS)
+    return parser
+
+
+def _parse_concurrency(raw, out=None):
+    """--concurrency：非法值或非正数给出提示并忽略（保持历史上"忽略"的退出码）
+
+    ``out``：提示输出到的 Console（--json 时为 stderr）
+    """
+    if raw is None:
+        return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        value = 0
+    if value <= 0:
+        (out or console).print(
+            f"[yellow]--concurrency 需要正整数，收到 {escape(str(raw))!r}，已忽略。[/yellow]"
+        )
+        return None
+    return value
+
+
+_MODE_PRIORITY_KEYS = (
+    'RUN_MODE',
+    'QUEUE_TYPE',
+    'FILTER_CLASS',
+    'DEFAULT_DEDUP_PIPELINE',
+)
+
+
+def _mode_priority_overrides(mode):
+    """--mode 的队列/去重配置（不依赖项目名），在框架初始化前放入覆盖项，
+    使启动日志里的 Run mode / Queue type 与实际一致；auto 模式的 Redis 探测在
+    初始化后由 _apply_run_mode 完成"""
+    from crawlo.core.config import CrawloConfig
+
+    mode_settings = getattr(CrawloConfig, mode)().to_dict()
+    return {k: mode_settings[k] for k in _MODE_PRIORITY_KEYS if k in mode_settings}
+
+
+def _apply_run_mode(settings, mode, overrides):
+    """--mode：与在 settings.py 中设置 RUN_MODE 等价（队列/去重等模式配置一并切换），
+    随后重新应用 -s 覆盖项，保证命令行显式值优先"""
+    if not hasattr(settings, 'set') or not hasattr(settings, 'attributes'):
+        settings['RUN_MODE'] = mode
+        return
+    from crawlo.project import _get_mode_settings, _update_queue_related_settings
+
+    mode_settings = _get_mode_settings(settings, mode)
+    _update_queue_related_settings(
+        mode_settings,
+        # schema-fallback: mode_settings 是运行模式预设字典，不是完整配置
+        mode_settings.get('QUEUE_TYPE', 'memory'),
+        settings,
+    )
+    for key, value in mode_settings.items():
+        if key in _MODE_PRIORITY_KEYS or key not in settings.attributes:
+            settings.set(key, value)
+    settings.set('RUN_MODE', mode)
+    for key, value in overrides.items():
+        settings.set(key, value)
+
+
+def _apply_spider_args(process, spider_name, spider_args):
+    """-a：运行前把参数设置为爬虫类属性（Spider() 无参构造，实例读取类属性）"""
+    if not spider_args:
+        return
+    spider_cls = process.get_spider_class(spider_name)
+    for key, value in spider_args.items():
+        setattr(spider_cls, key, value)
+
+
+# 视为失败的关闭原因：引擎关键错误 / 种子失败 / 爬取异常都记为 error（CORE-02）
+_FAILED_REASONS = frozenset({'error'})
+
+
+def _crawl_results(result: Any, names: List[str]) -> List[Dict[str, Any]]:
+    """把 CrawlerProcess.crawl 的返回值整理为每个爬虫一条结果：spider / success / reason / stats。
+
+    单个爬虫返回 Crawler；多个爬虫返回 Crawler 或异常组成的列表（gather(return_exceptions=True)）。
+    关闭原因为 error 或爬取抛出异常时 success=False，`crawlo run` 据此以 1 退出。
+    """
+    items = result if isinstance(result, list) else [result]
+    out: List[Dict[str, Any]] = []
+    for idx, item in enumerate(items):
+        name = names[idx] if idx < len(names) else None
+        if isinstance(item, BaseException):
+            out.append(
+                {
+                    "spider": name,
+                    "success": False,
+                    "reason": "error",
+                    "error": f"{type(item).__name__}: {item}",
+                    "stats": None,
+                }
+            )
+            continue
+        spider_cls = getattr(item, 'spider_cls', None) or getattr(
+            item, '_spider_cls', None
+        )
+        name = getattr(spider_cls, 'name', None) or name
+        reason = getattr(item, 'close_reason', None) or 'finished'
+        out.append(
+            {
+                "spider": name,
+                "success": reason not in _FAILED_REASONS,
+                "reason": reason,
+                "stats": getattr(item, 'final_stats', None),
+            }
+        )
+    return out
 
 
 def main(args):
     """
     主函数：运行指定爬虫
     用法:
-        crawlo run <spider_name>|all|schedule [--json] [--no-stats] [--log-level LEVEL] [--concurrency NUM]
+        crawlo run <spider_name>|all|schedule [--json] [--no-stats] [-L LEVEL]
+                   [--concurrency NUM] [-s KEY=VALUE ...] [-a KEY=VALUE ...]
+                   [--mode standalone|distributed|auto]
+                   [--fresh] [--no-resume] [--clean-checkpoint]
     """
     # 注：v2.0 重构后 get_framework_initializer() 在 ApplicationContext 未就绪时会抛
     # RuntimeError，不能在此处（初始化前）调用。框架初始化由下方 initialize_framework() 完成。
-    # 添加调试信息
-    logger().debug("DEBUG: 进入main函数")
+    from crawlo.commands._cli_parser import parse_command_args
 
-    if len(args) < 1:
+    ns = parse_command_args(build_parser(), args)
+
+    if not ns.spider:
+        if ns.json:
+            console.print_json(
+                data={
+                    "success": False,
+                    "error": "用法: crawlo run <爬虫名称>|all|schedule（完整参数: crawlo run -h）",
+                }
+            )
+            return 1
         console.print(
-            "[bold red]用法:[/bold red] [blue]crawlo run[/blue] <爬虫名称>|all|schedule [bold yellow][--json] [--no-stats] [--log-level LEVEL] [--concurrency NUM][/bold yellow]")
+            "[bold red]用法:[/bold red] [blue]crawlo run[/blue] <爬虫名称>|all|schedule [bold yellow][--json] [--no-stats] [-L LEVEL] [--concurrency NUM] [-s KEY=VALUE] [-a KEY=VALUE] [--mode MODE][/bold yellow]"
+        )
         console.print("示例:")
         console.print("   [blue]crawlo run baidu[/blue]")
         console.print("   [blue]crawlo run all[/blue]")
         console.print("   [blue]crawlo run schedule[/blue]")
         console.print("   [blue]crawlo run all --json --no-stats[/blue]")
+        console.print("   完整参数: [blue]crawlo run -h[/blue]")
         return 1
 
     # 解析参数
-    spider_arg = args[0]
+    spider_arg = ns.spider
 
     # 如果指定的是 schedule，启动定时任务调度器
     if spider_arg == 'schedule':
         try:
             from crawlo.commands.scheduler import start_scheduler
+
             project_root = _find_project_root()
             if not project_root:
-                console.print("[bold red]找不到 'crawlo.cfg'[/bold red]，请在项目目录中运行此命令。")
+                console.print(
+                    "[bold red]找不到 'crawlo.cfg'[/bold red]，请在项目目录中运行此命令。"
+                )
                 return 1
             start_scheduler(str(project_root))
         except KeyboardInterrupt:
             console.print("[bold yellow]调度器被用户中断。[/bold yellow]")
         except Exception as e:
-            console.print(f"[bold red]调度器运行出错: {e}[/bold red]")
+            console.print(f"[bold red]调度器运行出错: {escape(str(e))}[/bold red]")
         return 0
-    show_json = "--json" in args
-    no_stats = "--no-stats" in args
-    
-    # 解析日志级别参数
-    log_level = None
-    if "--log-level" in args:
-        try:
-            log_level_index = args.index("--log-level")
-            if log_level_index + 1 < len(args):
-                log_level = args[log_level_index + 1]
-        except (ValueError, IndexError):
-            pass
-    
+    show_json = ns.json
+    no_stats = ns.no_stats
+    log_level = ns.log_level
+    # 非结果类输出（提示、警告、进度）：--json 时写 stderr
+    notice = stderr_console if show_json else console
+
     # --config 从未实现（settings 模块由 crawlo.cfg 指定），明确告知而不是静默忽略
-    if "--config" in args:
-        console.print("[yellow]--config 参数暂不支持，已忽略；settings 模块请在 crawlo.cfg 中配置。[/yellow]")
-    
-    # 解析并发数参数
-    concurrency = None
-    if "--concurrency" in args:
-        try:
-            concurrency_index = args.index("--concurrency")
-            if concurrency_index + 1 < len(args):
-                concurrency = int(args[concurrency_index + 1])
-        except (ValueError, IndexError, TypeError):
-            pass
-    
+    if ns.config is not None:
+        notice.print(
+            "[yellow]--config 参数暂不支持，已忽略；settings 模块请在 crawlo.cfg 中配置。[/yellow]"
+        )
+
+    concurrency = _parse_concurrency(ns.concurrency, out=notice)
+    setting_overrides = {key: _setting_value(value) for key, value in ns.settings}
+    spider_args = dict(ns.spider_args)
+    if 'name' in spider_args:
+        msg = "-a 不能覆盖爬虫的 name 属性"
+        if show_json:
+            console.print_json(data={"success": False, "error": msg})
+        else:
+            console.print(f"[bold red]{msg}[/bold red]")
+        return 1
+    if spider_args and spider_arg.lower() == 'all':
+        notice.print(
+            "[yellow]-a 爬虫参数只对单个爬虫生效，crawlo run all 时已忽略。[/yellow]"
+        )
+        spider_args = {}
+
     # 解析检查点参数
-    fresh = "--fresh" in args
-    no_resume = "--no-resume" in args
-    clean_checkpoint = "--clean-checkpoint" in args
+    fresh = ns.fresh
+    no_resume = ns.no_resume
+    clean_checkpoint = ns.clean_checkpoint
+
+    from crawlo.commands._output import Reporter
+    from crawlo.commands._project import ProjectContext, ProjectError
+
+    reporter = Reporter(json=show_json, console=console)
 
     try:
-        # 1. 查找项目根目录
-        project_root = _find_project_root()
-        if not project_root:
-            msg = "[bold red]找不到 'crawlo.cfg'[/bold red]\n请在项目目录中运行此命令。"
-            if show_json:
-                console.print_json(data={"success": False, "error": "未找到项目根目录"})
-                return 1
-            else:
-                console.print(Panel(
-                    Text.from_markup(msg),
-                    title="非Crawlo项目",
-                    border_style="red",
-                    padding=(1, 2)
-                ))
-                return 1
-
-        project_root_str = str(project_root)
-        if project_root_str not in sys.path:
-            sys.path.insert(0, project_root_str)
-
-        # 2. 读取 crawlo.cfg 获取 settings 模块
-        cfg_file = os.path.join(project_root, "crawlo.cfg")
-        settings_module = read_crawlo_cfg(cfg_file)
-
-        if not settings_module:
-            msg = "crawlo.cfg 无效或不存在"
-            if show_json:
-                console.print_json(data={"success": False, "error": msg})
-                return 1
-            else:
-                console.print(Panel(msg, title="无效配置", border_style="red"))
-                return 1
-
-        project_package = settings_module.split(".")[0]
-
-        # 3. 确保项目包可导入
+        # 1-3. 定位项目、读取 crawlo.cfg、导入项目包（CLI-02：ProjectContext）
         try:
-            import_module(project_package)
-        except ImportError as e:
-            msg = f"导入项目包 '{project_package}' 失败: {e}"
-            if show_json:
-                console.print_json(data={"success": False, "error": msg})
-                return 1
-            else:
-                console.print(Panel(msg, title="导入错误", border_style="red"))
-                return 1
-
+            ctx = ProjectContext.discover(
+                find_root=_find_project_root,
+                read_cfg=read_crawlo_cfg,
+                importer=import_module,
+            )
+        except ProjectError as e:
+            return reporter.project_error(e)
         # 4. 启动框架并加载 settings
         # 如果指定了日志级别，则添加到自定义设置中
         custom_settings = {}
@@ -210,41 +440,54 @@ def main(args):
             custom_settings['CONCURRENCY'] = concurrency
         if no_stats:
             custom_settings['STATS_DUMP'] = False
-        
-        settings = initialize_framework(custom_settings if custom_settings else None)
+        # 显式 -s 与上面的快捷选项冲突时以 -s 为准；这些覆盖项作用于项目配置层，
+        # 爬虫 custom_settings 中的同名键仍优先（与 1.7 行为一致）
+        run_mode = setting_overrides.get('RUN_MODE', ns.mode)
+        if run_mode in RUN_MODES:
+            custom_settings.update(_mode_priority_overrides(run_mode))
+        custom_settings.update(setting_overrides)
+
+        settings = ctx.load_settings(custom_settings, loader=initialize_framework)
+        # --mode 或 -s RUN_MODE=...：切换模式时同步其余模式配置（auto 模式探测 Redis）
+        if run_mode in RUN_MODES:
+            _apply_run_mode(settings, run_mode, setting_overrides)
 
         # crawlo stats 读取 <项目>/logs/stats；项目未自行配置时由 crawlo run 开启记录
         if not settings.get('STATS_RECORD_DIR'):
             # initialize_framework 可能返回 dict 或 SettingManager，两者都支持下标赋值
-            settings['STATS_RECORD_DIR'] = os.path.join(project_root_str, 'logs', 'stats')
-        
+            settings['STATS_RECORD_DIR'] = str(ctx.stats_dir)
+
         # 清除检查点文件（--fresh/--no-resume/--clean-checkpoint 都清除检查点）
         if (fresh or no_resume or clean_checkpoint) and spider_arg.lower() != 'all':
             try:
                 from crawlo.checkpoint import CheckpointManager
+
                 checkpoint_mgr = CheckpointManager(spider_arg, settings)
                 asyncio.run(checkpoint_mgr.clear())
                 if clean_checkpoint:
-                    console.print(f"[green]检查点已清除: {spider_arg}[/green]")
+                    notice.print(f"[green]检查点已清除: {escape(spider_arg)}[/green]")
             except Exception as e:
-                console.print(f"[yellow]清除检查点失败: {e}[/yellow]")
+                notice.print(f"[yellow]清除检查点失败: {escape(str(e))}[/yellow]")
 
         # 检查Redis连接（如果是分布式模式）
-        if not check_redis_connection(settings):
+        if not check_redis_connection(settings, quiet=show_json):
             if show_json:
-                console.print_json(data={"success": False, "error": "Redis连接检查失败"})
+                console.print_json(
+                    data={"success": False, "error": "Redis连接检查失败"}
+                )
                 return 1
             else:
                 return 1
 
-        # 从配置中获取SPIDER_MODULES
-        spider_modules = settings.get('SPIDER_MODULES', [f"{project_package}.spiders"])
+        # SPIDER_MODULES 为空时回退 <包>.spiders（与 list / check 一致）
+        spider_modules = ctx.spider_modules(settings)
         # 合并重复的调试信息
         process = CrawlerProcess(settings=settings, spider_modules=spider_modules)
-        
+
         # 不再需要手动导入爬虫模块，框架内部会自动处理
         # 检查注册表中的爬虫
         from crawlo.spider import get_global_spider_registry
+
         registry = get_global_spider_registry()
         spider_names = list(registry.keys())
         # 减少重复的调试日志输出
@@ -262,18 +505,20 @@ def main(args):
                     console.print_json(data={"success": False, "error": msg})
                     return 1
                 else:
-                    console.print(Panel(
-                        Text.from_markup(
-                            "[bold red]未找到爬虫。[/bold red]\n\n"
-                            "[bold]确保:[/bold]\n"
-                            "  • 爬虫定义于 '[cyan]spiders/[/cyan]' 目录\n"
-                            "  • 具有 [green]`name`[/green] 属性\n"
-                            "  • 模块已导入 (例如通过 [cyan]__init__.py[/cyan])"
-                        ),
-                        title="未找到爬虫",
-                        border_style="red",
-                        padding=(1, 2)
-                    ))
+                    console.print(
+                        Panel(
+                            Text.from_markup(
+                                "[bold red]未找到爬虫。[/bold red]\n\n"
+                                "[bold]确保:[/bold]\n"
+                                "  • 爬虫定义于 '[cyan]spiders/[/cyan]' 目录\n"
+                                "  • 具有 [green]`name`[/green] 属性\n"
+                                "  • 模块已导入 (例如通过 [cyan]__init__.py[/cyan])"
+                            ),
+                            title="未找到爬虫",
+                            border_style="red",
+                            padding=(1, 2),
+                        )
+                    )
                     return 1
 
             # 显示即将运行的爬虫列表
@@ -281,74 +526,115 @@ def main(args):
 
             # 并行运行所有爬虫
             with Progress(
-                    SpinnerColumn(),
-                    TextColumn("[progress.description]{task.description}"),
-                    transient=True,
+                SpinnerColumn(),
+                TextColumn("[progress.description]{task.description}"),
+                transient=True,
+                console=notice,
             ) as progress:
                 progress.add_task("正在运行所有爬虫...", total=None)
-                run_with_cleanup(process.crawl(spider_names))
+                result = run_with_cleanup(process.crawl(spider_names))
 
+            results = _crawl_results(result, spider_names)
+            ok = all(r["success"] for r in results)
             if show_json:
-                console.print_json(data={"success": True, "spiders": spider_names})
+                console.print_json(
+                    data={"success": ok, "spiders": spider_names, "results": results},
+                    default=str,
+                )
+            elif ok:
+                console.print(
+                    Panel(
+                        "[bold green]所有爬虫运行完成！[/bold green]",
+                        title="全部完成",
+                        border_style="green",
+                    )
+                )
             else:
-                console.print(Panel(
-                    "[bold green]所有爬虫运行完成！[/bold green]",
-                    title="全部完成",
-                    border_style="green"
-                ))
-            return 0
+                failed = ", ".join(
+                    f"{r['spider']}({r['reason']})" for r in results if not r["success"]
+                )
+                console.print(
+                    Panel(
+                        f"[bold red]部分爬虫运行失败：{escape(failed)}[/bold red]",
+                        title="运行失败",
+                        border_style="red",
+                    )
+                )
+            return 0 if ok else 1
 
         # === 情况2：运行单个爬虫 ===
         spider_name = spider_arg
         if not process.is_spider_registered(spider_name):
             available = process.get_spider_names()
-            msg = f"爬虫 '[cyan]{spider_name}[/cyan]' 未找到。"
             if show_json:
-                console.print_json(data={
-                    "success": False,
-                    "error": msg,
-                    "available": available
-                })
+                console.print_json(
+                    data={
+                        "success": False,
+                        "error": f"爬虫 '{spider_name}' 未找到。",
+                        "available": available,
+                    }
+                )
                 return 1
             else:
-                panel_content = Text.from_markup(msg + "\n")
+                # Text.append 不解析 rich 标记：样式用 style 参数给出，用户输入按原文显示
+                panel_content = Text("爬虫 '")
+                panel_content.append(spider_name, style="cyan")
+                panel_content.append("' 未找到。\n")
                 if available:
                     panel_content.append("\n可用爬虫:\n")
                     for name in sorted(available):
                         cls = process.get_spider_class(name)
                         class_name = cls.__name__ if cls else 'Unknown'
-                        panel_content.append(f"  • [cyan]{name}[/cyan] ([green]{class_name}[/green])\n")
+                        panel_content.append("  • ")
+                        panel_content.append(name, style="cyan")
+                        panel_content.append(" (")
+                        panel_content.append(class_name, style="green")
+                        panel_content.append(")\n")
                 else:
                     panel_content.append("\n未找到爬虫。请检查爬虫模块。")
 
-                console.print(Panel(
-                    panel_content,
-                    title="爬虫未找到",
-                    border_style="red",
-                    padding=(1, 2)
-                ))
+                console.print(
+                    Panel(
+                        panel_content,
+                        title="爬虫未找到",
+                        border_style="red",
+                        padding=(1, 2),
+                    )
+                )
                 return 1
 
-        process.get_spider_class(spider_name)
+        _apply_spider_args(process, spider_name, spider_args)
 
         # 运行爬虫 (使用增强版的 run_with_cleanup)
         with Progress(
-                SpinnerColumn(),
-                TextColumn("[progress.description]{task.description}"),
-                transient=True,
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            transient=True,
+            console=notice,
         ) as progress:
             progress.add_task(f"正在运行 {spider_name}...", total=None)
-            run_with_cleanup(process.crawl(spider_name))
+            result = run_with_cleanup(process.crawl(spider_name))
 
+        r = _crawl_results(result, [spider_name])[0]
         if show_json:
-            console.print_json(data={"success": True, "spider": spider_name})
+            console.print_json(data=r, default=str)
+        elif r["success"]:
+            console.print(
+                Panel(
+                    f"[bold green]爬虫 '[cyan]{escape(spider_name)}[/cyan]' 运行完成！[/bold green]",
+                    title="完成",
+                    border_style="green",
+                )
+            )
         else:
-            console.print(Panel(
-                f"[bold green]爬虫 '[cyan]{spider_name}[/cyan]' 运行完成！[/bold green]",
-                title="完成",
-                border_style="green"
-            ))
-        return 0
+            console.print(
+                Panel(
+                    f"[bold red]爬虫 '[cyan]{escape(spider_name)}[/cyan]' 运行失败（关闭原因：{escape(str(r['reason']))}）[/bold red]",
+                    title="运行失败",
+                    border_style="red",
+                )
+            )
+        return 0 if r["success"] else 1
 
     except KeyboardInterrupt:
         msg = "爬虫被用户中断。"
@@ -363,7 +649,7 @@ def main(args):
         if show_json:
             console.print_json(data={"success": False, "error": msg})
         else:
-            console.print(f"[bold red]{msg}[/bold red]")
+            console.print(f"[bold red]{escape(msg)}[/bold red]")
         return 1
 
 

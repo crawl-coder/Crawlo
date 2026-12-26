@@ -45,6 +45,7 @@
 基线快照日期：2026-08-07（Phase 0）
 ApplicationContext.__init__ 更新：2026-08-07（Phase 4 Step 1，组合三子上下文）
 """
+
 import hashlib
 import inspect
 
@@ -85,9 +86,9 @@ BASELINE = {
         "queue_type": "a566f119403d039905afa56ed463ed45110e71180f73ec26664421c5fc183ae2",
         "create_instance": "a141372e386c1b3ca3b5a5b19270e5783efe3410816de68564511b70a6fd207c",
         "open": "00ce6c9990e8fe906af6f0eb06820eabc5f529133eab9c6e9507ba1253a88ee4",
-        "next_request": "5bf8d17cda1ee20d7827689e6c2d0f442c109cff9357397a6a2d72f1942ee6f7",
+        "next_request": "58c43e9026ac61a6919b6724f89b52ec825eadbba7e8e6564b3f32d6f32a9cc2",
         "next_request_blocking": "e461cb879f8e20610bb334d9a562d1fce5242f682c6c36ded48f37e3825fe481",
-        "enqueue_request": "40d18b85b0d882e8e7d6edd64e724ab1f690a5573a196561c2f7826962cc3878",
+        "enqueue_request": "cc877c2be5afff7c7740aded193616fb09319fa27e74db4979b55a35739d8a1f",
         "async_idle": "5ee527be0e0d97668fc6f7be024f806c5ade7de2f682969432778bc818f6625e",
         "async_size": "7ea9f3b04c7883da3bd9d42730e3cb0f7855c3e2559681d231fa873a93aa60bb",
         "close": "67b62c975aef34675343142a609e597b59d5e3cd93484c23e074eaa09b3df031",
@@ -100,8 +101,8 @@ BASELINE = {
         "logger": "f923b55ab4e0d7eb76312282cfa803ec0175990ad65ce17fd4e51132f954f6e4",
         "error_handler": "a4f806b6fbd62522a24c5a1397c328ad1652bded11f1b8b8f4e173b4aed4b642",
         "initialize": "d092f53af6b06bc6dc2074c21e9f17c9b7ddc3dcdce308df1ea3ca34aff18a31",
-        "put": "1fd777e790da20674035859089b13d05cea6356bac5d673afa015d9bd73a9922",
-        "get": "6f2af02559ff67930013b8e6cad6b8142a44f2cdbf036866cf5b3b884faeaed5",
+        "put": "e9c00dcd653ae6560551c5cdcb0035aae81dfcd192acf6aa4b15ea88f4558020",
+        "get": "f0923e9edb52c84e61f84739d183f278648a615bee45d719a14540bfc74b197d",
         "get_blocking": "c7179841501393049f6932000d2b922788f86479d65d42f016179a1b5738566c",
         "size": "6880a6dc0ea1cfb23464576c2c04d0cf94f48a3910f90440bd2c823b0e7a6dc0",
         "max_size": "8858d2835ce143962699221851f72afe2cc167de51fbf97305b2538ad9caec01",
@@ -171,7 +172,9 @@ def _public_members(cls):
                 continue
             if name.startswith('__') and name.endswith('__') and name != '__init__':
                 continue
-            if callable(attr) or isinstance(attr, (property, staticmethod, classmethod)):
+            if callable(attr) or isinstance(
+                attr, (property, staticmethod, classmethod)
+            ):
                 members[name] = attr
     return members
 

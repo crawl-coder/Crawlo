@@ -30,8 +30,7 @@ async def test_enabled_pauses_when_full():
     scheduler = Mock()
     scheduler._is_memory_queue = Mock(return_value=True)
     scheduler.queue_manager = Mock()
-    scheduler.queue_manager._queue = Mock()
-    scheduler.queue_manager._queue.qsize = Mock(return_value=10)  # 超过 50% 阈值
+    scheduler.queue_manager.size_nowait = Mock(return_value=10)  # 超过 50% 阈值
     assert adapter.should_pause(scheduler) is True
 
 

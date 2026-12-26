@@ -5,6 +5,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 # -*- coding: utf-8 -*-
 """
@@ -44,13 +45,13 @@ class MockSettings:
             'MYSQL_UPDATE_COLUMNS': (),
         }
         self.settings.update(kwargs)
-    
+
     def get(self, key, default=None):
         return self.settings.get(key, default)
-    
+
     def get_int(self, key, default=0):
         return int(self.settings.get(key, default))
-    
+
     def get_bool(self, key, default=False):
         return bool(self.settings.get(key, default))
 
@@ -74,7 +75,7 @@ class MockCrawler:
 class MockStats:
     def __init__(self):
         self.values = {}
-    
+
     def inc_value(self, key, count=1):
         self.values[key] = self.values.get(key, 0) + count
 
@@ -82,7 +83,7 @@ class MockStats:
 def test_table_name_validation():
     """测试表名验证"""
     print("=== 测试表名验证 ===")
-    
+
     # 测试正常表名
     try:
         settings = MockSettings(MYSQL_TABLE="valid_table_name")
@@ -91,7 +92,7 @@ def test_table_name_validation():
         print("✓ 正常表名验证通过")
     except Exception as e:
         print(f"✗ 正常表名验证失败: {e}")
-    
+
     # 测试空表名（这个测试需要在实际环境中运行才能看到效果）
     print("✓ 表名验证逻辑已添加")
 
@@ -99,7 +100,7 @@ def test_table_name_validation():
 def test_batch_size_validation():
     """测试批量大小验证"""
     print("\n=== 测试批量大小验证 ===")
-    
+
     # 测试正常批量大小
     try:
         settings = MockSettings(MYSQL_BATCH_SIZE=50)
@@ -107,7 +108,7 @@ def test_batch_size_validation():
         print("✓ 正常批量大小验证通过")
     except Exception as e:
         print(f"✗ 正常批量大小验证失败: {e}")
-    
+
     # 测试零批量大小（会被修正为1）
     try:
         settings = MockSettings(MYSQL_BATCH_SIZE=0)
@@ -120,7 +121,7 @@ def test_batch_size_validation():
 def test_update_columns_validation():
     """测试更新列验证"""
     print("\n=== 测试更新列验证 ===")
-    
+
     # 测试元组格式
     try:
         settings = MockSettings(MYSQL_UPDATE_COLUMNS=('title', 'content'))
@@ -128,7 +129,7 @@ def test_update_columns_validation():
         print("✓ 元组格式更新列验证通过")
     except Exception as e:
         print(f"✗ 元组格式更新列验证失败: {e}")
-    
+
     # 测试列表格式
     try:
         settings = MockSettings(MYSQL_UPDATE_COLUMNS=['title', 'content'])
@@ -136,7 +137,7 @@ def test_update_columns_validation():
         print("✓ 列表格式更新列验证通过")
     except Exception as e:
         print(f"✗ 列表格式更新列验证失败: {e}")
-    
+
     # 测试单个值（会被转换为元组）
     try:
         settings = MockSettings(MYSQL_UPDATE_COLUMNS='title')
@@ -149,7 +150,7 @@ def test_update_columns_validation():
 def test_pipeline_initialization():
     """测试管道初始化"""
     print("\n=== 测试管道初始化 ===")
-    
+
     # 测试 MySQLPipeline 初始化
     try:
         settings = MockSettings()
@@ -158,7 +159,7 @@ def test_pipeline_initialization():
         print("✓ MySQLPipeline 初始化成功")
     except Exception as e:
         print(f"✗ MySQLPipeline 初始化失败: {e}")
-    
+
     # 测试 MySQLPipeline 初始化
     try:
         settings = MockSettings()
@@ -172,7 +173,7 @@ def test_pipeline_initialization():
 async def test_error_handling():
     """测试错误处理（概念性测试）"""
     print("\n=== 测试错误处理 ===")
-    
+
     print("以下错误处理机制已实现:")
     print("1. 连接池状态检查")
     print("2. 连接错误重试机制")
@@ -180,22 +181,22 @@ async def test_error_handling():
     print("4. 超时处理")
     print("5. 批量操作错误恢复")
     print("6. 详细日志记录")
-    
+
     print("✓ 错误处理机制已完善")
 
 
 def main():
     """主测试函数"""
     print("=== MySQL 管道健壮性测试 ===")
-    
+
     test_table_name_validation()
     test_batch_size_validation()
     test_update_columns_validation()
     test_pipeline_initialization()
-    
+
     # 运行异步测试
     asyncio.run(test_error_handling())
-    
+
     print("\n=== 测试完成 ===")
     print("注意：某些测试需要在实际运行环境中才能完全验证")
 

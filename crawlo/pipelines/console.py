@@ -5,16 +5,18 @@
 ================
 将 Item 内容输出到控制台日志，用于调试和监控。
 """
+
 from __future__ import annotations
 
-from typing import Dict, Any, TYPE_CHECKING
+from typing import Dict, Any
 
 from crawlo.items import Item
 from crawlo.logging import get_logger
 from crawlo.pipelines.base_pipeline import BasePipeline
 
-if TYPE_CHECKING:
-    from crawlo.spider import Spider
+from crawlo.pipelines.interfaces import (
+    Spider,
+)  # 下层协议（PIPE-08：不再导入 crawlo.spider）
 
 
 class ConsolePipeline(BasePipeline):
@@ -23,7 +25,7 @@ class ConsolePipeline(BasePipeline):
     def __init__(self, crawler, log_level: str = "DEBUG"):
         """
         初始化控制台管道
-        
+
         :param crawler: Crawler 实例
         :param log_level: 日志级别
         """
@@ -37,10 +39,7 @@ class ConsolePipeline(BasePipeline):
     @classmethod
     def from_crawler(cls, crawler):
         """从 crawler 实例创建管道"""
-        return cls(
-            crawler=crawler,
-            log_level=crawler.settings.get('LOG_LEVEL', 'DEBUG')
-        )
+        return cls(crawler=crawler, log_level=crawler.settings.get('LOG_LEVEL', 'INFO'))
 
     async def process_item(self, item: Item, spider: Spider, **kwargs) -> Item:
         """处理 Item 并输出到日志"""

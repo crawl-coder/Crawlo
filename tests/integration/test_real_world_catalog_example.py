@@ -23,6 +23,7 @@ from aiohttp import web
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE_DIR = ROOT / "examples" / "real_world_catalog"
 
+
 def _product_card(index: int) -> str:
     return f"""
     <div class="product-card">
@@ -31,6 +32,7 @@ def _product_card(index: int) -> str:
       <span class="product-price">${index}.99</span>
       <span class="product-category">category_{index % 3}</span>
     </div>"""
+
 
 async def catalog_page(request):
     page = max(1, int(request.query.get("page", "1")))
@@ -45,6 +47,7 @@ async def catalog_page(request):
         content_type="text/html",
     )
 
+
 async def product_page(request):
     pid = int(request.match_info["id"])
     return web.Response(
@@ -57,6 +60,7 @@ async def product_page(request):
         ),
         content_type="text/html",
     )
+
 
 @pytest.fixture(scope="module")
 def mock_site():
@@ -95,12 +99,14 @@ def mock_site():
     stop.set()
     thread.join(timeout=10)
 
+
 @pytest.fixture()
 def example_env(mock_site, tmp_path, monkeypatch):
     """把示例项目加入 sys.path + 配置环境变量，隔离输出文件。"""
     # 重置初始化器单例：防止前序测试（其他项目目录）把 settings 缓存泄漏进来，
     # 导致 CrawlerProcess 拿到旧 SPIDER_MODULES（如 ofweek_spider.spiders）。
     from crawlo.core.initialization.core import CoreInitializer
+
     CoreInitializer().reset()
 
     monkeypatch.syspath_prepend(str(ROOT / "examples"))
@@ -111,11 +117,13 @@ def example_env(mock_site, tmp_path, monkeypatch):
     monkeypatch.setenv("CATALOG_OUTPUT_PATH", str(out))
     return out
 
+
 def test_catalog_example_end_to_end(example_env):
     """整站抓取全流程：列表 → 分页 → 详情 → 去重 → JSONL 存储。"""
     from crawlo.crawler import CrawlerProcess
     import os
     from crawlo.project import _find_project_root, read_crawlo_cfg
+
     asyncio.run(CrawlerProcess().crawl("catalog"))
 
     output_path = example_env

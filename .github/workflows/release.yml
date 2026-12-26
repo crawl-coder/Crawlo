@@ -3,6 +3,9 @@ name: Release
 # 推送版本 tag（如 v1.7.4、v1.8.0a1）时触发：
 # 校验 → 全量测试 → 构建 → 发布 PyPI（可信发布，无需 API token）→ GitHub Release
 #
+# 预发布版（aN / bN / rcN）不上传 PyPI，只构建并创建 GitHub Release（附 sdist / wheel）：
+# 1.8 重构期间按维护者决定，等正式版再发布到 PyPI。
+#
 # 若该版本已在 PyPI 上（例如此前手动上传过），则跳过上传，并改用 PyPI 上的原始文件
 # （校验 sha256）作为 GitHub Release 附件，保证 Release 附件与用户安装到的文件一致。
 on:
@@ -17,6 +20,8 @@ jobs:
     name: Verify tag
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      prerelease: ${{ steps.kind.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -24,20 +29,38 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Pre-release?
+        id: kind
+        run: |
+          case "${GITHUB_REF_NAME}" in
+            *a[0-9]*|*b[0-9]*|*rc[0-9]*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
       - name: Tag must match crawlo/__version__.py
         run: |
           tag="${GITHUB_REF_NAME#v}"
           version="$(python -c "import runpy; print(runpy.run_path('crawlo/__version__.py')['__version__'])")"
           echo "tag=${tag} version=${version}"
           test "${tag}" = "${version}" || { echo "::error::tag ${GITHUB_REF_NAME} 与 __version__ ${version} 不一致"; exit 1; }
-      - name: Tag must point to a commit on master
+      # 正式版必须位于 master 或对应维护分支 release/X.Y；
+      # 预发布版（aN / bN / rcN）还可位于 develop
+      - name: Tag must point to a commit on the right branch
         run: |
-          git merge-base --is-ancestor "${GITHUB_SHA}" origin/master \
-            || { echo "::error::tag 必须打在 master 上的提交"; exit 1; }
+          minor="$(echo "${GITHUB_REF_NAME#v}" | cut -d. -f1,2)"
+          branches="origin/master origin/release/${minor}"
+          case "${GITHUB_REF_NAME}" in
+            *a[0-9]*|*b[0-9]*|*rc[0-9]*) branches="${branches} origin/develop" ;;
+          esac
+          for b in ${branches}; do
+            if git rev-parse -q --verify "${b}" >/dev/null && git merge-base --is-ancestor "${GITHUB_SHA}" "${b}"; then
+              echo "tag ${GITHUB_REF_NAME} 位于 ${b}"; exit 0
+            fi
+          done
+          echo "::error::tag ${GITHUB_REF_NAME} 必须打在以下分支的提交上：${branches}"; exit 1
       - name: Release readiness (CHANGELOG + release notes)
         run: |
           pip install -e .
-          crawlo release --dry-run
+          python scripts/release_check.py --dry-run
 
   test:
     name: Test
@@ -95,9 +118,9 @@ jobs:
 
   publish-pypi:
     name: Publish to PyPI
-    needs: build
-    # 版本已在 PyPI 上时跳过（PyPI 不允许重复上传同一版本）
-    if: needs.build.outputs.on_pypi != 'true'
+    needs: [verify, build]
+    # 版本已在 PyPI 上时跳过（PyPI 不允许重复上传同一版本）；预发布版跳过（见文件头）
+    if: needs.build.outputs.on_pypi != 'true' && needs.verify.outputs.prerelease != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:

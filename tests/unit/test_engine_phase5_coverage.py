@@ -11,7 +11,7 @@ from unittest.mock import Mock, AsyncMock, patch
 
 from crawlo.core.engine import Engine
 from crawlo.core.errors import ErrorClassifier, Failure
-from crawlo.cluster.coordinator import ClusterState
+from crawlo.core.cluster_node import ClusterNode, EngineClusterHooks
 
 
 def _make_minimal_engine(settings=None):
@@ -27,14 +27,10 @@ def _make_minimal_engine(settings=None):
     engine.task_manager = None
     engine._start_requests_source = None
     engine._start_requests_is_async = False
-    engine._seed_lock_key = None
-    engine._seed_renewal_task = None
     engine._close_reason = 'finished'
     engine._spider_closed = False
     engine._background_tasks = set()
     engine._request_available = asyncio.Event()
-    engine._idle_since = None
-    engine._cluster_state = ClusterState()
     engine.logger = Mock()
     engine._logger = Mock()
     engine.days = 1
@@ -46,7 +42,11 @@ def _make_minimal_engine(settings=None):
     engine.enable_controlled_generation = False
     engine.version = "test"
     engine.checkpoint_save_on_signal = True
-    engine._worker_idle_timeout = 300
+    # 集群协调由 ClusterNode 承担（CLU-03）
+    engine._cluster_node = ClusterNode(
+        engine.settings, EngineClusterHooks(engine), logger=engine.logger
+    )
+    engine._cluster_node.idle_timeout = 300
     engine._checkpoint = Mock()
     engine._checkpoint.save_checkpoint = AsyncMock(return_value=None)
     engine._checkpoint.clear_checkpoint = AsyncMock(return_value=None)
@@ -152,14 +152,14 @@ class TestCleanupCrawl:
         async def renew():
             await asyncio.sleep(10)
 
-        engine._seed_renewal_task = asyncio.create_task(renew())
+        engine._cluster_node.seed_renewal_task = asyncio.create_task(renew())
 
         async def gen():
             await asyncio.sleep(10)
 
         generation_task = asyncio.create_task(gen())
         await engine._cleanup_crawl(generation_task)
-        assert engine._seed_renewal_task is None
+        assert engine._cluster_node.seed_renewal_task is None
         assert generation_task.cancelled()
 
 
@@ -169,8 +169,10 @@ class TestCrawl:
     def _setup(self, fetch_error=None, errback=None):
         engine = _make_minimal_engine()
         engine.task_manager = Mock()
+
         async def run_inline(coro):
             return await coro
+
         engine.task_manager.create_task_nowait = AsyncMock(side_effect=run_inline)
         engine.crawler = Mock()
         engine.crawler.stats = Mock()
@@ -214,18 +216,19 @@ class TestCrawl:
         engine, request = self._setup(errback=errback)
         engine._fetch.return_value = failure
 
-        with patch('crawlo.core.engine._ack_message', new_callable=AsyncMock) as ack:
+        with patch.object(engine._cluster_node, 'ack', new_callable=AsyncMock) as ack:
             await engine._crawl(request)
 
         engine._handle_errback_output.assert_awaited_once()
         engine._handle_spider_output.assert_not_awaited()
-        ack.assert_awaited_once_with(request, engine, success=False, error=error)
+        ack.assert_awaited_once_with(request, success=False, error=error)
         engine.crawler.stats.inc_value.assert_any_call('downloader/exception_count')
 
     @pytest.mark.asyncio
-    async def test_critical_error_propagates(self):
+    async def test_critical_error_requests_stop(self):
+        """关键错误不再抛进无人等待的后台任务，而是以 error 原因停止爬取（CORE-02）"""
         engine, request = self._setup(fetch_error=MemoryError('oom'))
-        # 真实行为：crawl_task 以后台任务运行，关键错误在任务内重新抛出
+        engine.running = True
         captured = {}
 
         def schedule(coro):
@@ -235,8 +238,11 @@ class TestCrawl:
 
         engine.task_manager.create_task_nowait = schedule
         await engine._crawl(request)
-        with pytest.raises(MemoryError):
-            await captured['task']
+        await captured['task']  # 任务正常结束
+
+        assert engine.close_reason == 'error'
+        assert engine.running is False
+        assert engine._request_available.is_set()
 
     @pytest.mark.asyncio
     async def test_create_task_failure_closes_coro(self):
@@ -299,25 +305,32 @@ class TestStartRequestsFailure:
         engine.processor = Mock()
         engine.processor.open = AsyncMock()
         engine.engine_start = Mock()
-        engine._init_cluster = AsyncMock()
+        node = engine._cluster_node
+        node.settings = engine.settings
+        node.start = AsyncMock()
         downloader_cls = Mock(return_value=engine.downloader)
         downloader_cls.__name__ = 'MockDownloader'
         engine._get_downloader_cls = Mock(return_value=downloader_cls)
-        engine._try_acquire_seed_lock_atomic = AsyncMock(return_value=True)
-        engine._cluster_state.redis = Mock()
+        # 抢到种子锁 → ClusterNode 启动续期任务；解析失败后续期任务必须被取消
+        node.try_acquire_seed_lock_atomic = AsyncMock(return_value=True)
+        node.state.redis = Mock()
         engine.spider = Mock()
 
         error = ValueError('bad seed generator')
-        with patch('crawlo.core.engine.Processor', return_value=engine.processor), patch(
-            'crawlo.core.engine.resolve_start_requests',
-            new_callable=AsyncMock,
-            side_effect=error,
+        with (
+            patch('crawlo.core.engine.Processor', return_value=engine.processor),
+            patch(
+                'crawlo.core.engine.resolve_start_requests',
+                new_callable=AsyncMock,
+                side_effect=error,
+            ),
         ):
             with pytest.raises(ValueError, match='bad seed generator'):
                 await engine.start_spider(engine.spider)
 
         assert engine._close_reason == 'shutdown'
-        assert engine._seed_renewal_task is None
+        assert node.seed_renewal_task is None
+        node.try_acquire_seed_lock_atomic.assert_awaited_once()
 
 
 class TestSetupGeneration:

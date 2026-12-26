@@ -12,6 +12,9 @@ Phase 8 Step 8.1 容器基础设施单元测试
 7. 线程安全（并发 resolve singleton 只建 1 次实例）
 8. **架构守护**：import crawlo.container 后不触发 ApplicationContext 创建
    （通过子进程跑，隔离副作用）
+
+BOOT-03 起这些容器符号已弃用：访问即 DeprecationWarning（本文件导入时用 pytest.warns 断言），
+容器本身的行为在 2.0 删除前保持不变。
 """
 
 from __future__ import annotations
@@ -26,13 +29,15 @@ from typing import List
 
 import pytest
 
-from crawlo.core.application import (
-    Container,
-    ContainerResolutionError,
-    Scope,
-    default_container,
-    inject,
-)
+from crawlo.core.application import ContainerResolutionError
+
+with pytest.warns(DeprecationWarning, match="BOOT-03"):
+    from crawlo.core.application import (
+        Container,
+        Scope,
+        default_container,
+        inject,
+    )
 
 
 # -------------------------------------------------------------------
@@ -40,6 +45,7 @@ from crawlo.core.application import (
 # -------------------------------------------------------------------
 class _MyService:
     """测试用服务"""
+
     instance_counter: int = 0
 
     def __init__(self, value: int = 0) -> None:
@@ -71,7 +77,9 @@ def test_register_singleton_lazy_factory():
     b = container.resolve(_MyService)
     assert a is b
     assert a.value == 100
-    assert len(build_counter) == 1, f"factory 应只执行 1 次，实际 {len(build_counter)} 次"
+    assert len(build_counter) == 1, (
+        f"factory 应只执行 1 次，实际 {len(build_counter)} 次"
+    )
 
 
 def test_register_singleton_then_override_with_instance_works_correctly():
@@ -146,8 +154,9 @@ def test_inject_decorator_autowires_registered_type():
     c = Container()
     # 替换 default_container 为临时容器？——太侵入；用独立方法验证：
     from crawlo.core import application as app_mod
-    old = app_mod.default_container
-    app_mod.default_container = c
+
+    old = app_mod._default_container
+    app_mod._default_container = c
     try:
         notifier_inst = _INotifier()
         c.register_instance(_INotifier, notifier_inst)
@@ -168,16 +177,18 @@ def test_inject_decorator_autowires_registered_type():
         assert ch2.notifier is another
         assert ch2.name == "x"
     finally:
-        app_mod.default_container = old
+        app_mod._default_container = old
 
 
 def test_inject_skips_unregistered_type_to_let_original_func_raise():
     """未注册的类型：@inject 不传参，由原函数抛 TypeError（用户可手动传）。"""
     c = Container()
     from crawlo.core import application as app_mod
-    old = app_mod.default_container
-    app_mod.default_container = c
+
+    old = app_mod._default_container
+    app_mod._default_container = c
     try:
+
         class Email:
             @inject
             def __init__(self, notifier: _INotifier):
@@ -190,7 +201,7 @@ def test_inject_skips_unregistered_type_to_let_original_func_raise():
         obj = Email(notifier=notifier_inst)  # 手动传 OK
         assert obj.notifier is notifier_inst
     finally:
-        app_mod.default_container = old
+        app_mod._default_container = old
 
 
 # -------------------------------------------------------------------
@@ -302,8 +313,8 @@ _CHECK_MODULES_CODE = textwrap.dedent(
     # 只验证 container 模块本身被 import 后，ApplicationContext 仍是 None
     from crawlo.core import application as app_mod
     import sys
-    # 显式查应用层的 _global_context 哨兵
-    ctx_ptr = app_mod._global_context
+    # 显式查默认上下文是否已创建（不触发创建）
+    ctx_ptr = app_mod.get_global_context(create_if_missing=False)
     if ctx_ptr is not None:
         print(f"FAIL: ApplicationContext was created during import! ctx={ctx_ptr!r}",
               file=sys.stderr)

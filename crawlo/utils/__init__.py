@@ -12,17 +12,10 @@ from .request.response_helper import (
     regex_search,
     regex_findall,
     regex_findone,
-    get_header_value
+    get_header_value,
 )
 
 from .request.fingerprint import FingerprintGenerator
-
-# 编码检测
-from .encoding.encoding_detector import (
-    EncodingDetector,
-    detect_encoding,
-    decode_body,
-)
 
 # 中间件优先级常量
 from crawlo.middleware.priority import (
@@ -35,17 +28,38 @@ from crawlo.middleware.priority import (
 
 def __getattr__(name):
     """延迟导入 request_serializer 和 batch，避免循环导入。
-    
+
     这两个模块间接依赖 crawlo.logging（通过 crawlo.network → response），
-    而 logging/manager.py 通过 from crawlo.core.singleton import SingletonMeta
-    间接触发本包的导入，此时 logging 尚未完成初始化，直接导入会形成循环。
+    此前 logging/manager.py 经 crawlo.core.singleton 间接触发本包导入，会形成循环
+    （1.8 起 LogManager 自带单例，已不再依赖）；保持延迟导入以降低导入开销。
     """
+    if name in ('EncodingDetector', 'detect_encoding', 'decode_body'):
+        # 编码检测在 crawlo.http._encoding（HTTP-02）；惰性再导出，utils 不导入上层
+        import importlib
+
+        return getattr(importlib.import_module('crawlo.http._encoding'), name)
     if name == 'RequestSerializer':
         from .request.request_serializer import RequestSerializer
+
         return RequestSerializer
-    elif name in ('BatchProcessor', 'RedisBatchProcessor',
-                  'batch_process', 'process_in_batches'):
-        from . import batch as _batch
+    elif name in (
+        'BatchProcessor',
+        'RedisBatchProcessor',
+        'batch_process',
+        'process_in_batches',
+    ):
+        # 1.8（UTIL-05）：batch 已弃用。`import crawlo.utils` 不告警，
+        # 只有真正取用这些符号时才告警（stacklevel 指向调用方）
+        import warnings
+
+        with warnings.catch_warnings():
+            # 子包导入时自身也会告警，这里屏蔽，避免重复且指向 importlib 内部
+            warnings.simplefilter('ignore', DeprecationWarning)
+            from . import batch as _batch
+
+        warnings.warn(
+            _batch.BATCH_DEPRECATION_MESSAGE, DeprecationWarning, stacklevel=2
+        )
         return getattr(_batch, name)
     raise AttributeError(f"module 'crawlo.utils' has no attribute '{name}'")
 

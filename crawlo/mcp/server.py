@@ -9,7 +9,9 @@ MCP (Model Context Protocol) 服务器，让 Claude、Cursor 等 AI 工具
 2. 调用 Crawlo 框架的能力（QuickFetcher）
 
 安装: pip install crawlo[mcp]
-运行: crawlo-mcp
+运行: crawlo-mcp                                   # 默认 stdio
+      crawlo-mcp --transport streamable-http --host 127.0.0.1 --port 8000
+      crawlo-mcp --transport sse --port 8000
 
 Claude Desktop 配置:
 {
@@ -21,66 +23,80 @@ Claude Desktop 配置:
   }
 }
 """
+
+import argparse
+import asyncio
 import logging
 import base64
-from typing import Optional, Dict, List
+from typing import Optional, Dict, List, Sequence, Set
 
 from mcp.server.fastmcp import FastMCP
 
 from crawlo.mcp.quick_fetcher import QuickFetcher, FetchResult
+from crawlo.utils.app_state import runtime_state
 
 # 创建 FastMCP 实例
 mcp = FastMCP("Crawlo", json_response=True)
 
-def _resolve_runtime_context():
-    """优先从容器拿 RuntimeContext，否则 fallback ctx.runtime。"""
+
+# 持有关闭守护任务的引用（防止被回收）
+_CLOSE_GUARDS: Set["asyncio.Task[None]"] = set()
+
+
+async def _close_fetcher_on_loop_exit(fetcher: QuickFetcher) -> None:
+    """挂起到事件循环结束：asyncio.run / anyio.run 收尾时取消本任务，在同一个循环里关闭 Fetcher。
+
+    aiohttp session 绑定创建它的事件循环；服务器退出后 atexit 里的清理已无法在原循环中关闭它，
+    会留下 "Unclosed client session / Unclosed connector"。
+    """
     try:
-        from crawlo.core.application import default_container
-        from crawlo.core.application import RuntimeContext
-        if default_container.is_registered(RuntimeContext):
-            return default_container.resolve(RuntimeContext)
-    except Exception as _exc:  # nosec B110
-        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
-    from crawlo.core.application import get_global_context
-    return get_global_context().runtime
+        await asyncio.Event().wait()
+    except asyncio.CancelledError:
+        rctx = runtime_state()
+        if rctx.mcp_fetcher is fetcher:
+            rctx.mcp_fetcher = None
+        if rctx.quick_fetcher is fetcher:
+            rctx.quick_fetcher = None
+        try:
+            await fetcher.close()
+        except Exception as exc:
+            logging.getLogger(__name__).debug("Fetcher close failed: %s", exc)
+        raise
 
 
 async def _get_fetcher() -> QuickFetcher:
-    """获取全局 Fetcher 实例（DI 容器优先 + RuntimeContext fallback；实例在 mcp_fetcher 与 quick_fetcher 间共享）。"""
-    try:
-        from crawlo.core.application import default_container
-        if default_container.is_registered(QuickFetcher):
-            return default_container.resolve(QuickFetcher)
-    except Exception as _exc:  # nosec B110
-        logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
-    rctx = _resolve_runtime_context()
+    """获取全局 Fetcher 实例（实例存于 RuntimeContext；实例在 mcp_fetcher 与 quick_fetcher 间共享）。"""
+    rctx = runtime_state()
     if rctx.mcp_fetcher is not None:
         return rctx.mcp_fetcher
+    created = None
     with rctx.mcp_fetcher_lock:
         if rctx.mcp_fetcher is None:
             inst = QuickFetcher()
             rctx.mcp_fetcher = inst
+            created = inst
             # 共享同一实例，避免启动两个浏览器池
             if rctx.quick_fetcher is None:
                 rctx.quick_fetcher = inst
-            try:
-                from crawlo.core.application import default_container as _c
-                _c.register_instance(QuickFetcher, inst)
-            except Exception as _exc:  # nosec B110
-                logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
+    if created is not None:
+        guard = asyncio.get_running_loop().create_task(
+            _close_fetcher_on_loop_exit(created)
+        )
+        _CLOSE_GUARDS.add(guard)
+        guard.add_done_callback(_CLOSE_GUARDS.discard)
     return rctx.mcp_fetcher
 
 
 # 错误分类映射（帮助 AI 理解错误类型并决策下一步操作）
 _ERROR_HINTS = {
-    "TIMEOUT":         "Suggest: retry or switch to stealth mode.",
+    "TIMEOUT": "Suggest: retry or switch to stealth mode.",
     "CONNECTION_ERROR": "Suggest: check URL or retry later.",
-    "STEALTH_UNAVAILABLE":   "Suggest: pip install DrissionPage.",
+    "STEALTH_UNAVAILABLE": "Suggest: pip install DrissionPage.",
     "MAX_STEALTH_UNAVAILABLE": "Suggest: pip install camoufox.",
-    "INVALID_URL":     "Check the URL format and try again.",
-    "INVALID_SCHEME":  "URL must use http:// or https://.",
-    "EMPTY_RESPONSE":  "Server returned no content.",
-    "INVALID_MODE":    "Use basic, stealth, or max-stealth.",
+    "INVALID_URL": "Check the URL format and try again.",
+    "INVALID_SCHEME": "URL must use http:// or https://.",
+    "EMPTY_RESPONSE": "Server returned no content.",
+    "INVALID_MODE": "Use basic, stealth, or max-stealth.",
 }
 
 
@@ -94,7 +110,7 @@ def _format_result(result: FetchResult, max_length: int = 0) -> str:
     lines = [
         f"URL: {result.url}",
         f"Status: {result.status_code}",
-        f"Size: {result.size:,} bytes ({result.size/1024:.1f} KB)",
+        f"Size: {result.size:,} bytes ({result.size / 1024:.1f} KB)",
         f"Duration: {result.duration:.2f}s",
     ]
 
@@ -108,13 +124,18 @@ def _format_result(result: FetchResult, max_length: int = 0) -> str:
 
     if result.cookies:
         cookie_names = list(result.cookies.keys())[:3]
-        lines.append(f"Cookies: {', '.join(cookie_names)}{'...' if len(result.cookies) > 3 else ''}")
+        lines.append(
+            f"Cookies: {', '.join(cookie_names)}{'...' if len(result.cookies) > 3 else ''}"
+        )
 
     lines.append("=" * 60)
 
     content = result.content
     if max_length > 0 and len(content) > max_length:
-        content = content[:max_length] + f"\n\n... (truncated, {len(result.content):,} total chars)"
+        content = (
+            content[:max_length]
+            + f"\n\n... (truncated, {len(result.content):,} total chars)"
+        )
 
     lines.append(content)
     return "\n".join(lines)
@@ -123,6 +144,7 @@ def _format_result(result: FetchResult, max_length: int = 0) -> str:
 # ============================================================
 # MCP 工具定义
 # ============================================================
+
 
 @mcp.tool()
 async def fetch(
@@ -156,11 +178,11 @@ async def fetch(
     try:
         fetcher = await _get_fetcher()
         result = await fetcher.fetch(
-            url, 
-            mode=mode, 
-            format=format, 
+            url,
+            mode=mode,
+            format=format,
             cookies=cookies,
-            persist_session=persist_session
+            persist_session=persist_session,
         )
         return _format_result(result, max_length)
     except Exception as e:
@@ -283,7 +305,7 @@ async def spider(
             f"URLs requested: {len(urls)}",
             f"Successful: {success}",
             f"Failed: {failed}",
-            f"Total content: {total_size:,} bytes ({total_size/1024:.1f} KB)",
+            f"Total content: {total_size:,} bytes ({total_size / 1024:.1f} KB)",
             f"Mode: {mode}",
             f"Concurrency: {concurrency}",
             "=" * 60,
@@ -299,7 +321,9 @@ async def spider(
                 # 截断内容
                 content = result.content[:2000]
                 if len(result.content) > 2000:
-                    content += f"\n\n... (truncated, {len(result.content):,} total chars)"
+                    content += (
+                        f"\n\n... (truncated, {len(result.content):,} total chars)"
+                    )
                 lines.append(content)
 
         return "\n".join(lines)
@@ -426,6 +450,7 @@ async def status() -> str:
 # MCP Prompts
 # ============================================================
 
+
 @mcp.prompt()
 def scrape_prompt() -> str:
     """Scraping workflow prompt"""
@@ -436,6 +461,7 @@ def scrape_prompt() -> str:
 4. For bulk URLs, use spider() with concurrency=2 and delay=1.0
 5. Use evaluate() to run JavaScript for dynamic content extraction
 6. Use screenshot() for visual analysis when needed"""
+
 
 @mcp.prompt()
 def data_collection_prompt() -> str:
@@ -449,9 +475,55 @@ def data_collection_prompt() -> str:
 6. After each fetch, cookies are persisted automatically via persist_session"""
 
 
-def main():
-    """MCP Server 入口点"""
-    mcp.run(transport='stdio')
+# FastMCP.run 支持的传输方式
+_TRANSPORTS = ('stdio', 'sse', 'streamable-http')
+
+
+def _build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog='crawlo-mcp',
+        description='Crawlo MCP Server（让 AI 工具调用 Crawlo 的抓取能力）',
+    )
+    parser.add_argument(
+        '--transport',
+        choices=_TRANSPORTS,
+        default='stdio',
+        help='传输方式（默认 stdio；sse / streamable-http 会监听 --host/--port）',
+    )
+    parser.add_argument(
+        '--host',
+        default=None,
+        help=f'HTTP 传输的监听地址（默认 {mcp.settings.host}；stdio 下忽略）',
+    )
+    parser.add_argument(
+        '--port',
+        type=int,
+        default=None,
+        help=f'HTTP 传输的监听端口（默认 {mcp.settings.port}；stdio 下忽略）',
+    )
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> None:
+    """MCP Server 入口点（console script ``crawlo-mcp``）。
+
+    支持 ``--transport {stdio,sse,streamable-http}``、``--host``、``--port``，
+    与 docs/reference/api-surface.md 的 CLI 描述一致（MCP-03）。
+    argv 为 None 时读取 sys.argv。
+    """
+    args = _build_arg_parser().parse_args(argv)
+    if args.transport == 'stdio':
+        if args.host is not None or args.port is not None:
+            # stdout 是 JSON-RPC 通道，提示只走 logging（stderr）
+            logging.getLogger(__name__).warning(
+                '--host/--port are ignored for the stdio transport'
+            )
+    else:
+        if args.host is not None:
+            mcp.settings.host = args.host
+        if args.port is not None:
+            mcp.settings.port = args.port
+    mcp.run(transport=args.transport)
 
 
 if __name__ == '__main__':

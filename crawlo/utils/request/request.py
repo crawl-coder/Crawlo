@@ -5,6 +5,7 @@
 # @Author  :   crawl-coder
 # @Desc    :   None
 """
+
 import json
 import base64
 import importlib
@@ -19,6 +20,7 @@ def _get_request_class():
     global Request
     if Request is None:
         from crawlo import Request as ReqClass
+
         Request = ReqClass
     return Request
 
@@ -59,7 +61,9 @@ def to_bytes(data: Any, encoding: str = 'utf-8') -> bytes:
         elif isinstance(data, str):
             return data.encode(encoding)
         elif isinstance(data, dict):
-            return json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode(encoding)
+            return json.dumps(
+                data, sort_keys=True, ensure_ascii=False, separators=(',', ':')
+            ).encode(encoding)
         elif isinstance(data, (int, float, bool)):
             return str(data).encode(encoding)
         elif data is None:
@@ -73,51 +77,53 @@ def to_bytes(data: Any, encoding: str = 'utf-8') -> bytes:
                 f"not {type(data).__name__}"
             )
     except (UnicodeEncodeError, ValueError) as e:
-        raise type(e)(f"Failed to convert {type(data).__name__} to bytes: {str(e)}") from e
+        raise type(e)(
+            f"Failed to convert {type(data).__name__} to bytes: {str(e)}"
+        ) from e
 
 
 def request_fingerprint(
-        request: Request,
-        include_headers: Optional[Iterable[Union[bytes, str]]] = None
+    request: Request, include_headers: Optional[Iterable[Union[bytes, str]]] = None
 ) -> str:
     """
     生成请求指纹，基于方法、标准化 URL、body 和可选的 headers。
-    
+
     .. deprecated:: 1.0.0
         此函数已废弃。请使用 :class:`crawlo.utils.fingerprint.FingerprintGenerator` 代替:
-        
+
         .. code-block:: python
-        
+
             from crawlo.utils.request.fingerprint import FingerprintGenerator
-            
+
             fp = FingerprintGenerator.request_fingerprint(
                 method=request.method,
                 url=request.url,
                 body=request.body or b'',
                 headers=dict(request.headers) if hasattr(request, 'headers') else {}
             )
-    
+
     此函数保留仅为向后兼容，将在 2.0.0 版本中移除。
-    
+
     :param request: Request 对象（需包含 method, url, body, headers）
     :param include_headers: 指定要参与指纹计算的 header 名称列表（str 或 bytes）
     :return: 请求指纹（hex string）
     """
     import warnings
+
     warnings.warn(
         "request_fingerprint() is deprecated. "
         "Use FingerprintGenerator.request_fingerprint() instead.",
         DeprecationWarning,
-        stacklevel=2
+        stacklevel=2,
     )
     from crawlo.utils.request.fingerprint import generate_request_fingerprint
-    
+
     # 准备请求数据
     method = request.method
     url = request.url
     body = request.body or b''
     headers = None
-    
+
     # 处理 headers
     if include_headers and hasattr(request, 'headers'):
         headers = {}
@@ -140,37 +146,47 @@ def request_fingerprint(
                     value = ';'.join(str(v) for v in raw_value)
                 else:
                     value = str(raw_value)
-            
+
             headers[name_str] = value
-    
+
     # 使用统一的指纹生成器
     return generate_request_fingerprint(
         method, url, body, headers, include_headers=include_headers
     )
 
 
+# 已按深度调整过优先级的标记：重试（requeue）/ 中间件重新调度 / 检查点恢复重新入队时
+# 不再重复扣减（否则每次重入队优先级都漂移 depth * DEPTH_PRIORITY）。
+# 新的子请求由引擎在注入 depth 时清除该标记（子请求可能复制了父请求的 meta）。
+_DEPTH_PRIORITY_APPLIED = '_crawlo_depth_priority_applied'
+
+
 def set_request(request: Request, priority: int) -> None:
     """
     设置请求的深度和优先级
-    
+
     depth 由框架自动传播（engine._handle_spider_output 中注入），
     此处不再自增 depth，仅根据 depth 调整优先级。
-    
+    每个请求只在首次入队时调整一次（重新入队的请求已带调整后的优先级）。
+
     向后兼容：若 depth 未设置（如 start_requests 直接入队），默认设为 1。
-    
+
     :param request: Request 对象
     :param priority: 优先级值（DEPTH_PRIORITY 配置）
     """
     # depth 由框架层面自动传播，此处仅确保 depth 存在（向后兼容）
     if 'depth' not in request.meta:
         request.meta['depth'] = 1
-    
+
     # 根据深度调整优先级（用户设置 priority 时数值越大越优先，内部取反存储为 min-heap）：
     # DEPTH_PRIORITY > 0: 深度越深内部 priority 越小 → 越先出队 → 深度优先（先详后列）
     # DEPTH_PRIORITY < 0: 深度越深内部 priority 越大 → 越后出队 → 广度优先（先列后详）
     # DEPTH_PRIORITY = 0: 不按深度调整优先级
+    if request.meta.get(_DEPTH_PRIORITY_APPLIED):
+        return
     if priority:
         request.priority -= request.meta['depth'] * priority
+        request.meta[_DEPTH_PRIORITY_APPLIED] = True
 
 
 def request_to_dict(request: Request, spider=None) -> Dict[str, Any]:
@@ -184,12 +200,20 @@ def request_to_dict(request: Request, spider=None) -> Dict[str, Any]:
     Returns:
         包含 Request 所有关键信息的字典
     """
-    # 基础属性
+    # 1.8 起统一为 Request.to_dict() 格式（HTTP-04），只额外记录类名
+    if hasattr(request, 'to_dict'):
+        d = request.to_dict()
+        d['_class'] = request.__class__.__module__ + '.' + request.__class__.__name__
+        return d
+
+    # 基础属性（非 crawlo Request 对象的旧路径）
     d = {
         'url': request.url,
         'method': request.method,
         'headers': dict(request.headers),
-        'body': base64.b64encode(request.body).decode('ascii') if isinstance(request.body, bytes) else request.body,
+        'body': base64.b64encode(request.body).decode('ascii')
+        if isinstance(request.body, bytes)
+        else request.body,
         'meta': request.meta.copy(),  # 复制一份
         'flags': request.flags.copy(),
         'cb_kwargs': request.cb_kwargs.copy(),
@@ -225,7 +249,15 @@ def request_from_dict(d: Dict[str, Any], spider=None) -> Request:
     Returns:
         重建的 Request 对象
     """
-    # 1. 获取类名并动态导入
+    # 1.8 格式（含 _v）：委托 Request.from_dict + 回调绑定（HTTP-04）
+    if d.get('_v'):
+        from crawlo.utils.request.request_serializer import RequestSerializer
+
+        d = dict(d)
+        d.pop('_class', None)
+        return RequestSerializer().restore_after_deserialization(d, spider)
+
+    # 1. 获取类名并动态导入（1.7 及以前 request_to_dict 产生的旧格式）
     cls_path = d.pop('_class', None)
     if cls_path:
         module_path, cls_name = cls_path.rsplit('.', 1)
@@ -263,7 +295,7 @@ def request_from_dict(d: Dict[str, Any], spider=None) -> Request:
         request_kwargs['callback'] = callback
 
     request = cls(**request_kwargs)
-    
+
     # 手动设置 errback 属性
     if errback is not None:
         request.errback = errback

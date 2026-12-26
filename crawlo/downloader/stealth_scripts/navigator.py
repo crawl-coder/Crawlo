@@ -155,6 +155,4 @@ Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
         return window;
     }
 });
-
-console.log('[Stealth] Navigator anti-detection scripts injected');
 """

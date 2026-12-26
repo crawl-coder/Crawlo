@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 # -*- coding: utf-8 -*-
 import asyncio
@@ -26,7 +27,7 @@ class TestMySQLPipelineError(unittest.TestCase):
         self.mock_crawler.subscriber.subscribe = Mock()
         self.mock_crawler.stats = Mock()
         self.mock_crawler.stats.inc_value = Mock()
-        
+
         # 模拟爬虫对象
         self.mock_spider = Mock()
         self.mock_spider.name = "test_spider"

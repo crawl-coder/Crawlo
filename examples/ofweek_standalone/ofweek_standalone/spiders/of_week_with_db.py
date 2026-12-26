@@ -6,15 +6,16 @@ of_week_spider_with_db - 演示如何在 of_week.py 中使用 mysql_helper
 from crawlo.spider import Spider
 from crawlo import Request, Response
 from ..items import OfWeekStandaloneItem
-from crawlo.utils.db.mysql_helper import get_mysql_helper
+from crawlo.utils.db.mysql_helper import MySQLHelper
 
 
 class OfWeekWithDBSpider(Spider):
     """of_week 爬虫（带数据库去重）"""
+
     name = 'of_week_with_db'
     allowed_domains = ['ee.ofweek.com']
     start_urls = ['https://ee.ofweek.com/']
-    
+
     # 自定义设置
     custom_settings = {}
 
@@ -22,7 +23,7 @@ class OfWeekWithDBSpider(Spider):
         """初始化数据库助手"""
         super().__init__(*args, **kwargs)
         self.db_helper = None
-    
+
     def start_requests(self):
         """生成初始请求"""
         max_pages = 5
@@ -38,7 +39,9 @@ class OfWeekWithDBSpider(Spider):
     def parse(self, response: Response):
         """解析响应"""
         if response.status != 200:
-            self.logger.warning(f"页面返回非 200 状态码：{response.status}, URL: {response.url}")
+            self.logger.warning(
+                f"页面返回非 200 状态码：{response.status}, URL: {response.url}"
+            )
             return
 
         if not response.text or len(response.text.strip()) == 0:
@@ -46,7 +49,9 @@ class OfWeekWithDBSpider(Spider):
             return
 
         try:
-            rows = response.xpath('//div[@class="main_left"]/div[@class="list_model"]/div[@class="model_right model_right2"]')
+            rows = response.xpath(
+                '//div[@class="main_left"]/div[@class="list_model"]/div[@class="model_right model_right2"]'
+            )
             self.logger.info(f"在页面 {response.url} 中找到 {len(rows)} 个条目")
 
             for row in rows:
@@ -72,9 +77,9 @@ class OfWeekWithDBSpider(Spider):
                         url=absolute_url,
                         meta={
                             "title": title.strip() if title else '',
-                            "parent_url": response.url
+                            "parent_url": response.url,
                         },
-                        callback=self.parse_detail
+                        callback=self.parse_detail,
                     )
                 except Exception as e:
                     self.logger.error(f"处理条目时出错：{e}, 条目内容：{row.get()}")
@@ -85,15 +90,17 @@ class OfWeekWithDBSpider(Spider):
 
     async def parse_detail(self, response):
         """解析详情页面（异步方法，支持数据库操作）"""
-        # 【关键】在首次使用时初始化 MySQLHelper（直接传入 spider，自动获取配置）
+        # 【关键】在首次使用时初始化 MySQLHelper（读取本次运行的配置：项目 settings + 爬虫 custom_settings）
         if self.db_helper is None:
-            self.db_helper = await get_mysql_helper(spider=self)
+            self.db_helper = await MySQLHelper.get_instance(self.crawler.settings)
             self.logger.info("MySQLHelper 初始化成功")
-        
+
         self.logger.info(f'正在解析详情页：{response.url}')
 
         if response.status != 200:
-            self.logger.warning(f"详情页返回非 200 状态码：{response.status}, URL: {response.url}")
+            self.logger.warning(
+                f"详情页返回非 200 状态码：{response.status}, URL: {response.url}"
+            )
             return
 
         if not response.text or len(response.text.strip()) == 0:
@@ -103,20 +110,19 @@ class OfWeekWithDBSpider(Spider):
         try:
             # 【关键】使用数据库检查数据是否已存在（表名从 custom_settings 获取）
             table_name = self.crawler.settings.get('MYSQL_TABLE', 'ofweek_articles')
-            exists = await self.db_helper.exists(
-                table_name,
-                {"url": response.url}
-            )
-            
+            exists = await self.db_helper.exists(table_name, {"url": response.url})
+
             if exists:
                 self.logger.info(f"数据已存在，跳过：{response.url}")
                 return
-            
+
             self.logger.info(f"数据不存在，继续采集：{response.url}")
 
             title = response.meta.get('title', '')
 
-            content_elements = response.xpath('//div[@class="TRS_Editor"]|//*[@id="articleC"]')
+            content_elements = response.xpath(
+                '//div[@class="TRS_Editor"]|//*[@id="articleC"]'
+            )
             if content_elements:
                 content = content_elements.xpath('.//text()').extract()
                 content = '\n'.join([text.strip() for text in content if text.strip()])
@@ -124,11 +130,15 @@ class OfWeekWithDBSpider(Spider):
                 content = ''
                 self.logger.warning(f"未找到内容区域：{response.url}")
 
-            publish_time = response.xpath('//div[@class="time fl"]/text()').extract_first()
+            publish_time = response.xpath(
+                '//div[@class="time fl"]/text()'
+            ).extract_first()
             if publish_time:
                 publish_time = publish_time.strip()
 
-            source = response.xpath('//div[@class="source_name"]/text()').extract_first()
+            source = response.xpath(
+                '//div[@class="source_name"]/text()'
+            ).extract_first()
 
             item = OfWeekStandaloneItem()
             item['title'] = title.strip() if title else ''

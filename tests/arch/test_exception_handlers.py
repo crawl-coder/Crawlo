@@ -1,4 +1,5 @@
 """架构守护：宽泛异常不得被静默吞掉。"""
+
 import ast
 from pathlib import Path
 

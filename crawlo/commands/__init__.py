@@ -25,10 +25,11 @@ _commands = {
     'schedule': 'crawlo.commands.schedule',
     'shell': 'crawlo.commands.shell',
     'dead-letter': 'crawlo.commands.dead_letter',
-    'cluster': 'crawlo.commands.cluster',        # P3-B-02 分布式集群管理（state/reset/pause/resume/shutdown）
-    'release': 'crawlo.commands.release',        # P0-A4 发布纪律检查（--dry-run）
+    'cluster': 'crawlo.commands.cluster',  # P3-B-02 分布式集群管理（state/reset/pause/resume/shutdown）
+    'release': 'crawlo.commands.release',  # 弃用桩（CLI-07）：转调 scripts/release_check.py，仅源码仓库可用，2.0 删除
     'migrate-queue': 'crawlo.commands.migrate_queue',  # 旧版 pickle 队列数据迁移
 }
+
 
 def get_commands():
     return _commands

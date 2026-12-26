@@ -51,12 +51,14 @@ def _reset_logging_state():
 
 def test_log_config_reads_rotation_settings():
     """LogConfig 从 settings 读取轮转配置。"""
-    settings = _FakeSettings({
-        'LOG_FILE': 'logs/demo.log',
-        'LOG_FILE_WHEN': 'midnight',
-        'LOG_FILE_BACKUP_COUNT': 14,
-        'LOG_FILE_UTF8_BACKUP': True,
-    })
+    settings = _FakeSettings(
+        {
+            'LOG_FILE': 'logs/demo.log',
+            'LOG_FILE_WHEN': 'midnight',
+            'LOG_FILE_BACKUP_COUNT': 14,
+            'LOG_FILE_UTF8_BACKUP': True,
+        }
+    )
     config = LogConfig.from_settings(settings)
     assert config.file_when == 'midnight'
     assert config.file_backup_count == 14
@@ -74,22 +76,27 @@ def test_log_config_defaults():
 def test_logger_uses_timed_rotating_handler(tmp_path):
     """LoggerFactory 创建的 file handler 必须是 TimedRotatingFileHandler。"""
     log_file = tmp_path / "demo.log"
-    settings = _FakeSettings({
-        'LOG_FILE': str(log_file),
-        'LOG_FILE_WHEN': 'midnight',
-        'LOG_FILE_BACKUP_COUNT': 7,
-        'LOG_FILE_UTF8_BACKUP': True,
-        'LOG_CONSOLE_ENABLED': False,   # 只测文件 handler
-    })
+    settings = _FakeSettings(
+        {
+            'LOG_FILE': str(log_file),
+            'LOG_FILE_WHEN': 'midnight',
+            'LOG_FILE_BACKUP_COUNT': 7,
+            'LOG_FILE_UTF8_BACKUP': True,
+            'LOG_CONSOLE_ENABLED': False,  # 只测文件 handler
+        }
+    )
 
     # 走真实配置路径
     from crawlo.logging import configure_logging
     from crawlo.logging.factory import LoggerFactory
+
     configure_logging(settings)
     logger = LoggerFactory.get_logger("test_rotation_real")
 
     handlers = [h for h in logger.handlers if isinstance(h, TimedRotatingFileHandler)]
-    assert handlers, f"未找到 TimedRotatingFileHandler，实际 handlers: {logger.handlers}"
+    assert handlers, (
+        f"未找到 TimedRotatingFileHandler，实际 handlers: {logger.handlers}"
+    )
     handler = handlers[0]
     assert handler.when == 'MIDNIGHT'  # TimedRotatingFileHandler 内部规范化为大写
     assert handler.backupCount == 7
@@ -116,9 +123,13 @@ def test_rotation_backup_count_limits(tmp_path):
         for i in range(6):
             handler.rolloverAt = base + i + 1
             handler.doRollover()
-        backup_files = [p for p in tmp_path.iterdir() if p.name.startswith("rotate.log.")]
+        backup_files = [
+            p for p in tmp_path.iterdir() if p.name.startswith("rotate.log.")
+        ]
         # backupCount=2 → 恰保留 2 份轮转文件（+1 当前文件）
-        assert len(backup_files) == 2, f"轮转文件数 {len(backup_files)} != backupCount=2"
+        assert len(backup_files) == 2, (
+            f"轮转文件数 {len(backup_files)} != backupCount=2"
+        )
     finally:
         handler.close()
 
@@ -147,7 +158,9 @@ def test_rollover_rename_failure_is_visible_not_silent(tmp_path, caplog):
         # 不崩溃，且告警记录了轮转失败
         assert any("轮转失败" in r.message for r in caplog.records), caplog.text
         # 日志文件仍可写（降级继续）
-        handler.emit(logging.LogRecord("t", logging.INFO, __file__, 1, "still writing", (), None))
+        handler.emit(
+            logging.LogRecord("t", logging.INFO, __file__, 1, "still writing", (), None)
+        )
         assert "still writing" in log_file.read_text(encoding="utf-8")
     finally:
         handler.close()
@@ -182,7 +195,9 @@ def test_backup_count_zero_keeps_all(tmp_path):
             handler.rolloverAt = base + _ + 1
             handler.doRollover()
         backups = [p for p in tmp_path.iterdir() if p.name.startswith("keep_all.log.")]
-        assert len(backups) == 3, f"backupCount=0 应保留全部轮转文件，实际 {len(backups)}"
+        assert len(backups) == 3, (
+            f"backupCount=0 应保留全部轮转文件，实际 {len(backups)}"
+        )
     finally:
         handler.close()
 
@@ -212,9 +227,17 @@ def test_utf8_content_survives_rotation(tmp_path):
     )
     handler.setFormatter(logging.Formatter("%(message)s"))
     try:
-        handler.emit(logging.LogRecord("t", logging.INFO, __file__, 1, "第一行中文日志", (), None))
+        handler.emit(
+            logging.LogRecord(
+                "t", logging.INFO, __file__, 1, "第一行中文日志", (), None
+            )
+        )
         time.sleep(1.1)
-        handler.emit(logging.LogRecord("t", logging.INFO, __file__, 1, "第二行中文日志", (), None))
+        handler.emit(
+            logging.LogRecord(
+                "t", logging.INFO, __file__, 1, "第二行中文日志", (), None
+            )
+        )
         handler.flush()
     finally:
         handler.close()
@@ -234,7 +257,9 @@ def test_nested_log_dir_auto_created(tmp_path):
     handler = _create_file_handler(config)
     try:
         assert log_file.parent.exists(), "未自动创建嵌套日志目录"
-        handler.emit(logging.LogRecord("t", logging.INFO, __file__, 1, "nested dir", (), None))
+        handler.emit(
+            logging.LogRecord("t", logging.INFO, __file__, 1, "nested dir", (), None)
+        )
         handler.flush()
         assert log_file.exists()
     finally:
@@ -248,27 +273,40 @@ def test_invalid_when_rejected_early(tmp_path):
     assert not ok and "LOG_FILE_WHEN" in msg
 
     from crawlo.logging import configure_logging
+
     with pytest.raises(ValueError, match="LOG_FILE_WHEN"):
-        configure_logging(_FakeSettings({
-            'LOG_FILE': str(tmp_path / "bad.log"),
-            'LOG_FILE_WHEN': 'X',
-        }))
+        configure_logging(
+            _FakeSettings(
+                {
+                    'LOG_FILE': str(tmp_path / "bad.log"),
+                    'LOG_FILE_WHEN': 'X',
+                }
+            )
+        )
 
 
 def test_file_utf8_backup_flag_controls_encoding(tmp_path):
     """LOG_FILE_UTF8_BACKUP=True 强制 UTF-8；False 时跟随 LOG_ENCODING。"""
     log_file = tmp_path / "enc.log"
-    utf8_handler = _create_file_handler(LogConfig(
-        file_path=str(log_file), encoding="gbk", file_utf8_backup=True,
-    ))
+    utf8_handler = _create_file_handler(
+        LogConfig(
+            file_path=str(log_file),
+            encoding="gbk",
+            file_utf8_backup=True,
+        )
+    )
     try:
         assert utf8_handler.encoding == "utf-8"
     finally:
         utf8_handler.close()
 
-    gbk_handler = _create_file_handler(LogConfig(
-        file_path=str(log_file), encoding="gbk", file_utf8_backup=False,
-    ))
+    gbk_handler = _create_file_handler(
+        LogConfig(
+            file_path=str(log_file),
+            encoding="gbk",
+            file_utf8_backup=False,
+        )
+    )
     try:
         assert gbk_handler.encoding == "gbk"
     finally:
@@ -291,7 +329,9 @@ def test_rollover_warning_deduped_within_second(tmp_path, caplog):
                 handler.doRollover()
                 handler.doRollover()
                 first_batch = [r for r in caplog.records if "轮转失败" in r.message]
-                assert len(first_batch) == 1, f"同一秒应只告警 1 次，实际 {len(first_batch)}"
+                assert len(first_batch) == 1, (
+                    f"同一秒应只告警 1 次，实际 {len(first_batch)}"
+                )
             time.sleep(1.1)
             with caplog.at_level(logging.WARNING, logger="crawlo.logging.rotation"):
                 handler.doRollover()
@@ -309,9 +349,13 @@ def test_successful_rollover_no_false_warning(tmp_path, caplog):
     )
     handler.setFormatter(logging.Formatter("%(message)s"))
     try:
-        handler.emit(logging.LogRecord("t", logging.INFO, __file__, 1, "before", (), None))
+        handler.emit(
+            logging.LogRecord("t", logging.INFO, __file__, 1, "before", (), None)
+        )
         time.sleep(1.1)
-        handler.emit(logging.LogRecord("t", logging.INFO, __file__, 1, "after", (), None))
+        handler.emit(
+            logging.LogRecord("t", logging.INFO, __file__, 1, "after", (), None)
+        )
         handler.flush()
     finally:
         handler.close()
@@ -328,9 +372,15 @@ def test_emit_write_failure_does_not_crash(tmp_path):
     )
     handled = []
     try:
-        with patch.object(handler, "handleError", side_effect=lambda r: handled.append(r)):
-            with patch.object(handler.stream, "write", side_effect=OSError(28, "No space left")):
-                handler.emit(logging.LogRecord("t", logging.INFO, __file__, 1, "boom", (), None))
+        with patch.object(
+            handler, "handleError", side_effect=lambda r: handled.append(r)
+        ):
+            with patch.object(
+                handler.stream, "write", side_effect=OSError(28, "No space left")
+            ):
+                handler.emit(
+                    logging.LogRecord("t", logging.INFO, __file__, 1, "boom", (), None)
+                )
         assert handled, "写入失败应进入 handleError"
     finally:
         handler.close()
@@ -351,11 +401,16 @@ def test_rollover_backup_removal_failure_warns_and_continues(tmp_path, caplog):
         f.write("old backup")
 
     try:
-        with patch("crawlo.logging.rotation.os.remove", side_effect=PermissionError(13, "denied")):
+        with patch(
+            "crawlo.logging.rotation.os.remove",
+            side_effect=PermissionError(13, "denied"),
+        ):
             with caplog.at_level(logging.WARNING, logger="crawlo.logging.rotation"):
                 handler.doRollover()
         assert any("轮转失败" in r.message for r in caplog.records), caplog.text
-        handler.emit(logging.LogRecord("t", logging.INFO, __file__, 1, "still alive", (), None))
+        handler.emit(
+            logging.LogRecord("t", logging.INFO, __file__, 1, "still alive", (), None)
+        )
         handler.flush()
         assert "still alive" in log_file.read_text(encoding="utf-8")
     finally:
@@ -371,18 +426,24 @@ def test_permission_denied_dir_falls_back_to_console(tmp_path, caplog):
     ro_dir.mkdir()
     os.chmod(ro_dir, 0o555)
     try:
-        settings = _FakeSettings({
-            'LOG_FILE': str(ro_dir / "app.log"),
-            'LOG_CONSOLE_ENABLED': False,
-            'LOG_FILE_ENABLED': True,
-        })
+        settings = _FakeSettings(
+            {
+                'LOG_FILE': str(ro_dir / "app.log"),
+                'LOG_CONSOLE_ENABLED': False,
+                'LOG_FILE_ENABLED': True,
+            }
+        )
         from crawlo.logging import configure_logging
+
         configure_logging(settings)
         logger = LoggerFactory.get_logger("test_permission_fallback")
-        file_handlers = [h for h in logger.handlers if isinstance(h, TimedRotatingFileHandler)]
+        file_handlers = [
+            h for h in logger.handlers if isinstance(h, TimedRotatingFileHandler)
+        ]
         assert not file_handlers, "只读目录不应创建文件 handler"
-        assert any(isinstance(h, logging.StreamHandler) for h in logger.handlers), \
+        assert any(isinstance(h, logging.StreamHandler) for h in logger.handlers), (
             "应降级为 console handler"
+        )
     finally:
         os.chmod(ro_dir, 0o755)
 
@@ -410,7 +471,10 @@ def test_subprocess_real_time_rotation(tmp_path):
     """)
     proc = subprocess.run(
         [sys.executable, "-c", script],
-        capture_output=True, text=True, timeout=30, check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
         cwd=os.getcwd(),
     )
     assert proc.returncode == 0, proc.stderr

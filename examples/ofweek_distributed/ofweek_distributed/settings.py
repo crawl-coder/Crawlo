@@ -9,23 +9,22 @@ ofweek_distributed 项目配置文件（分布式版）
 支持多节点协同工作，适用于大规模数据采集任务。
 """
 
+import os
+
 from crawlo.core.config import CrawloConfig
 
-# ---------------------------------------------------------------------------#
-# Redis（分布式模式依赖）
-# ---------------------------------------------------------------------------#
-
-REDIS_HOST = '127.0.0.1'                                # Redis 主机地址
-REDIS_PORT = 6379                                       # Redis 端口
-REDIS_PASSWORD = ''                                     # Redis 密码
-REDIS_USER = ''                                         # Redis 用户名（Redis 6.0+ ACL）
-REDIS_DB = 0                                            # Redis 数据库编号
-
-# 使用分布式模式配置工厂创建配置
+# 使用分布式模式配置工厂创建配置。
+# Redis 连接参数必须作为参数传给 distributed()：它会写出 REDIS_HOST / REDIS_PORT / REDIS_URL 等键，
+# 写在 globals().update(...) 之前的 REDIS_* 会被覆盖（未传时为 127.0.0.1:6379）。
 config = CrawloConfig.distributed(
     project_name='ofweek_distributed',
-    concurrency=8,          # 分布式模式下并发数（每个 worker）
-    download_delay=1.0,     # 请求间隔（秒）
+    concurrency=8,  # 分布式模式下并发数（每个 worker）
+    download_delay=1.0,  # 请求间隔（秒）
+    redis_host='127.0.0.1',  # Redis 主机地址
+    redis_port=6379,  # Redis 端口
+    redis_password=os.environ.get('REDIS_PASSWORD', ''),  # Redis 密码（读环境变量）
+    redis_username='',  # Redis 用户名（Redis 6.0+ ACL）
+    redis_db=0,  # Redis 数据库编号
 )
 
 # 将配置转换为当前模块的全局变量
@@ -70,9 +69,9 @@ LOG_LEVEL = 'INFO'
 # 切换 CrawloConfig.distributed() 即自动开启，无需手动设置；如需关闭：
 # LOG_FILE_WORKER_ID = False
 LOG_FILE = 'logs/ofweek_distributed.log'
-LOG_FILE_WHEN = 'midnight'            # 轮转周期：每天 0 点（可改 S/M/H/D）
-LOG_FILE_BACKUP_COUNT = 7             # 保留 7 份轮转文件
-LOG_FILE_UTF8_BACKUP = True           # 日志与轮转备份统一 UTF-8（中文不乱码）
+LOG_FILE_WHEN = 'midnight'  # 轮转周期：每天 0 点（可改 S/M/H/D）
+LOG_FILE_BACKUP_COUNT = 7  # 保留 7 份轮转文件
+LOG_FILE_UTF8_BACKUP = True  # 日志与轮转备份统一 UTF-8（中文不乱码）
 LOG_ENCODING = 'utf-8'  # 明确指定日志文件编码（LOG_FILE_UTF8_BACKUP=True 时恒为 UTF-8）
 
 # 输出配置
@@ -80,19 +79,15 @@ OUTPUT_DIR = 'output'
 
 # =================================== 数据库配置 ===================================
 
-# Redis配置（已由 CrawloConfig.distributed() 设置，此处供参考）
-# REDIS_HOST = '127.0.0.1'
-# REDIS_PORT = 6379
-# REDIS_PASSWORD = ''
-# REDIS_DB = 0
+# Redis 配置见文件开头的 CrawloConfig.distributed(redis_host=..., ...)，不要在这里重新赋值 REDIS_*
 
-# MySQL配置
+# MySQL配置（密码从环境变量 MYSQL_PASSWORD 读取；MySQL 8 认证方式见 examples/ofweek_standalone/schema.sql 头注释）
 MYSQL_HOST = '127.0.0.1'
 MYSQL_PORT = 3306
 MYSQL_USER = 'crawlo'
-MYSQL_PASSWORD = 'crawlo123'
+MYSQL_PASSWORD = os.environ.get('MYSQL_PASSWORD', '')
 MYSQL_DB = 'crawlo_deployer'
-MYSQL_TABLE = 'ofweek_news'
+MYSQL_TABLE = 'ofweek_news'  # 表结构见 examples/ofweek_standalone/schema.sql（MySQLPipeline 不自动建表）
 MYSQL_BATCH_SIZE = 100
 MYSQL_USE_BATCH = True
 

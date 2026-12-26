@@ -4,9 +4,19 @@
 中间件层接口定义
 ================
 IMiddleware（中间件接口）。
+
+1.8 起弃用（框架内 0 处引用，签名与实际中间件约定不符，方案 5.2 / MW-07），计划 2.0 删除；
+自定义中间件请继承 ``crawlo.middleware.BaseMiddleware``。
 """
-from typing import (
-    Optional, Protocol, runtime_checkable, TYPE_CHECKING
+
+import warnings
+from typing import Optional, Protocol, runtime_checkable, TYPE_CHECKING
+
+warnings.warn(
+    "crawlo.middleware.interfaces 已弃用（框架内未使用），计划 2.0 删除；"
+    "自定义中间件请继承 crawlo.middleware.BaseMiddleware",
+    DeprecationWarning,
+    stacklevel=2,
 )
 
 if TYPE_CHECKING:
@@ -16,6 +26,7 @@ if TYPE_CHECKING:
 
 
 # ==================== 中间件接口 ====================
+
 
 @runtime_checkable
 class IMiddleware(Protocol):
@@ -55,7 +66,9 @@ class IMiddleware(Protocol):
         """
         ...
 
-    async def process_response(self, request: 'Request', response: 'Response') -> 'Response':
+    async def process_response(
+        self, request: 'Request', response: 'Response'
+    ) -> 'Response':
         """
         处理响应（接收后）
 
@@ -72,7 +85,9 @@ class IMiddleware(Protocol):
         """
         ...
 
-    async def process_exception(self, request: 'Request', exception: Exception) -> 'Optional[Response]':
+    async def process_exception(
+        self, request: 'Request', exception: Exception
+    ) -> 'Optional[Response]':
         """
         处理异常
 

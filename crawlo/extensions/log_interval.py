@@ -4,31 +4,29 @@
 Log Interval Extension
 Periodic crawling statistics with backpressure monitoring
 """
+
 import asyncio
 import inspect
+import time
 from typing import Any, Optional, Tuple
 
 from crawlo.logging import get_logger
-from crawlo.event import CrawlerEvent
-from .monitor.monitor_manager import get_monitor_manager
 
-try:
-    from crawlo.extensions.notifications import async_send_crawler_alert, ChannelType
-    _NOTIFY_AVAILABLE = True
-except ImportError:
-    _NOTIFY_AVAILABLE = False
+from crawlo.utils.alerting import send_alert
 
 
 class LogIntervalExtension:
-
     def __init__(self, crawler: Any):
         self.crawler = crawler
-        self.enabled = True   # 始终启用，不受 SCHEDULER_ENABLED 影响
+        self.enabled = True  # 始终启用，不受 CRON_ENABLED 影响
         self.task: Optional[asyncio.Task] = None
         self.stats = crawler.stats
         self.item_count = 0
         self.response_count = 0
-        self.seconds = crawler.settings.get('INTERVAL', 60)
+        self.seconds = crawler.settings.get('LOG_INTERVAL', 60)
+        # filter/duplicate_rps：两次 tick 之间去重计数的增量 / 间隔（EXT-04，
+        # 取代 HealthCheck 每秒一次的采样循环）
+        self._dup_prev: Tuple[float, int] = (time.monotonic(), 0)
 
         # 修复时间单位计算逻辑
         if self.seconds % 60 == 0:
@@ -45,43 +43,35 @@ class LogIntervalExtension:
 
         self.logger = get_logger(self.__class__.__name__)
         self._backlog_alert_sent = False
-        self.logger.info(f"LogIntervalExtension initialized: INTERVAL={self.seconds} seconds")
+        self.logger.info(
+            f"LogIntervalExtension initialized: LOG_INTERVAL={self.seconds} seconds"
+        )
 
     @classmethod
     def create_instance(cls, crawler: Any) -> 'LogIntervalExtension':
-        mm = get_monitor_manager()
-        existing = mm.get_monitor('log_interval_monitor')
-        if existing is not None:
-            o = cls(crawler)
-            o.enabled = False
-            return o
-
-        o = cls(crawler)
-        registered = mm.register_monitor('log_interval_monitor', o)
-        if registered:
-            crawler.subscriber.subscribe(o.spider_opened, event=CrawlerEvent.SPIDER_OPENED)
-            crawler.subscriber.subscribe(o.spider_closed, event=CrawlerEvent.SPIDER_CLOSED)
-        return o
+        # EXT-03：每个 crawler 一个实例（此前经进程级 MonitorManager 去重，同一进程只有第一个
+        # crawler 输出间隔日志）；spider_opened / spider_closed 由 ExtensionManager 按方法名订阅
+        return cls(crawler)
 
     async def spider_opened(self) -> None:
-        if not self.enabled or get_monitor_manager().get_monitor('log_interval_monitor') != self:
+        if not self.enabled:
             return
         if self.task is None or self.task.done():
             self.task = asyncio.create_task(self.interval_log())
             self.logger.debug(f"Interval logging task started (id={id(self)}).")
 
     async def spider_closed(self, **kwargs) -> None:
-        mm = get_monitor_manager()
-        if mm.get_monitor('log_interval_monitor') == self:
+        await self.close()
+
+    async def close(self) -> None:
+        task, self.task = self.task, None
+        if task is not None and not task.done():
             self.logger.debug("Spider closed, stopping interval logging task")
-            if self.task:
-                self.task.cancel()
-                try:
-                    await self.task
-                except asyncio.CancelledError:
-                    pass
-                self.task = None
-            mm.unregister_monitor('log_interval_monitor')
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
     # ---- 队列/背压查询 ----
 
@@ -94,7 +84,10 @@ class LogIntervalExtension:
                     engine = crawler.engine
                     if hasattr(engine, 'scheduler') and engine.scheduler:
                         scheduler = engine.scheduler
-                        if hasattr(scheduler, 'queue_manager') and scheduler.queue_manager:
+                        if (
+                            hasattr(scheduler, 'queue_manager')
+                            and scheduler.queue_manager
+                        ):
                             qm = scheduler.queue_manager
                             if hasattr(qm, 'size'):
                                 if inspect.iscoroutinefunction(qm.size):
@@ -116,13 +109,10 @@ class LogIntervalExtension:
             qm = self._resolve_queue_manager()
             if qm is None:
                 return 0
-            inner = getattr(qm, '_queue', None)
-            if inner is None or not hasattr(inner, 'pending_info'):
+            pending_count = getattr(qm, 'pending_count', None)
+            if pending_count is None:
                 return 0
-            if not inspect.iscoroutinefunction(inner.pending_info):
-                return 0
-            info = await inner.pending_info()
-            return info.get('pending', 0) if info else 0
+            return int(await pending_count())
         except Exception as e:
             self.logger.debug(f"Failed to get pending count: {e}")
             return 0
@@ -142,7 +132,9 @@ class LogIntervalExtension:
                 return smart_result
 
             # 传统背压
-            trad_result = await self._get_traditional_backpressure(qm, utilization, max_size)
+            trad_result = await self._get_traditional_backpressure(
+                qm, utilization, max_size
+            )
             if trad_result is not None:
                 return trad_result
 
@@ -172,21 +164,32 @@ class LogIntervalExtension:
         queue_size = 0
         max_size = 0
         if hasattr(qm, 'size'):
-            queue_size = await qm.size() if inspect.iscoroutinefunction(qm.size) else qm.size()
+            queue_size = (
+                await qm.size() if inspect.iscoroutinefunction(qm.size) else qm.size()
+            )
 
         for attr in ('max_queue_size', 'max_size', '_max_size'):
             if hasattr(qm, attr):
                 max_size = getattr(qm, attr)
                 break
-        if max_size == 0 and hasattr(qm, 'config') and hasattr(qm.config, 'max_queue_size'):
+        if (
+            max_size == 0
+            and hasattr(qm, 'config')
+            and hasattr(qm.config, 'max_queue_size')
+        ):
             max_size = qm.config.max_queue_size
 
         utilization = queue_size / max_size if max_size > 0 else 0
         return queue_size, max_size, utilization
 
-    async def _get_smart_backpressure(self, qm: Any, utilization: float) -> Optional[Tuple]:
+    async def _get_smart_backpressure(
+        self, qm: Any, utilization: float
+    ) -> Optional[Tuple]:
         """尝试获取智能背压信息，不支持则返回 None"""
-        if not (hasattr(qm, '_intelligent_backpressure_enabled') and qm._intelligent_backpressure_enabled):
+        if not (
+            hasattr(qm, '_intelligent_backpressure_enabled')
+            and qm._intelligent_backpressure_enabled
+        ):
             return None
         if not (hasattr(qm, '_metrics_collector') and qm._metrics_collector):
             return None
@@ -205,9 +208,13 @@ class LogIntervalExtension:
 
         return (is_active, delay, utilization, score, level)
 
-    async def _get_traditional_backpressure(self, qm: Any, utilization: float, max_size: int) -> Optional[Tuple]:
+    async def _get_traditional_backpressure(
+        self, qm: Any, utilization: float, max_size: int
+    ) -> Optional[Tuple]:
         """尝试获取传统背压信息，不支持则返回 None"""
-        if not (hasattr(qm, '_backpressure_controller') and qm._backpressure_controller):
+        if not (
+            hasattr(qm, '_backpressure_controller') and qm._backpressure_controller
+        ):
             return None
 
         controller = qm._backpressure_controller
@@ -242,7 +249,9 @@ class LogIntervalExtension:
         level = self._utilization_level(utilization)
         return (is_active, delay, utilization, 0.0, level)
 
-    def _estimate_backpressure(self, qm: Any, utilization: float, max_size: int) -> Tuple:
+    def _estimate_backpressure(
+        self, qm: Any, utilization: float, max_size: int
+    ) -> Tuple:
         """没有背压控制器时的简单估算"""
         threshold = getattr(qm, '_backpressure_threshold', 0.8)
         is_active = utilization >= threshold
@@ -285,8 +294,12 @@ class LogIntervalExtension:
         while True:
             try:
                 iteration += 1
-                last_item_count = self.stats.get_value('item_successful_count', default=0)
-                last_response_count = self.stats.get_value('response_received_count', default=0)
+                last_item_count = self.stats.get_value(
+                    'item_successful_count', default=0
+                )
+                last_response_count = self.stats.get_value(
+                    'response_received_count', default=0
+                )
                 item_rate = last_item_count - self.item_count
                 response_rate = last_response_count - self.response_count
 
@@ -300,23 +313,26 @@ class LogIntervalExtension:
                     self.stats.set_value('queue/backlog', queue_size)
                     self.stats.set_value('queue/pending_count', pending_count)
                     self._write_p99_metrics()
+                    self._write_duplicate_rps()
                 except Exception as _e:
                     self.logger.debug(f"write D-direction gauges skipped: {_e}")
 
                 # 队列积压告警：queue/backlog > 80% SCHEDULER_MAX_QUEUE_SIZE
-                if _NOTIFY_AVAILABLE and queue_size is not None:
-                    max_queue = self.crawler.settings.get_int('SCHEDULER_MAX_QUEUE_SIZE', 0)
+                if queue_size is not None:
+                    max_queue = self.crawler.settings.get_int(
+                        'SCHEDULER_MAX_QUEUE_SIZE', 50000
+                    )
                     if max_queue > 0 and queue_size > max_queue * 0.8:
                         if not self._backlog_alert_sent:
                             self._backlog_alert_sent = True
                             try:
-                                await async_send_crawler_alert(
+                                await send_alert(
                                     title="队列积压告警",
                                     content=(
                                         f"队列积压 {queue_size} (>80% MaxQueueSize={max_queue}) "
                                         f"— 检查下游 Pipeline 是否阻塞或并发不足"
                                     ),
-                                    channel=ChannelType.DINGTALK,
+                                    settings=self.crawler.settings,
                                 )
                             except Exception as e:
                                 self.logger.debug(f"Failed to send backlog alert: {e}")
@@ -324,17 +340,41 @@ class LogIntervalExtension:
                         self._backlog_alert_sent = False  # 积压缓解后重置
 
                 # 智能检测：爬虫闲置时静默跳过
-                if item_rate == 0 and response_rate == 0 and queue_size == 0 and pending_count == 0:
+                if (
+                    item_rate == 0
+                    and response_rate == 0
+                    and queue_size == 0
+                    and pending_count == 0
+                ):
                     await asyncio.sleep(self.seconds)
                     continue
 
-                bp_active, bp_delay, bp_util, bp_score, bp_level = await self._get_backpressure_info()
-                self.item_count, self.response_count = last_item_count, last_response_count
+                (
+                    bp_active,
+                    bp_delay,
+                    bp_util,
+                    bp_score,
+                    bp_level,
+                ) = await self._get_backpressure_info()
+                self.item_count, self.response_count = (
+                    last_item_count,
+                    last_response_count,
+                )
 
-                self._log_interval_stats(last_item_count, last_response_count,
-                                         item_rate, response_rate, queue_size,
-                                         bp_active, bp_delay, bp_util, bp_score, bp_level,
-                                         iteration, pending_count)
+                self._log_interval_stats(
+                    last_item_count,
+                    last_response_count,
+                    item_rate,
+                    response_rate,
+                    queue_size,
+                    bp_active,
+                    bp_delay,
+                    bp_util,
+                    bp_score,
+                    bp_level,
+                    iteration,
+                    pending_count,
+                )
                 await asyncio.sleep(self.seconds)
             except asyncio.CancelledError:
                 break
@@ -342,14 +382,28 @@ class LogIntervalExtension:
                 self.logger.error(f"Error in interval logging: {e}")
                 await asyncio.sleep(self.seconds)
 
-    def _log_interval_stats(self, last_item_count, last_response_count,
-                            item_rate, response_rate, queue_size,
-                            bp_active, bp_delay, bp_util, bp_score, bp_level,
-                            iteration, pending_count: int = 0) -> None:
+    def _log_interval_stats(
+        self,
+        last_item_count,
+        last_response_count,
+        item_rate,
+        response_rate,
+        queue_size,
+        bp_active,
+        bp_delay,
+        bp_util,
+        bp_score,
+        bp_level,
+        iteration,
+        pending_count: int = 0,
+    ) -> None:
         """格式化并输出间隔统计日志"""
         if bp_active:
-            bp_info = (f"BP: ON ({bp_delay:.2f}s, {bp_util:.0%}, score:{bp_score:.0f}, {bp_level})"
-                       if bp_score > 0 else f"BP: ON ({bp_delay:.2f}s, {bp_util:.0%})")
+            bp_info = (
+                f"BP: ON ({bp_delay:.2f}s, {bp_util:.0%}, score:{bp_score:.0f}, {bp_level})"
+                if bp_score > 0
+                else f"BP: ON ({bp_delay:.2f}s, {bp_util:.0%})"
+            )
         else:
             bp_info = f"BP: off ({bp_util:.0%})"
 
@@ -386,6 +440,30 @@ class LogIntervalExtension:
         self.logger.debug(debug_info)
 
     # ---- 组件属性 → Stats gauge 辅助方法 ----
+
+    # 去重计数来源（取最大者）：请求级过滤数优先，item 级去重数兜底
+    _DEDUP_COUNT_KEYS = (
+        'AioRedisFilter/filtered_count',
+        'MemoryFilter/filtered_count',
+        'dedup/duplicate_count',
+        'dedup/new_count',
+    )
+
+    def _write_duplicate_rps(self) -> None:
+        current = 0
+        for key in self._DEDUP_COUNT_KEYS:
+            value = self.stats.get_value(key, 0)
+            if isinstance(value, (int, float)) and value > current:
+                current = int(value)
+        now = time.monotonic()
+        prev_time, prev_count = self._dup_prev
+        elapsed = now - prev_time
+        if elapsed < 1.0:
+            return  # 启动瞬间的首个 tick：间隔太短，速率无意义
+        self.stats.set_value(
+            'filter/duplicate_rps', max(0, current - prev_count) / elapsed
+        )
+        self._dup_prev = (now, current)
 
     def _find_engine(self, crawler):
         """沿着 Crawler → engine 定位 Engine；找不到返回 None。"""

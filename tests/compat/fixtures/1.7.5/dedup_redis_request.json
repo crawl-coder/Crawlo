@@ -1,0 +1,12 @@
+{
+ "redis": [
+  {
+   "key_suffix": "dedup:request",
+   "type": "set",
+   "members": [
+    "MTQ0MTkxZDcwNzhhZjcyZWI5NWE4YjVjNjU5OTg2ZDY=",
+    "NTFiNGY3MjE1MjRmNGQwZTk4NTA4MDU4MjExZGMwYjc="
+   ]
+  }
+ ]
+}

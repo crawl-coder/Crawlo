@@ -22,6 +22,7 @@
     3. Failure 失败对象包装器（来自 failure.py）
        - 封装异常 + Request + traceback，用于 errback 回调
 """
+
 from typing import Optional, Dict, Tuple, Type, TYPE_CHECKING
 from datetime import datetime
 import traceback
@@ -160,6 +161,7 @@ def get_error_category(error: Exception) -> str:
 # 来自 exceptions.py：异常体系定义
 # ============================================================
 
+
 # ============= 基础异常 =============
 class CrawloException(Exception):
     """
@@ -209,11 +211,7 @@ class NotConfiguredError(ConfigException):
 class ConfigValidationError(ConfigException):
     """配置验证错误"""
 
-    def __init__(
-        self,
-        message: str = "",
-        errors: Optional[list] = None
-    ) -> None:
+    def __init__(self, message: str = "", errors: Optional[list] = None) -> None:
         super().__init__(message)
         self.errors = errors or []
 
@@ -226,7 +224,7 @@ class TransformTypeError(CrawloException, TypeError):
         self,
         message: str = "",
         expected_type: Optional[str] = None,
-        actual_type: Optional[str] = None
+        actual_type: Optional[str] = None,
     ) -> None:
         super().__init__(message)
         self.expected_type = expected_type
@@ -275,7 +273,7 @@ class DetailedException(CrawloException):
         message: str,
         context: Optional['ErrorContext'] = None,
         error_code: Optional[str] = None,
-        **kwargs
+        **kwargs,
     ) -> None:
         super().__init__(message)
         self.context = context
@@ -297,7 +295,7 @@ class DetailedException(CrawloException):
             "context": str(self.context) if self.context else None,
             "details": self.details,
             "timestamp": self.timestamp.isoformat(),
-            "exception_type": self.__class__.__name__
+            "exception_type": self.__class__.__name__,
         }
 
 
@@ -355,8 +353,10 @@ class Failure:
 
     def __str__(self) -> str:
         if self.request is not None:
-            return (f'{self.__class__.__name__}({self.type.__name__}): '
-                    f'{self.value} at {self.request.url}')
+            return (
+                f'{self.__class__.__name__}({self.type.__name__}): '
+                f'{self.value} at {self.request.url}'
+            )
         return f'{self.__class__.__name__}({self.type.__name__}): {self.value}'
 
     def getErrorMessage(self) -> str:
@@ -391,38 +391,30 @@ __all__ = [
     'is_critical_error',
     'should_retry_error',
     'get_error_category',
-
     # ===== exceptions.py - 基础异常 =====
     'CrawloException',
-
     # ===== exceptions.py - 组件初始化 =====
     'ComponentInitException',
     'MiddlewareInitError',
     'PipelineInitError',
     'ExtensionInitError',
-
     # ===== exceptions.py - 配置 =====
     'ConfigException',
     'NotConfigured',
     'NotConfiguredError',
     'ConfigValidationError',
-
     # ===== exceptions.py - 类型 =====
     'TransformTypeError',
     'ReceiverTypeError',
-
     # ===== exceptions.py - 调度 =====
     'ScheduleException',
-
     # ===== exceptions.py - 输出 =====
     'OutputException',
     'OutputError',
     'InvalidOutputError',
-
     # ===== exceptions.py - 详细错误 =====
     'DetailedException',
     'ErrorContext',
-
     # ===== failure.py =====
     'Failure',
 ]

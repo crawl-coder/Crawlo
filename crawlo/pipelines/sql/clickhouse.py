@@ -24,6 +24,7 @@ from crawlo.pipelines.generic_sql import GenericSQLPipeline
 # 尝试导入 clickhouse-connect
 try:
     import clickhouse_connect
+
     CLICKHOUSE_AVAILABLE = True
 except ImportError:
     CLICKHOUSE_AVAILABLE = False
@@ -57,11 +58,6 @@ class ClickHousePipeline(GenericSQLPipeline):
         # 强制关闭事务（ClickHouse 不支持传统事务）
         self.use_transaction = False
 
-        # UPSERT 模式
-        self.upsert_mode = self.settings.get(
-            'CLICKHOUSE_UPSERT_MODE', 'replacing'
-        )
-
     # ═══════════════════════════════════════════════
     # 连接管理
     # ═══════════════════════════════════════════════
@@ -74,17 +70,14 @@ class ClickHousePipeline(GenericSQLPipeline):
         username = self.settings.get('CLICKHOUSE_USER', 'default')
         password = self.settings.get('CLICKHOUSE_PASSWORD', '')
 
-        # clickhouse-connect 使用同步客户端，通过 run_in_executor 包装连接
-        loop = asyncio.get_event_loop()
-        self.pool = await loop.run_in_executor(
-            None,
-            lambda: clickhouse_connect.get_client(
-                host=host,
-                port=port,
-                database=database,
-                username=username,
-                password=password,
-            )
+        # clickhouse-connect 使用同步客户端，通过 asyncio.to_thread 包装连接
+        self.pool = await asyncio.to_thread(
+            clickhouse_connect.get_client,
+            host=host,
+            port=port,
+            database=database,
+            username=username,
+            password=password,
         )
         self.logger.info(f"ClickHouse connected: {host}:{port}/{database}")
 
@@ -92,8 +85,7 @@ class ClickHousePipeline(GenericSQLPipeline):
         """关闭客户端"""
         try:
             if pool:
-                loop = asyncio.get_event_loop()
-                await loop.run_in_executor(None, pool.close)
+                await asyncio.to_thread(pool.close)
                 self.logger.info("ClickHouse client closed")
         except Exception as e:
             self.logger.error(f"Close ClickHouse failed: {e}")
@@ -114,14 +106,11 @@ class ClickHousePipeline(GenericSQLPipeline):
         if not self.pool:
             return
         try:
-            loop = asyncio.get_event_loop()
-            result = await loop.run_in_executor(
-                None,
-                lambda: self.pool.query(
-                    "SELECT 1 FROM system.tables "
-                    "WHERE database = currentDatabase() AND name = %(name)s",
-                    parameters={'name': self.table_name},
-                )
+            result = await asyncio.to_thread(
+                self.pool.query,
+                "SELECT 1 FROM system.tables "
+                "WHERE database = currentDatabase() AND name = %(name)s",
+                parameters={'name': self.table_name},
             )
             if not result.result_rows:
                 self.logger.warning(f"Table not found: {self.table_name}")
@@ -149,20 +138,17 @@ class ClickHousePipeline(GenericSQLPipeline):
         if not batch:
             return 0
 
-        cols = list(batch[0].keys())
-        rows = [[row.get(col, '') for col in cols] for row in batch]
+        cols = self._batch_columns(batch)
+        rows = [list(values) for values in self._batch_rows(batch, cols)]
 
         return await self._insert_rows(rows, cols)
 
     async def _insert_rows(self, rows: List, columns: List[str]) -> int:
-        """通用行插入（通过 run_in_executor）"""
-        loop = asyncio.get_event_loop()
-        await loop.run_in_executor(
-            None,
-            lambda: self.pool.insert(
-                table=self.table_name,
-                data=rows,
-                column_names=columns,
-            )
+        """通用行插入（通过 asyncio.to_thread）"""
+        await asyncio.to_thread(
+            self.pool.insert,
+            table=self.table_name,
+            data=rows,
+            column_names=columns,
         )
         return len(rows)

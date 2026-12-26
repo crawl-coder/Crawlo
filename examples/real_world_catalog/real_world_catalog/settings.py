@@ -17,20 +17,31 @@ def _distributed() -> bool:
     return os.environ.get("CRAWLO_MODE", "standalone") == "distributed"
 
 
-config = CrawloConfig.auto(
-    project_name="real_world_catalog",
-    concurrency=8,
-    download_delay=0.2,
-)
+# ── 运行模式 ──
+# 单机：auto（Redis 可用时用 Redis 去重，否则内存）；
+# 分布式：CrawloConfig.distributed() → RUN_MODE='distributed' + QUEUE_TYPE='redis_stream'，
+# 启用集群组件（种子锁、ACK、故障回收、Leader 协调退出）
+if _distributed():
+    config = CrawloConfig.distributed(
+        project_name="real_world_catalog",
+        redis_host=os.environ.get("REDIS_HOST", "127.0.0.1"),
+        redis_port=int(os.environ.get("REDIS_PORT", "6379")),
+        concurrency=8,
+        download_delay=0.2,
+    )
+else:
+    config = CrawloConfig.auto(
+        project_name="real_world_catalog",
+        concurrency=8,
+        download_delay=0.2,
+    )
 
 locals().update(config.to_dict())
 
 # ── 爬虫发现 ──
 SPIDER_MODULES = ["real_world_catalog.spiders"]
 
-# ── 队列：单机 memory / 分布式 redis_stream ──
 if _distributed():
-    QUEUE_TYPE = "redis_stream"
     # 分布式运行参数（示例值，生产按需调整）
     DISTRIBUTED_WORKER_IDLE_TIMEOUT = 60
     CLUSTER_HEARTBEAT_INTERVAL = 10
@@ -72,7 +83,6 @@ EXTENSIONS = [
     "crawlo.extensions.LogStats",
 ]
 STATS_DUMP = True
-HEALTH_CHECK_ENABLED = True
 HEALTH_CHECK_INTERVAL = 60
 
 # ── 日志 ──
@@ -80,9 +90,9 @@ LOG_LEVEL = "INFO"
 # 固定日志文件名（按天轮转，保留 LOG_FILE_BACKUP_COUNT 份），便于日志采集与排查。
 # 如需每次启动独立文件，可改为带时间戳：f'logs/real_world_catalog_{timestamp}.log'
 LOG_FILE = "logs/real_world_catalog.log"
-LOG_FILE_WHEN = "midnight"            # 轮转周期：每天 0 点（可改 S/M/H/D）
-LOG_FILE_BACKUP_COUNT = 7             # 保留 7 份轮转文件
-LOG_FILE_UTF8_BACKUP = True           # 日志与轮转备份统一 UTF-8（中文不乱码）
+LOG_FILE_WHEN = "midnight"  # 轮转周期：每天 0 点（可改 S/M/H/D）
+LOG_FILE_BACKUP_COUNT = 7  # 保留 7 份轮转文件
+LOG_FILE_UTF8_BACKUP = True  # 日志与轮转备份统一 UTF-8（中文不乱码）
 # 分布式模式：日志文件名自动追加 worker_id（多 Worker 各自独立日志）。
 # 切换 CrawloConfig.distributed() 即自动开启，无需手动设置；如需关闭：
 # LOG_FILE_WORKER_ID = False

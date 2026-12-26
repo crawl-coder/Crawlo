@@ -11,15 +11,16 @@ import os
 # 添加项目根目录到Python路径
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
+
 # 简单测试参数解析逻辑
 def test_argument_parsing():
     """测试参数解析逻辑"""
     # 模拟参数
     args = ['test_spider', '--log-level', 'DEBUG', '--concurrency', '32']
-    
+
     # 解析参数
     spider_arg = args[0]
-    
+
     # 解析日志级别参数
     log_level = None
     if "--log-level" in args:
@@ -29,7 +30,7 @@ def test_argument_parsing():
                 log_level = args[log_level_index + 1]
         except (ValueError, IndexError):
             pass
-    
+
     # 解析并发数参数
     concurrency = None
     if "--concurrency" in args:
@@ -39,17 +40,18 @@ def test_argument_parsing():
                 concurrency = int(args[concurrency_index + 1])
         except (ValueError, IndexError, TypeError):
             pass
-    
+
     print(f"Spider: {spider_arg}")
     print(f"Log level: {log_level}")
     print(f"Concurrency: {concurrency}")
-    
+
     # 验证结果
     assert spider_arg == 'test_spider'
     assert log_level == 'DEBUG'
     assert concurrency == 32
-    
+
     print("✅ 参数解析测试通过!")
+
 
 if __name__ == '__main__':
     test_argument_parsing()

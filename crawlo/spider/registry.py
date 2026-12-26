@@ -6,103 +6,50 @@ Spider 注册表模块（P2-6 拆分）
 从 spider.py 拆分：全局爬虫注册表（ctx 单一数据源 + import 期 fallback）、
 名称冲突追踪与注册辅助函数。
 """
+
 from __future__ import annotations
 
-import logging
 from typing import Any, Dict, List, Optional, Type, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from crawlo.spider import Spider
 
 from crawlo.spider.exceptions import AmbiguousSpiderError
+from crawlo.utils.app_state import current_state, peek_state
 
 # 冲突追踪表：name -> [候选类完整路径列表]
 # SpiderMeta 不再在 import 阶段 raise，而是后注册覆盖先注册 + warning，
 # 冲突的候选类记入此表，get_spider_by_name 解析时抛 AmbiguousSpiderError。
 _SPIDER_CONFLICTS: Dict[str, List[str]] = {}
 
+
 class _SpiderRegistryProxy:
     """``_DEFAULT_SPIDER_REGISTRY`` 的代理对象。
 
     设计目标
     --------
-    1. **ctx 为唯一数据源**：所有运行期读写最终落到
-       ``ctx.registries.spider_registry``，消除"模块级 dict 与 ctx 各持一份"
-       的双数据源同步问题。
+    1. **ctx 为唯一数据源**：所有运行期读写最终落到默认上下文的
+       ``registries.spider_registry``（经 ``crawlo.utils.app_state`` 定位，BOOT-05 起
+       不再反向导入 ``crawlo.core.application``）。
     2. **import 期零副作用**：SpiderMeta 在类定义时即写入注册表，此时
-       ``ApplicationContext`` 可能尚未创建。proxy 在 ctx 未就绪时回退到
-       进程级 ``_fallback`` dict，**不触发** ``get_global_context(create_if_missing=True)``，
-       满足约束："import crawlo 不触发 ctx 自动创建"。
-    3. **首次 ctx 就绪时自动同步**：proxy 检测到 ctx 已创建时，把
-       ``_fallback`` 中累积的注册项合并到 ``ctx.spider_registry``（仅一次），
-       之后所有访问直接转发到 ctx。
+       ``ApplicationContext`` 可能尚未创建。proxy 用 ``app_state.peek_state()``，
+       不触发默认上下文创建（满足约束："import crawlo 不触发 ctx 自动创建"）；
+       此时写入 app_state 的待接管状态。
+    3. **ctx 就绪时自动并入**：默认上下文创建 / ``reset_global_context()`` /
+       ``set_global_context()`` 时，待接管状态中的注册项并入新 ctx
+       （不覆盖已有项），之后所有访问直接转发到 ctx。
 
     对外暴露 dict 兼容接口（``__getitem__`` / ``__setitem__`` / ``__contains__``
     / ``get`` / ``keys`` / ``values`` / ``items`` / ``clear`` / ``update`` /
     ``copy`` / ``__iter__`` / ``__len__``），使旧代码无感知地继续工作。
     """
 
-    __slots__ = ("_fallback", "_callback_registered")
-
-    def __init__(self) -> None:
-        object.__setattr__(self, "_fallback", {})
-        object.__setattr__(self, "_callback_registered", False)
-
-    def _ensure_callback_registered(self) -> None:
-        """惰性注册 ctx 就绪回调（仅一次）。
-
-        通过 ``register_context_ready_callback`` 把 ``_sync_to_ctx`` 挂到
-        ctx 创建事件上，使得 ``get_global_context()`` / ``reset_global_context()``
-        / ``set_global_context()`` 创建新 ctx 后，fallback 中的注册项自动同步
-        到新 ctx——即使用户直接访问 ``ctx.registries.spider_registry`` 而非
-        通过 proxy。
-        """
-        if self._callback_registered:
-            return
-        try:
-            from crawlo.core.application import register_context_ready_callback
-
-            register_context_ready_callback(self._sync_to_ctx)
-            object.__setattr__(self, "_callback_registered", True)
-        except Exception as _exc:  # nosec B110
-            # application 模块不可用（极少见），降级为纯 fallback 模式
-            logging.getLogger(__name__).debug("Suppressed exception: %s", _exc)
-
-    def _sync_to_ctx(self, ctx: Any) -> None:
-        """ctx 就绪回调：把 fallback 中累积的注册项同步到 ctx.spider_registry。
-
-        - 不覆盖 ctx 中已有的注册项（运行期显式注册优先于 import 期自动注册）
-        - 同步完成后清空 fallback
-        """
-        fallback = self._fallback
-        if not fallback:
-            return
-        target = ctx.registries.spider_registry
-        for name, cls in fallback.items():
-            target.setdefault(name, cls)
-        fallback.clear()
+    __slots__ = ()
 
     def _target(self) -> Dict[str, Type["Spider"]]:
-        """返回当前应当读写的真实 dict。
-
-        - ctx 已就绪 → 返回 ``ctx.registries.spider_registry``，并把
-          ``_fallback`` 中尚未同步的注册项合并过去（仅当 _fallback 非空时）。
-        - ctx 未就绪（import 期或测试隔离场景）→ 返回 ``_fallback``。
-        """
-        self._ensure_callback_registered()
-        from crawlo.core.application import get_global_context
-
-        ctx = get_global_context(create_if_missing=False)
-        if ctx is None:
-            return self._fallback
-        target = ctx.registries.spider_registry
-        fallback = self._fallback
-        if fallback:
-            # 兜底同步：正常情况下回调已同步，这里处理回调未触发的边界
-            for name, cls in fallback.items():
-                target.setdefault(name, cls)
-            fallback.clear()
-        return target
+        """返回当前应当读写的真实 dict：默认上下文已就绪时为其 ``spider_registry``，
+        否则为待接管状态中的注册表。"""
+        return peek_state().registries.spider_registry
 
     # === dict 兼容接口 ===
 
@@ -162,11 +109,9 @@ class _SpiderRegistryProxy:
 
 
 # 全局爬虫注册表（proxy 转发到 ctx.registries.spider_registry，
-# import 期回退到进程级 _fallback，避免触发 ctx 创建）
-
-# 全局爬虫注册表（proxy 转发到 ctx.registries.spider_registry，
-# import 期回退到进程级 _fallback，避免触发 ctx 创建）
+# import 期写入 app_state 的待接管状态，避免触发 ctx 创建）
 _DEFAULT_SPIDER_REGISTRY: _SpiderRegistryProxy = _SpiderRegistryProxy()
+
 
 def get_global_spider_registry() -> Dict[str, Type[Spider]]:
     """
@@ -174,16 +119,11 @@ def get_global_spider_registry() -> Dict[str, Type[Spider]]:
 
     ctx 为唯一数据源，``_DEFAULT_SPIDER_REGISTRY`` 为
     proxy 转发到 ``ctx.registries.spider_registry``。本函数首次调用会触发
-    ctx 创建（与旧行为一致），import 期的注册项通过 proxy 的 fallback
-    自动同步到 ctx。
+    ctx 创建（与旧行为一致），import 期的注册项在 ctx 创建时自动并入。
 
     返回副本以保持向后兼容（调用方修改副本不影响注册表）。
     """
-    from crawlo.core.application import get_global_context
-    ctx = get_global_context()
-    # 访问 _DEFAULT_SPIDER_REGISTRY 触发 fallback → ctx 同步（如有）
-    _DEFAULT_SPIDER_REGISTRY._target()  # noqa: B018  # 触发同步副作用
-    return ctx.registries.spider_registry.copy()
+    return current_state().registries.spider_registry.copy()
 
 
 def get_spider_by_name(name: str) -> Optional[Type[Spider]]:
@@ -210,7 +150,7 @@ def get_spider_by_name(name: str) -> Optional[Type[Spider]]:
 def get_all_spider_classes() -> List[Type[Spider]]:
     """
     获取所有注册的爬虫类
-    
+
     Returns:
         List[Type[Spider]]: 爬虫类列表
     """
@@ -220,7 +160,7 @@ def get_all_spider_classes() -> List[Type[Spider]]:
 def get_spider_names() -> List[str]:
     """
     获取所有爬虫名称
-    
+
     Returns:
         List[str]: 爬虫名称列表
     """
@@ -230,10 +170,10 @@ def get_spider_names() -> List[str]:
 def is_spider_registered(name: str) -> bool:
     """
     检查爬虫是否已注册
-    
+
     Args:
         name: 爬虫名称
-        
+
     Returns:
         bool: 是否已注册
     """
@@ -284,4 +224,3 @@ def reset_spider_registry():
     """
     _DEFAULT_SPIDER_REGISTRY.clear()
     _SPIDER_CONFLICTS.clear()
-

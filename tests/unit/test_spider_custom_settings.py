@@ -7,6 +7,7 @@
 Spider.custom_settings < 运行时 crawl(settings=...)。此前 CrawlerProcess
 从未合并 custom_settings，爬虫里声明的配置被静默忽略。
 """
+
 import pytest
 
 from crawlo import Spider
@@ -37,7 +38,9 @@ def _make_spider(custom):
 async def test_custom_settings_applied():
     spider_cls, seen = _make_spider({"PROBE_KEY": "from-spider", "DOWNLOAD_DELAY": 0})
 
-    await CrawlerProcess(SettingManager()).crawl(spider_cls, settings={"LOG_LEVEL": "ERROR"})
+    await CrawlerProcess(SettingManager()).crawl(
+        spider_cls, settings={"LOG_LEVEL": "ERROR"}
+    )
 
     assert seen == {"probe": "from-spider", "delay": 0}
 
@@ -58,6 +61,8 @@ def test_custom_settings_not_mutated():
     custom = {"PROBE_KEY": "from-spider"}
     spider_cls, _ = _make_spider(custom)
 
-    CrawlerProcess(SettingManager())._merge_settings({"PROBE_KEY": "from-runtime"}, spider_cls)
+    CrawlerProcess(SettingManager())._merge_settings(
+        {"PROBE_KEY": "from-runtime"}, spider_cls
+    )
 
     assert custom == {"PROBE_KEY": "from-spider"}

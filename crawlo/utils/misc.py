@@ -4,31 +4,49 @@
 
 - walk_modules / iter_spider_classes / load_object：真正的杂项，保留原位
 - safe_get_config / get_browser_config* / ConfigUtils：配置主题，v2.0 迁入 settings/ 或 config/
+
+b1 核对补警告（方案 5.5）：``walk_modules``（框架内 0 引用）调用时、``iter_spider_classes``
+（已迁至 ``crawlo.spider.loader``）与 ``ConfigUtils``（框架内部改用私有 ``_ConfigUtils``）
+经本模块访问时发出 DeprecationWarning，计划 2.0 删除。``safe_get_config`` /
+``get_browser_config*`` 框架内部仍广泛使用、替代接口尚未提供，1.8 不弃用。
 """
+
 import importlib
 import pkgutil
-from typing import Iterator, Any, List, Type, Union, Dict, TypeVar, overload, Optional
-
-from crawlo.spider import Spider
+import warnings
+from typing import Iterator, Any, List, Union, Dict, TypeVar, overload, Optional
 
 
 def walk_modules(module_path: str) -> Iterator[Any]:
     """
     加载模块并递归遍历其所有子模块
-    
+
     Args:
         module_path: 模块路径
-        
+
     Yields:
         导入的模块对象
-        
+
     Raises:
         ImportError: 如果模块无法导入
+
+    .. deprecated:: 1.8
+        框架内未使用，计划 2.0 删除。
     """
+    warnings.warn(
+        "crawlo.utils.misc.walk_modules 已弃用（框架内未使用），计划 2.0 删除；"
+        "请直接使用 pkgutil.walk_packages + importlib.import_module",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return _walk_modules(module_path)
+
+
+def _walk_modules(module_path: str) -> Iterator[Any]:
     # 导入模块
     module = importlib.import_module(module_path)
     yield module
-    
+
     # 如果是包，则递归导入子模块
     if hasattr(module, '__path__'):
         for loader, submodule_name, is_pkg in pkgutil.walk_packages(module.__path__):
@@ -36,109 +54,72 @@ def walk_modules(module_path: str) -> Iterator[Any]:
                 submodule_path = f"{module_path}.{submodule_name}"
                 submodule = importlib.import_module(submodule_path)
                 yield submodule
-                
+
                 # 如果子模块也是包，递归遍历
                 if is_pkg:
-                    yield from walk_modules(submodule_path)
+                    yield from _walk_modules(submodule_path)
             except ImportError:
                 # 跳过无法导入的子模块
                 continue
 
 
-def iter_spider_classes(module) -> Iterator[Type[Spider]]:
-    """
-    遍历模块中的所有Spider子类
-    
-    Args:
-        module: 要遍历的模块
-        
-    Yields:
-        Spider子类
-    """
-    for attr_name in dir(module):
-        attr_value = getattr(module, attr_name)
-        if (isinstance(attr_value, type) and
-                issubclass(attr_value, Spider) and
-                attr_value != Spider and
-                hasattr(attr_value, 'name')):
-            yield attr_value
-
-
-def load_object(path: str):
-    """
-    从路径加载对象
-    
-    Args:
-        path: 对象路径，格式为 module.submodule:object_name 或 module.submodule.object_name；
-              或已注册插件短名称（P1-B1：middleware / pipeline / extension 注册表兜底）
-        
-    Returns:
-        加载的对象
-    """
-    # P1-B1 插件注册表优先：短名称 / 类型前缀（middleware:name / pipeline:name / extension:name）
-    from crawlo.plugin import resolve_plugin
-    obj = resolve_plugin(path)
-    if obj is not None:
-        return obj
-
-    if ':' in path:
-        module_path, obj_name = path.split(':', 1)
-        try:
-            module = importlib.import_module(module_path)
-            return getattr(module, obj_name)
-        except (ImportError, AttributeError) as e:
-            raise ImportError(f"Could not load object from path '{path}': {e}")
-
-    if '.' in path:
-        module_path, obj_name = path.rsplit('.', 1)
-        try:
-            module = importlib.import_module(module_path)
-            return getattr(module, obj_name)
-        except (ImportError, AttributeError):
-            pass  # 回退到插件注册表
-
-    raise ImportError(
-        f"Could not load object from path '{path}': 既不是有效路径也不是已注册插件"
-    )
+# 兼容路径：实现迁至 crawlo.utils.plugins（BOOT-06）
+from crawlo.utils.plugins import load_object  # noqa: E402,F401
 
 
 T = TypeVar('T')
 
 
 @overload
-def safe_get_config(settings, key: str, default: None = None, value_type: type[bool] = ...) -> bool: ...
+def safe_get_config(
+    settings, key: str, default: None = None, value_type: type[bool] = ...
+) -> bool: ...
+
 
 @overload
-def safe_get_config(settings, key: str, default: None = None, value_type: type[int] = ...) -> int: ...
+def safe_get_config(
+    settings, key: str, default: None = None, value_type: type[int] = ...
+) -> int: ...
+
 
 @overload
-def safe_get_config(settings, key: str, default: None = None, value_type: type[float] = ...) -> float: ...
+def safe_get_config(
+    settings, key: str, default: None = None, value_type: type[float] = ...
+) -> float: ...
+
 
 @overload
-def safe_get_config(settings, key: str, default: None = None, value_type: type[str] = ...) -> str: ...
+def safe_get_config(
+    settings, key: str, default: None = None, value_type: type[str] = ...
+) -> str: ...
+
 
 @overload
 def safe_get_config(settings, key: str, default: T, value_type: type = ...) -> T: ...
 
+
 @overload
-def safe_get_config(settings, key: str, default: None = None, value_type: None = None) -> Any: ...
+def safe_get_config(
+    settings, key: str, default: None = None, value_type: None = None
+) -> Any: ...
+
 
 def safe_get_config(settings, key, default=None, value_type=None):
     """
     安全获取配置值的辅助函数
-    
+
     Args:
         settings: 配置对象
         key: 配置键名
         default: 默认值
         value_type: 值类型（int, float, bool等）
-        
+
     Returns:
         配置值或默认值
     """
     if settings is None:
         return default
-        
+
     try:
         # 优先使用配置对象的方法
         if hasattr(settings, 'get') and callable(getattr(settings, 'get', None)):
@@ -149,7 +130,7 @@ def safe_get_config(settings, key, default=None, value_type=None):
         # 最后尝试直接属性访问
         else:
             value = getattr(settings, key, default)
-        
+
         # 如果指定了类型，进行类型转换
         if value_type and value is not None:
             if value_type is int:
@@ -157,14 +138,16 @@ def safe_get_config(settings, key, default=None, value_type=None):
             elif value_type is float:
                 return float(value)
             elif value_type is bool:
-                # 特殊处理bool类型，支持字符串"0"/"1"和数字0/1的转换
+                # 词表见 crawlo.settings.coerce；无法识别的非空字符串仍视为真（保持旧行为）
+                from crawlo.utils.coerce import parse_bool
+
+                parsed = parse_bool(value)
+                if parsed is not None:
+                    return parsed
                 if isinstance(value, str):
-                    return value.lower() not in ('0', 'false', 'no', 'off', '')
-                elif isinstance(value, (int, float)):
-                    return bool(value)
-                else:
-                    return bool(value)
-        
+                    return value.strip() != ''
+                return bool(value)
+
         return value
     except Exception:
         return default
@@ -213,21 +196,22 @@ def safe_get_path(settings, key: str, default: Optional[str] = None) -> Optional
 
 _SENTINEL = object()
 
+
 def get_browser_config(settings, prefix: str, key: str, default: Any = None) -> Any:
     """
     浏览器配置三级优先级回退读取。
-    
+
     优先级：
     1. {PREFIX}_{KEY}   — 下载器特有覆盖（如 CLOAKBROWSER_HEADLESS）
     2. BROWSER_{KEY}    — 浏览器通用配置（如 BROWSER_HEADLESS）
     3. default          — 硬编码默认值
-    
+
     Args:
         settings: 配置对象（SettingManager）
         prefix: 下载器前缀（如 "PLAYWRIGHT", "CLOAKBROWSER"）
         key: 参数名（如 "HEADLESS", "TIMEOUT"）
         default: 默认值
-        
+
     Returns:
         按优先级解析后的配置值
     """
@@ -256,7 +240,9 @@ def get_browser_config_int(settings, prefix: str, key: str, default: int = 0) ->
         return default
 
 
-def get_browser_config_bool(settings, prefix: str, key: str, default: bool = False) -> bool:
+def get_browser_config_bool(
+    settings, prefix: str, key: str, default: bool = False
+) -> bool:
     """get_browser_config 的 bool 类型安全变体（兼容 '0'/'1'/'true'/'false' 字符串）"""
     value = get_browser_config(settings, prefix, key, default)
     if isinstance(value, bool):
@@ -264,11 +250,15 @@ def get_browser_config_bool(settings, prefix: str, key: str, default: bool = Fal
     if isinstance(value, (int, float)):
         return bool(value)
     if isinstance(value, str):
-        return value.lower().strip() in ('1', 'true')
+        from crawlo.utils.coerce import parse_bool
+
+        return parse_bool(value) is True
     return bool(value)
 
 
-def get_browser_config_list(settings, prefix: str, key: str, default: list = None) -> list:
+def get_browser_config_list(
+    settings, prefix: str, key: str, default: list = None
+) -> list:
     """get_browser_config 的 list 类型安全变体（兼容逗号分隔字符串）"""
     value = get_browser_config(settings, prefix, key, default)
     if value is None:
@@ -281,15 +271,15 @@ def get_browser_config_list(settings, prefix: str, key: str, default: list = Non
         return [value]
 
 
-class ConfigUtils:
-    """通用配置工具类"""
+class _ConfigUtils:
+    """通用配置工具类（公开名 ``ConfigUtils`` 已弃用，框架内部使用本私有名）"""
 
     @staticmethod
     def get_config_value(
         config_sources: List[Union[Dict, Any]],
         key: str,
         default: Any = None,
-        value_type: type = str
+        value_type: type = str,
     ) -> Any:
         """
         从多个配置源中获取配置值
@@ -319,7 +309,9 @@ class ConfigUtils:
                 try:
                     if value_type is bool:
                         if isinstance(value, str):
-                            return value.lower() in ('1', 'true', 'yes', 'on')
+                            from crawlo.utils.coerce import parse_bool
+
+                            return parse_bool(value) is True
                         return bool(value)
                     elif value_type is int:
                         return int(value)
@@ -383,3 +375,25 @@ class ConfigUtils:
                         merged_config[key] = getattr(config_source, key)
 
         return merged_config
+
+
+def __getattr__(name):
+    # iter_spider_classes 已迁至 crawlo.spider.loader（BOOT-06）：按名称懒转发，
+    # utils 层不在导入期依赖 spider 层；b1 核对起访问时告警
+    if name == 'iter_spider_classes':
+        warnings.warn(
+            "crawlo.utils.misc.iter_spider_classes 已弃用（计划 2.0 删除）：请改用 "
+            "crawlo.spider.loader.iter_spider_classes",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return importlib.import_module('crawlo.spider.loader').iter_spider_classes
+    if name == 'ConfigUtils':
+        warnings.warn(
+            "crawlo.utils.misc.ConfigUtils 已弃用（计划 2.0 删除）：读取配置请用 "
+            "SettingManager.get / get_int / get_bool 等",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return _ConfigUtils
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

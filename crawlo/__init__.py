@@ -7,8 +7,10 @@ Crawlo - 一个异步爬虫框架
 # Windows 平台：自动修补 asyncio ProactorEventLoop 的析构警告
 # 必须在所有其他导入之前执行，确保补丁在任何 asyncio transport 创建之前生效
 import sys
+
 if sys.platform == 'win32':
     from crawlo.utils.concurrency import apply_windows_patches
+
     apply_windows_patches()
 
 
@@ -16,6 +18,7 @@ if sys.platform == 'win32':
 def _lazy_import(module_name, attr_name):
     """延迟导入以避免循环依赖"""
     import importlib
+
     module = importlib.import_module(module_name)
     return getattr(module, attr_name)
 
@@ -29,8 +32,14 @@ def __getattr__(name):
         return _lazy_import('crawlo.crawler', 'CrawlerProcess')
     elif name == 'CrawloFramework':
         return _lazy_import('crawlo.crawler', 'CrawloFramework')
-    elif name in ('run_spider', 'run_spiders', 'create_crawler',
-                  'configure_framework', 'get_framework', 'reset_framework'):
+    elif name in (
+        'run_spider',
+        'run_spiders',
+        'create_crawler',
+        'configure_framework',
+        'get_framework',
+        'reset_framework',
+    ):
         return _lazy_import('crawlo.crawler', name)
     elif name == 'DownloaderBase':
         return _lazy_import('crawlo.downloader', 'DownloaderBase')
@@ -50,18 +59,36 @@ def __getattr__(name):
         return _lazy_import('crawlo.errors', 'Failure')
     elif name in ('cleaners', 'helpers'):
         import crawlo.utils
+
         return crawlo.utils
     # 时间工具 — 原 from crawlo.helpers.time_utils import ...
-    elif name in ('TimeUtils', 'parse_time', 'format_time', 'time_diff',
-                  'to_timestamp', 'to_datetime', 'now',
-                  'to_timezone', 'to_utc', 'to_local',
-                  'from_timestamp_with_tz'):
+    elif name in (
+        'TimeUtils',
+        'parse_time',
+        'format_time',
+        'time_diff',
+        'to_timestamp',
+        'to_datetime',
+        'now',
+        'to_timezone',
+        'to_utc',
+        'to_local',
+        'from_timestamp_with_tz',
+    ):
         from crawlo.utils.time_utils import (
-            TimeUtils, parse_time, format_time, time_diff,
-            to_timestamp, to_datetime, now,
-            to_timezone, to_utc, to_local,
+            TimeUtils,
+            parse_time,
+            format_time,
+            time_diff,
+            to_timestamp,
+            to_datetime,
+            now,
+            to_timezone,
+            to_utc,
+            to_local,
             from_timestamp_with_tz,
         )
+
         _globals = globals()
         _globals['TimeUtils'] = TimeUtils
         _globals['parse_time'] = parse_time
@@ -85,12 +112,14 @@ def get_framework_initializer():
     避免重复实现。
     """
     from crawlo.core import get_framework_initializer as _get
+
     return _get()
 
 
 def initialize_framework(custom_settings=None):
     """延迟导入initialize_framework以避免循环依赖"""
     from crawlo.core.application import initialize_framework as _initialize_framework
+
     return _initialize_framework(custom_settings)
 
 
@@ -100,20 +129,42 @@ try:
 except ImportError:
     try:
         from importlib.metadata import version
+
         __version__ = version("crawlo")
     except Exception:
         __version__ = "dev"
 
 # 定义对外 API
 __all__ = [
-    'Spider', 'Item', 'Field', 'Request', 'Response',
-    'DownloaderBase', 'BaseMiddleware',
-    'TimeUtils', 'parse_time', 'format_time', 'time_diff',
-    'to_timestamp', 'to_datetime', 'now',
-    'to_timezone', 'to_utc', 'to_local', 'from_timestamp_with_tz',
-    'cleaners', 'helpers',
-    'Crawler', 'CrawlerProcess', 'CrawloFramework',
-    'run_spider', 'run_spiders', 'create_crawler',
-    'configure_framework', 'get_framework', 'reset_framework',
-    'get_framework_initializer', '__version__',  # type: ignore
+    'Spider',
+    'Item',
+    'Field',
+    'Request',
+    'Response',
+    'DownloaderBase',
+    'BaseMiddleware',
+    'TimeUtils',
+    'parse_time',
+    'format_time',
+    'time_diff',
+    'to_timestamp',
+    'to_datetime',
+    'now',
+    'to_timezone',
+    'to_utc',
+    'to_local',
+    'from_timestamp_with_tz',
+    'cleaners',
+    'helpers',
+    'Crawler',
+    'CrawlerProcess',
+    'CrawloFramework',
+    'run_spider',
+    'run_spiders',
+    'create_crawler',
+    'configure_framework',
+    'get_framework',
+    'reset_framework',
+    'get_framework_initializer',
+    '__version__',  # type: ignore
 ]

@@ -10,10 +10,12 @@ Key 设计：
     crawlo:{project}:{spider}:progress:stats   HASH  全局统计
     crawlo:{project}:{spider}:progress:items   HASH  各 Worker 产出统计
 """
+
 import time
 from typing import Dict, Any, Optional
 
 from crawlo.logging import get_logger
+from crawlo.utils.redis.keys import ClusterKeys
 
 
 class ProgressAggregator:
@@ -37,11 +39,11 @@ class ProgressAggregator:
         self._km = key_manager
         self._report_interval = report_interval
 
-        ns = key_manager.namespace
-        self._stats_key = f"crawlo:{ns}:progress:stats"
-        self._items_key = f"crawlo:{ns}:progress:items"
+        keys = ClusterKeys.of(key_manager)
+        self._stats_key = keys.progress_stats
+        self._items_key = keys.progress_items
         # 记录首次上报时间，用于速率计算
-        self._first_report_key = f"crawlo:{ns}:progress:first_report"
+        self._first_report_key = keys.progress_first_report
 
         self.logger = get_logger(self.__class__.__name__)
 
@@ -68,6 +70,7 @@ class ProgressAggregator:
             **{k: int(v) for k, v in stats.items() if isinstance(v, (int, float))},
         }
         import json
+
         await self._redis.hset(
             self._items_key,
             f"worker:{worker_id}",
@@ -103,7 +106,9 @@ class ProgressAggregator:
                 elapsed = time.time() - float(first_ts)
                 stats["elapsed"] = round(elapsed, 1)
                 if elapsed > 0 and stats["total_completed"] > 0:
-                    stats["items_per_sec"] = round(stats["total_completed"] / elapsed, 2)
+                    stats["items_per_sec"] = round(
+                        stats["total_completed"] / elapsed, 2
+                    )
         except Exception as e:
             self.logger.debug("Suppressed exception: %s", e)
 
@@ -112,6 +117,7 @@ class ProgressAggregator:
     async def get_worker_stats(self, worker_id: str) -> Optional[Dict[str, Any]]:
         """获取指定 Worker 的统计"""
         import json
+
         raw = await self._redis.hget(self._items_key, f"worker:{worker_id}")
         if raw:
             raw_str = raw.decode("utf-8") if isinstance(raw, bytes) else raw
@@ -121,6 +127,7 @@ class ProgressAggregator:
     async def get_all_workers(self) -> Dict[str, Dict[str, Any]]:
         """获取所有 Worker 的统计"""
         import json
+
         raw = await self._redis.hgetall(self._items_key)
         result = {}
         for k, v in raw.items():
@@ -144,7 +151,11 @@ class ProgressAggregator:
         rate = stats["items_per_sec"]
 
         if rate <= 0 or completed >= total_expected:
-            return {"eta": 0, "eta_str": "N/A", "percent": 100.0 if completed > 0 else 0}
+            return {
+                "eta": 0,
+                "eta_str": "N/A",
+                "percent": 100.0 if completed > 0 else 0,
+            }
 
         remaining = total_expected - completed
         eta_seconds = remaining / rate
@@ -163,7 +174,9 @@ class ProgressAggregator:
 
     async def reset(self):
         """重置所有统计数据"""
-        await self._redis.delete(self._stats_key, self._items_key, self._first_report_key)
+        await self._redis.delete(
+            self._stats_key, self._items_key, self._first_report_key
+        )
 
 
 __all__ = ["ProgressAggregator"]

@@ -16,6 +16,6 @@ from .response import Response
 
 __all__ = [
     'Request',
-    'RequestPriority', 
+    'RequestPriority',
     'Response',
 ]

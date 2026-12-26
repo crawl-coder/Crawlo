@@ -25,6 +25,7 @@ from crawlo.extensions.log_interval import LogIntervalExtension
 # 辅助：构造最小 Mock crawler
 # ========================================================================
 
+
 def _make_mock_crawler(interval_sec: int = 60, health_interval: int = 60):
     """
     构造最小可用 crawler Mock：
@@ -36,14 +37,14 @@ def _make_mock_crawler(interval_sec: int = 60, health_interval: int = 60):
 
     # settings
     def _get(key, default=None):
-        if key == 'INTERVAL':
+        if key == 'LOG_INTERVAL':
             return interval_sec if interval_sec is not None else default
         return default
 
     def _get_int(key, default=None):
         if key == 'HEALTH_CHECK_INTERVAL':
             return health_interval if health_interval is not None else default
-        if key == 'INTERVAL':
+        if key == 'LOG_INTERVAL':
             return interval_sec if interval_sec is not None else default
         return default
 
@@ -85,7 +86,9 @@ def _make_mock_crawler(interval_sec: int = 60, health_interval: int = 60):
     # 通过 Mock 的 side_effect 绑定，不需要考虑 self
     mock_stats.get_value.side_effect = lambda k, d=None: _storage.get(k, d)
     mock_stats.set_value.side_effect = lambda k, v: _storage.__setitem__(k, v)
-    mock_stats.inc_value.side_effect = lambda k, n=1: _storage.__setitem__(k, _storage.get(k, 0) + n)
+    mock_stats.inc_value.side_effect = lambda k, n=1: _storage.__setitem__(
+        k, _storage.get(k, 0) + n
+    )
     # __setitem__ / __getitem__ 用 MagicMock 的默认行为 + side_effect
     mock_stats.__setitem__.side_effect = lambda k, v: _storage.__setitem__(k, v)
     mock_stats.__getitem__.side_effect = lambda k: _storage[k]
@@ -101,6 +104,7 @@ def _make_mock_crawler(interval_sec: int = 60, health_interval: int = 60):
 # ========================================================================
 # Tests 1-3: HealthCheckExtension
 # ========================================================================
+
 
 class TestHealthCheckExtensionPhase4:
     """HealthCheckExtension 3 个核心测试"""
@@ -151,18 +155,11 @@ class TestHealthCheckExtensionPhase4:
         crawler = _make_mock_crawler()
         ext = HealthCheckExtension(crawler)
 
-        # enabled=True（默认） 且 monitor_manager 中自己是主实例
-        with patch(
-            'crawlo.extensions.monitor.base.get_monitor_manager'
-        ) as mock_mm_factory:
-            mock_mm = MagicMock()
-            mock_mm.get_monitor.return_value = ext  # 认为自己是主实例
-            mock_mm_factory.return_value = mock_mm
-
-            # 调用 spider_opened
-            # 因为 spider_opened 里会 create_task(_monitor_loop)，这里我们 patch
-            with patch('crawlo.extensions.monitor.base.asyncio.create_task') as mock_create:
-                await ext.spider_opened()
+        # EXT-03：每个 crawler 一个实例，不再经 MonitorManager 判断主实例
+        with patch('crawlo.extensions.base.asyncio.create_task') as mock_create:
+            await ext.spider_opened()
+        mock_create.assert_called_once()
+        mock_create.call_args.args[0].close()  # 未调度的协程
 
         # start_time 被设置为 datetime
         assert ext.stats['start_time'] is not None
@@ -175,6 +172,7 @@ class TestHealthCheckExtensionPhase4:
 # Tests 4-5: LogStats + LogIntervalExtension
 # ========================================================================
 
+
 class TestLogStatsAndIntervalPhase4:
     """LogStats + LogIntervalExtension 构造测试"""
 
@@ -184,14 +182,9 @@ class TestLogStatsAndIntervalPhase4:
         """
         crawler = _make_mock_crawler()
 
-        # now() 和 time_diff() 在 log_stats.__init__ / spider_closed 中调用，
-        # __init__ 时会设置 start_time → 所以需要 patch。
-        with patch('crawlo.extensions.log_stats.now') as mock_now, \
-             patch('crawlo.extensions.log_stats.time_diff') as mock_td:
-            mock_now.return_value = '2025-01-01 12:00:00'
-            mock_td.return_value = 100.0
-
-            ext = LogStats(crawler)
+        # 1.8（UTIL-09）：LogStats 不再依赖 time_utils.now/time_diff
+        # （改用 datetime.now + time.monotonic），构造无需 patch。
+        ext = LogStats(crawler)
 
         assert ext.crawler is crawler
         assert ext.logger is not None
@@ -200,19 +193,11 @@ class TestLogStatsAndIntervalPhase4:
     def test_log_interval_extension_construct_ok(self):
         """
         5. LogIntervalExtension 构造 ok：不打真实请求/Redis
-           验证 interval/unit/seconds 属性根据 INTERVAL 配置被计算。
+           验证 interval/unit/seconds 属性根据 LOG_INTERVAL 配置被计算。
         """
-        # 情况 A：INTERVAL=60 → 1 min → interval_display=""
+        # 情况 A：LOG_INTERVAL=60 → 1 min → interval_display=""
         crawler60 = _make_mock_crawler(interval_sec=60)
-        with patch(
-            'crawlo.extensions.log_interval.get_monitor_manager'
-        ) as mock_mm_factory:
-            mock_mm = MagicMock()
-            mock_mm.get_monitor.return_value = None  # 没有已存在的
-            mock_mm.register_monitor.return_value = True  # 注册成功
-            mock_mm_factory.return_value = mock_mm
-
-            ext60 = LogIntervalExtension(crawler60)
+        ext60 = LogIntervalExtension(crawler60)
 
         assert ext60.enabled is True
         assert ext60.seconds == 60
@@ -222,17 +207,9 @@ class TestLogStatsAndIntervalPhase4:
         assert ext60.stats is crawler60.stats
         assert ext60.logger is not None
 
-        # 情况 B：INTERVAL=30 → 30 s → 直接显示 30s
+        # 情况 B：LOG_INTERVAL=30 → 30 s → 直接显示 30s
         crawler30 = _make_mock_crawler(interval_sec=30)
-        with patch(
-            'crawlo.extensions.log_interval.get_monitor_manager'
-        ) as mock_mm_factory2:
-            mock_mm2 = MagicMock()
-            mock_mm2.get_monitor.return_value = None
-            mock_mm2.register_monitor.return_value = True
-            mock_mm_factory2.return_value = mock_mm2
-
-            ext30 = LogIntervalExtension(crawler30)
+        ext30 = LogIntervalExtension(crawler30)
 
         assert ext30.seconds == 30
         assert ext30.interval == 30

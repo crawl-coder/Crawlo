@@ -13,16 +13,26 @@
 
 ## 快速安装
 
-### 方式1: 使用 pip（推荐）
+### 方式1: 从 PyPI 安装（推荐）
 
 ```bash
 pip install crawlo
 ```
 
+> 从 1.7.x 升级时请先阅读[迁移指南](../migration/1.7-to-1.8.md)。
+
+### 安装预发布版本
+
+预发布版本（a/b/rc）只打 Git tag、不发布到 PyPI，需要试用时从 tag 安装：
+
+```bash
+pip install "git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc3"
+```
+
 ### 方式2: 安装最新开发版本
 
 ```bash
-pip install git+https://github.com/crawl-coder/Crawlo.git
+pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@develop"
 ```
 
 ### 方式3: 从源码安装
@@ -45,25 +55,29 @@ pip install -e .
 如果你需要抓取动态网页（JavaScript渲染），需要安装渲染依赖：
 
 ```bash
-pip install crawlo[render]
+pip install "crawlo[render]"
 
 # 安装 Playwright 浏览器
 playwright install
 ```
 
-> **说明**：`render` 包含 Playwright 浏览器自动化库。 
+> **说明**：`render` 包含 Playwright、Camoufox 与 DrissionPage；CloakBrowser 在 `stealth` extra 中
+> （`pip install "crawlo[stealth]"`）。
+
 ### MCP Server 支持
 
 如果你需要使用 AI 集成（MCP Server）：
 
 ```bash
-pip install crawlo[mcp]
+pip install "crawlo[mcp]"
 ```
 
-> **版本兼容**：MCP Server 依赖 `mcp>=1.0,<2.0`（mcp 2.x 移除了 `mcp.server.fastmcp`，安装最新版会导致启动即崩溃）。Crawlo 已锁定该范围，无需手动干预。 >
-> **max-stealth 模式预下载**：首次使用 Camoufox 浏览器（max-stealth 模式）时需下载约 300MB 二进制。在 Claude/Cursor 中首次触发下载时，进度条会打到 stdout，可能干扰 stdio 协议的 JSON-RPC 消息流。建议提前手动预下载： >
+> **版本兼容**：MCP Server 依赖 `mcp>=1.0,<2.0`（mcp 2.x 移除了 `mcp.server.fastmcp`，安装最新版会导致启动即崩溃）。Crawlo 已锁定该范围，无需手动干预。
+>
+> **max-stealth 模式预下载**：首次使用 Camoufox 浏览器（max-stealth 模式）时需下载约 300MB 二进制。在 Claude/Cursor 中首次触发下载时，进度条会打到 stdout，可能干扰 stdio 协议的 JSON-RPC 消息流。建议提前手动预下载：
+>
 > ```bash
-> pip install camoufox
+> pip install "camoufox>=0.4,<0.5"   # 与 crawlo[render] 锁定的版本范围一致
 > python -m camoufox fetch
 > ```
 >
@@ -72,10 +86,12 @@ pip install crawlo[mcp]
 ### 全部依赖
 
 ```bash
-pip install crawlo[all]
+pip install "crawlo[all]"
 ```
 
-> **注意**：Redis、MySQL、MongoDB 等数据库支持已包含在基础安装中，无需额外安装。 
+> **注意**：基础安装只包含 Redis 客户端（`redis`）。MySQL（asyncmy）、MongoDB（motor / pymongo）等数据库驱动
+> 在 `database` extra 中：`pip install "crawlo[database]"`；也可只装单个驱动，如 `pip install asyncmy`。
+
 ---
 
 ## 验证安装
@@ -160,4 +176,4 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
 
 ---
 
-**遇到问题？**查看 [FAQ](../faq/) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)
+**遇到问题？**查看 [FAQ](../faq/index.md) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)

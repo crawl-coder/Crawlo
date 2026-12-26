@@ -14,6 +14,7 @@ Phase 4 Step 2 已完成：ctx 为唯一数据源，_DEFAULT_SPIDER_REGISTRY 改
 4. _DEFAULT_SPIDER_REGISTRY 是 proxy，转发到 ctx.registries.spider_registry；
    注册 Spider 立即反映到 ctx，无需手动同步（双数据源 bug 已消除）。
 """
+
 import warnings
 
 import pytest
@@ -49,6 +50,7 @@ class TestSpiderRegistryBaseline:
 
     def test_import_same_name_warns_not_raises(self, isolated_registry):
         """重复定义同名 Spider 时，不 raise，仅发出 SpiderNameConflictWarning。"""
+
         class FirstSpider(Spider):
             name = 'char_dup_name'
 
@@ -60,6 +62,7 @@ class TestSpiderRegistryBaseline:
         # 第二个同名 Spider 不应 raise，应发出 warning
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
+
             class SecondSpider(Spider):
                 name = 'char_dup_name'
 
@@ -67,7 +70,9 @@ class TestSpiderRegistryBaseline:
                     pass
 
         # 验证发出了 SpiderNameConflictWarning
-        conflict_warnings = [w for w in caught if issubclass(w.category, SpiderNameConflictWarning)]
+        conflict_warnings = [
+            w for w in caught if issubclass(w.category, SpiderNameConflictWarning)
+        ]
         assert len(conflict_warnings) >= 1, "应发出 SpiderNameConflictWarning"
 
         # 后注册覆盖先注册
@@ -141,10 +146,11 @@ class TestSpiderRegistryBaseline:
         import crawlo.core.application as app_mod
         from crawlo.core.application import get_global_context, reset_global_context
 
-        # 保存原始全局上下文，测试后恢复
-        saved_ctx = app_mod._global_context
+        # 保存原始默认 Application（含全局上下文），测试后恢复
+        saved_app = app_mod._default_application
         reset_global_context()
         try:
+
             class SyncSpider(Spider):
                 name = 'char_sync_name'
 
@@ -169,4 +175,4 @@ class TestSpiderRegistryBaseline:
             assert 'char_sync_name' in reg_copy
             assert reg_copy['char_sync_name'] is SyncSpider
         finally:
-            app_mod._global_context = saved_ctx
+            app_mod._default_application = saved_app

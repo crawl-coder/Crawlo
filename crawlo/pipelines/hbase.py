@@ -6,11 +6,11 @@ HBase Pipeline — HBase 数据管道
 
 原因：HBase 不是 SQL/文档模型，API 完全不同。
 - 列族 + rowkey 模型
-- 同步 happybase 客户端（通过 run_in_executor 异步化）
+- 同步 happybase 客户端（通过 asyncio.to_thread 异步化）
 - 无传统 UPSERT 语义（直接 put 覆盖）
 - 批量使用 table.batch() 上下文管理器
 
-依赖：happybase>=1.2.0
+依赖：happybase>=1.3.0
 
 设计文档：docs/internal/db-pipelines-design.md §3.7
 """
@@ -26,6 +26,7 @@ from . import ResourceManagedPipeline
 # 尝试导入 happybase
 try:
     import happybase
+
     HBASE_AVAILABLE = True
 except ImportError:
     HBASE_AVAILABLE = False
@@ -56,7 +57,7 @@ class HBasePipeline(ResourceManagedPipeline):
         if not HBASE_AVAILABLE:
             raise ImportError(
                 "happybase is required for HBasePipeline. "
-                "Install: pip install happybase>=1.2.0"
+                "Install: pip install happybase>=1.3.0"
             )
 
         self.hbase_host = self.settings.get('HBASE_HOST', '127.0.0.1')
@@ -99,9 +100,8 @@ class HBasePipeline(ResourceManagedPipeline):
 
     async def _initialize_resources(self):
         """初始化 HBase 连接"""
-        loop = asyncio.get_event_loop()
 
-        # happybase 是同步库，通过 run_in_executor 包装
+        # happybase 是同步库，通过 asyncio.to_thread 放到线程池执行
         def _connect():
             conn = happybase.Connection(
                 host=self.hbase_host,
@@ -110,13 +110,11 @@ class HBasePipeline(ResourceManagedPipeline):
             )
             return conn
 
-        self.connection = await loop.run_in_executor(None, _connect)
+        self.connection = await asyncio.to_thread(_connect)
 
         # 获取表对象
         try:
-            self.table = await loop.run_in_executor(
-                None, lambda: self.connection.table(self.table_name)
-            )
+            self.table = await asyncio.to_thread(self.connection.table, self.table_name)
         except Exception:
             self.logger.warning(
                 f"Table not found: {self.table_name}. "
@@ -139,8 +137,7 @@ class HBasePipeline(ResourceManagedPipeline):
         """关闭 HBase 连接"""
         try:
             if conn:
-                loop = asyncio.get_event_loop()
-                await loop.run_in_executor(None, conn.close)
+                await asyncio.to_thread(conn.close)
                 self.logger.info("HBase connection closed")
         except Exception as e:
             self.logger.error(f"Close HBase failed: {e}")
@@ -167,9 +164,13 @@ class HBasePipeline(ResourceManagedPipeline):
         import json
 
         data = dict(item)
-        return hashlib.md5(  # nosec B324
-            json.dumps(data, sort_keys=True, ensure_ascii=False).encode('utf-8')
-        ).hexdigest().encode()
+        return (
+            hashlib.md5(  # nosec B324
+                json.dumps(data, sort_keys=True, ensure_ascii=False).encode('utf-8')
+            )
+            .hexdigest()
+            .encode()
+        )
 
     def _build_columns(self, item_dict: dict) -> dict:
         """构建列族:列名 -> 值映射"""
@@ -190,10 +191,7 @@ class HBasePipeline(ResourceManagedPipeline):
             rowkey = self._build_rowkey(item)
             columns = self._build_columns(item_dict)
 
-            loop = asyncio.get_event_loop()
-            await loop.run_in_executor(
-                None, lambda: self.table.put(rowkey, columns)
-            )
+            await asyncio.to_thread(self.table.put, rowkey, columns)
 
             self.crawler.stats.inc_value('hbase/success')
             return item
@@ -229,7 +227,6 @@ class HBasePipeline(ResourceManagedPipeline):
             return
 
         try:
-            loop = asyncio.get_event_loop()
 
             def _batch_put():
                 with self.table.batch(
@@ -242,17 +239,13 @@ class HBasePipeline(ResourceManagedPipeline):
                         columns = self._build_columns(item_dict)
                         b.put(rowkey, columns)
 
-            await loop.run_in_executor(None, _batch_put)
+            await asyncio.to_thread(_batch_put)
 
             success_count = len(batch)
             self.crawler.stats.inc_value('hbase/batch_success')
             self.crawler.stats.inc_value('hbase/batch_rows', success_count)
-            self.logger.info(
-                f"[{spider_name}] HBase batch put: {success_count} rows"
-            )
+            self.logger.info(f"[{spider_name}] HBase batch put: {success_count} rows")
         except Exception as e:
             self.crawler.stats.inc_value('hbase/batch_failed')
-            self.logger.error(
-                f"[{spider_name}] HBase batch put failed: {e}"
-            )
+            self.logger.error(f"[{spider_name}] HBase batch put failed: {e}")
             raise ItemDiscard(f"HBase batch put failed: {e}")

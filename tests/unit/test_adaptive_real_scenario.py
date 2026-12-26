@@ -82,18 +82,12 @@ class TestAdaptiveTracking:
 
     def __init__(self):
         self.temp_db = tempfile.mktemp(suffix='.db')
-        self.results = {
-            'phase1_save': {},
-            'phase2_adaptive': {},
-            'success': False
-        }
+        self.results = {'phase1_save': {}, 'phase2_adaptive': {}, 'success': False}
 
     def setup(self):
         """配置自适应追踪"""
         Response.configure_adaptive(
-            backend='sqlite',
-            storage_file=self.temp_db,
-            threshold=0.0
+            backend='sqlite', storage_file=self.temp_db, threshold=0.0
         )
         print(f"✓ 自适应追踪已配置，数据库: {self.temp_db}")
 
@@ -103,10 +97,11 @@ class TestAdaptiveTracking:
         Response._adaptive_enabled_global = None
         Response._adaptive_storage = None
         Response._adaptive_matcher = None
-        
+
         import time
+
         time.sleep(0.5)  # 等待文件释放
-        
+
         if os.path.exists(self.temp_db):
             try:
                 os.remove(self.temp_db)
@@ -116,13 +111,12 @@ class TestAdaptiveTracking:
 
     def phase1_normal_page(self):
         """阶段1：正常页面 - 验证指纹保存"""
-        print("\n" + "="*60)
+        print("\n" + "=" * 60)
         print("阶段1：正常页面爬取（保存指纹）")
-        print("="*60)
+        print("=" * 60)
 
         response = Response(
-            url='https://ee.ofweek.com/test.html',
-            body=ORIGINAL_HTML.encode('utf-8')
+            url='https://ee.ofweek.com/test.html', body=ORIGINAL_HTML.encode('utf-8')
         )
 
         # 使用 adaptive=True 提取列表项
@@ -143,8 +137,7 @@ class TestAdaptiveTracking:
 
         # 验证指纹已保存
         fingerprint = Response._adaptive_storage.retrieve(
-            'https://ee.ofweek.com/test.html',
-            'list_item_selector'
+            'https://ee.ofweek.com/test.html', 'list_item_selector'
         )
         if fingerprint:
             print(f"\n✓ 指纹已保存")
@@ -162,13 +155,12 @@ class TestAdaptiveTracking:
 
     def phase2_modified_page(self):
         """阶段2：改版页面 - 验证自适应匹配"""
-        print("\n" + "="*60)
+        print("\n" + "=" * 60)
         print("阶段2：网站改版后爬取（自适应匹配）")
-        print("="*60)
+        print("=" * 60)
 
         response = Response(
-            url='https://ee.ofweek.com/test.html',
-            body=MODIFIED_HTML.encode('utf-8')
+            url='https://ee.ofweek.com/test.html', body=MODIFIED_HTML.encode('utf-8')
         )
 
         # 原始选择器（应该失效）
@@ -184,9 +176,7 @@ class TestAdaptiveTracking:
         # 使用 adaptive=True 自动匹配
         print("\n尝试自适应匹配...")
         adaptive_items = response.xpath(
-            original_selector,
-            adaptive=True,
-            identifier='list_item_selector'
+            original_selector, adaptive=True, identifier='list_item_selector'
         )
 
         print(f"自适应匹配结果: {len(adaptive_items)} 个元素")
@@ -204,9 +194,9 @@ class TestAdaptiveTracking:
 
     def phase3_verify_results(self):
         """阶段3：验证结果"""
-        print("\n" + "="*60)
+        print("\n" + "=" * 60)
         print("阶段3：结果验证")
-        print("="*60)
+        print("=" * 60)
 
         phase1_count = self.results['phase1_save']['count']
         phase2_count = self.results['phase2_adaptive']['count']
@@ -233,16 +223,16 @@ class TestAdaptiveTracking:
 
         # 综合判断
         success = (
-            phase1_count >= 3 and
-            phase2_count >= 2 and
-            len(common_titles) >= 2 and
-            self.results['phase1_save']['fingerprint_saved']
+            phase1_count >= 3
+            and phase2_count >= 2
+            and len(common_titles) >= 2
+            and self.results['phase1_save']['fingerprint_saved']
         )
 
-        print(f"\n{'='*60}")
+        print(f"\n{'=' * 60}")
         if success:
             print("✓✓✓ 测试通过：自适应元素追踪功能正常！")
-            print(f"{'='*60}")
+            print(f"{'=' * 60}")
             print("\n核心能力验证:")
             print("  1. ✓ 选择器命中时自动保存指纹")
             print("  2. ✓ 选择器失效时自动匹配相似元素")
@@ -250,7 +240,7 @@ class TestAdaptiveTracking:
             print("  4. ✓ 成功提取改版后页面的数据")
         else:
             print("✗✗✗ 测试失败：自适应元素追踪功能异常")
-            print(f"{'='*60}")
+            print(f"{'=' * 60}")
 
         self.results['success'] = success
         return success
@@ -279,7 +269,7 @@ class TestAdaptiveTracking:
 
 if __name__ == '__main__':
     print("自适应元素追踪真实场景测试")
-    print("="*60)
+    print("=" * 60)
 
     test = TestAdaptiveTracking()
     success = test.run()

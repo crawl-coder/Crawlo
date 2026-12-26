@@ -9,6 +9,7 @@
 注意：本模块不顶层导入 CrawloConfig（避免 config.py ↔ compat 循环导入），
      改为在函数体内部按需导入。
 """
+
 from typing import TYPE_CHECKING, Dict, Any, List, Tuple
 
 if TYPE_CHECKING:
@@ -20,6 +21,7 @@ from crawlo.core.config.validator import ConfigValidator
 def create_config(mode: str = 'standalone', **kwargs) -> 'CrawloConfig':
     """创建配置（向后兼容）"""
     from crawlo.core.config import CrawloConfig  # 延迟导入，避免循环
+
     if mode.lower() == 'standalone':
         return CrawloConfig.standalone(**kwargs)
     if mode.lower() == 'distributed':
@@ -37,13 +39,19 @@ def validate_config(config: Dict[str, Any]) -> Tuple[bool, List[str], List[str]]
 def standalone_mode(project_name: str = 'crawlo', **kwargs) -> Dict[str, Any]:
     """单机模式配置（向后兼容）"""
     from crawlo.core.config import CrawloConfig  # 延迟导入，避免循环
+
     return CrawloConfig.standalone(project_name, **kwargs).to_dict()
 
 
-def distributed_mode(redis_host: str = '127.0.0.1', redis_port: int = 6379,
-                     project_name: str = 'crawlo', **kwargs) -> Dict[str, Any]:
+def distributed_mode(
+    redis_host: str = '127.0.0.1',
+    redis_port: int = 6379,
+    project_name: str = 'crawlo',
+    **kwargs,
+) -> Dict[str, Any]:
     """分布式模式配置（向后兼容）"""
     from crawlo.core.config import CrawloConfig  # 延迟导入，避免循环
+
     return CrawloConfig.distributed(
         project_name=project_name,
         redis_host=redis_host,
@@ -55,12 +63,14 @@ def distributed_mode(redis_host: str = '127.0.0.1', redis_port: int = 6379,
 def auto_mode(project_name: str = 'crawlo', **kwargs) -> Dict[str, Any]:
     """自动检测模式配置（向后兼容）"""
     from crawlo.core.config import CrawloConfig  # 延迟导入，避免循环
+
     return CrawloConfig.auto(project_name, **kwargs).to_dict()
 
 
 def from_env(default_mode: str = 'standalone') -> Dict[str, Any]:
     """从环境变量创建配置（向后兼容）"""
     from crawlo.core.config import CrawloConfig  # 延迟导入，避免循环
+
     return CrawloConfig.from_env(default_mode).to_dict()
 
 

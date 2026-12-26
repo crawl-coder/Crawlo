@@ -5,6 +5,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 #!/usr/bin/python
 # -*- coding:UTF-8 -*-
@@ -30,27 +31,31 @@ def test_fingerprint_consistency():
         "title": "Test Title",
         "url": "https://example.com",
         "content": "Test content",
-        "price": 99.99
+        "price": 99.99,
     }
-    
+
     # 使用指纹生成器生成指纹
     fingerprint1 = FingerprintGenerator.data_fingerprint(test_data)
     fingerprint2 = FingerprintGenerator.data_fingerprint(test_data)
-    
+
     # 验证相同数据生成相同指纹
     print(f"First fingerprint: {fingerprint1}")
     print(f"Second fingerprint: {fingerprint2}")
     print(f"指纹一致: {fingerprint1 == fingerprint2}")
-    
+
     # 测试请求指纹
     method = "GET"
     url = "https://example.com"
     body = b""
     headers = {"User-Agent": "test-agent"}
-    
-    request_fingerprint1 = FingerprintGenerator.request_fingerprint(method, url, body, headers)
-    request_fingerprint2 = FingerprintGenerator.request_fingerprint(method, url, body, headers)
-    
+
+    request_fingerprint1 = FingerprintGenerator.request_fingerprint(
+        method, url, body, headers
+    )
+    request_fingerprint2 = FingerprintGenerator.request_fingerprint(
+        method, url, body, headers
+    )
+
     print(f"\nRequest fingerprint 1: {request_fingerprint1}")
     print(f"Request fingerprint 2: {request_fingerprint2}")
     print(f"请求指纹一致: {request_fingerprint1 == request_fingerprint2}")

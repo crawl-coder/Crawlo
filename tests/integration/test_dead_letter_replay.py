@@ -10,6 +10,7 @@ DLQ 定时重放集成测试（v1.7.5 A2：crawlo dead-letter replay）
 3. 循环模式（--interval + --rounds）：多轮直到清空或达轮数上限；
 4. 不重复入队：重放后主 Stream 条数精确等于移动条数。
 """
+
 import time
 import uuid
 
@@ -43,18 +44,20 @@ def _seed_dead(r, project: str, spider: str, n: int):
     dead_key, _ = dead_letter._dead_keys(project, spider)
     pipe = r.pipeline()
     for i in range(n):
-        pipe.xadd(dead_key, {
-            b"data": f'{{"url":"http://t/{i}"}}'.encode(),
-            b"dead_reason": b"max_retry_exceeded",
-            b"retry_count": b"3",
-            b"dead_at": str(time.time()).encode(),
-            b"original_message_id": b"1700000000000-0",
-        })
+        pipe.xadd(
+            dead_key,
+            {
+                b"data": f'{{"url":"http://t/{i}"}}'.encode(),
+                b"dead_reason": b"max_retry_exceeded",
+                b"retry_count": b"3",
+                b"dead_at": str(time.time()).encode(),
+                b"original_message_id": b"1700000000000-0",
+            },
+        )
     return pipe.execute()
 
 
 class TestReplay:
-
     @pytest.mark.asyncio
     async def test_single_round_moves_and_cleans(self, ns):
         project, spider, r = ns
@@ -69,16 +72,18 @@ class TestReplay:
         assert len(entries) == 3
 
         fields = dict(entries[0][1])
-        assert fields[b"retry_count"] == b"0"                      # 计数归零
-        assert b"dead_reason" not in fields                        # 元数据剥离
+        assert fields[b"retry_count"] == b"0"  # 计数归零
+        assert b"dead_reason" not in fields  # 元数据剥离
         assert b"dead_at" not in fields
         assert b"original_message_id" not in fields
         # 业务负载保留（XREVRANGE 消费 → 主流顺序为 t/2,t/1,t/0，用集合断言）
         payloads = {dict(e[1])[b"data"] for e in entries}
-        assert payloads == {b'{"url":"http://t/0"}',
-                            b'{"url":"http://t/1"}',
-                            b'{"url":"http://t/2"}'}
-        assert len(ids) == 3                                       # 源消息 id 已失效
+        assert payloads == {
+            b'{"url":"http://t/0"}',
+            b'{"url":"http://t/1"}',
+            b'{"url":"http://t/2"}',
+        }
+        assert len(ids) == 3  # 源消息 id 已失效
 
     @pytest.mark.asyncio
     async def test_max_per_round_bounds_movement(self, ns):
@@ -99,12 +104,16 @@ class TestReplay:
         await _seed_dead(r, project, spider, 5)
 
         await dead_letter._replay_dead_letters(
-            project, spider, max_per_round=2, interval=0.02, rounds=0,
+            project,
+            spider,
+            max_per_round=2,
+            interval=0.02,
+            rounds=0,
         )
 
         dead_key, stream_key = dead_letter._dead_keys(project, spider)
         assert await r.xlen(dead_key) == 0
-        assert await r.xlen(stream_key) == 5                       # 不重复入队
+        assert await r.xlen(stream_key) == 5  # 不重复入队
 
     @pytest.mark.asyncio
     async def test_loop_respects_rounds_cap(self, ns):
@@ -113,7 +122,11 @@ class TestReplay:
         await _seed_dead(r, project, spider, 5)
 
         await dead_letter._replay_dead_letters(
-            project, spider, max_per_round=2, interval=0.02, rounds=1,
+            project,
+            spider,
+            max_per_round=2,
+            interval=0.02,
+            rounds=1,
         )
 
         dead_key, stream_key = dead_letter._dead_keys(project, spider)
@@ -128,8 +141,18 @@ class TestReplay:
 
     @pytest.mark.asyncio
     async def test_arg_parsing(self):
-        args = ["dead-letter", "replay", "p", "s",
-                "--max-per-round", "7", "--interval", "1.5", "--rounds", "3"]
+        args = [
+            "dead-letter",
+            "replay",
+            "p",
+            "s",
+            "--max-per-round",
+            "7",
+            "--interval",
+            "1.5",
+            "--rounds",
+            "3",
+        ]
         assert dead_letter._arg_int(args, "--max-per-round", 100) == 7
         assert dead_letter._arg_float(args, "--interval", 0) == 1.5
         assert dead_letter._arg_int(args, "--rounds", 0) == 3

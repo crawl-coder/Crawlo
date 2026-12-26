@@ -23,5 +23,6 @@ class MockItem:
 
 class MockDataItem(Item):
     """框架风格模拟数据项（继承自 crawlo.Item，适用于管道/集成测试）"""
+
     title = Field(default='')
     url = Field(default='')

@@ -16,7 +16,7 @@ Crawlo 统计模块
 
 使用示例：
     from crawlo.stats import StatsCollector
-    
+
     # 在 Crawler 中使用
     collector = StatsCollector(crawler)
     collector.inc_value('items_scraped')

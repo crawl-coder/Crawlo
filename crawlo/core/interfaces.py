@@ -5,10 +5,12 @@
 ==============
 IScheduler（调度器接口）等引擎核心接口。
 """
+
+from crawlo.core._module_deprecation import warn_module_deprecated
+
+
 from abc import abstractmethod
-from typing import (
-    Optional, Protocol, runtime_checkable, TYPE_CHECKING
-)
+from typing import Optional, Protocol, runtime_checkable, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from crawlo.http.request import Request
@@ -16,6 +18,7 @@ if TYPE_CHECKING:
 
 
 # ==================== 调度器接口 ====================
+
 
 @runtime_checkable
 class IScheduler(Protocol):
@@ -94,3 +97,7 @@ class IScheduler(Protocol):
 __all__ = [
     'IScheduler',
 ]
+
+
+# 模块加载完成后再提示，避免夹在导入之间（BOOT-04）
+warn_module_deprecated(__name__, '请直接依赖具体类（crawlo.core.engine.Engine 等）')

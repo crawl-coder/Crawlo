@@ -12,8 +12,8 @@
 
 ```python
 PROXY_LIST = [
- "http://user:pass@proxy1.example.com:8080",
- "http://user:pass@proxy2.example.com:8080",
+    "http://user:pass@proxy1.example.com:8080",
+    "http://user:pass@proxy2.example.com:8080",
 ]
 ```
 
@@ -46,8 +46,7 @@ PROXY_MAX_FAILED_ATTEMPTS = 3
 | **失败记录** | 连接类异常（超时/连接错误）及 `403/407/429` 响应计入该代理失败次数 |
 | **阈值剔除** | 失败 ≥ `PROXY_MAX_FAILED_ATTEMPTS` 后不再选用 |
 | **自动恢复** | 拉黑超过 `PROXY_FAILED_TTL`（默认 300 秒）后自动恢复可选 |
-| **自动降级** | 全部代理不可用 → 直连（不中断任务），并记录 stats 指标
-`proxy/direct_downgrade`（建议对该指标配置告警，见下） |
+| **自动降级** | 全部代理不可用 → 直连（不中断任务），并记录 stats 指标 `proxy/direct_downgrade`（建议对该指标配置告警，见下） |
 
 生产建议：
 
@@ -65,16 +64,16 @@ RETRY_HTTP_CODES = [500, 502, 503, 504, 408, 429] # 代理常见错误码走重�
 当单一供应商不够用时，推荐"本地代理池 + 供应商抽象"：
 
 ```text
-┌────────────┐ PROXY_API_URL ┌─────────────────┐
-│ Crawlo │ ─────────────────► │ 代理网关 (自建) │
-│ Worker │ │ - 供应商聚合/轮询 │
-└────────────┘ │ - 健康检查/剔除 │
- │ - 配额/成本统计 │
- └────────┬────────┘
- │
- ┌────────────┼────────────┐
- ▼ ▼ ▼
- 供应商 A 供应商 B 供应商 C
++------------+   PROXY_API_URL    +---------------------+
+|  Crawlo    | -----------------> |  代理网关（自建）   |
+|  Worker    |                    |  - 供应商聚合/轮询  |
++------------+                    |  - 健康检查/剔除    |
+                                  |  - 配额/成本统计    |
+                                  +----------+----------+
+                                             |
+                              +--------------+--------------+
+                              v              v              v
+                           供应商 A       供应商 B       供应商 C
 ```
 
 网关（如 [proxy_pool](https://github.com/jhao104/proxy_pool) 或自建）
@@ -110,16 +109,24 @@ PROXY_API_TTL = 60
 
 代理与浏览器下载器组合时注意：
 
+- 启用 `ProxyMiddleware` 后，只要 `request.proxy` 为空，**所有请求**（包括路由到浏览器下载器的请求）
+  都会被分配代理池里的代理；中间件不覆盖已有的 `request.proxy`。
+- `PlaywrightDownloader` / `CamoufoxDownloader` / `CloakBrowserDownloader` 发现 `request.proxy` 与当前代理不同时，
+  会重建浏览器上下文或重启浏览器并切换过去；`PLAYWRIGHT_PROXY` / `CAMOUFOX_PROXY` / `CLOAKBROWSER_PROXY`
+  （Camoufox、CloakBrowser 未设置时回退到 `BROWSER_PROXY`）只是浏览器启动时的代理，`request.proxy` 为空时才沿用。 <!-- doc-keys: ignore -->
+- 要让浏览器固定走某个代理、HTTP 下载器走代理池，在浏览器请求上显式设置 `request.proxy`
+  （中间件不会覆盖），或让需要固定代理的爬虫不启用 `ProxyMiddleware`：
+
 ```python
-# 浏览器下载器走独立配置键
-CLOAKBROWSER_PROXY = "http://127.0.0.1:7890"       # 浏览器走本地代理
-PROXY_API_URL = "https://api.proxy-supplier.com/get" # HTTP 下载器走代理池
+PROXY_API_URL = "https://api.proxy-supplier.com/get"  # 代理池：分配给 proxy 为空的请求
+
+# 浏览器请求：显式指定住宅代理，ProxyMiddleware 不会覆盖
+yield Request(url, proxy="http://user:pass@residential.example.com:8000",
+              meta={"use_dynamic_loader": True, "dynamic_downloader_type": "cloakbrowser"})
 ```
 
-- `CamoufoxDownloader` / `CloakBrowserDownloader` 支持运行时切换代理
- （代理变更后自动重启浏览器上下文）；
 - 代理 IP 与浏览器指纹不匹配会被识别——生产上优先给浏览器配
- "住宅代理 + 固定地区"，HTTP 下载器才用高轮换数据中心代理。
+  "住宅代理 + 固定地区"，HTTP 下载器才用高轮换数据中心代理。
 
 ## 6. 排障速查
 

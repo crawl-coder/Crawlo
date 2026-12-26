@@ -1,32 +1,42 @@
 #!/usr/bin/python
 # -*- coding: UTF-8 -*-
+"""
+{{project_name}} 运行入口
+
+用法：
+    python run.py <爬虫名> [选项]     # 运行指定爬虫，等价于 crawlo run <爬虫名> [选项]
+    python run.py                     # 列出可用爬虫（等价于 crawlo list）
+    python run.py --schedule          # 启动定时任务（读取 settings 中的 CRON_JOBS，需 CRON_ENABLED = True）
+
+选项与 crawlo run 相同，例如：python run.py <爬虫名> -s CONCURRENCY=4 -L DEBUG
+"""
 
 import os
 import sys
-import asyncio
-
-from crawlo.crawler import CrawlerProcess
 
 
 def main():
-    """运行爬虫"""
-    try:
-        # 检查是否启动定时任务模式
-        if len(sys.argv) > 1 and sys.argv[1] == '--schedule':
-            # 启动定时任务模式
-            from crawlo.commands.scheduler import start_scheduler
-            # 获取当前脚本所在目录作为项目根目录
-            project_root = os.path.dirname(os.path.abspath(__file__))
-            start_scheduler(project_root)
-        else:
-            # 正常爬虫运行模式
-            # 注意：如需运行其他爬虫，请修改下面的爬虫名称
-            asyncio.run(CrawlerProcess().crawl('{{project_name}}'))
-    except Exception as e:
-        print(f"❌ 运行失败: {e}")
-        import traceback
-        traceback.print_exc()
-        sys.exit(1)
+    # 以本文件所在目录作为项目根目录（从其他目录执行 python path/to/run.py 也能找到项目）
+    project_root = os.path.dirname(os.path.abspath(__file__))
+    os.chdir(project_root)
+    if project_root not in sys.path:
+        sys.path.insert(0, project_root)
+
+    args = sys.argv[1:]
+
+    if args and args[0] == '--schedule':
+        from crawlo.commands.scheduler import start_scheduler
+
+        start_scheduler(project_root)
+        return
+
+    from crawlo.cli import main as crawlo_main
+
+    if not args:
+        print("用法: python run.py <爬虫名> [crawlo run 的选项]    |    python run.py --schedule")
+        print()
+        crawlo_main(['list'])  # 列出可用爬虫（以 SystemExit 结束）
+    crawlo_main(['run', *args])
 
 
 if __name__ == '__main__':

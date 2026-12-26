@@ -40,13 +40,16 @@ def _redis_start() -> None:
 
 async def _run_standalone_crawl(base_url: str) -> dict:
     sys.path.insert(0, str(ROOT / "examples"))
-    os.environ.update({
-        "CATALOG_BASE_URL": base_url,
-        "CATALOG_MAX_PAGES": "1",
-        "CATALOG_OUTPUT_PATH": "/tmp/fault_catalog.jsonl",  # nosec B108
-    })
+    os.environ.update(
+        {
+            "CATALOG_BASE_URL": base_url,
+            "CATALOG_MAX_PAGES": "1",
+            "CATALOG_OUTPUT_PATH": "/tmp/fault_catalog.jsonl",  # nosec B108
+        }
+    )
     os.chdir(ROOT / "examples" / "real_world_catalog")
     from crawlo.core.initialization.core import CoreInitializer
+
     CoreInitializer().reset()
     from crawlo.crawler import CrawlerProcess
 
@@ -75,19 +78,29 @@ async def network_partition(base_url: str, recover_after: float) -> dict:
     await asyncio.sleep(recover_after)
     os.environ["CATALOG_BASE_URL"] = base_url
     ok = await _run_standalone_crawl(base_url)
-    return {"scenario": "network-partition", "during_outage": result, "after_recovery": ok}
+    return {
+        "scenario": "network-partition",
+        "during_outage": result,
+        "after_recovery": ok,
+    }
 
 
 async def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--scenario", required=True, choices=["redis-down", "worker-crash", "network-partition"])
+    parser.add_argument(
+        "--scenario",
+        required=True,
+        choices=["redis-down", "worker-crash", "network-partition"],
+    )
     parser.add_argument("--base-url", default="http://127.0.0.1:9200")
     parser.add_argument("--recover", type=float, default=5.0)
     parser.add_argument("--report", default="/tmp/failure_inject_report.json")  # nosec B108
     args = parser.parse_args()
 
     if args.scenario == "worker-crash":
-        print("worker-crash 需分布式环境：请按 docs/deployment/redis-ha.md 演练章节执行")
+        print(
+            "worker-crash 需分布式环境：请按 docs/deployment/redis-ha.md 演练章节执行"
+        )
         return 0
 
     fn = redis_down if args.scenario == "redis-down" else network_partition

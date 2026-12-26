@@ -17,6 +17,7 @@ ofweek_distributed — 分布式爬虫示例
     # 终端 2+（更多 Worker，自动加入 Consumer Group）
     python run.py
 """
+
 import os
 import sys
 import asyncio
@@ -33,6 +34,7 @@ def main():
     try:
         if len(sys.argv) > 1 and sys.argv[1] == '--schedule':
             from crawlo.commands.scheduler import start_scheduler
+
             start_scheduler(project_root)
         else:
             process = CrawlerProcess()
@@ -43,9 +45,9 @@ def main():
     except Exception as e:
         print(f"运行失败: {e}")
         import traceback
+
         traceback.print_exc()
         sys.exit(1)
-
 
 
 if __name__ == '__main__':

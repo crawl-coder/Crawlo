@@ -158,15 +158,18 @@ def test_pipeline_manager_loads_registered_plugin():
     from crawlo.pipelines.manager import PipelineManager
 
     register_pipeline("fake_pipe", FakePipeline)
-    settings = _FakeSettings({
-        "PIPELINES": {"fake_pipe": 300},
-        "DEFAULT_DEDUP_PIPELINE": None,
-    })
+    settings = _FakeSettings(
+        {
+            "PIPELINES": {"fake_pipe": 300},
+            "DEFAULT_DEDUP_PIPELINE": None,
+        }
+    )
     crawler = _FakeCrawler(settings)
     manager = PipelineManager(crawler)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         import asyncio
+
         asyncio.run(manager._initialize())
     assert any(isinstance(p, FakePipeline) for p in manager.pipelines)
 

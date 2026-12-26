@@ -6,22 +6,24 @@
 监听集群中 Worker 的心跳状态，检测崩溃节点并回收其未完成的任务。
 
 工作流程：
-1. 周期性获取故障检测锁（分布式锁，避免多节点同时检测）
-2. 清理过期心跳记录（ZREMRANGEBYSCORE）
-3. 检测心跳超时的 Worker（初次检测）
-4. 标记为 suspect 状态，等待二次确认（30s）
-5. 二次确认后 XCLAIM 其 pending 消息，回收任务
-6. 注销崩溃 Worker
+1. 周期性执行一轮检测（ClusterNode 维护循环持有维护锁时调用 run_check；
+   单独使用时 check_and_recover 自行获取故障检测锁，避免多节点同时检测）
+2. 检测心跳超时的 Worker（先检测，后清理）
+3. 初次检测标记为 suspect（不刷新心跳），等待二次确认（suspect_timeout）
+4. 二次确认且心跳仍未恢复 → 只回收该 Worker 自己 consumer 的 PEL，原子重新入队
+5. 注销崩溃 Worker；清理已无注册信息的过期心跳
 
 安全冗余：
-- 初次检测仅标记 suspect，不立即回收（防网络抖动）
-- 二次确认 30s 后才正式回收
+- 初次检测仅标记 suspect，不立即回收（防网络抖动）；心跳恢复时 suspect → running
+- 只回收死亡 consumer 的消息：活着但很慢的 Worker 的任务不会被重复执行
 - 去重过滤器 + 幂等下载作为最后防线
 """
+
 import time
+from typing import List, Optional
 
 from crawlo.logging import get_logger
-from crawlo.cluster.registry import WorkerRegistry
+from crawlo.cluster.registry import WorkerRegistry, worker_consumer_matcher
 from crawlo.cluster.lock import DistributedLock
 
 
@@ -81,7 +83,8 @@ class FailoverManager:
         """
         执行一轮故障检测与恢复。
 
-        使用分布式锁确保同一时刻只有一个 Worker 执行。
+        使用分布式锁确保同一时刻只有一个 Worker 执行。ClusterNode 的维护循环已持有
+        统一的维护锁时直接调用 :meth:`run_check`（CLU-05）。
 
         Returns:
             恢复统计 {"dead_workers": N, "claimed_tasks": M}
@@ -91,6 +94,19 @@ class FailoverManager:
         if not holder:
             return {"dead_workers": 0, "claimed_tasks": 0}
 
+        try:
+            return await self.run_check()
+        finally:
+            await self._lock.release(holder)
+
+    async def run_check(self) -> dict:
+        """执行一轮检测与恢复，不加锁（调用方须已持有维护锁 / 故障检测锁）。
+
+        顺序：先检测、再清理（[08 B3]）——先清理 >2×timeout 的心跳会让这些死节点永远检测不到。
+
+        Returns:
+            {"dead_workers": N, "claimed_tasks": M, "suspect_marked": K}
+        """
         stats = {"dead_workers": 0, "claimed_tasks": 0, "suspect_marked": 0}
 
         try:
@@ -105,8 +121,6 @@ class FailoverManager:
 
         except Exception as e:
             self.logger.error(f"Failover check failed: {e}")
-        finally:
-            await self._lock.release(holder)
 
         if stats["dead_workers"] > 0 or stats["claimed_tasks"] > 0:
             self.logger.info(
@@ -127,18 +141,35 @@ class FailoverManager:
             heartbeats_key = self._registry.heartbeats_key
             stale = await self._redis.zrangebyscore(heartbeats_key, 0, deadline)
             for field in stale or []:
-                field_str = field.decode("utf-8") if isinstance(field, bytes) else str(field)
-                if not await self._redis.hexists(self._registry._workers_key, field_str):
+                field_str = (
+                    field.decode("utf-8") if isinstance(field, bytes) else str(field)
+                )
+                if not await self._redis.hexists(
+                    self._registry._workers_key, field_str
+                ):
                     await self._redis.zrem(heartbeats_key, field_str)
         except Exception as e:
             self.logger.debug(f"Failed to clean up stale heartbeats: {e}")
+
+    async def _heartbeat_resumed(self, worker_id: str) -> bool:
+        """确认回收前重读心跳：检测之后 worker 又发来心跳（GC 停顿 / 网络抖动恢复）则不回收"""
+        try:
+            score = await self._redis.zscore(
+                self._registry.heartbeats_key, f"worker:{worker_id}"
+            )
+        except Exception as e:
+            self.logger.debug(f"Heartbeat re-check failed for {worker_id}: {e}")
+            return False
+        if score is None:
+            return False
+        return float(score) > time.time() - self._registry.worker_timeout
 
     async def _handle_suspected_worker(self, worker_id: str, stats: dict):
         """
         处理疑似崩溃的 Worker。
 
-        初次检测：标记 suspect
-        二次确认：正式回收任务 + 注销
+        初次检测：标记 suspect（不刷新心跳，[08 B2]）
+        二次确认：suspect 超过 suspect_timeout 且心跳仍未恢复 → 回收其 consumer 的任务 + 注销
 
         注意：跳过 stopping 状态的 Worker（正在优雅退出，不应回收其任务）。
         """
@@ -159,8 +190,10 @@ class FailoverManager:
             now = time.time()
 
             if now - suspect_since >= self._suspect_timeout:
+                if await self._heartbeat_resumed(worker_id):
+                    return
                 # 正式回收
-                claimed = await self._claim_worker_tasks(worker_id)
+                claimed = await self._claim_worker_tasks(worker_id, worker_info)
                 await self._registry.deregister(worker_id)
 
                 stats["dead_workers"] += 1
@@ -183,65 +216,79 @@ class FailoverManager:
                 f"will confirm in {self._suspect_timeout}s)"
             )
 
-    async def _claim_worker_tasks(self, dead_worker_id: str) -> int:
+    #: 单个死亡 worker 每个 Stream 最多回收的消息数（PEL 规模约为其并发数，远小于此值）
+    _CLAIM_BATCH = 10000
+
+    async def _resolve_consumers(
+        self, dead_worker_id: str, worker_info: Optional[dict]
+    ) -> List[str]:
+        """死亡 worker 对应的 Stream consumer 名。
+
+        注册信息带 ``consumer`` 字段（1.8 起）时直接使用；旧版 worker 没有该字段时，
+        按 :func:`worker_consumer_matcher` 的命名规则在 Consumer Group 中查找。
+        """
+        info = dict(worker_info or {})
+        info.setdefault("id", dead_worker_id)
+        if info.get("consumer"):
+            return [str(info["consumer"])]
+
+        matches = worker_consumer_matcher(info)
+        names: List[str] = []
+        queue = self._stream_queue
+        for stream_key in dict.fromkeys((queue.high_stream, queue.stream)):
+            try:
+                consumers = await self._redis.xinfo_consumers(
+                    stream_key, queue.group_name
+                )
+            except Exception as e:
+                self.logger.debug(f"XINFO CONSUMERS failed on {stream_key}: {e}")
+                continue
+            for c in consumers or []:
+                raw = c.get("name", c.get(b"name")) if isinstance(c, dict) else None
+                if raw is None:
+                    continue
+                name = raw.decode() if isinstance(raw, bytes) else str(raw)
+                if matches(name) and name not in names:
+                    names.append(name)
+        return names
+
+    async def _claim_worker_tasks(
+        self, dead_worker_id: str, worker_info: Optional[dict] = None
+    ) -> int:
         """
         回收崩溃 Worker 的未完成任务。
 
-        使用 XAUTOCLAIM（Redis 6.2+）或 XPENDING+XCLAIM（Redis 5.0-6.1）。
-        回收策略：XCLAIM 后 XACK+XDEL 原消息，再 XADD 重新入队（增加 retry_count）。
-        重新入队的消息可被任何活跃 Worker 通过 XREADGROUP 消费。
+        只处理该 Worker 自己的 consumer 的 PEL（[08 B5]）：XPENDING 按 consumer 过滤 →
+        每条消息在一个 Lua 中 XCLAIM + XACK/XDEL + XADD（retry_count+1，超限进死信），
+        与主动扫描 / 启动孤儿回收共用 ``RedisStreamQueue.recover_pending``。
+        活着但单任务很慢的 Worker 的消息不会被回收。
 
         Returns:
-            回收的任务数量
+            回收的任务数量（含进死信的）
         """
-        if not hasattr(self._stream_queue, 'claim_pending'):
-            self.logger.warning("Stream queue does not support claim_pending, cannot recover tasks")
+        queue = self._stream_queue
+        if not hasattr(queue, 'recover_pending'):
+            self.logger.warning(
+                "Stream queue does not support recover_pending, cannot recover tasks"
+            )
             return 0
 
         total_claimed = 0
-        group = self._stream_queue.group_name
-        max_len = self._stream_queue.max_length
-
         try:
-            # 回收两个 Stream 的 pending 消息：高优 + 普通
-            for stream_key in (self._stream_queue.high_stream, self._stream_queue.stream):
-                while True:
-                    claimed_messages = await self._stream_queue.claim_pending(
-                        min_idle_ms=self._stream_queue.consumer_idle_timeout,
-                        count=100,
-                        stream=stream_key,
-                    )
-                    if not claimed_messages:
-                        break
-
-                    for msg_id, request, retry_count in claimed_messages:
-                        try:
-                            if retry_count >= self._stream_queue.delivery_count_limit:
-                                await self._stream_queue._escalate_to_dead_letter(
-                                    msg_id, f"Worker {dead_worker_id} crashed, max retries exceeded"
-                                )
-                                self.logger.debug(f"Message {msg_id} escalated to dead letter (retries={retry_count})")
-                            else:
-                                msgs = await self._redis.xrange(stream_key, min=msg_id, max=msg_id, count=1)
-                                if not msgs:
-                                    await self._redis.xack(stream_key, group, msg_id)
-                                    continue
-
-                                _, fields = msgs[0]
-
-                                await self._redis.xack(stream_key, group, msg_id)
-                                await self._redis.xdel(stream_key, msg_id)
-
-                                new_fields = {k: v for k, v in fields.items() if k != b"retry_count"}
-                                new_fields[b"retry_count"] = str(retry_count + 1).encode()
-                                new_fields[b"reenqueued_at"] = str(time.time()).encode()
-                                new_fields[b"failover_from"] = dead_worker_id.encode()
-                                await self._redis.xadd(stream_key, new_fields, maxlen=max_len, approximate=True)
-                                total_claimed += 1
-                        except Exception as e:
-                            self.logger.warning(f"Failed to re-enqueue claimed message {msg_id}: {e}")
-                            total_claimed += 1
-
+            consumers = await self._resolve_consumers(dead_worker_id, worker_info)
+            if not consumers:
+                self.logger.warning(
+                    f"Failover: no stream consumer found for dead worker {dead_worker_id}; "
+                    f"its pending tasks are left to the idle stale-pending scan"
+                )
+                return 0
+            total_claimed = await queue.recover_pending(
+                min_idle_ms=0,
+                count=self._CLAIM_BATCH,
+                consumers=consumers,
+                reason="failover",
+                origin=dead_worker_id,
+            )
         except Exception as e:
             self.logger.error(f"Claim worker tasks failed for {dead_worker_id}: {e}")
 

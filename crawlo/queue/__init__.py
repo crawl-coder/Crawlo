@@ -1,4 +1,5 @@
 """队列管理模块"""
+
 from crawlo.queue.queue_manager import QueueManager
 from crawlo.queue.queue_manager import register_queue_backend, unregister_queue_backend
 from crawlo.queue.config import QueueConfig

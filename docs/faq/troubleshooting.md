@@ -16,14 +16,14 @@ ERROR: Spider not found: myspider
 crawlo list # 列出所有可用爬虫
 ```
 
-2. 检查爬虫文件是否在 `spiders/` 目录下
+2. 检查爬虫文件是否在 `SPIDER_MODULES` 指定的包（默认 `<项目名>.spiders`）下
 
 3. 检查爬虫类是否继承自 `Spider`
 ```python
 from crawlo import Spider # 确保导入正确
 
-class MySpider(Spider): # 确保继承
- name = 'myspider'
+class MySpider(Spider):  # 确保继承
+    name = 'myspider'
 ```
 
 ### 问题 2: 导入错误
@@ -85,9 +85,9 @@ ping example.com
 DOWNLOAD_TIMEOUT = 30 # 30秒
 ```
 
-3. 使用代理
+3. 使用代理（`proxy` 是 `Request` 的构造参数；写在 `meta['proxy']` 里不会生效）
 ```python
-yield Request(url, meta={'proxy': 'http://proxy:8080'})
+yield Request(url, proxy='http://proxy:8080')
 ```
 
 ### 问题 2: 读取超时
@@ -108,7 +108,7 @@ CONCURRENCY = 8 # 降低并发
 
 2. 使用浏览器渲染
 ```python
-yield Request(url, meta={'use_dynamic_loader': True})
+yield Request(url, use_dynamic_loader=True)
 ```
 
 ## 数据未保存
@@ -126,19 +126,19 @@ yield Request(url, meta={'use_dynamic_loader': True})
 1. 调试选择器
 ```python
 async def parse(self, response):
- # 打印 HTML 查看结构
- print(response.text[:1000])
- 
- # 测试选择器
- items = response.css('div.item').getall()
- print(f"找到 {len(items)} 个元素")
+    # 打印 HTML 查看结构
+    print(response.text[:1000])
+
+    # 测试选择器
+    items = response.css('div.item').getall()
+    print(f"找到 {len(items)} 个元素")
 ```
 
 2. 检查 yield 语句
 ```python
 # 确保有 yield
 async def parse(self, response):
- yield {'title': 'test'} # 测试是否能输出
+    yield {'title': 'test'}  # 测试是否能输出
 ```
 
 ### 问题 2: 数据库未写入
@@ -154,18 +154,20 @@ MYSQL_HOST = 'localhost'
 MYSQL_PORT = 3306
 MYSQL_USER = 'root'
 MYSQL_PASSWORD = 'password'
-MYSQL_DATABASE = 'mydb'
+MYSQL_DB = 'mydb'
 ```
 
 2. 检查 Pipeline 是否启用
 ```python
 # settings.py
 PIPELINES = {
- 'crawlo.pipelines.MySQLPipeline': 300,
+    'crawlo.pipelines.MySQLPipeline': 300,
 }
 ```
 
-3. 查看 Pipeline 日志
+3. 确认目标表已存在：`MySQLPipeline` 不会自动建表，表不存在时日志中有 `Table not found` 警告
+
+4. 查看 Pipeline 日志
 ```bash
 crawlo run myspider --log-level DEBUG
 ```
@@ -207,7 +209,7 @@ redis-server.exe
 
 **错误信息**：
 ```
-pymysql.err.OperationalError: (2003, "Can't connect to MySQL server")
+asyncmy.errors.OperationalError: (2003, "Can't connect to MySQL server on 'localhost'")
 ```
 
 **解决方案**：
@@ -224,13 +226,23 @@ MYSQL_HOST = 'localhost'
 MYSQL_PORT = 3306
 MYSQL_USER = 'root'
 MYSQL_PASSWORD = 'password'
-MYSQL_DATABASE = 'mydb'
+MYSQL_DB = 'mydb'
 ```
 
 3. 创建数据库
 ```sql
 CREATE DATABASE mydb CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 ```
+
+4. 报 `(2061, 'Public key retrieval is not allowed ...')`：MySQL 8 默认的 `caching_sha2_password`
+   在未启用 TLS 的连接上无法完成认证，`MySQLPipeline` 目前也没有传 `ssl` 等连接参数的配置项。
+   为爬虫建一个 `mysql_native_password` 用户：
+```sql
+CREATE USER 'crawler'@'%' IDENTIFIED WITH mysql_native_password BY '<密码>';
+GRANT ALL ON mydb.* TO 'crawler'@'%';
+-- 已有用户：ALTER USER 'crawler'@'%' IDENTIFIED WITH mysql_native_password BY '<密码>';
+```
+   MySQL 8.4 起该插件默认不加载，需在服务端配置 `mysql_native_password=ON`（9.0 起已移除）。
 
 ### 问题 3: MongoDB 连接失败
 
@@ -281,13 +293,13 @@ PROXY_LIST = ['http://proxy1:8080']
 
 3. 使用浏览器渲染
 ```python
-yield Request(url, meta={'use_dynamic_loader': True})
+yield Request(url, use_dynamic_loader=True)
 ```
 
-4. 启用 Cloudflare 绕过
+4. Cloudflare 防护：在 `MIDDLEWARES` 中启用 `CloudflareBypassMiddleware`（1.8 起默认不启用），并可调整绕过使用的浏览器链（见 [Cloudflare 绕过指南](../guides/cloudflare-bypass.md)）
 ```python
 # settings.py
-CLOUDFLARE_BYPASS_ENABLED = True
+CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['camoufox', 'cloakbrowser']
 ```
 
 ## 500 Internal Server Error
@@ -296,11 +308,10 @@ CLOUDFLARE_BYPASS_ENABLED = True
 
 **解决方案**：
 
-1. 启用重试
+1. 调整重试（`RetryMiddleware` 默认启用，500/502/503/504/408/429 会重试）
 ```python
 # settings.py
-RETRY_ENABLED = True
-RETRY_TIMES = 3
+MAX_RETRY_TIMES = 3
 ```
 
 2. 添加延迟
@@ -324,20 +335,21 @@ CONCURRENCY = 4
 1. 限制队列大小
 ```python
 # settings.py
-MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 5000
+SCHEDULER_MAX_QUEUE_SIZE = 5000
 ```
 
-2. 启用背压
+2. 降低种子水位（`start_requests` 在队列达到 上限 × 水位 时暂停，见 [背压系统](../guides/scheduling/backpressure.md)）
 ```python
 # settings.py
-BACKPRESSURE_ENABLED = True
-BACKPRESSURE_RATIO = 0.8
+SEED_QUEUE_WATERMARK = 0.3 # 1.8 默认运行时（LEGACY_ENGINE = False）
 ```
 
-3. 分批处理
+> 旧引擎（`LEGACY_ENGINE = True`）对应的是已弃用的 `BACKPRESSURE_*` 系列，2.0 随旧引擎删除，新项目不要再用。
+
+3. start_requests 分批产出
 ```python
 # settings.py
-BATCH_SIZE = 500
+SPIDER_BATCH_SIZE = 500
 ```
 
 ## 爬虫卡住不动
@@ -353,15 +365,14 @@ crawlo run myspider --log-level DEBUG
 ```python
 # 在爬虫中
 async def parse(self, response):
- queue_size = await self.crawler.scheduler.queue.size()
+ queue_size = await self.crawler.engine.scheduler.async_size()
  self.logger.info(f"队列: {queue_size}")
 ```
 
-3. 检查是否有请求在等待
+3. 缩短进度日志间隔，观察请求数是否还在变化
 ```python
 # settings.py
-STATS_ENABLED = True
-STATS_INTERVAL = 10
+LOG_INTERVAL = 10 # LogIntervalExtension 输出间隔（秒，默认 60）
 ```
 
 ### 常见原因
@@ -380,48 +391,39 @@ STATS_INTERVAL = 10
 **现象**：
 - 列表页和详情页的 priority 值相同
 - 首个 Item 产出时间极慢（需要等所有列表页处理完才处理详情页）
-- 调试日志显示子请求 `depth` 与父请求相同（如都是 depth=1）
+- 子请求的 `response.meta['depth']` 与父请求相同（如都是 depth=1）
 
 **原因分析**：
 
-`depth` 传播由 Engine 的 `_handle_spider_output` 统一管理。如果中间件或工具函数提前向 `request.meta` 注入了 `depth`，Engine 的 `if 'depth' not in spider_output.meta` 检查会被跳过，导致子请求 depth 值错误。
+`depth` 由框架在处理回调输出时统一注入（1.8 默认运行时为 `crawlo/core/runtime/outputs.py`：子请求 `depth = 父请求 depth + 1`，
+**已设置则不改**；旧引擎 `LEGACY_ENGINE = True` 时为 `Engine._handle_spider_output`，规则相同）。如果爬虫、中间件或工具函数
+提前向 `request.meta` 写入了 `depth`（例如复制了父请求的 meta），框架会保留这个值，导致子请求 depth 错误。
 
 **诊断步骤**：
 
-1. 开启 DEBUG 日志，检查 depth 传播：
+在回调中打印父子请求的 depth：
+
 ```python
-# settings.py
-LOG_LEVEL = 'DEBUG'
+async def parse(self, response):
+    self.logger.debug(f"depth={response.meta.get('depth')} priority={response.request.priority} url={response.url}")
 ```
 
-2. 在日志中搜索关键信息：
-```
-[产出] 子请求 depth=1 ← 如果子请求 depth 与父请求相同，说明 depth 传播失效
-[set_request] had_depth=True → depth=1 ← depth 已存在但值错误
-```
-
-3. 正确的日志应显示：
-```
-[产出] 子请求 depth=2 ← 子请求 depth = parent_depth + 1
-[set_request] had_depth=True → depth=2, priority: 0 → -2 ← 深度优先生效
-```
+正确情况下，子请求的 depth 比父请求大 1；`DEPTH_PRIORITY = 1` 时 depth 更大的请求先出队。
 
 **解决方案**：
 
-检查是否有中间件或工具函数提前设置了 `request.meta['depth']`，确保 `depth` 仅由 Engine 传播：
+检查是否有代码提前设置了 `request.meta['depth']`，确保 `depth` 仅由框架传播：
 
 ```python
-# 错误：中间件或工具函数不应提前注入 depth
-def some_middleware(request, spider):
- request.meta.setdefault('depth', response.meta.get('depth', 0)) # 会导致 depth 传播失效
+# 错误：不应手动注入 depth（包括整体复制父请求的 meta）
+yield Request(url, meta={'depth': response.meta.get('depth', 0)})       # 会导致 depth 传播失效
+yield Request(url, meta=dict(response.meta))                            # 同上，meta 中带着父请求的 depth
 
-# 正确：让 Engine 自动传播 depth
-def some_middleware(request, spider):
- # 不要设置 depth，Engine 会自动处理
- pass
+# 正确：只传自己的字段，让框架自动传播 depth
+yield Request(url, meta={'page': 2})
 ```
 
-> 提示：Engine 层 `_handle_spider_output` 统一管理 depth 传播，中间件或工具函数不应提前注入 depth。
+> 提示：depth 由框架统一管理，爬虫、中间件或工具函数都不应提前注入 depth。
 
 ## Ctrl+C 无法停止爬虫
 
@@ -429,12 +431,13 @@ def some_middleware(request, spider):
 
 **解决方案**：
 
-确保使用正确的关闭方法：
+Crawlo 默认处理 SIGINT / SIGTERM，无需配置：
 
-```python
-# settings.py
-CLOSE_SPIDER_ON_SIGNAL = True
-```
+- 第 1 次 Ctrl+C：优雅关闭，等待在途请求与管道收尾（浏览器下载器关闭较慢，最长等待 `DOWNLOADER_CLOSE_TIMEOUT` 秒）
+- 第 2 次 Ctrl+C：`sys.exit(1)` 强制退出
+- 第 3 次及以上：立即终止进程，不做任何清理
+
+需要中断时保存进度，可开启 `CHECKPOINT_ENABLED = True` 与 `CHECKPOINT_SAVE_ON_SIGNAL = True`。
 
 查看 [爬虫生命周期](../concepts/spider-lifecycle.md) 了解关闭机制。
 
@@ -454,9 +457,9 @@ LOG_LEVEL = 'DEBUG' # 最详细
 ```python
 # settings.py
 LOG_FILE = 'spider.log' # 输出到文件
-LOG_TO_CONSOLE = True # 同时输出到控制台
+LOG_CONSOLE_ENABLED = True # 同时输出到控制台（默认 True）
 ```
 
 ---
 
-**还有其他问题？**查看 [使用指南](../guides/) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)。
+**还有其他问题？**查看 [使用指南](../guides/index.md) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)。

@@ -24,8 +24,8 @@ class PriorityCalculator:
     """
 
     # 内存控制常量
-    MAX_DOMAINS = 1000       # 最多跟踪 1000 个域名
-    MAX_URLS = 10000         # 最多跟踪 10000 个 URL
+    MAX_DOMAINS = 1000  # 最多跟踪 1000 个域名
+    MAX_URLS = 10000  # 最多跟踪 10000 个 URL
 
     def __init__(self):
         self.domain_stats = {}  # 域名统计信息
@@ -72,7 +72,9 @@ class PriorityCalculator:
 
         # 基于响应时间调整优先级
         if domain in self.response_times:
-            avg_response_time = sum(self.response_times[domain]) / len(self.response_times[domain])
+            avg_response_time = sum(self.response_times[domain]) / len(
+                self.response_times[domain]
+            )
             # 如果响应时间较长，适当降低优先级
             if avg_response_time > 5.0:  # 超过5秒
                 priority -= 1
@@ -123,14 +125,14 @@ class PriorityCalculator:
 
         # 更新最后请求时间
         self.last_request_time[domain] = time.time()
-    
+
     def _evict_oldest_domain(self) -> None:
         """淘汰最旧的域名记录（基于 last_time）"""
         if not self.domain_stats:
             return
         oldest_domain = min(
             self.domain_stats.keys(),
-            key=lambda d: self.domain_stats[d].get('last_time', 0)
+            key=lambda d: self.domain_stats[d].get('last_time', 0),
         )
         self.domain_stats.pop(oldest_domain, None)
         # 同步清理关联的统计
@@ -138,7 +140,7 @@ class PriorityCalculator:
         self.crawl_frequency.pop(oldest_domain, None)
         self.response_times.pop(oldest_domain, None)
         self.last_request_time.pop(oldest_domain, None)
-    
+
     def _evict_oldest_urls(self, count: int) -> None:
         """淘汰指定数量的 URL 记录（FIFO 策略）"""
         # 先收集要删除的 key，避免在迭代过程中修改字典
@@ -149,7 +151,7 @@ class PriorityCalculator:
             if key is None:
                 break
             keys_to_remove.append(key)
-            
+
         # 批量删除
         for key in keys_to_remove:
             self.url_stats.pop(key, None)
@@ -179,20 +181,24 @@ class PriorityCalculator:
         """更新抓取频率统计"""
         domain = self._extract_domain(request.url)
         if domain not in self.crawl_frequency:
-            self.crawl_frequency[domain] = {'last_hour_count': 0, 'last_update': time.time()}
-        
+            self.crawl_frequency[domain] = {
+                'last_hour_count': 0,
+                'last_update': time.time(),
+            }
+
         current_time = time.time()
         # 每小时重置计数器
         if current_time - self.crawl_frequency[domain]['last_update'] > 3600:
             self.crawl_frequency[domain]['last_hour_count'] = 0
             self.crawl_frequency[domain]['last_update'] = current_time
-        
+
         self.crawl_frequency[domain]['last_hour_count'] += 1
 
     def _extract_domain(self, url: str) -> str:
         """提取域名"""
         try:
             from urllib.parse import urlparse
+
             parsed = urlparse(url)
             return parsed.netloc
         except Exception:

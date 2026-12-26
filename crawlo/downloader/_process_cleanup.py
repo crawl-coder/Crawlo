@@ -7,11 +7,12 @@
 或向所有匹配 ``drissionpage`` 的进程发 SIGTERM，会误杀用户自己的 Chrome 和同机其他爬虫。
 这里只清理由当前 Python 进程（直接或间接）启动的浏览器进程。
 """
+
 import os
 import signal
 import subprocess  # nosec B404
 import sys
-from typing import Iterable, List, Tuple
+from typing import Iterable, List, Optional, Tuple
 
 from crawlo.logging import get_logger
 
@@ -38,7 +39,10 @@ def _descendants_posix(root_pid: int) -> List[Tuple[int, str]]:
     while pending:
         parent = pending.pop()
         out = subprocess.run(  # nosec B603, B607
-            ["pgrep", "-P", str(parent)], capture_output=True, text=True, timeout=5,
+            ["pgrep", "-P", str(parent)],
+            capture_output=True,
+            text=True,
+            timeout=5,
         )
         for line in out.stdout.split():
             pid = int(line)
@@ -47,13 +51,16 @@ def _descendants_posix(root_pid: int) -> List[Tuple[int, str]]:
             seen.add(pid)
             pending.append(pid)
             cmd = subprocess.run(  # nosec B603, B607
-                ["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, timeout=5,
+                ["ps", "-o", "command=", "-p", str(pid)],
+                capture_output=True,
+                text=True,
+                timeout=5,
             ).stdout.strip()
             result.append((pid, cmd))
     return result
 
 
-def find_descendant_processes(root_pid: int = None) -> List[Tuple[int, str]]:
+def find_descendant_processes(root_pid: Optional[int] = None) -> List[Tuple[int, str]]:
     """返回 ``[(pid, 命令行)]``：root_pid（默认当前进程）的全部子孙进程"""
     root_pid = os.getpid() if root_pid is None else root_pid
     try:
@@ -61,11 +68,11 @@ def find_descendant_processes(root_pid: int = None) -> List[Tuple[int, str]]:
     except ImportError:
         pass
     if sys.platform == "win32":
-        return []   # 无 psutil 时 Windows 无法安全枚举子孙进程，宁可不清理
+        return []  # 无 psutil 时 Windows 无法安全枚举子孙进程，宁可不清理
     try:
         return _descendants_posix(root_pid)
     except (OSError, subprocess.SubprocessError, ValueError) as e:
-        _logger.debug(f"枚举子进程失败: {e}")
+        _logger.debug("枚举子进程失败: %s", e)
         return []
 
 
@@ -80,5 +87,5 @@ def kill_descendant_browsers(patterns: Iterable[str] = DEFAULT_BROWSER_PATTERNS)
             os.kill(pid, signal.SIGTERM)
             killed += 1
         except (ProcessLookupError, PermissionError, OSError) as e:
-            _logger.debug(f"终止进程 {pid} 失败: {e}")
+            _logger.debug("终止进程 %s 失败: %s", pid, e)
     return killed

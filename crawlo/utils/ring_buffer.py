@@ -11,6 +11,7 @@ Crawlo 通用环形缓冲区 + 百分位计算工具
 
 简单、零依赖，不引入 numpy 等重型依赖。
 """
+
 from __future__ import annotations
 
 import math

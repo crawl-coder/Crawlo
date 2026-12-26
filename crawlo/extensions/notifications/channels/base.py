@@ -10,57 +10,61 @@
 from abc import ABC, abstractmethod
 from typing import Dict, Any
 
-from crawlo.extensions.notifications.core.models import NotificationMessage, NotificationResponse, ChannelType
+from crawlo.extensions.notifications.core.models import (
+    NotificationMessage,
+    NotificationResponse,
+    ChannelType,
+)
 
 
 class NotificationChannel(ABC):
     """
     通知渠道抽象基类
-    
+
     负责：
     1. 发送通知到特定渠道
     2. 处理渠道特定的认证
     3. 格式化消息为渠道特定格式
-    
+
     使用示例：
         class DingTalkChannel(NotificationChannel):
             @property
             def channel_type(self) -> ChannelType:
                 return ChannelType.DINGTALK
-            
+
             def send(self, message: NotificationMessage) -> NotificationResponse:
                 # 发送逻辑
                 pass
     """
-    
+
     @property
     @abstractmethod
     def channel_type(self) -> ChannelType:
         """
         渠道类型
-        
+
         用于路由匹配和日志标识
         """
-    
+
     @abstractmethod
     def send(self, message: NotificationMessage) -> NotificationResponse:
         """
         发送通知
-        
+
         Args:
             message: 通知消息
-            
+
         Returns:
             通知响应
         """
-    
+
     def format_message(self, message: NotificationMessage) -> Dict[str, Any]:
         """
         格式化消息为渠道特定格式
-        
+
         Args:
             message: 通知消息
-            
+
         Returns:
             渠道特定的消息格式
         """
@@ -72,11 +76,11 @@ class NotificationChannel(ABC):
             'priority': message.priority,
             'timestamp': message.timestamp.isoformat(),
         }
-    
+
     def verify_config(self) -> bool:
         """
         验证渠道配置是否正确
-        
+
         Returns:
             配置是否有效
         """

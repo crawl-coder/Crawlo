@@ -51,7 +51,9 @@ class _Spider:
 
 def _response():
     req = Request("https://example.com/a")
-    return Response(url="https://example.com/a", status=200, body=b"<html/>", request=req)
+    return Response(
+        url="https://example.com/a", status=200, body=b"<html/>", request=req
+    )
 
 
 async def _collect(spider, cb):

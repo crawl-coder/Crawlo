@@ -7,6 +7,7 @@
 
 与 queue/interfaces.py 同目录，供 IQueue 实现类使用。
 """
+
 from crawlo.errors import ScheduleException
 
 
@@ -65,10 +66,20 @@ class QueueClosedError(ScheduleException):
     """队列已关闭异常"""
 
 
+class QueueBackendUnavailable(ScheduleException):
+    """队列后端暂时不可用（连接断开、服务端报错等，UTILA-B19）。
+
+    出队时与"队列为空"区分开：后端返回 None 表示确实没有消息（含读超时），
+    抛出本异常表示这次没能读到队列。分布式 worker 收到后重试并退避、告警，
+    且这段时间不计入空闲（不会因 Redis 故障被误判空闲而提前退出）。
+    """
+
+
 # ============= 导出 =============
 __all__ = [
     'QueueFullError',
     'QueueFullTimeout',
     'QueueEmptyError',
     'QueueClosedError',
+    'QueueBackendUnavailable',
 ]

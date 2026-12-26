@@ -18,9 +18,9 @@ python demo_server.py --port 9100     # 终端 1
 OFWEEK_BASE_URL=http://127.0.0.1:9100 python run.py   # 终端 2
 ```
 
-## 代码只有 23 行
+## 代码只有 27 行
 
-见 [simple_spider.py](simple_quickstart/spiders/simple_spider.py)（23 行）：
+见 [simple_spider.py](simple_quickstart/spiders/simple_spider.py)（27 行）：
 `Spider` 子类 + 列表解析 + 详情解析。输出落到 `output/items.jsonl`
 （由 12 行的 [pipelines.py](simple_quickstart/pipelines.py) 负责）。
 

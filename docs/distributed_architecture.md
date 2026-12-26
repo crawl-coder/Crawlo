@@ -1,5 +1,14 @@
 # Crawlo 分布式架构设计文档
 
+> 本文是分布式模式的总览，描述 1.8 的实现（新运行时 `crawlo/core/runtime/` + `ClusterNode`）。
+> 各部分的详细规则见：
+>
+> - [分布式 Worker 生命周期](concepts/distributed-worker-lifecycle.md)：ClusterNode、启动、leader 与协调退出、关闭
+> - [分布式可靠性与故障恢复](concepts/distributed-reliability.md)：至少一次投递、failover、回收路径、网络分区
+> - [队列后端与投递语义](concepts/queues.md)：Stream 的确认、重投、死信与容量控制
+> - [并发与限流模型](concepts/concurrency.md)：每 worker 的限流与分布式全局限速
+> - [Redis Key 说明](concepts/redis-keys.md)：全部键名与类型
+
 ---
 
 ## 目录
@@ -7,340 +16,228 @@
 - [1. 架构概览](#1-架构概览)
 - [2. 任务生命周期](#2-任务生命周期)
 - [3. 协调退出](#3-协调退出)
-- [4. 动态配置](#4-动态配置)
+- [4. 控制与动态配置](#4-控制与动态配置)
 - [5. 配置参考](#5-配置参考)
----
 
+---
 
 ## 1. 架构概览
 
 ### 设计原则
 
-Crawlo 分布式系统采用 **无中心 Leader + Redis 中心化存储**架构。
+Crawlo 分布式采用 **对等 worker + Redis 集中存储**：
 
-- 所有 Worker 对等，平等竞争任务
-- Redis 作为唯一的状态存储和协调中心
-- 仅在"协调退出"场景中存在临时 Leader（自选举，仅用于广播退出信号）
+- 所有 worker 对等，从同一个 Redis Stream 消费组竞争任务；worker 之间不直接通信；
+- 队列、去重、注册表、心跳、锁、控制状态全部在 Redis 中；
+- 唯一的特殊角色是 **leader**（持有 `lock:leader` 的 worker），负责 failover 检测与协调退出，
+  锁过期后由其他 worker 自动接任；另有一个 **种子锁**持有者负责运行 `start_requests`。
 
 ### 激活条件
 
-```
-RUN_MODE = "distributed"
-QUEUE_TYPE = "redis_stream"
-```
-
-两个条件同时满足时，集群组件（9 个子模块）全部启动。
-
-### Redis 版本要求
-
-| 需求 | 版本 | 说明 |
-|---|---|---|
-| **最低版本**| **Redis 5.0+**| Stream 基础功能（XADD / XREADGROUP / XACK / XCLAIM） |
-| **推荐版本**| **Redis 6.2+**| XAUTOCLAIM 一步完成 orphan 回收，效率更高 |
-| **部署推荐**| **Redis 7+**| 生产环境推荐使用最新稳定版（`redis:7-alpine`） |
-| **最高版本**| **无上限**| 向下兼容，无最大版本限制 |
-
-**自动降级策略**：框架启动时通过 `crawlo.utils.redis.stream_utils` 检测 Redis 版本：
-- `supports_xstream()` → 检查 `major >= 5`，不满足则**无法使用分布式模式**- `supports_xautoclaim()` → 检查 `major > 6 or (major == 6 and minor >= 2)`
-  - ✅ 6.2+：使用 XAUTOCLAIM（原子 claim + 自动清理已删除消息）
-  - ⚠️ 5.0-6.1：降级为 XPENDING + XCLAIM 手动两步回收（功能等价，多一次 Redis 往返）
-
-> `crawlo/utils/redis/stream_utils.py` 中 `detect_redis_version()` 从 Redis INFO 命令
-> 解析版本号，连接时自动检测并记录日志。
-
-#### 各版本对分布式设计的影响
-
-Crawlo 的分布式设计**不因 Redis 版本而改变架构思路**——始终基于 Stream + Consumer Groups + ACK。
-不同版本的区别仅在于**故障回收的实现路径**和**性能开销**：
-
-**Redis 5.0-6.1（最低可用）**Stream 在 5.0 引入，提供了 Crawlo 分布式所需的全部基础原语：
-- `XADD`（入队）、`XREADGROUP`（消费）、`XACK`（确认）、`XCLAIM`（手动转移任务）
-- `XPENDING`（查询 PENDING 列表）
-
-但缺少 `XAUTOCLAIM` 命令（6.2 才引入）。Crawlo 在此版本下的故障回收路径为：
-
-```
-XPENDING（列出超时任务）→ 逐条 XCLAIM（转移所有权）→ XRANGE（读内容）
- → XACK + XDEL（清理原消息）→ XADD（重新入队，retry+1）
+```python
+RUN_MODE = 'distributed'
 ```
 
-这是**三步手动回收**，每次回收一批任务需要多次 Redis 往返。功能上与 XAUTOCLAIM 完全等价，
-但在高并发故障场景下（如同时崩溃多个 Worker），回收延迟略高（多 1-2 次 RTT）。
+`RUN_MODE='distributed'` 的预设会把未显式设置的 `QUEUE_TYPE` 设为 `'redis_stream'`、`FILTER_CLASS` 设为
+`AioRedisFilter`、`DEFAULT_DEDUP_PIPELINE` 设为 `RedisDedupPipeline`；显式写 `QUEUE_TYPE='redis'` 时自动升级为 Stream。
+只有 `RUN_MODE='distributed'` 且队列为 Redis 时才启用集群组件（`ClusterNode`）——`RUN_MODE='auto'` 加
+`QUEUE_TYPE='redis_stream'` **不会**启用注册、ACK 与故障回收。Redis 不可用时启动失败，不会降级为内存队列。
 
-**Redis 6.2+（推荐）**引入了 `XAUTOCLAIM` 命令，将上述三步合并为一步原子操作：
-
-```
-XAUTOCLAIM（自动 claim 超时任务 + 返回任务内容）→ XACK + XDEL → XADD
-```
-
-Crawlo 在此版本下：
-- 孤儿回收（启动时）：单次 `XAUTOCLAIM` 批量 claim，减少 Redis 往返
-- Failover 回收（运行时）：持有 DistributedLock 后执行 `XAUTOCLAIM`，原子性更强
-- 自动清理已删除的消息，避免 PENDING 列表膨胀
-
-**Redis 7+（生产推荐）**7.0+ 在 Stream 性能和稳定性上有显著提升，但 Crawlo 的分布式设计思路不变：
-- Stream 的 `MAXLEN` trimming 性能优化（`XADD ... MAXLEN ~ N` 近似修剪更高效）
-- ACL（访问控制列表）支持更完善，适合多团队共享 Redis 的场景
-- Sentinel 和 Cluster 的故障转移速度更快（对 Crawlo 透明，Crawlo 只需重连）
-
-> **总结**：Redis 版本影响的是故障回收的效率，不是架构设计。Crawlo 在 5.0 上就能
-> 完整运行分布式模式，6.2+ 只是让故障回收更快更简洁。
-
-### 架构全景
+### 组成
 
 ```
-┌─────────────────────────────────────────────────────────────────────────┐
-│ Redis (7.2+) │
-│ ┌─────────────────┐ ┌──────────────────┐ ┌──────────────────────────┐ │
-│ │ Stream Queue │ │ Worker │ │ Config & Control │ │
-│ │ ─ tasks (normal)│ │ Registry │ │ ─ rate_limits (HASH) │ │
-│ │ ─ tasks:high │ │ ─ workers HASH │ │ ─ seed_urls (LIST) │ │
-│ │ ─ failed (DLQ) │ │ ─ heartbeats │ │ ─ control:state (STR) │ │
-│ │ ─ Consumer Group│ │ ZSET │ │ ─ Pub/Sub 2 channels │ │
-│ └─────────────────┘ └──────────────────┘ └──────────────────────────┘ │
-│ ┌─────────────────┐ ┌──────────────────┐ ┌──────────────────────────┐ │
-│ │ Dedup Sets │ │ Progress │ │ Locks │ │
-│ │ ─ dedup:request │ │ Aggregator │ │ ─ lock:leader (选举) │ │
-│ │ ─ dedup:item │ │ ─ stats HASH │ │ ─ lock:failover (互斥) │ │
-│ └─────────────────┘ └──────────────────┘ └──────────────────────────┘ │
-│ ┌──────────────────┐ ┌──────────────────────────────────────────────┐ │
-│ │ Seed Generator │ │ DistributedRateLimiter (Lua Token Bucket) │ │
-│ │ ─ SETNX 互斥 │ └──────────────────────────────────────────────┘ │
-│ └──────────────────┘ │
-└─────────────────────────────────────────────────────────────────────────┘
- ▲ ▲
- │ XREADGROUP / XACK │ Heartbeat / Failover
- │ Pub/Sub │ Progress Report
- │ │
- ┌──────┴──────┐ ┌───────┴───────┐
- │ Worker #1 │ ... │ Worker #N │
- │ ─ Engine │ │ ─ Engine │
- │ ─ Spiders │ │ ─ Spiders │
- │ ─ Heartbeat│ │ ─ Heartbeat │
- │ ─ Failover │ │ ─ Failover │
- └─────────────┘ └───────────────┘
+┌──────────────────────────────────── Redis ────────────────────────────────────┐
+│ stream:tasks / stream:tasks:high（消费组 group:workers）   stream:failed（死信） │
+│ dedup:request / dedup:item                                                     │
+│ registry:workers / registry:heartbeats   lock:leader   seed:generator           │
+│ control:state + Pub/Sub control / config   config:*   rate:{domain}（令牌桶）   │
+└────────────────────────────────────────────────────────────────────────────────┘
+        ▲ XREADGROUP / XACK / NACK            ▲ 心跳 / 锁 / 控制
+        │                                     │
+┌───────┴───────────────── 每个 worker 进程 ───┴────────────────────────────────┐
+│ 新运行时：SeedFeeder → RequestSink → Scheduler(RedisStreamQueue + AioRedisFilter) │
+│          RuntimeDispatcher → Limiter → MiddlewareManager → Downloader             │
+│          → callback / errback → OutputHandler（子请求入队、Item 进管道）→ ACK      │
+│ ClusterNode（engine._cluster_node）：                                             │
+│          WorkerRegistry、HeartbeatDaemon、FailoverManager、DistributedLock、       │
+│          ClusterMessenger、DynamicConfig、DistributedRateLimiter（可选）           │
+└──────────────────────────────────────────────────────────────────────────────────┘
 ```
+
+`ClusterNode`（`crawlo/core/cluster_node.py`）承担 worker 的全部集群职责，引擎以组合方式持有、只经
+`EngineHooks` 交互。1.7 的 `ClusterMixin`（4 个子 Mixin）与 `DistributedCoordinator` 已并入 ClusterNode，
+旧名只作弃用转发保留到 2.0，见[迁移指南](migration/1.7-to-1.8.md)。
 
 ### 核心特性
 
 | 特性 | 说明 |
 |---|---|
-| **无中心 Leader**| 所有 Worker 对等，平等竞争任务；仅在协调退出时自选举临时 Leader |
-| **双 Stream 优先级**| 高优 `stream:tasks:high` + 普通 `stream:tasks`，支持 `STREAM_PRIORITY_ENABLED` 开关 |
-| **Consumer Group + ACK**| XREADGROUP 消费 + XACK 确认，崩溃任务自动回收 |
-| **种子去重**| Worker 通过 SETNX 互斥选举唯一的种子 URL 生成器 |
-| **两阶段故障检测**| suspect 标记 → 30s 二次确认 → XAUTOCLAIM 回收 |
-| **优雅协调退出**| Leader 检测全部空闲 → 广播 shutdown → 所有 Worker drain 后退出 |
-| **动态扩缩容**| 新 Worker 即插即用，崩溃 Worker 任务 120s 内自动回收，不丢数据 |
-| **持久化控制状态**| 双通道 (Pub/Sub + Redis Key) 保证退出信号不丢失 |
+| 至少一次投递 | Stream + 消费组：成功 XACK + XDEL，失败按错误分类 NACK（重投或进死信） |
+| 双流优先级 | 用户优先级 ≥ `STREAM_HIGH_PRIORITY_THRESHOLD`（默认 100）进 `stream:tasks:high`，其余进 `stream:tasks`；先读高优流 |
+| 单一种子生成者 | 种子锁 `seed:generator`：只有一个 worker 运行 `start_requests`，其余只消费；可随时加入新 worker |
+| 两阶段故障检测 | 心跳超时 → suspect → 30 秒后再次确认 → 只回收死亡 worker 自己 consumer 的 PEL |
+| 三条回收路径 | 启动孤儿回收、failover、空闲主动扫描，共用 `RedisStreamQueue.recover_pending`（每条消息一个 Lua：XCLAIM + XACK/XDEL + XADD） |
+| 协调退出 | leader 确认种子耗尽、队列为空、所有 worker 无在途请求后把 `control:state` 设为 `shutdown` |
+| 持久化控制状态 | `control:state` 为准，Pub/Sub 用于即时通知；兜底轮询间隔 `CLUSTER_CONTROL_POLL_INTERVAL` |
+| 全局限速（可选） | `DISTRIBUTED_RATE_LIMIT_ENABLED=True` 时按域名的 Redis 令牌桶在所有 worker 间限速 |
+
+### Redis 版本要求
+
+| 需求 | 版本 | 说明 |
+|---|---|---|
+| 最低版本 | Redis 5.0+ | Stream 与消费组（XADD / XREADGROUP / XACK / XCLAIM / XPENDING） |
+| 推荐版本 | Redis 7+ | 生产环境用当前稳定版（如 `redis:7-alpine`） |
+
+故障回收不依赖 `XAUTOCLAIM`：它跨所有 consumer 回收，无法只回收死亡 worker 的消息。三条回收路径都用
+XPENDING（扩展形式）列出候选、在 Python 侧按 idle 过滤，再逐条 XCLAIM，因此 5.0 与 7.x 的行为相同。
+生产环境的高可用见 [Redis 高可用](deployment/redis-ha.md)（`REDIS_SENTINEL_URLS` / `REDIS_CLUSTER_ENABLED`）。
 
 ---
-
 
 ## 2. 任务生命周期
 
-每个爬取请求在分布式系统中的完整生命周期：
-
 ```
- Worker A Worker B
- 
- Spider.start_requests()
- │
- ▼
- 种子生成器选举（SET NX EX 120）
- ├── 获取成功 → 生成 start_requests
- └── 获取失败 → skip（另一个 Worker 已在生成）
- │
- ▼
- 生成 Request ────► scheduler.enqueue_request()
- │
- ▼
- dupe filter 检查
- (Redis SET: dedup:request)
- │ │
- 新 URL │ │ 已存在
- ▼ ▼
- QueueManager.put() 丢弃 (日志: Filtered duplicate)
- │
- ▼
- RedisStreamQueue.put()
- ┌─ priority < 0 → XADD stream:tasks:high
- └─ priority ≥ 0 → XADD stream:tasks
-                    * data priority retry_count enqueued_at
- │
- ┌───────────────┴────────────────┐
- │ │
- ▼ ▼
- XREADGROUP stream > XREADGROUP stream >
- (_read: 先非阻塞 high, (_read: 先非阻塞 high,
- 后阻塞 normal) 后阻塞 normal)
- │ │
- ▼ ▼
- _parse_message() _parse_message()
- 注入 meta: 注入 meta:
- __stream_message_id __stream_message_id
- __stream_retry_count __stream_retry_count
- __stream (stream key) __stream (stream key)
- 记录映射: 记录映射:
- _message_stream[id]=stream _message_stream[id]=stream
- │ │
- ▼ ▼
- Engine._crawl() Engine._crawl()
- ├─ Downloader.fetch() ├─ Downloader.fetch()
- ├─ Spider callback ├─ Spider callback
- ├─ Pipeline ├─ Pipeline
- └─ _ack_message(success=True) └─ _ack_message(success=False)
- │ │
- ▼ ▼
- scheduler.ack_request() scheduler.nack_request()
- ├─ _get_message_stream(id) ├─ classify error → RETRY/DEAD
- │ → 查 _message_stream 映射 ├─ _get_message_stream(id)
- │ → 路由到正确的 Stream │ → 路由到正确的 Stream
- ├─ XACK (从 pending 移除) ├─ XRANGE (读原始字段)
- └─ XDEL (物理删除消息) ├─ XACK + XDEL
- └─ XADD (重入队，retry_count+1)
- │
- 超 max_delivery?
- YES ──► XADD stream:failed
+抢到种子锁的 worker：start_requests ──SeedFeeder（种子水位）──┐
+任意 worker：callback / errback 产出的子请求 ─────────────────┤
+                                                              ▼
+                RequestSink → Scheduler：AioRedisFilter（SADD dedup:request）→ 已存在则丢弃
+                                                              │ 新请求
+                                                              ▼
+                RedisStreamQueue.put：用户优先级 ≥ 阈值 → XADD stream:tasks:high
+                                      否则             → XADD stream:tasks
+                                                              │
+                ┌─────────────────────────────────────────────┴───────────┐
+                ▼                                                         ▼
+     worker A：XREADGROUP（先高优流后普通流）                    worker B：同左
+     消息进入本 consumer 的 PEL，回执为 "<流名>|<消息 ID>"
+                │
+                ▼
+     RuntimeDispatcher → run_one：Limiter → 中间件 → 下载 → callback / errback
+                │
+                ▼
+     ClusterNode.ack：
+       成功 / 有意放弃（IgnoreRequestError、callback 异常等） → Lua：XACK + XDEL
+       下载失败（可重试）                                  → Lua：XACK + XDEL + XADD（retry_count + 1）
+       达到 STREAM_DELIVERY_COUNT_LIMIT                    → 转入 stream:failed
 ```
 
-### 关键点
+要点：
 
-- **种子去重**：所有 Worker 启动时通过 `SET NX EX 120` 竞选种子生成器，只有一个 Worker 生成 `start_requests`。其余 Worker 跳过种子生成，直接进入任务消费。种子生成器启动后台续期任务（每 60 秒延长 TTL），启动前检测死锁并自动接管
-- **双 Stream 路由**：`priority < 0` → `stream:tasks:high`；`priority ≥ 0` → `stream:tasks`。可通过 `STREAM_PRIORITY_ENABLED=False` 降级为单 Stream
-- **优先级消费策略**：`_read()` 策略为先非阻塞检查高优 Stream（10ms 超时），有消息则返回；无消息则阻塞等待普通 Stream
-- **消息-Stream 映射**：`_message_stream` 字典记录每个 `message_id` 的来源 Stream，确保 ACK/NACK 路由回正确的 Stream
-- **入队去重**：`QueueManager.put()` → `AioRedisFilter` 检查 Redis SET，已存在的 URL 不入队
-- **ACK + XDEL**：ACK 后立即 XDEL，避免 Stream 堆积已处理消息
-- **NACK 重入队**：XRANGE 读原字段 → XACK+XDEL 原消息 → XADD 重新入队（retry+1），保证幂等重放
-- **死信升级**：`retry_count >= delivery_count_limit (3)` → 转入 `stream:failed`
+- **去重在入队时**：同一指纹只入队一次；它不能防止同一条消息被重新投递后重复执行，幂等建议见
+  [分布式可靠性 · 重复处理与幂等](concepts/distributed-reliability.md#3-重复处理与幂等)。
+- **容量只约束种子**：`SCHEDULER_MAX_QUEUE_SIZE`（默认 50000）与 `SEED_QUEUE_WATERMARK` 按全局 Stream 积压控制种子生成，
+  子请求不阻塞，见[队列后端 · 容量控制](concepts/queues.md#4-容量控制队列上限与种子水位)。
+- **主流不裁剪**：主流里只剩未投递或未确认的消息，默认不按 `STREAM_MAX_LENGTH` 裁剪（`LEGACY_STREAM_TRIM_UNACKED=True` 恢复 1.7 的裁剪）。
+- **每次重新投递都会重新执行整个请求**；请求结果与 ACK / NACK 的完整对应关系见
+  [队列后端 · Stream 的确认、重投与回收](concepts/queues.md#3-stream-的确认重投与回收)。
+- **崩溃 worker 的消息**：由 leader 的 failover、其他 worker 的空闲扫描或下次启动的孤儿回收重新入队，
+  见[分布式可靠性 · 故障检测与任务回收](concepts/distributed-reliability.md#2-故障检测与任务回收)。
 
 ---
-
 
 ## 3. 协调退出
 
-### 8.1 Leader 选举
+每个 worker 都运行维护循环，只有持有 `lock:leader`（TTL = 2 × `CLUSTER_HEARTBEAT_INTERVAL`）的 worker 执行维护。
+`DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED=True`（默认）时，leader 每 10 秒检查一次：
 
-```
-每个 Worker 运行 _leader_shutdown_loop()，仅 DYNAMIC_CONFIG_ENABLED=True 时启用：
+1. 本 worker 的种子已生成完毕；
+2. 队列为空、本 worker 无在途请求，2 秒后再确认一次队列为空；
+3. 注册表中其他活跃 worker 的心跳都报告在途请求数为 0。
 
-1. _try_acquire_leader_lock(ttl=heartbeat_interval*2)
- └─ DistributedLock.acquire() → SET NX PX (原子获取 + 自动过期)
- └─ 已持有 → DistributedLock.extend() → Lua 原子续期（防误续他人锁）
+条件满足且仍持有 leader 锁时，leader 把 `control:state` 设为 `shutdown` 并退出；其他 worker 经 Pub/Sub（启用
+`DYNAMIC_CONFIG_ENABLED` 时）或兜底轮询读到后退出。兜底：每个 worker 连续空闲 `DISTRIBUTED_WORKER_IDLE_TIMEOUT`
+秒（默认 120，0 = 不按空闲退出）后自行退出。
 
-2. 不是 Leader → sleep(10s)，重试
+worker 关闭时先把注册表状态标为 `stopping`（failover 不回收它），停止心跳与消息监听，释放 leader 锁与种子锁，
+等待在途请求至多 `CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT` 秒，最后注销。未确认的消息留在 PEL 中，由其他 worker 回收。
 
-3. 是 Leader → 检查 control:state:
- └─ 若已是 "shutdown" → 其他 Leader 已触发，直接停止
-
-4. 检查退出条件 _check_leader_shutdown_conditions():
- ├─ _start_requests_source 已耗尽 ├─ 队列为空（两次检查，间隔 2s，防瞬态误判） ├─ 无在途后台任务 └─ 所有注册 Worker 的 tasks_processing == 0（基于心跳数据） 
-5. 条件满足 → DynamicConfig.shutdown_cluster(cleanup=False):
- ├─ SET control:state = "shutdown"（持久化，保证断连 Worker 能感知）
- ├─ PUBLISH channel:control {action: "shutdown"}（即时通知）
- └─ cleanup=False：保留 control:state（值设为 "running" 而非删除）
- 避免后续 Worker 获取 Leader 锁后重复触发 shutdown
-
-6. self.running = False (Leader 自己也停止)
-```
-
-> **防重复触发**：Leader 广播前先检查 `control:state`，若已为 "shutdown" 则直接退出；
-> `_cleanup_run_data` 将 `control:state` 重设为 "running" 而非删除，防止后续启动的 Worker
-> 在 Leader 已退出后获取锁并误判需要重新广播。
-
-### 8.2 退出时序
-
-```
-Leader 检测到完成条件
- │
- ├─ SET control:state = "shutdown" ← 持久化（断连 Worker 恢复后可见）
- └─ PUBLISH channel:control "shutdown" ← 即时通知
- │
- ├─ Worker A 收到 Pub/Sub → _on_control_message → running=False
- ├─ Worker B 未收到 Pub/Sub → 启动时检查 Persistent shutdown → 退出
- └─ Worker C 中途崩溃 → 超时后 failover 检测到 → claim 其任务 → 重新入队
-
-各 Worker 退出:
- _shutdown_cluster()
- ├─ 0. update_status(STOPPING) ← 防止 failover 误回收
- ├─ 1~5. 停止 Messenger / Heartbeat / Failover / Leader (await 完成)
- ├─ 6. drain_inflight_tasks(timeout=30s)
- │ └─ 超时 → cancel + await gather 残留任务
- │ └─ 残留任务由下次启动的 _recover_orphan_pending 回收
- └─ 7. deregister()
-```
+完整流程见[分布式 Worker 生命周期](concepts/distributed-worker-lifecycle.md#4-维护循环leaderfailover-与协调退出)。
 
 ---
 
+## 4. 控制与动态配置
 
-## 4. 动态配置
+### 控制命令
 
-### 9.1 控制命令
-
-| 命令 | API | Redis 操作 | 效果 |
+| 命令行 | API（`crawlo.cluster.DynamicConfig`） | Redis 操作 | 效果 |
 |---|---|---|---|
-| 暂停 | `DynamicConfig.pause_spider()` | SET control:state=paused + PUBLISH pause | 所有 Worker 停止消费新任务 |
-| 恢复 | `DynamicConfig.resume_spider()` | SET control:state=running + PUBLISH resume | 恢复消费 |
-| 停止 | `DynamicConfig.shutdown_cluster()` | SET control:state=shutdown + PUBLISH shutdown | 所有 Worker 优雅退出 |
+| `crawlo cluster pause <project> <spider>` | `pause_spider()` | `SET control:state paused` | 所有 worker 停止出队，在途请求继续完成 |
+| `crawlo cluster resume ...` | `resume_spider()` | `SET control:state running` | 恢复出队 |
+| `crawlo cluster shutdown ...` | `shutdown_cluster()` | `SET control:state shutdown`（默认另删 `lock:leader`） | 所有 worker 优雅退出，关闭原因为 `shutdown` |
+| `crawlo cluster state ...` | `get_control_state()` | `GET control:state` | 查看状态与注册表摘要 |
+| `crawlo cluster reset ...` | — | 重置 `control:state` 并删除 `lock:leader` | 清除上一轮残留状态 |
 
-### 9.2 运行时配置
+`DynamicConfig` 以 `enabled=True` 构造并带 `ClusterMessenger` 时，还会在 `control` 频道发布对应消息，
+worker 收到后即时生效；命令行 `pause` / `resume` / `shutdown` 都这样构造，在线 worker 即时生效，
+错过消息的 worker 在下一次兜底轮询时生效（`CLUSTER_CONTROL_POLL_INTERVAL`，默认 5 秒）。
 
-| 配置 | API | 持久化 Key |
-|---|---|---|
-| 域名限速 | `set_rate_limit(domain, rate, capacity)` | `config:rate_limits` (HASH) |
-| 动态种子 URL | `add_seed_urls(urls)` | `config:seed_urls` (LIST) |
-| 并发度调整 | `set_concurrency(worker_id, n)` | `config:concurrency` (HASH) |
+> `crawlo cluster shutdown` 默认附带清理，只删除 leader 锁；`--no-cleanup` 连 leader 锁也保留。两种情况下
+> `control:state` 都保持 `shutdown`，dedup / registry / stream 数据都保留。worker 全部退出后，下次启动时由
+> `CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START`（默认 True，注册表中没有其他活跃 worker 时）自动重置为 `running`，
+> 也可以执行 `crawlo cluster reset` 手动重置。
+
+### 运行时配置
+
+| 配置 | API | 持久化 Key | 生效方式 |
+|---|---|---|---|
+| 域名限速 | `set_rate_limit(domain, rate, capacity)` | `config:rate_limits`（HASH） | `config` 频道 `rate_limit` 消息，需要启用分布式全局限速 |
+| 追加种子 URL | `add_seed_urls(urls)` | `config:seed_urls`（LIST） | `config` 频道 `seed_urls` 消息，收到的 worker 取出并入队 |
+| 并发度 | `set_concurrency(worker_id, n)` | `config:concurrency`（HASH） | 只写入，框架不读取 |
+
+运行时配置依赖 Pub/Sub 消息，只在发布方的 `DynamicConfig` 启用（`DYNAMIC_CONFIG_ENABLED=True` 或手动 `enabled=True`）时生效。
 
 ---
-
 
 ## 5. 配置参考
 
-### 10.1 核心配置
+完整列表与说明见[配置参考](reference/settings.md)。
+
+### 5.1 核心配置
 
 | 配置项 | 默认值 | 说明 |
 |---|---|---|
-| `RUN_MODE` | `standalone` | 设为 `distributed` 激活集群 |
-| `QUEUE_TYPE` | `auto` | 设为 `redis_stream` 使用 Stream 队列 |
-| `CONCURRENCY` | `8` | 每 Worker 并发请求数 |
-| `DOWNLOAD_DELAY` | `1.0` | 请求间隔（秒） |
+| `RUN_MODE` | `'standalone'` | 设为 `'distributed'` 启用分布式（也可用环境变量 `CRAWLO_MODE`） |
+| `QUEUE_TYPE` | `'auto'` | 分布式预设为 `'redis_stream'`，一般无需设置 |
+| `CONCURRENCY` | `8` | 每个 worker 的并发请求数 |
+| `DOWNLOAD_DELAY` | `0.5` | 同域名请求间隔（秒），每个 worker 各自生效 |
+| `REDIS_URL` / `REDIS_HOST` / `REDIS_PORT` / `REDIS_USER` / `REDIS_PASSWORD` / `REDIS_DB` | — | Redis 连接；`REDIS_URL` 优先 |
 
-> **环境依赖**：分布式模式依赖 **Redis 5.0+**（推荐 6.2+），详见
-> [Redis 版本要求](#redis-版本要求)。
-
-### 10.2 集群配置
+### 5.2 集群
 
 | 配置项 | 默认值 | 说明 |
 |---|---|---|
-| `CLUSTER_HEARTBEAT_INTERVAL` | `15` | 心跳间隔（秒） |
-| `CLUSTER_WORKER_TIMEOUT` | `90` | Worker 超时（秒），超时后标记 suspect |
-| `CLUSTER_FAILOVER_CHECK_INTERVAL` | `30` | Failover 检测间隔（秒） |
-| `CLUSTER_FAILOVER_LOCK_TIMEOUT` | `30` | Failover 锁超时（秒） |
-| `CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT` | `30` | 优雅退出 drain 超时（秒） |
-| `CLUSTER_CLEANUP_ON_SHUTDOWN` | `True` | 退出时清理 control:state 和 leader lock |
+| `CLUSTER_HEARTBEAT_INTERVAL` | `15` | 心跳间隔（秒）；leader 锁 TTL 为其 2 倍 |
+| `CLUSTER_WORKER_TIMEOUT` | `90` | 心跳超过该时长视为疑似死亡 |
+| `CLUSTER_FAILOVER_CHECK_INTERVAL` | `15` | failover 检测间隔（秒） |
+| `CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT` | `30` | 关闭时等待在途请求的上限（秒） |
+| `CLUSTER_CONTROL_POLL_INTERVAL` | `5.0` | `control:state` 兜底轮询间隔（秒）；0 = 每轮主循环都读 |
+| `CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START` | `True` | 启动时注册表为空则清除上一轮残留的 `shutdown` |
+| `DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED` | `True` | leader 协调整个集群退出 |
+| `DISTRIBUTED_WORKER_IDLE_TIMEOUT` | `120` | 本 worker 连续空闲多久后退出；0 = 不按空闲退出 |
+| `DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL` / `_MIN_IDLE` / `_BATCH` | `15` / `120` / `200` | 空闲主动回收的周期、最小 idle 秒数与每轮条数 |
+| `DYNAMIC_CONFIG_ENABLED` | `False` | 本 worker 的 `DynamicConfig` 是否发布 Pub/Sub 消息 |
+| `CLUSTER_CLEANUP_ON_SHUTDOWN` | `True` | **不生效**（框架不读取） |
 
-### 10.3 Stream 配置
-
-| 配置项 | 默认值 | 说明 |
-|---|---|---|
-| `STREAM_MAX_LENGTH` | `100000` | Stream 最大长度（近似修剪） |
-| `STREAM_CONSUMER_IDLE_TIMEOUT` | `60000` | ms，消息超时未 ACK 可被回收 |
-| `STREAM_DELIVERY_COUNT_LIMIT` | `3` | 最大投递次数（超限进死信） |
-| `STREAM_BLOCK_TIMEOUT` | `5000` | ms，XREADGROUP 阻塞超时 |
-| `STREAM_SERIALIZATION_FORMAT` | `json` | Stream 消息序列化格式 |
-| `STREAM_COMPACT` | `True` | 跳过默认值字段，节省内存 |
-| `STREAM_PRIORITY_ENABLED` | `True` | 启用双 Stream 优先级路由（False 降级为单 Stream） |
-
-### 10.4 Worker 行为
+### 5.3 Stream 队列
 
 | 配置项 | 默认值 | 说明 |
 |---|---|---|
-| `DISTRIBUTED_WORKER_IDLE_TIMEOUT` | `120` | 连续空闲 N 秒后退出（0=永不退出） |
-| `DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED` | `True` | 启用 Leader 协调退出 |
-| `DISTRIBUTED_RATE_LIMIT_ENABLED` | `False` | 启用分布式限速 |
-| `DYNAMIC_CONFIG_ENABLED` | `False` | 启用动态配置 |
-| `PROGRESS_REPORT_INTERVAL` | `10` | 进度上报间隔（秒） |
+| `STREAM_DELIVERY_COUNT_LIMIT` | `5` | 一条消息的最大投递次数，超过进死信 |
+| `STREAM_HIGH_PRIORITY_THRESHOLD` | `100` | 用户优先级 ≥ 该值的请求进高优流 |
+| `STREAM_PRIORITY_ENABLED` | `True` | False 时只用一个流 |
+| `STREAM_MAX_LENGTH` | `100000` | 死信流按其 1/10 裁剪；主流默认不裁剪（见 `LEGACY_STREAM_TRIM_UNACKED`） |
+| `STREAM_BLOCK_TIMEOUT` | `5000` | XREADGROUP 阻塞超时（毫秒） |
+| `STREAM_SERIALIZATION_FORMAT` | `'json'` | Stream 消息序列化格式 |
+| `STREAM_COMPACT` | `True` | 省略默认值字段，节省内存 |
+| `SCHEDULER_MAX_QUEUE_SIZE` | `50000` | 队列硬上限（1.7 的 `REDIS_SCHEDULER_MAX_QUEUE_SIZE`，默认 100000） |
+| `QUEUE_SERIALIZATION_COMPAT` | `'v2'` | 与 1.7 worker 混跑的滚动升级期间设为 `'v1'` |
 
----
+### 5.4 分布式全局限速
 
+| 配置项 | 默认值 | 说明 |
+|---|---|---|
+| `DISTRIBUTED_RATE_LIMIT_ENABLED` | `False` | 启用 Redis 令牌桶（`rate:{domain}`），所有 worker 共享域名配额 |
+| `DISTRIBUTED_RATE_LIMIT_DEFAULT_RATE` | `0` | 每个域名的速率（req/s），0 = 不限 |
+| `DISTRIBUTED_RATE_LIMIT_CAPACITY` | `10` | 令牌桶容量（允许的突发） |
+
+> `PROGRESS_REPORT_INTERVAL` 不生效：`ProgressAggregator` 1.8 起不再默认创建。

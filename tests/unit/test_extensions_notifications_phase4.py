@@ -31,8 +31,10 @@ from datetime import datetime
 # 辅助：构造最小可用的 NotificationChannel 子类
 # ========================================================================
 
+
 class _BaseNoSendChannel(NotificationChannel):
     """只实现 channel_type，不实现 send —— 用于测试抽象方法强制"""
+
     @property
     def channel_type(self) -> ChannelType:
         return ChannelType.EMAIL
@@ -40,6 +42,7 @@ class _BaseNoSendChannel(NotificationChannel):
 
 class MyChannel(NotificationChannel):
     """完整实现的测试用 channel"""
+
     def __init__(self, name_override=None, **kwargs):
         # 语义：** kwargs 由子类接受并忽略（基类 object.__init__ 不支持额外 kwargs）
         # 验证 NotificationChannel 派生类在额外 kwargs 下初始化不抛异常即可
@@ -60,6 +63,7 @@ class MyChannel(NotificationChannel):
 # ========================================================================
 # Tests 1-5: NotificationChannel
 # ========================================================================
+
 
 class TestNotificationChannelBase:
     """NotificationChannel base 类行为测试（5 tests）"""
@@ -156,6 +160,7 @@ class TestNotificationChannelBase:
 # 放在同一个文件，凑齐覆盖度
 # ========================================================================
 
+
 class TestNotificationDispatcherPhase4:
     """NotificationDispatcher —— Mock 注入 channels"""
 
@@ -166,13 +171,17 @@ class TestNotificationDispatcherPhase4:
         # Mock channel A (dingtalk)
         mock_ding = MagicMock()
         mock_ding.channel_type = ChannelType.DINGTALK
-        ding_resp = NotificationResponse.success_response(message="ding-ok", sent_count=1)
+        ding_resp = NotificationResponse.success_response(
+            message="ding-ok", sent_count=1
+        )
         mock_ding.send.return_value = ding_resp
 
         # Mock channel B (feishu)
         mock_feishu = MagicMock()
         mock_feishu.channel_type = ChannelType.FEISHU
-        feishu_resp = NotificationResponse.success_response(message="feishu-ok", sent_count=2)
+        feishu_resp = NotificationResponse.success_response(
+            message="feishu-ok", sent_count=2
+        )
         mock_feishu.send.return_value = feishu_resp
 
         dispatcher.register_channel(mock_ding)

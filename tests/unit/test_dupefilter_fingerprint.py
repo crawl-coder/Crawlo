@@ -15,7 +15,10 @@ P0 回归测试：请求去重指纹默认排除 headers/meta
 
 from crawlo.filters.aioredis_filter import AioRedisFilter
 from crawlo.filters.memory_filter import MemoryFilter
-from crawlo.utils.request.fingerprint import FingerprintGenerator, generate_request_fingerprint
+from crawlo.utils.request.fingerprint import (
+    FingerprintGenerator,
+    generate_request_fingerprint,
+)
 
 
 URL = "https://example.com/news/1.html"
@@ -84,17 +87,17 @@ def test_include_meta_still_works():
     """显式传入的 meta（调用方按 DUPEFILTER_INCLUDE_META 筛选）参与指纹。"""
     assert generate_request_fingerprint(
         "GET", URL, b"", {}, {"download_slot": "a"}
-    ) != generate_request_fingerprint(
-        "GET", URL, b"", {}, {"download_slot": "b"}
-    )
+    ) != generate_request_fingerprint("GET", URL, b"", {}, {"download_slot": "b"})
 
 
 def test_memory_filter_dedup_ignores_headers_by_default():
     """MemoryFilter：同 URL 不同 UA/Cookie 视为重复（去重不再被绕过）。"""
-    crawler = _Crawler({
-        "MEMORY_FILTER_MAX_CAPACITY": 1000,
-        "MEMORY_FILTER_CLEANUP_THRESHOLD": 0.8,
-    })
+    crawler = _Crawler(
+        {
+            "MEMORY_FILTER_MAX_CAPACITY": 1000,
+            "MEMORY_FILTER_CLEANUP_THRESHOLD": 0.8,
+        }
+    )
     filt = MemoryFilter(crawler)
     r1 = _Req(headers={"User-Agent": "UA-A", "Cookie": "sid=1"})
     r2 = _Req(headers={"User-Agent": "UA-B", "Cookie": "sid=2"})
@@ -103,11 +106,13 @@ def test_memory_filter_dedup_ignores_headers_by_default():
 
 def test_memory_filter_include_headers_config():
     """配置 DUPEFILTER_INCLUDE_HEADERS 后，指定 header 差异导致不判重。"""
-    crawler = _Crawler({
-        "MEMORY_FILTER_MAX_CAPACITY": 1000,
-        "MEMORY_FILTER_CLEANUP_THRESHOLD": 0.8,
-        "DUPEFILTER_INCLUDE_HEADERS": ["User-Agent"],
-    })
+    crawler = _Crawler(
+        {
+            "MEMORY_FILTER_MAX_CAPACITY": 1000,
+            "MEMORY_FILTER_CLEANUP_THRESHOLD": 0.8,
+            "DUPEFILTER_INCLUDE_HEADERS": ["User-Agent"],
+        }
+    )
     filt = MemoryFilter(crawler)
     assert filt._get_fingerprint(
         _Req(headers={"User-Agent": "UA-A"})
@@ -140,6 +145,6 @@ def test_legacy_request_fingerprint_api_preserved():
         # 默认不纳入 headers
         assert request_fingerprint(r1) == request_fingerprint(r2)
         # 显式 include_headers 时纳入
-        assert request_fingerprint(r1, include_headers=["User-Agent"]) != request_fingerprint(
-            r2, include_headers=["User-Agent"]
-        )
+        assert request_fingerprint(
+            r1, include_headers=["User-Agent"]
+        ) != request_fingerprint(r2, include_headers=["User-Agent"])

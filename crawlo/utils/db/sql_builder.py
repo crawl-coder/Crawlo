@@ -11,6 +11,7 @@ logger = get_logger(__name__)
 
 class SQLStatementType(Enum):
     """SQL语句类型枚举"""
+
     INSERT = "INSERT"
     REPLACE = "REPLACE"
     UPDATE = "UPDATE"
@@ -20,7 +21,7 @@ class SQLStatementType(Enum):
 
 class SQLBuilder:
     """SQL语句构建器"""
-    
+
     @staticmethod
     def format_value(value: Any) -> Any:
         """
@@ -46,7 +47,7 @@ class SQLBuilder:
         # 如果驱动库对日期支持不好，可以在这里 str(value)
         if isinstance(value, (date, time, datetime)):
             return str(value)
-            
+
         return value
 
     @staticmethod
@@ -83,11 +84,13 @@ class SQLBuilder:
         return keys, values
 
     @staticmethod
-    def _build_update_clause(update_columns: Union[Tuple, List], use_values_func: bool = True) -> str:
+    def _build_update_clause(
+        update_columns: Union[Tuple, List], use_values_func: bool = True
+    ) -> str:
         """构建 ON DUPLICATE KEY UPDATE 子句"""
         if not isinstance(update_columns, (tuple, list)):
             update_columns = (update_columns,)
-        
+
         if use_values_func:
             return ", ".join(f"`{col}`=VALUES(`{col}`)" for col in update_columns)
         return ", ".join(f"`{col}`=`excluded`.`{col}`" for col in update_columns)
@@ -103,25 +106,27 @@ class SQLBuilder:
     ) -> Tuple[str, List[Any]]:
         """
         生成参数化的 INSERT/REPLACE 语句。
-        
+
         Returns:
             (sql, params): 返回 SQL 模版和参数列表
         """
         # 1. 提取键和处理后的值
         keys = list(data.keys())
         values = [SQLBuilder.format_value(data[k]) for k in keys]
-        
+
         # 2. 构建 SQL 片段
         keys_str = ", ".join(f"`{k}`" for k in keys)
         placeholders = ", ".join(["%s"] * len(keys))
-        
+
         table_fmt = f"`{table}`"
-        
+
         # 3. 组装 SQL，明确优先级：update_columns > auto_update > insert_ignore
         if update_columns and len(update_columns) > 0:
             # 【关键修复】当使用 ON DUPLICATE KEY UPDATE 时，不应该使用 IGNORE
             # 因为 ON DUPLICATE KEY UPDATE 本身就是处理重复的策略
-            update_clause = SQLBuilder._build_update_clause(update_columns, use_values_func=not prefer_alias)
+            update_clause = SQLBuilder._build_update_clause(
+                update_columns, use_values_func=not prefer_alias
+            )
             if prefer_alias:
                 sql = f"INSERT INTO {table_fmt} ({keys_str}) VALUES ({placeholders}) AS `excluded` ON DUPLICATE KEY UPDATE {update_clause}"  # nosec B608
             else:
@@ -141,27 +146,27 @@ class SQLBuilder:
         table: str,
         data: Dict[str, Any],
         condition: str,
-        condition_args: Optional[List[Any]] = None
+        condition_args: Optional[List[Any]] = None,
     ) -> Tuple[str, List[Any]]:
         """
         生成参数化的 UPDATE 语句。
         """
         set_clauses = []
         values = []
-        
+
         for key, value in data.items():
             set_clauses.append(f"`{key}`=%s")
             values.append(SQLBuilder.format_value(value))
-            
+
         set_str = ", ".join(set_clauses)
-        
+
         # 警告：condition 仍然是原生字符串，调用者需确保 condition 安全
         # 更好的做法是 condition 也支持参数化，这里简单追加 condition_args
         sql = f"UPDATE `{table}` SET {set_str} WHERE {condition}"  # nosec B608
-        
+
         if condition_args:
             values.extend(condition_args)
-            
+
         return sql, values
 
     @staticmethod
@@ -192,12 +197,12 @@ class SQLBuilder:
 
         # 1. 确定并排序所有列名
         all_keys = sorted(list(set().union(*(d.keys() for d in datas))))
-        
+
         # 2. 构建多行占位符和铺平后的值列表 (关键：解决2014错误)
         flattened_values = []
         row_placeholders = []
         single_row_placeholder = "(" + ", ".join(["%s"] * len(all_keys)) + ")"
-        
+
         for data in datas:
             if not isinstance(data, dict):
                 continue  # 跳过非字典数据
@@ -218,7 +223,9 @@ class SQLBuilder:
         if update_columns and len(update_columns) > 0:
             if not isinstance(update_columns, (tuple, list)):
                 update_columns = (update_columns,)
-            update_clause = SQLBuilder._build_update_clause(update_columns, use_values_func=not prefer_alias)
+            update_clause = SQLBuilder._build_update_clause(
+                update_columns, use_values_func=not prefer_alias
+            )
             alias_str = " AS `excluded`" if prefer_alias else ""
             sql = f"INSERT INTO `{table}` ({keys_str}) VALUES {all_rows_placeholders}{alias_str} ON DUPLICATE KEY UPDATE {update_clause}"  # nosec B608
         elif auto_update:

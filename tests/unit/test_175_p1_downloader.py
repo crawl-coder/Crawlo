@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """1.7.5 P1 regression tests — downloader group (DL-B2/B3/B4/B5/B9/B21)."""
+
 import asyncio
 import logging
 from types import SimpleNamespace
@@ -35,7 +36,9 @@ def fake_mw(monkeypatch):
         created.append(m)
         return m
 
-    monkeypatch.setattr(downloader_pkg.MiddlewareManager, "create_instance", staticmethod(_create))
+    monkeypatch.setattr(
+        downloader_pkg.MiddlewareManager, "create_instance", staticmethod(_create)
+    )
     return created
 
 
@@ -47,6 +50,7 @@ def _crawler(**settings):
 
 
 # ---------------------------------------------------------------- httpx (DL-B2 / DL-B3)
+
 
 def _patch_httpx_transport(monkeypatch, handler):
     import crawlo.downloader.httpx_downloader as mod
@@ -67,11 +71,15 @@ async def test_httpx_verify_false_does_not_raise_type_error(monkeypatch, fake_mw
     """DL-B2: Request(verify=False) used to pass verify= to AsyncClient.request() -> TypeError."""
     from crawlo.downloader.httpx_downloader import HttpXDownloader
 
-    created = _patch_httpx_transport(monkeypatch, lambda req: httpx.Response(200, content=b"ok"))
+    created = _patch_httpx_transport(
+        monkeypatch, lambda req: httpx.Response(200, content=b"ok")
+    )
     dl = HttpXDownloader(_crawler())
     dl.open()
     try:
-        resp = await dl.download(Request(url="https://self-signed.example.com/", verify=False))
+        resp = await dl.download(
+            Request(url="https://self-signed.example.com/", verify=False)
+        )
         assert resp.status == 200
         assert resp.body == b"ok"
         # the request went through a client built with verify=False
@@ -95,7 +103,9 @@ async def test_httpx_cancel_propagates_cancelled_error(monkeypatch, fake_mw):
     dl = HttpXDownloader(_crawler())
     dl.open()
     try:
-        task = asyncio.create_task(dl.download(Request(url="https://slow.example.com/")))
+        task = asyncio.create_task(
+            dl.download(Request(url="https://slow.example.com/"))
+        )
         await asyncio.wait_for(started.wait(), 5)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -107,6 +117,7 @@ async def test_httpx_cancel_propagates_cancelled_error(monkeypatch, fake_mw):
 
 
 # ---------------------------------------------------------------- curl_cffi (DL-B4)
+
 
 def test_cffi_kwargs_include_auth_and_verify():
     from crawlo.downloader.cffi_downloader import CurlCffiDownloader
@@ -127,8 +138,13 @@ def test_cffi_kwargs_include_auth_and_verify():
 
 # ---------------------------------------------------------------- hybrid (DL-B5)
 
+
 def test_hybrid_resolves_aliases_and_registered_names():
-    from crawlo.downloader import CurlCffiDownloader, register_downloader, unregister_downloader
+    from crawlo.downloader import (
+        CurlCffiDownloader,
+        register_downloader,
+        unregister_downloader,
+    )
     from crawlo.downloader.hybrid_downloader import HybridDownloader
 
     hy = HybridDownloader.__new__(HybridDownloader)
@@ -151,12 +167,17 @@ def test_hybrid_resolves_aliases_and_registered_names():
 
 # ---------------------------------------------------------------- browser charset (DL-B9)
 
+
 def test_utf8_content_type_helper():
     from crawlo.downloader import _utf8_content_type_headers
 
-    out = _utf8_content_type_headers({"content-type": "text/html; charset=gbk", "x-a": "1"})
+    out = _utf8_content_type_headers(
+        {"content-type": "text/html; charset=gbk", "x-a": "1"}
+    )
     assert out == {"content-type": "text/html; charset=utf-8", "x-a": "1"}
-    assert _utf8_content_type_headers({}) == {"Content-Type": "text/html; charset=utf-8"}
+    assert _utf8_content_type_headers({}) == {
+        "Content-Type": "text/html; charset=utf-8"
+    }
 
 
 def test_camoufox_gbk_page_not_garbled():
@@ -186,6 +207,7 @@ def test_camoufox_gbk_page_not_garbled():
 
 
 # ---------------------------------------------------------------- middleware lifecycle (DL-B21)
+
 
 class _DummyDownloader(DownloaderBase):
     async def download(self, request):

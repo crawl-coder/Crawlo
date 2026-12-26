@@ -1,6 +1,7 @@
 #!/usr/bin/python
 # -*- coding: UTF-8 -*-
 """1.7.5 收尾检查中发现的小问题回归测试"""
+
 import threading
 from unittest.mock import Mock, patch
 
@@ -27,7 +28,9 @@ async def test_queue_full_raise_policy_raises_original_error():
     scheduler = Scheduler.__new__(Scheduler)
     error = QueueFullTimeout("q", 1.0, 10, 10)
     with pytest.raises(QueueFullTimeout) as exc:
-        await scheduler._handle_queue_full_timeout(error, Mock(url="http://example.com/"), "raise")
+        await scheduler._handle_queue_full_timeout(
+            error, Mock(url="http://example.com/"), "raise"
+        )
     assert exc.value is error
 
 
@@ -41,7 +44,10 @@ async def test_aiohttp_session_keeps_cookies_for_ip_hosts():
     crawler.settings = SettingManager()
     downloader = AioHttpDownloader(crawler)
     from crawlo.downloader import DownloaderBase
-    with patch.object(DownloaderBase, "open", lambda self: None):  # 跳过基类中间件初始化
+
+    with patch.object(
+        DownloaderBase, "open", lambda self: None
+    ):  # 跳过基类中间件初始化
         downloader.open()
     try:
         jar = downloader.session.cookie_jar
@@ -83,15 +89,20 @@ def test_initialize_framework_dict_keeps_project_settings(tmp_path, monkeypatch)
     （crawlo run --concurrency/--log-level/--no-stats 都走这条路径）"""
     proj = tmp_path / "proj"
     (proj / "probe_pkg").mkdir(parents=True)
-    (proj / "crawlo.cfg").write_text("[settings]\ndefault = probe_pkg.settings\n", encoding="utf-8")
+    (proj / "crawlo.cfg").write_text(
+        "[settings]\ndefault = probe_pkg.settings\n", encoding="utf-8"
+    )
     (proj / "probe_pkg" / "__init__.py").write_text("", encoding="utf-8")
     (proj / "probe_pkg" / "settings.py").write_text(
-        "PROJECT_NAME = 'probe_pkg'\nSPIDER_MODULES = ['probe_pkg.spiders']\n", encoding="utf-8")
+        "PROJECT_NAME = 'probe_pkg'\nSPIDER_MODULES = ['probe_pkg.spiders']\n",
+        encoding="utf-8",
+    )
     monkeypatch.chdir(proj)
     monkeypatch.syspath_prepend(str(proj))
 
     from crawlo.core.application import reset_global_context
     from crawlo.core.initialization import initialize_framework
+
     reset_global_context()
     try:
         settings = initialize_framework({"LOG_LEVEL": "WARNING"})
@@ -99,6 +110,6 @@ def test_initialize_framework_dict_keeps_project_settings(tmp_path, monkeypatch)
         assert settings.get("PROJECT_NAME") == "probe_pkg"
         assert settings.get("SPIDER_MODULES") == ["probe_pkg.spiders"]
         assert settings.get("LOG_LEVEL") == "WARNING"
-        assert settings.get("DOWNLOAD_TIMEOUT") is not None   # 框架默认值仍在
+        assert settings.get("DOWNLOAD_TIMEOUT") is not None  # 框架默认值仍在
     finally:
         reset_global_context()

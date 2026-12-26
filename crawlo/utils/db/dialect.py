@@ -14,14 +14,14 @@ class SQLDialect:
     """SQL 方言基类 — 子类通过声明式配置消除 SQL 构建重复代码"""
 
     # ── 必须覆盖 ──
-    placeholder: str = '%s'            # 参数占位符: MySQL='%s', PG='${i}', SQLite='?'
-    quote_char: str = '"'              # 标识符引号: MySQL='`', PG='"', SQLite='"'
+    placeholder: str = '%s'  # 参数占位符: MySQL='%s', PG='${i}', SQLite='?'
+    quote_char: str = '"'  # 标识符引号: MySQL='`', PG='"', SQLite='"'
 
     # ── 可选覆盖 ──
     insert_template: str = 'INSERT INTO {table} ({cols}) VALUES ({vals})'
-    upsert_template: Optional[str] = None    # UPSERT 语法模板
+    upsert_template: Optional[str] = None  # UPSERT 语法模板
     insert_ignore_template: Optional[str] = None  # INSERT IGNORE 语法
-    replace_template: Optional[str] = None   # REPLACE 语法
+    replace_template: Optional[str] = None  # REPLACE 语法
     upsert_update_expr: str = '{col} = EXCLUDED.{col}'  # UPSERT 中单列更新表达式
 
     # ── 辅助方法 ──
@@ -86,8 +86,7 @@ class SQLDialect:
             vals=cls.build_placeholders(len(cols)),
             conflict_cols=cls.build_cols_str(list(conflict_cols)),
             updates=', '.join(
-                cls.upsert_update_expr.format(col=cls.quote(c))
-                for c in update_cols
+                cls.upsert_update_expr.format(col=cls.quote(c)) for c in update_cols
             ),
         )
         return sql, params
@@ -128,11 +127,11 @@ class SQLDialect:
 
 class MySQLDialect(SQLDialect):
     """MySQL 方言"""
+
     placeholder = '%s'
     quote_char = '`'
     upsert_template = (
-        'INSERT INTO {table} ({cols}) VALUES ({vals}) '
-        'ON DUPLICATE KEY UPDATE {updates}'
+        'INSERT INTO {table} ({cols}) VALUES ({vals}) ON DUPLICATE KEY UPDATE {updates}'
     )
     # MySQL 没有 EXCLUDED 伪表，引用待插入值用 VALUES(col)
     upsert_update_expr = '{col} = VALUES({col})'
@@ -155,8 +154,7 @@ class PostgreSQLDialect(SQLDialect):
         'ON CONFLICT ({conflict_cols}) DO UPDATE SET {updates}'
     )
     insert_ignore_template = (
-        'INSERT INTO {table} ({cols}) VALUES ({vals}) '
-        'ON CONFLICT DO NOTHING'
+        'INSERT INTO {table} ({cols}) VALUES ({vals}) ON CONFLICT DO NOTHING'
     )
 
     @classmethod
@@ -167,6 +165,7 @@ class PostgreSQLDialect(SQLDialect):
 
 class SQLiteDialect(SQLDialect):
     """SQLite 方言"""
+
     placeholder = '?'
     quote_char = '"'
     insert_ignore_template = 'INSERT OR IGNORE INTO {table} ({cols}) VALUES ({vals})'
@@ -180,6 +179,7 @@ class ClickHouseDialect(SQLDialect):
     ClickHouse 无传统 UPSERT，依赖 ReplacingMergeTree 引擎后台去重。
     仅提供基础 INSERT 模板。
     """
+
     placeholder = '%s'
     quote_char = '`'
     insert_template = 'INSERT INTO {table} ({cols}) VALUES ({vals})'

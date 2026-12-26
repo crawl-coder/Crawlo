@@ -8,10 +8,22 @@
 """
 
 from crawlo.extensions.notifications.channels.base import NotificationChannel
-from crawlo.extensions.notifications.channels.dingtalk import DingTalkChannel, get_dingtalk_channel
-from crawlo.extensions.notifications.channels.feishu import FeishuChannel, get_feishu_channel
-from crawlo.extensions.notifications.channels.wecom import WeComChannel, get_wecom_channel
-from crawlo.extensions.notifications.channels.email import EmailChannel, get_email_channel
+from crawlo.extensions.notifications.channels.dingtalk import (
+    DingTalkChannel,
+    get_dingtalk_channel,
+)
+from crawlo.extensions.notifications.channels.feishu import (
+    FeishuChannel,
+    get_feishu_channel,
+)
+from crawlo.extensions.notifications.channels.wecom import (
+    WeComChannel,
+    get_wecom_channel,
+)
+from crawlo.extensions.notifications.channels.email import (
+    EmailChannel,
+    get_email_channel,
+)
 from crawlo.extensions.notifications.channels.sms import SmsChannel, get_sms_channel
 
 # 所有通知渠道类
@@ -26,7 +38,7 @@ ALL_CHANNELS = [
 __all__ = [
     'NotificationChannel',
     'DingTalkChannel',
-    'FeishuChannel', 
+    'FeishuChannel',
     'WeComChannel',
     'EmailChannel',
     'SmsChannel',

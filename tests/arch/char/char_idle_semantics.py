@@ -10,6 +10,7 @@ v2.0：sync ``idle()`` 与 ``__len__`` 已物理删除，仅保留异步 API。
 - ``async_idle()`` 异步 API：返回 queue_manager.async_empty()（推荐使用）
 - ``async_size()`` 异步 API：返回 queue_manager.size()（推荐用于背压等精确场景）
 """
+
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest

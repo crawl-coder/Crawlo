@@ -22,6 +22,7 @@ from crawlo.utils.resource_manager import ResourceManager, ResourceType
 # 1. CrawlerState 枚举测试
 # ========================================================================
 
+
 class TestCrawlerState:
     """CrawlerState 枚举测试"""
 
@@ -53,6 +54,7 @@ class TestCrawlerState:
 # ========================================================================
 # 2. CrawlerMetrics 测试
 # ========================================================================
+
 
 class TestCrawlerMetrics:
     """CrawlerMetrics 性能指标测试"""
@@ -114,6 +116,7 @@ class TestCrawlerMetrics:
 # 辅助函数：构造 Crawler 实例（绕过真实的 __init__）
 # ========================================================================
 
+
 def _make_minimal_crawler():
     """
     构造一个最小化的 Crawler 实例，绕过真实 __init__ 的 factories / settings 调用，
@@ -139,6 +142,7 @@ def _make_minimal_crawler():
 # ========================================================================
 # 3. Crawler 基础行为测试
 # ========================================================================
+
 
 class TestCrawlerPhase4:
     """Crawler 基础行为 + 生命周期钩子测试"""
@@ -182,9 +186,15 @@ class TestCrawlerPhase4:
         """注册多个资源后数量正确"""
         crawler = _make_minimal_crawler()
 
-        crawler._resource_manager.register(object(), Mock(), ResourceType.OTHER, name="a")
-        crawler._resource_manager.register(object(), Mock(), ResourceType.DOWNLOADER, name="b")
-        crawler._resource_manager.register(object(), Mock(), ResourceType.QUEUE, name="c")
+        crawler._resource_manager.register(
+            object(), Mock(), ResourceType.OTHER, name="a"
+        )
+        crawler._resource_manager.register(
+            object(), Mock(), ResourceType.DOWNLOADER, name="b"
+        )
+        crawler._resource_manager.register(
+            object(), Mock(), ResourceType.QUEUE, name="c"
+        )
 
         assert len(crawler._resource_manager._resources) == 3
 
@@ -337,7 +347,9 @@ class TestCrawlerPhase4:
             """模拟 transition_state：非法 state 或非法转换抛 ValueError"""
             valid_targets = set(s for s in CrawlerState)
             # 1. 无效枚举值
-            if not isinstance(target, CrawlerState) and target not in {s.value for s in CrawlerState}:
+            if not isinstance(target, CrawlerState) and target not in {
+                s.value for s in CrawlerState
+            }:
                 raise ValueError(f"Invalid state: {target!r}")
             if isinstance(target, str):
                 target = CrawlerState(target)

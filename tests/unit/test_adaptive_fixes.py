@@ -10,6 +10,7 @@
 4. 指纹首次锁定 (Fix #4 - 只保存一次，不覆盖)
 5. 集成改版场景：class/层级/标签/文本/属性/混合变化
 """
+
 import os
 import tempfile
 import unittest
@@ -17,16 +18,24 @@ import unittest
 from lxml.html import fromstring as parse_html, HtmlElement
 
 from crawlo.utils.adaptive_selector import (
-    ElementFingerprint, SimilarityMatcher, FingerprintStorage
+    ElementFingerprint,
+    SimilarityMatcher,
+    FingerprintStorage,
 )
 from crawlo.utils.adaptive_selector.element_fingerprint import extract_domain_from_url
 
 
 def make_fp(**kw):
     defaults = {
-        'tag': 'div', 'text': '', 'attributes': {}, 'path': (),
-        'parent_name': '', 'parent_attribs': {}, 'parent_text': '',
-        'siblings': (), 'children': (),
+        'tag': 'div',
+        'text': '',
+        'attributes': {},
+        'path': (),
+        'parent_name': '',
+        'parent_attribs': {},
+        'parent_text': '',
+        'siblings': (),
+        'children': (),
     }
     defaults.update(kw)
     return ElementFingerprint(**defaults)
@@ -36,23 +45,43 @@ def make_fp(**kw):
 # Fix #1: 属性字典顺序独立性
 # ==================================================================
 
-class TestDictDiffOrderIndependence(unittest.TestCase):
 
+class TestDictDiffOrderIndependence(unittest.TestCase):
     def test_key_order_independence(self):
         matcher = SimilarityMatcher()
-        fp1 = make_fp(tag='div', text='Hello', attributes={'class': 'foo', 'id': 'bar', 'data-x': '1'},
-                       path=('html', 'body', 'div'), parent_name='body')
-        fp2 = make_fp(tag='div', text='Hello', attributes={'data-x': '1', 'id': 'bar', 'class': 'foo'},
-                       path=('html', 'body', 'div'), parent_name='body')
+        fp1 = make_fp(
+            tag='div',
+            text='Hello',
+            attributes={'class': 'foo', 'id': 'bar', 'data-x': '1'},
+            path=('html', 'body', 'div'),
+            parent_name='body',
+        )
+        fp2 = make_fp(
+            tag='div',
+            text='Hello',
+            attributes={'data-x': '1', 'id': 'bar', 'class': 'foo'},
+            path=('html', 'body', 'div'),
+            parent_name='body',
+        )
         score = matcher.calculate_similarity(fp1, fp2)
         self.assertGreaterEqual(score, 95.0, f"Key 顺序独立性不足，得分: {score}")
 
     def test_partial_attributes(self):
         matcher = SimilarityMatcher()
-        fp1 = make_fp(tag='div', text='X', attributes={'class': 'item', 'data-id': '123'},
-                       path=('html', 'body', 'div'), parent_name='body')
-        fp2 = make_fp(tag='div', text='X', attributes={'class': 'item', 'data-id': '456', 'style': 'r'},
-                       path=('html', 'body', 'div'), parent_name='body')
+        fp1 = make_fp(
+            tag='div',
+            text='X',
+            attributes={'class': 'item', 'data-id': '123'},
+            path=('html', 'body', 'div'),
+            parent_name='body',
+        )
+        fp2 = make_fp(
+            tag='div',
+            text='X',
+            attributes={'class': 'item', 'data-id': '456', 'style': 'r'},
+            path=('html', 'body', 'div'),
+            parent_name='body',
+        )
         score = matcher.calculate_similarity(fp1, fp2)
         self.assertGreater(score, 60.0)
         self.assertLess(score, 95.0)
@@ -62,12 +91,14 @@ class TestDictDiffOrderIndependence(unittest.TestCase):
 # Fix #2: 元素扫描上限 + 同标签限定
 # ==================================================================
 
-class TestScanLimit(unittest.TestCase):
 
+class TestScanLimit(unittest.TestCase):
     def test_same_tag_only(self):
         matcher = SimilarityMatcher(threshold=0)
-        html = parse_html("<html><body><div><span>1</span></div>"
-                          "<div><p class='target'>Find me</p></div></body></html>")
+        html = parse_html(
+            "<html><body><div><span>1</span></div>"
+            "<div><p class='target'>Find me</p></div></body></html>"
+        )
         target = ElementFingerprint.from_element(html.xpath('.//p')[0])
         matcher.MAX_SCAN_ELEMENTS = 100
         result = matcher.find_best_matches(target, html, percentage=0)
@@ -94,8 +125,8 @@ class TestScanLimit(unittest.TestCase):
 # Fix #3: 存储 Key 带路径哈希
 # ==================================================================
 
-class TestStoragePathHash(unittest.TestCase):
 
+class TestStoragePathHash(unittest.TestCase):
     def setUp(self):
         self.tmpfile = tempfile.mktemp(suffix='.db')
         self.storage = FingerprintStorage(backend='sqlite', storage_file=self.tmpfile)
@@ -129,8 +160,8 @@ class TestStoragePathHash(unittest.TestCase):
 # Fix #4: 指纹首次锁定
 # ==================================================================
 
-class TestFingerprintLock(unittest.TestCase):
 
+class TestFingerprintLock(unittest.TestCase):
     def setUp(self):
         self.tmpfile = tempfile.mktemp(suffix='.db')
         self.storage = FingerprintStorage(backend='sqlite', storage_file=self.tmpfile)
@@ -161,8 +192,8 @@ class TestFingerprintLock(unittest.TestCase):
 # 全面集成场景测试
 # ==================================================================
 
-class TestAdaptiveIntegration(unittest.TestCase):
 
+class TestAdaptiveIntegration(unittest.TestCase):
     def test_class_name_change(self):
         matcher = SimilarityMatcher(threshold=30)
         orig = parse_html("<html><body><div class='product'>Item</div></body></html>")
@@ -183,8 +214,12 @@ class TestAdaptiveIntegration(unittest.TestCase):
 
     def test_dom_structure_change(self):
         matcher = SimilarityMatcher(threshold=30)
-        orig = parse_html("<html><body><div class='wrapper'><div class='content'><p class='text'>Hello</p></div></div></body></html>")
-        mod = parse_html("<html><body><div class='content'><p class='text'>Hello</p></div></body></html>")
+        orig = parse_html(
+            "<html><body><div class='wrapper'><div class='content'><p class='text'>Hello</p></div></div></body></html>"
+        )
+        mod = parse_html(
+            "<html><body><div class='content'><p class='text'>Hello</p></div></body></html>"
+        )
         target = ElementFingerprint.from_element(orig.xpath('.//p')[0])
         result = matcher.find_best_matches(target, mod)
         self.assertGreaterEqual(len(result), 1)
@@ -211,8 +246,12 @@ class TestAdaptiveIntegration(unittest.TestCase):
     def test_mixed_changes_tag_filtered(self):
         """混合变化（class+层级+文本+标签），标签变化被预过滤"""
         matcher = SimilarityMatcher(threshold=30)
-        orig = parse_html("<html><body><div class='product'><h2 class='name'>Widget Pro</h2></div></body></html>")
-        mod = parse_html("<html><body><section><article class='item'><h3 class='title'>Widget Pro Max</h3></article></section></body></html>")
+        orig = parse_html(
+            "<html><body><div class='product'><h2 class='name'>Widget Pro</h2></div></body></html>"
+        )
+        mod = parse_html(
+            "<html><body><section><article class='item'><h3 class='title'>Widget Pro Max</h3></article></section></body></html>"
+        )
         target = ElementFingerprint.from_element(orig.xpath('.//h2')[0])
         result = matcher.find_best_matches(target, mod)
         # h2→h3 标签不同 → 预过滤
@@ -220,7 +259,9 @@ class TestAdaptiveIntegration(unittest.TestCase):
 
     def test_memory_cache(self):
         tmpfile = tempfile.mktemp(suffix='.db')
-        storage = FingerprintStorage(backend='sqlite', storage_file=tmpfile, cache_size=4)
+        storage = FingerprintStorage(
+            backend='sqlite', storage_file=tmpfile, cache_size=4
+        )
         try:
             url = 'https://example.com/prod/1'
             fp = make_fp(tag='h1', text='Test')

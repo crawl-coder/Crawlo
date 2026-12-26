@@ -5,14 +5,19 @@ EncodingDetector 完整单例测试
 ============================
 覆盖所有核心路径（BOM、Header、Meta、内容检测、chardet 交叉验证、CJK 安全阀）
 """
+
 import sys
 import os
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 import unittest
-from crawlo.utils.encoding.encoding_detector import (
-    EncodingDetector, detect_encoding, decode_body,
-    _read_bom, _http_content_type_encoding, _html_body_declared_encoding, _resolve_encoding,
+
+# HTTP-02：实现移至 crawlo.http._encoding；w3lib 缺失时的内置解析函数已删除
+from crawlo.http._encoding import (
+    EncodingDetector,
+    detect_encoding,
+    decode_body,
 )
 
 # ==============================================================================
@@ -23,18 +28,33 @@ ASCII_ONLY = b"<html><body>Hello World</body></html>"
 
 UTF8_CLEAN = "UTF-8 only text Caf\u00e9 r\u00e9sum\u00e9".encode('utf-8')
 
-UTF8_HTML = "<html><head><meta charset=\"utf-8\"/><title>\u4e2d\u6587\u6807\u9898</title></head><body>\u4e2d\u6587\u5185\u5bb9</body></html>".encode('utf-8')
+UTF8_HTML = "<html><head><meta charset=\"utf-8\"/><title>\u4e2d\u6587\u6807\u9898</title></head><body>\u4e2d\u6587\u5185\u5bb9</body></html>".encode(
+    'utf-8'
+)
 
-GBK_HTML = "<html><head><meta charset=\"GBK\"/><title>\u4e2d\u6587\u6807\u9898</title></head><body>\u4e2d\u6587\u5185\u5bb9</body></html>".encode('gbk')
+GBK_HTML = "<html><head><meta charset=\"GBK\"/><title>\u4e2d\u6587\u6807\u9898</title></head><body>\u4e2d\u6587\u5185\u5bb9</body></html>".encode(
+    'gbk'
+)
 
-GB2312_HTML = "<html><head><meta charset=\"gb2312\"/><title>\u4e2d\u6587\u6807\u9898</title></head><body>\u4e2d\u6587\u5185\u5bb9</body></html>".encode('gb2312')
+GB2312_HTML = "<html><head><meta charset=\"gb2312\"/><title>\u4e2d\u6587\u6807\u9898</title></head><body>\u4e2d\u6587\u5185\u5bb9</body></html>".encode(
+    'gb2312'
+)
 
 # 大量 ASCII 前缀（>200 chars）后再出现中文 → 测试 CJK 安全阀搜索范围
-LARGE_PREFIX_GBK = ("<html>" + "<!-- " + "X" * 5000 + " --><meta charset=\"GBK\"/><title>\u4e2d\u6587\u6807\u9898</title></html>").encode('gbk')
+LARGE_PREFIX_GBK = (
+    "<html>"
+    + "<!-- "
+    + "X" * 5000
+    + " --><meta charset=\"GBK\"/><title>\u4e2d\u6587\u6807\u9898</title></html>"
+).encode('gbk')
 
-SHIFT_JIS_HTML = "<html><head><meta charset=\"Shift_JIS\"/><title>\u65e5\u672c\u8a9e\u30bf\u30a4\u30c8\u30eb</title></head><body>\u65e5\u672c\u8a9e\u672c\u6587</body></html>".encode('shift_jis')
+SHIFT_JIS_HTML = "<html><head><meta charset=\"Shift_JIS\"/><title>\u65e5\u672c\u8a9e\u30bf\u30a4\u30c8\u30eb</title></head><body>\u65e5\u672c\u8a9e\u672c\u6587</body></html>".encode(
+    'shift_jis'
+)
 
-EUC_KR_HTML = "<html><head><meta charset=\"EUC-KR\"/><title>\ud55c\uae00\uc81c\ubaa9</title></head><body>\ud55c\uae00\ub0b4\uc6a9</body></html>".encode('euc-kr')
+EUC_KR_HTML = "<html><head><meta charset=\"EUC-KR\"/><title>\ud55c\uae00\uc81c\ubaa9</title></head><body>\ud55c\uae00\ub0b4\uc6a9</body></html>".encode(
+    'euc-kr'
+)
 
 LATIN1_BODY = "Caf\u00e9 r\u00e9sum\u00e9".encode('latin-1')
 
@@ -57,7 +77,9 @@ ENGLISH_HTML = b"<html><head><title>English Page</title></head><body><p>Hello Wo
 
 def _make_html_meta(content: str) -> bytes:
     """Helper: wrap content in <html><head>...</head><body>...</body></html>"""
-    return ("<html><head>" + content + "</head><body><p>test</p></body></html>").encode('utf-8')
+    return ("<html><head>" + content + "</head><body><p>test</p></body></html>").encode(
+        'utf-8'
+    )
 
 
 class TestBOMDetection(unittest.TestCase):
@@ -105,7 +127,9 @@ class TestHeaderDetection(unittest.TestCase):
         self.assertIn(result, ('iso-8859-1', 'cp1252'))
 
     def test_no_charset(self):
-        self.assertIsNone(EncodingDetector._detect_from_headers({'content-type': 'text/html'}))
+        self.assertIsNone(
+            EncodingDetector._detect_from_headers({'content-type': 'text/html'})
+        )
 
     def test_no_headers(self):
         self.assertIsNone(EncodingDetector._detect_from_headers({}))
@@ -208,21 +232,22 @@ class TestContentDetection(unittest.TestCase):
         self.assertIn(result, ('euc_kr', 'cp949', 'gb18030', 'utf-8'))
 
     def test_ascii_only(self):
-        """纯 ASCII → UTF-8 解码成功"""
-        self.assertEqual(EncodingDetector._detect_from_content(ASCII_ONLY), 'utf-8')
+        """纯 ASCII → cp1252（ascii 的 WHATWG 规范名，与 1.7 默认路径 / Scrapy 一致）"""
+        self.assertEqual(EncodingDetector._detect_from_content(ASCII_ONLY), 'cp1252')
 
     def test_latin1(self):
         """Latin-1 文本（无 CJK）→ chardet 检测到 latin-1"""
         result = EncodingDetector._detect_from_content(LATIN1_BODY)
-        self.assertIn(result, ('latin-1', 'utf-8'))
+        # 文本很短时 chardet 可能给出 cp1250 等其他单字节编码，关键是解码结果正确
+        self.assertEqual(LATIN1_BODY.decode(result), "Caf\u00e9 r\u00e9sum\u00e9")
 
     def test_empty_body(self):
-        """空 body → utf-8（b''.decode('utf-8') 成功）"""
-        self.assertEqual(EncodingDetector._detect_from_content(b''), 'utf-8')
+        """空 body → 按 ASCII 处理（cp1252）"""
+        self.assertEqual(EncodingDetector._detect_from_content(b''), 'cp1252')
 
     def test_english_html(self):
-        """纯英文 HTML → utf-8"""
-        self.assertEqual(EncodingDetector._detect_from_content(ENGLISH_HTML), 'utf-8')
+        """纯英文 HTML → cp1252（纯 ASCII）"""
+        self.assertEqual(EncodingDetector._detect_from_content(ENGLISH_HTML), 'cp1252')
 
 
 class TestAutoDetectCallback(unittest.TestCase):
@@ -230,23 +255,23 @@ class TestAutoDetectCallback(unittest.TestCase):
 
     def test_ascii(self):
         text = b"<html><body>Hello</body></html>"
-        result = EncodingDetector._auto_detect_callback(text)
-        # w3lib resolve_encoding 可能映射 ascii → cp1252
-        self.assertIn(result, ('ascii', 'cp1252'))
+        result = EncodingDetector._detect_from_content(text)
+        # w3lib resolve_encoding 把 ascii 映射为 cp1252（与 1.7 / Scrapy 一致）
+        self.assertEqual(result, 'cp1252')
 
     def test_utf8(self):
         text = "\u4e2d\u6587\u5185\u5bb9".encode('utf-8')
-        result = EncodingDetector._auto_detect_callback(text)
+        result = EncodingDetector._detect_from_content(text)
         self.assertEqual(result, 'utf-8')
 
     def test_gbk_cjk_safety_valve(self):
         """GBK 内容 → chardet 可能返回 cp1252 → CJK 安全阀纠正为 gb18030"""
-        self.assertEqual(EncodingDetector._auto_detect_callback(GBK_HTML), 'gb18030')
+        self.assertEqual(EncodingDetector._detect_from_content(GBK_HTML), 'gb18030')
 
     def test_latin1_no_cjk(self):
         """Latin-1 无 CJK → 应返回 latin-1 相关编码"""
-        result = EncodingDetector._auto_detect_callback(LATIN1_BODY)
-        self.assertIn(result, ('latin-1', 'cp1252', 'utf-8'))
+        result = EncodingDetector._detect_from_content(LATIN1_BODY)
+        self.assertEqual(LATIN1_BODY.decode(result), "Caf\u00e9 r\u00e9sum\u00e9")
 
 
 class TestDecodeBody(unittest.TestCase):
@@ -314,18 +339,21 @@ class TestDetectMethod(unittest.TestCase):
     def test_declared_encoding_priority(self):
         """显式声明的编码优先级最高"""
         self.assertEqual(
-            EncodingDetector.detect(GBK_HTML, declared_encoding='utf-8'),
-            'utf-8'
+            EncodingDetector.detect(GBK_HTML, declared_encoding='utf-8'), 'utf-8'
         )
 
     def test_w3lib_path_gbk(self):
         """w3lib 可用时，GBK 页面检测到 gb18030"""
-        result = EncodingDetector.detect(GBK_HTML, headers={'Content-Type': 'text/html'})
+        result = EncodingDetector.detect(
+            GBK_HTML, headers={'Content-Type': 'text/html'}
+        )
         self.assertEqual(result, 'gb18030')
 
     def test_w3lib_path_utf8(self):
         """UTF-8 页面检测到 utf-8"""
-        result = EncodingDetector.detect(UTF8_HTML, headers={'Content-Type': 'text/html'})
+        result = EncodingDetector.detect(
+            UTF8_HTML, headers={'Content-Type': 'text/html'}
+        )
         self.assertEqual(result, 'utf-8')
 
     def test_fallback_path(self):
@@ -354,37 +382,35 @@ class TestDetectWithW3lib(unittest.TestCase):
     """_detect_with_w3lib 路径"""
 
     def test_bom_w3lib(self):
-        self.assertEqual(EncodingDetector._detect_with_w3lib(BOM_UTF8), 'utf-8')
+        self.assertEqual(EncodingDetector.detect(BOM_UTF8), 'utf-8')
 
     def test_meta_gbk(self):
-        result = EncodingDetector._detect_with_w3lib(GBK_HTML, {'Content-Type': 'text/html'})
+        result = EncodingDetector.detect(GBK_HTML, {'Content-Type': 'text/html'})
         self.assertEqual(result, 'gb18030')
 
     def test_content_type_header(self):
-        result = EncodingDetector._detect_with_w3lib(
-            b"<html></html>",
-            {'Content-Type': 'text/html; charset=iso-8859-1'}
+        result = EncodingDetector.detect(
+            b"<html></html>", {'Content-Type': 'text/html; charset=iso-8859-1'}
         )
         # w3lib 映射 iso-8859-1 → cp1252
         self.assertIn(result, ('iso-8859-1', 'cp1252'))
 
     def test_content_type_lowercase(self):
-        result = EncodingDetector._detect_with_w3lib(
-            b"<html></html>",
-            {'content-type': 'text/html; charset=gbk'}
+        result = EncodingDetector.detect(
+            b"<html></html>", {'content-type': 'text/html; charset=gbk'}
         )
         # w3lib 映射 gbk → gb18030
         self.assertEqual(result, 'gb18030')
 
     def test_empty_body(self):
         """空 body → w3lib 默认编码"""
-        result = EncodingDetector._detect_with_w3lib(b'', {})
+        result = EncodingDetector.detect(b'', {})
         self.assertIsInstance(result, str)
 
     def test_gbk_meta_english_content(self):
         """meta 声明 GBK 但内容纯英文 → 信任 meta 返回 gb18030"""
         body = b"<html><head><meta charset=\"GBK\"/></head><body>English Only Text</body></html>"
-        result = EncodingDetector._detect_with_w3lib(body)
+        result = EncodingDetector.detect(body)
         # w3lib 从 meta 得到 gbk→gb18030, _has_cjk_chars 检查发现无 CJK → fallback
         # fallback 的 meta 检测仍返回 gb18030
         self.assertEqual(result, 'gb18030')
@@ -394,29 +420,28 @@ class TestDetectFallback(unittest.TestCase):
     """内置 fallback - _detect_fallback"""
 
     def test_bom(self):
-        self.assertEqual(EncodingDetector._detect_fallback(BOM_UTF8), 'utf-8')
+        self.assertEqual(EncodingDetector.detect(BOM_UTF8), 'utf-8')
 
     def test_header(self):
-        result = EncodingDetector._detect_fallback(
-            b"<html></html>",
-            {'content-type': 'text/html; charset=iso-8859-1'}
+        result = EncodingDetector.detect(
+            b"<html></html>", {'content-type': 'text/html; charset=iso-8859-1'}
         )
         self.assertIn(result, ('iso-8859-1', 'cp1252'))
 
     def test_meta_fallback(self):
         body = b'<html><head><meta charset="GBK"/></head><body>Hello</body></html>'
-        result = EncodingDetector._detect_fallback(body)
+        result = EncodingDetector.detect(body)
         # w3lib resolve_encoding('gbk') → gb18030
         self.assertIn(result, ('gbk', 'gb18030', 'utf-8'))
 
     def test_no_info(self):
-        self.assertEqual(EncodingDetector._detect_fallback(b'', {}), 'utf-8')
+        self.assertEqual(EncodingDetector.detect(b'', {}), 'cp1252')
 
     def test_gbk_content(self):
-        self.assertEqual(EncodingDetector._detect_fallback(GBK_HTML), 'gb18030')
+        self.assertEqual(EncodingDetector.detect(GBK_HTML), 'gb18030')
 
     def test_utf8_content(self):
-        self.assertEqual(EncodingDetector._detect_fallback(UTF8_HTML), 'utf-8')
+        self.assertEqual(EncodingDetector.detect(UTF8_HTML), 'utf-8')
 
 
 class TestEdgeCases(unittest.TestCase):
@@ -453,6 +478,7 @@ class TestEdgeCases(unittest.TestCase):
     def test_body_with_no_valid_encoding(self):
         """随机二进制 → 不应崩溃"""
         import random
+
         random.seed(42)
         body = bytes(random.randint(0, 255) for _ in range(100))
         result = EncodingDetector._detect_from_content(body)
@@ -466,10 +492,12 @@ class TestEdgeCases(unittest.TestCase):
 
     def test_chinese_content_with_english_doctype(self):
         """模拟 OFWeek 页面：较长的英文 DOCTYPE + 中文标题 → GB18030"""
-        body = ("<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\" "
-                "\"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd\">\n"
-                "<html><head><meta charset=\"GBK\"/><title>\u4e2d\u6587\u6807\u9898</title></head>"
-                "<body>\u4e2d\u6587\u5185\u5bb9</body></html>").encode('gbk')
+        body = (
+            "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\" "
+            "\"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd\">\n"
+            "<html><head><meta charset=\"GBK\"/><title>\u4e2d\u6587\u6807\u9898</title></head>"
+            "<body>\u4e2d\u6587\u5185\u5bb9</body></html>"
+        ).encode('gbk')
         result = EncodingDetector.detect(body)
         self.assertEqual(result, 'gb18030')
         decoded = EncodingDetector.decode_body(body)
@@ -524,93 +552,6 @@ class TestModuleFunctions(unittest.TestCase):
         self.assertEqual(decode_body(b''), "")
 
 
-class TestFallbackFunctions(unittest.TestCase):
-    """内置 fallback 函数（w3lib 不可用时独立使用）"""
-
-    def test_read_bom_utf8(self):
-        result, bom_len = _read_bom(b'\xef\xbb\xbfhello')
-        self.assertEqual(result, 'utf-8')
-        self.assertEqual(bom_len, 3)
-
-    def test_read_bom_utf16le(self):
-        result, bom_len = _read_bom(b'\xff\xfe\x00\x41')  # utf-16-le, U+4100
-        self.assertEqual(result, 'utf-16-le')
-        self.assertEqual(bom_len, 2)
-
-    def test_read_bom_utf16be(self):
-        result, bom_len = _read_bom(b'\xfe\xff\x00\x41')
-        self.assertEqual(result, 'utf-16-be')
-        self.assertEqual(bom_len, 2)
-
-    def test_read_bom_none(self):
-        result, bom_len = _read_bom(b'hello')
-        self.assertIsNone(result)
-        self.assertEqual(bom_len, 0)
-
-    def test_http_content_type_encoding(self):
-        self.assertEqual(_http_content_type_encoding('text/html; charset=gbk'), 'gbk')
-
-    def test_http_content_type_encoding_no_charset(self):
-        self.assertIsNone(_http_content_type_encoding('text/html'))
-
-    def test_http_content_type_encoding_empty(self):
-        self.assertIsNone(_http_content_type_encoding(''))
-
-    def test_html_body_declared_encoding_html5(self):
-        body = b'<html><head><meta charset="utf-8"></head></html>'
-        self.assertEqual(_html_body_declared_encoding(body), 'utf-8')
-
-    def test_html_body_declared_encoding_html4(self):
-        body = b'<html><head><meta http-equiv="Content-Type" content="text/html; charset=gbk"></head></html>'
-        self.assertEqual(_html_body_declared_encoding(body), 'gbk')
-
-    def test_html_body_declared_encoding_xml(self):
-        body = b'<?xml version="1.0" encoding="UTF-8"?><root></root>'
-        self.assertEqual(_html_body_declared_encoding(body), 'utf-8')
-
-    def test_html_body_declared_encoding_none(self):
-        self.assertIsNone(_html_body_declared_encoding(b'<html></html>'))
-
-    def test_html_body_declared_encoding_empty(self):
-        self.assertIsNone(_html_body_declared_encoding(b''))
-
-    def test_resolve_encoding_utf8(self):
-        self.assertEqual(_resolve_encoding('utf8'), 'utf-8')
-
-    def test_resolve_encoding_utf16(self):
-        self.assertEqual(_resolve_encoding('utf16'), 'utf-16')
-
-    def test_resolve_encoding_latin1(self):
-        self.assertEqual(_resolve_encoding('latin1'), 'latin-1')
-
-    def test_resolve_encoding_iso8859(self):
-        self.assertEqual(_resolve_encoding('iso-8859-1'), 'latin-1')
-
-    def test_resolve_encoding_windows1252(self):
-        self.assertEqual(_resolve_encoding('windows-1252'), 'cp1252')
-
-    def test_resolve_encoding_gbk(self):
-        self.assertEqual(_resolve_encoding('GBK'), 'gbk')
-
-    def test_resolve_encoding_gb18030(self):
-        self.assertEqual(_resolve_encoding('gb18030'), 'gb18030')
-
-    def test_resolve_encoding_shift_jis(self):
-        self.assertEqual(_resolve_encoding('shift-jis'), 'shift_jis')
-
-    def test_resolve_encoding_euc_jp(self):
-        self.assertEqual(_resolve_encoding('euc-jp'), 'euc_jp')
-
-    def test_resolve_encoding_euc_kr(self):
-        self.assertEqual(_resolve_encoding('euc-kr'), 'euc_kr')
-
-    def test_resolve_encoding_none(self):
-        self.assertEqual(_resolve_encoding(''), 'utf-8')
-
-    def test_resolve_encoding_unknown(self):
-        self.assertEqual(_resolve_encoding('unknown-enc'), 'unknown-enc')
-
-
 class TestDeclaredEncoding(unittest.TestCase):
     """declared_encoding 优先级"""
 
@@ -619,20 +560,18 @@ class TestDeclaredEncoding(unittest.TestCase):
         result = EncodingDetector.detect(
             GBK_HTML,
             headers={'Content-Type': 'text/html; charset=utf-8'},
-            declared_encoding='ascii'
+            declared_encoding='ascii',
         )
         self.assertEqual(result, 'ascii')
 
     def test_declared_utf8(self):
         self.assertEqual(
-            EncodingDetector.detect(GBK_HTML, declared_encoding='utf-8'),
-            'utf-8'
+            EncodingDetector.detect(GBK_HTML, declared_encoding='utf-8'), 'utf-8'
         )
 
     def test_declared_gbk(self):
         self.assertEqual(
-            EncodingDetector.detect(UTF8_HTML, declared_encoding='gbk'),
-            'gbk'
+            EncodingDetector.detect(UTF8_HTML, declared_encoding='gbk'), 'gbk'
         )
 
 
@@ -642,11 +581,13 @@ class TestResponseIntegration(unittest.TestCase):
     def test_response_text_gbk(self):
         """GBK body → Response.text 正确解码"""
         from crawlo.http.response import Response
+
         resp = Response(url='https://ee.ofweek.com/test.html', body=GBK_HTML)
         self.assertIn('\u4e2d\u6587', resp.text)
 
     def test_response_text_utf8(self):
         from crawlo.http.response import Response
+
         resp = Response(url='https://example.com', body=UTF8_HTML)
         self.assertIn('\u4e2d\u6587', resp.text)
         self.assertEqual(resp.encoding, 'utf-8')
@@ -667,12 +608,14 @@ class TestResponseIntegration(unittest.TestCase):
 
     def test_response_encode_body_with_gbk(self):
         from crawlo.http.response import Response
+
         resp = Response(url='https://example.com', body=GBK_HTML)
         self.assertIn('\u4e2d\u6587', resp.text)
         self.assertEqual(resp.encoding, 'gb18030')
 
     def test_response_text_cached(self):
         from crawlo.http.response import Response
+
         resp = Response(url='https://example.com', body=UTF8_HTML)
         t1 = resp.text
         t2 = resp.text
@@ -680,13 +623,17 @@ class TestResponseIntegration(unittest.TestCase):
 
     def test_response_empty(self):
         from crawlo.http.response import Response
+
         resp = Response(url='https://example.com', body=b'')
         self.assertEqual(resp.text, "")
 
     def test_response_xpath_gbk(self):
         """GBK 页面 XPath 查询正常"""
         from crawlo.http.response import Response
-        body = "<html><body><div class=\"content\">中文内容</div></body></html>".encode('utf-8')
+
+        body = "<html><body><div class=\"content\">中文内容</div></body></html>".encode(
+            'utf-8'
+        )
         resp = Response(url='https://example.com', body=body)
         result = resp.xpath('//div[@class="content"]/text()').get()
         self.assertEqual(result, '中文内容')

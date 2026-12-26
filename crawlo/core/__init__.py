@@ -18,10 +18,12 @@ def __getattr__(name):
     """
     if name in ('initialize_framework', 'is_framework_ready'):
         from .initialization import initialize_framework, is_framework_ready
+
         globals()['initialize_framework'] = initialize_framework
         globals()['is_framework_ready'] = is_framework_ready
         return globals()[name]
     raise AttributeError(f"module 'crawlo.core' has no attribute {name!r}")
+
 
 # facade 测试钩子（单元测试可注入 mock，避免触发 ctx 创建）
 _FRAMEWORK_INITIALIZER_OVERRIDE = None
@@ -58,10 +60,12 @@ def get_framework_initializer():
 
     # 2~3. ctx 就绪路径
     from crawlo.core.application import get_global_context
+
     ctx = get_global_context(create_if_missing=False)
     if ctx is not None:
         if ctx.runtime.initializer is None:
             from .initialization.core import CoreInitializer
+
             ctx.runtime.initializer = CoreInitializer()
         return ctx.runtime.initializer
 
@@ -75,6 +79,7 @@ def get_framework_initializer():
 def get_framework_logger(name='crawlo.core'):
     """Get framework logger - compatibility function"""
     from ..logging import get_logger
+
     return get_logger(name)
 
 

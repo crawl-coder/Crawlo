@@ -8,7 +8,11 @@ Crawlo 组件注册与工厂构建工具（从 factories.py 迁出）
 - create_component_factory：通用工厂函数构建器（按 module_path + class_name 懒 import 实例化）
 - create_crawler_component_factory：带 crawler 依赖注入的工厂函数构建器（给需要 crawler 句柄的组件用）
 """
+
 from __future__ import annotations
+
+from crawlo.core._module_deprecation import warn_module_deprecated
+
 
 from typing import Any, Callable, Dict, List, Optional, Type, Union
 
@@ -30,7 +34,7 @@ def register_component(
     factory_func: Callable[..., Any],
     dependencies: Optional[List[str]] = None,
     singleton: bool = False,
-    config_key: Optional[str] = None
+    config_key: Optional[str] = None,
 ) -> None:
     """
     Convenience function for registering components
@@ -47,7 +51,9 @@ def register_component(
 
     if isinstance(component_type, str):
         # Store as string type identifier, factories will use name-based matching
-        component_type = type(component_type, (), {'__type_identifier__': component_type})
+        component_type = type(
+            component_type, (), {'__type_identifier__': component_type}
+        )
 
     spec_kwargs: Dict[str, Any] = {
         'name': name,
@@ -80,7 +86,7 @@ def create_component_factory(
     module_path: str,
     class_name: str,
     dependencies: Optional[List[str]] = None,
-    singleton: bool = False
+    singleton: bool = False,
 ) -> Callable[..., Any]:
     """
     Convenience function for creating component factory functions
@@ -95,6 +101,7 @@ def create_component_factory(
     Returns:
         Factory function
     """
+
     def factory_func(*args, **kwargs):
         try:
             module = __import__(module_path, fromlist=[class_name])
@@ -111,9 +118,7 @@ def create_component_factory(
 
 
 def create_crawler_component_factory(
-    component_name: str,
-    module_path: str,
-    class_name: str
+    component_name: str, module_path: str, class_name: str
 ) -> Callable[..., Any]:
     """
     Create component factory function that requires crawler dependency
@@ -126,9 +131,12 @@ def create_crawler_component_factory(
     Returns:
         Factory function
     """
+
     def factory_func(crawler=None, **kwargs):
         if crawler is None:
-            raise ValueError(f"Crawler instance required for component {component_name}")
+            raise ValueError(
+                f"Crawler instance required for component {component_name}"
+            )
 
         try:
             module = __import__(module_path, fromlist=[class_name])
@@ -142,3 +150,7 @@ def create_crawler_component_factory(
             raise RuntimeError(f"Failed to create {component_name}: {e}")
 
     return factory_func
+
+
+# 模块加载完成后再提示，避免夹在导入之间（BOOT-04）
+warn_module_deprecated(__name__, 'Crawler 直接构造各组件，无需注册')

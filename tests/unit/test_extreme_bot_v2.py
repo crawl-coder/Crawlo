@@ -7,12 +7,18 @@ import json
 import time
 import pytest
 from unittest.mock import Mock, patch, MagicMock
+
 # 可选依赖守卫：通知通道运行时使用 httpx（框架核心依赖），requests 仅本测试
 # 用作异常类型来源；CI 基础安装不含 requests，缺失时跳过本模块而非收集报错。
 pytest.importorskip("requests")
 import requests.exceptions
 
-from crawlo.extensions.notifications.core.models import NotificationMessage, NotificationResponse, NotificationType, ChannelType
+from crawlo.extensions.notifications.core.models import (
+    NotificationMessage,
+    NotificationResponse,
+    NotificationType,
+    ChannelType,
+)
 from crawlo.extensions.notifications.core.notifier import NotificationDispatcher
 from crawlo.extensions.notifications.channels.dingtalk import DingTalkChannel
 from crawlo.extensions.notifications.channels.feishu import FeishuChannel
@@ -37,7 +43,9 @@ class TestBotNotificationExtremeScenarios:
             content=huge_message,
         )
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_post:
             mock_post.return_value.status_code = 200
             mock_post.return_value.json.return_value = {'errcode': 0}
 
@@ -62,9 +70,14 @@ class TestBotNotificationExtremeScenarios:
             content="Test message",
         )
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_post:
             mock_post.return_value.status_code = 200
-            mock_post.return_value.json.return_value = {'errcode': 1, 'errmsg': 'rate limit'}
+            mock_post.return_value.json.return_value = {
+                'errcode': 1,
+                'errmsg': 'rate limit',
+            }
 
             response = channel.send(msg)
             # 应该返回错误响应
@@ -82,7 +95,9 @@ class TestBotNotificationExtremeScenarios:
             content="Test message",
         )
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_post:
             mock_post.side_effect = requests.exceptions.Timeout("Connection timed out")
 
             response = channel.send(msg)
@@ -127,7 +142,9 @@ class TestBotNotificationExtremeScenarios:
                 content=special_msg,
             )
 
-            with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+            with patch(
+                "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+            ) as mock_post:
                 mock_post.return_value.status_code = 200
                 mock_post.return_value.json.return_value = {'errcode': 0}
 
@@ -143,6 +160,7 @@ class TestBotNotificationExtremeScenarios:
 
         errors = []
         success_count = 0
+        lock = threading.Lock()
 
         def send_notification(thread_id):
             nonlocal success_count
@@ -154,25 +172,29 @@ class TestBotNotificationExtremeScenarios:
                     content=f"Notification from thread {thread_id}",
                 )
 
-                with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
-                    mock_post.return_value.status_code = 200
-                    mock_post.return_value.json.return_value = {'errcode': 0}
-
-                    response = channel.send(msg)
-                    if response.success:
+                response = channel.send(msg)
+                if response.success:
+                    with lock:
                         success_count += 1
             except Exception as e:
                 errors.append(str(e))
 
-        # 启动 50 个并发线程
-        threads = []
-        for i in range(50):
-            t = threading.Thread(target=send_notification, args=(i,))
-            threads.append(t)
-            t.start()
+        # patch 只在主线程做一次：各线程各自 patch 同一个全局对象会相互恢复原方法，
+        # 导致部分线程发出真实请求（竞态，偶发失败）
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_post:
+            mock_post.return_value.status_code = 200
+            mock_post.return_value.json.return_value = {'errcode': 0}
+            # 启动 50 个并发线程
+            threads = []
+            for i in range(50):
+                t = threading.Thread(target=send_notification, args=(i,))
+                threads.append(t)
+                t.start()
 
-        for t in threads:
-            t.join()
+            for t in threads:
+                t.join()
 
         # 验证没有错误
         assert len(errors) == 0, f"并发错误: {errors}"
@@ -198,7 +220,9 @@ class TestBotNotificationExtremeScenarios:
             content="Test message",
         )
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_dingtalk:
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_dingtalk:
             mock_dingtalk.return_value.status_code = 200
             mock_dingtalk.return_value.json.return_value = {'errcode': 0}
 
@@ -233,7 +257,9 @@ class TestBotNotificationExtremeScenarios:
             content="Test message",
         )
 
-        with patch("crawlo.extensions.notifications.channels.feishu._HTTP_CLIENT.post") as mock_post:
+        with patch(
+            "crawlo.extensions.notifications.channels.feishu._HTTP_CLIENT.post"
+        ) as mock_post:
             mock_post.return_value.status_code = 200
             mock_post.return_value.json.return_value = {'StatusCode': 0}
 
@@ -242,11 +268,11 @@ class TestBotNotificationExtremeScenarios:
 
             # 验证签名生成
             call_args = mock_post.call_args
-            # 如果带 secret,params 应包含 timestamp 和 sign
+            # 带 secret 时 timestamp 和 sign 放在请求体中（飞书要求）
             if channel.secret:
-                params = call_args[1].get('params', {})
-                assert 'timestamp' in params
-                assert 'sign' in params
+                body = call_args[1].get('json', {})
+                assert 'timestamp' in body
+                assert 'sign' in body
 
     def test_email_channel_invalid_recipients(self):
         """测试: 邮件渠道非法收件人"""
@@ -288,7 +314,9 @@ class TestBotNotificationExtremeScenarios:
                 content=empty_msg,
             )
 
-            with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+            with patch(
+                "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+            ) as mock_post:
                 mock_post.return_value.status_code = 200
                 mock_post.return_value.json.return_value = {'errcode': 0}
 
@@ -311,7 +339,9 @@ class TestBotNotificationExtremeScenarios:
                 priority=priority,
             )
 
-            with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+            with patch(
+                "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+            ) as mock_post:
                 mock_post.return_value.status_code = 200
                 mock_post.return_value.json.return_value = {'errcode': 0}
 
@@ -338,7 +368,9 @@ class TestBotNotificationExtremeScenarios:
                 content=f"This is a {notif_type.value} notification",
             )
 
-            with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+            with patch(
+                "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+            ) as mock_post:
                 mock_post.return_value.status_code = 200
                 mock_post.return_value.json.return_value = {'errcode': 0}
 
@@ -358,7 +390,9 @@ class TestBotNotificationExtremeScenarios:
             content="Test message",
         )
 
-        with patch("crawlo.extensions.notifications.channels.wecom._HTTP_CLIENT.post") as mock_post:
+        with patch(
+            "crawlo.extensions.notifications.channels.wecom._HTTP_CLIENT.post"
+        ) as mock_post:
             mock_post.return_value.status_code = 200
             mock_post.return_value.json.return_value = {'errcode': 0}
 
@@ -383,7 +417,9 @@ class TestBotNotificationExtremeScenarios:
             content="Test message",
         )
 
-        with patch("crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post") as mock_post:
+        with patch(
+            "crawlo.extensions.notifications.channels.dingtalk._HTTP_CLIENT.post"
+        ) as mock_post:
             mock_post.side_effect = requests.exceptions.ConnectionError(
                 "Name or service not known"
             )
@@ -409,13 +445,16 @@ class TestNotificationHandler:
 
     def test_send_status_notification(self):
         """测试: 发送状态通知"""
-        from crawlo.extensions.notifications.core.handlers import CrawlerNotificationHandler
+        from crawlo.extensions.notifications.core.handlers import (
+            CrawlerNotificationHandler,
+        )
 
         handler = CrawlerNotificationHandler()
 
         # 禁用通知(避免实际发送)
         try:
             from crawlo.settings.default_settings import ENABLE_NOTIFICATION
+
             if not ENABLE_NOTIFICATION:
                 response = handler.send_status_notification(
                     title="测试",
@@ -429,12 +468,15 @@ class TestNotificationHandler:
 
     def test_send_alert_notification(self):
         """测试: 发送告警通知"""
-        from crawlo.extensions.notifications.core.handlers import CrawlerNotificationHandler
+        from crawlo.extensions.notifications.core.handlers import (
+            CrawlerNotificationHandler,
+        )
 
         handler = CrawlerNotificationHandler()
 
         try:
             from crawlo.settings.default_settings import ENABLE_NOTIFICATION
+
             if not ENABLE_NOTIFICATION:
                 response = handler.send_alert_notification(
                     title="告警",

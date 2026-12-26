@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 import sys
 import os
+
 sys.path.insert(0, "/Users/oscar/projects/Crawlo")
 #!/usr/bin/python
 # -*- coding: UTF-8 -*-
@@ -19,7 +20,7 @@ from crawlo.utils.time_utils import (
     now,
     to_timezone,
     to_utc,
-    to_local
+    to_local,
 )
 
 
@@ -37,7 +38,7 @@ class TestDateTools(unittest.TestCase):
         self.assertEqual(dt.hour, 14)
         self.assertEqual(dt.minute, 30)
         self.assertEqual(dt.second, 0)
-        
+
         # 测试不同格式
         dt2 = parse_time("September 10, 2025 2:30 PM")
         self.assertIsNotNone(dt2)
@@ -50,11 +51,11 @@ class TestDateTools(unittest.TestCase):
     def test_date_formatting(self):
         """测试日期格式化功能"""
         dt = parse_time("2025-09-10 14:30:00")
-        
+
         # 测试标准格式
         formatted = format_time(dt, "%Y-%m-%d")
         self.assertEqual(formatted, "2025-09-10")
-        
+
         # 测试中文格式
         formatted_cn = format_time(dt, "%Y年%m月%d日")
         self.assertEqual(formatted_cn, "2025年09月10日")
@@ -63,15 +64,15 @@ class TestDateTools(unittest.TestCase):
         """测试时间差计算功能"""
         start_time = "2025-09-10 10:00:00"
         end_time = "2025-09-10 14:30:45"
-        
+
         # 测试秒级差值
         diff_seconds = time_diff(start_time, end_time, "seconds")
         self.assertEqual(diff_seconds, 16245)  # 4小时30分45秒 = 16245秒
-        
+
         # 测试分钟级差值
         diff_minutes = time_diff(start_time, end_time, "minutes")
         self.assertEqual(diff_minutes, 270)  # 270分钟
-        
+
         # 测试小时级差值
         diff_hours = time_diff(start_time, end_time, "hours")
         self.assertEqual(diff_hours, 4)  # 4小时
@@ -82,7 +83,7 @@ class TestDateTools(unittest.TestCase):
         dt = parse_time("2025-09-10 14:30:00")
         timestamp = to_timestamp(dt)
         self.assertIsInstance(timestamp, float)
-        
+
         # 测试从时间戳转换
         dt_from_ts = to_datetime(timestamp)
         self.assertEqual(dt.year, dt_from_ts.year)
@@ -95,15 +96,15 @@ class TestDateTools(unittest.TestCase):
     def test_timezone_conversion(self):
         """测试时区转换功能"""
         dt = parse_time("2025-09-10 14:30:00")
-        
+
         # 测试UTC转换
         utc_time = to_utc(dt)
         self.assertIsNotNone(utc_time)
-        
+
         # 测试本地时区转换
         local_time = to_local(dt)
         self.assertIsNotNone(local_time)
-        
+
         # 测试指定时区转换
         ny_time = to_timezone(dt, "America/New_York")
         self.assertIsNotNone(ny_time)

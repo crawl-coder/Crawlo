@@ -44,9 +44,10 @@ def test_plugin_example_resolution_channels():
     register_plugins()
     assert load_object("hello_mw") is HelloMiddleware
     assert load_object("pipeline:hello_pipe") is HelloPipeline
-    assert load_object(
-        "plugin_hello_world.hello_plugin.extension.HelloExtension"
-    ) is HelloExtension
+    assert (
+        load_object("plugin_hello_world.hello_plugin.extension.HelloExtension")
+        is HelloExtension
+    )
 
 
 def test_plugin_contracts():

@@ -14,12 +14,13 @@ Eventloop Lag 探针（监控 asyncio 事件循环卡顿）。
     个发布周期时打 WARN 告警。
 
 配置项（全部可选）：
-    EVENTLOOP_LAG_PROBE_ENABLED  bool  = True
+    （是否启用只由 EXTENSIONS 决定，默认列表已包含本探针）
     EVENTLOOP_LAG_SAMPLE_INTERVAL float = 1.0   # 秒，采样间隔
     EVENTLOOP_LAG_PUBLISH_INTERVAL float = 5.0  # 秒，推指标间隔
     EVENTLOOP_LAG_WARN_THRESHOLD_MS int = 200
     EVENTLOOP_LAG_WARN_CONSECUTIVE int = 3
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -30,18 +31,14 @@ from crawlo.utils.ring_buffer import RingBuffer
 from crawlo.logging import get_logger
 from .monitor.base import BaseMonitorExtension
 
-try:
-    from crawlo.extensions.notifications import async_send_crawler_alert, ChannelType
-    _NOTIFY_AVAILABLE = True
-except ImportError:
-    _NOTIFY_AVAILABLE = False
+from crawlo.utils.alerting import send_alert
 
 
 class EventloopLagProbe(BaseMonitorExtension):
     """事件循环 Lag 探针扩展。"""
 
     monitor_id = "eventloop_lag_probe"
-    config_key = "EVENTLOOP_LAG_PROBE_ENABLED"
+    # 列入 EXTENSIONS 即启用；旧的 *_ENABLED 开关由 ExtensionManager 处理（SET-09）
     default_enabled = True
 
     # 默认值按文档规范
@@ -57,16 +54,24 @@ class EventloopLagProbe(BaseMonitorExtension):
 
         s = self.settings
         self._sample_interval: float = max(
-            0.1, s.get_float("EVENTLOOP_LAG_SAMPLE_INTERVAL", self.DEFAULT_SAMPLE_INTERVAL)
+            0.1,
+            s.get_float("EVENTLOOP_LAG_SAMPLE_INTERVAL", self.DEFAULT_SAMPLE_INTERVAL),
         )
         self._publish_interval: float = max(
-            1.0, s.get_float("EVENTLOOP_LAG_PUBLISH_INTERVAL", self.DEFAULT_PUBLISH_INTERVAL)
+            1.0,
+            s.get_float(
+                "EVENTLOOP_LAG_PUBLISH_INTERVAL", self.DEFAULT_PUBLISH_INTERVAL
+            ),
         )
         self._warn_threshold_ms: int = max(
-            1, s.get_int("EVENTLOOP_LAG_WARN_THRESHOLD_MS", self.DEFAULT_WARN_THRESHOLD_MS)
+            1,
+            s.get_int(
+                "EVENTLOOP_LAG_WARN_THRESHOLD_MS", self.DEFAULT_WARN_THRESHOLD_MS
+            ),
         )
         self._warn_consecutive: int = max(
-            1, s.get_int("EVENTLOOP_LAG_WARN_CONSECUTIVE", self.DEFAULT_WARN_CONSECUTIVE)
+            1,
+            s.get_int("EVENTLOOP_LAG_WARN_CONSECUTIVE", self.DEFAULT_WARN_CONSECUTIVE),
         )
 
         # 最近 60 个样本（默认每 1s 一个 = 1 分钟窗口）
@@ -142,7 +147,9 @@ class EventloopLagProbe(BaseMonitorExtension):
                 loop.call_later(0, _probe)
 
                 try:
-                    loop_lag = await asyncio.wait_for(fut, timeout=max(5.0, self._sample_interval * 3))
+                    loop_lag = await asyncio.wait_for(
+                        fut, timeout=max(5.0, self._sample_interval * 3)
+                    )
                 except asyncio.TimeoutError:
                     # 事件循环阻塞导致 probe 未来得及回调，按 wall_clock 估算上限
                     loop_lag = time.monotonic() - wall_start
@@ -203,44 +210,50 @@ class EventloopLagProbe(BaseMonitorExtension):
                         self.logger.warning(
                             "Event loop lag HIGH: p99=%.1fms (>=%dms, %d consecutive) "
                             "n=%d p50=%.1fms p95=%.1fms — GC/阻塞 IO/大同步函数占坑?",
-                            p99, self._warn_threshold_ms, self._consecutive_warn,
+                            p99,
+                            self._warn_threshold_ms,
+                            self._consecutive_warn,
                             len(self._lag_samples),
                             p50 if p50 is not None else float("nan"),
                             p95 if p95 is not None else float("nan"),
                         )
                         # P4 钉钉告警规则 #1：EventloopLagHigh — 仅首次触发时发送，恢复后重置
-                        if not self._alert_sent and _NOTIFY_AVAILABLE:
+                        if not self._alert_sent:
                             self._alert_sent = True
                             try:
-                                await async_send_crawler_alert(
+                                await send_alert(
                                     title="事件循环 Lag 告警",
                                     content=(
                                         f"P99={p99:.1f}ms (阈值={self._warn_threshold_ms}ms, "
                                         f"连续{self._consecutive_warn}次) — 可能存在 GC 压力/阻塞 IO/大同步函数"
                                     ),
-                                    channel=ChannelType.DINGTALK,
+                                    settings=getattr(self.crawler, "settings", None),
                                 )
                             except Exception as e:
-                                self.logger.debug(f"Failed to send DingTalk alert: {e}")
+                                self.logger.debug(f"Failed to send lag alert: {e}")
                     else:
                         self.logger.info(
                             "Event loop lag elevated: p99=%.1fms (>=%dms, %d/%d)",
-                            p99, self._warn_threshold_ms,
-                            self._consecutive_warn, self._warn_consecutive,
+                            p99,
+                            self._warn_threshold_ms,
+                            self._consecutive_warn,
+                            self._warn_consecutive,
                         )
                 else:
                     if self._consecutive_warn > 0:
                         self._alert_sent = False  # 恢复后重置告警去重标志
                         self.logger.info(
                             "Event loop lag recovered: p99=%.1fms (<%dms)",
-                            p99, self._warn_threshold_ms,
+                            p99,
+                            self._warn_threshold_ms,
                         )
                     self._consecutive_warn = 0
                     self.logger.debug(
                         "Event loop lag: p50=%.1fms p95=%.1fms p99=%.1fms (n=%d)",
                         p50 if p50 is not None else 0.0,
                         p95 if p95 is not None else 0.0,
-                        p99, len(self._lag_samples),
+                        p99,
+                        len(self._lag_samples),
                     )
             except asyncio.CancelledError:
                 break

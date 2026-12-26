@@ -6,6 +6,7 @@
 周期性向 Redis 发送心跳，维持 Worker 的存活状态。
 附带上报本节点的运行统计（处理中任务数、已完成任务数等）。
 """
+
 import asyncio
 import random
 import traceback
@@ -107,7 +108,8 @@ class HeartbeatDaemon:
                 await self._registry.heartbeat(self._worker_id, extra=extra)
 
                 # 计算下次心跳间隔（含 jitter）
-                sleep_time = self._interval * (1.0 + random.uniform(-self._jitter, self._jitter))  # nosec B311
+                jitter = random.uniform(-self._jitter, self._jitter)  # nosec B311
+                sleep_time = self._interval * (1.0 + jitter)
 
             except asyncio.CancelledError:
                 raise

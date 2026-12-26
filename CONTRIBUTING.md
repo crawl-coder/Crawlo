@@ -10,10 +10,17 @@
 
 | 分支 | 用途 | 合入方式 |
 |---|---|---|
-| `master` | 已发布的稳定代码，每个提交都可发布；版本 tag 只打在这里 | 只接受来自 `develop` 或 `release/x.y` 的 PR |
+| `master` | 已发布的稳定代码，每个提交都可发布；正式版 tag 打在这里（或维护分支 `release/x.y`） | 只接受来自 `develop` 或 `release/x.y` 的 PR |
 | `develop` | 下一个次版本的开发主线 | 功能 / 修复分支的 PR |
 | `release/x.y` | 已发布次版本的维护线（如 `release/1.7`），只接收 bug 与安全修复 | 修复 PR，再按需同步到 `develop` |
 | `feat/*`、`fix/*`、`docs/*`… | 单个改动的工作分支，从 `develop`（或维护线）切出 | 提 PR 回到来源分支 |
+
+### 维护分支修复同步到 `develop`
+
+- 1.7.x 的修复先经 PR 合入 `release/1.7`，提交信息带缺陷 ID（如 `fix(QUE-B9): ...`）。
+- 再同步到 `develop`：`git cherry-pick -x <hash>`（全量格式化后可能冲突，加 `-X ignore-all-space` 后执行 `ruff format`）。1.8 中已重写的模块可用同一缺陷 ID 另行提交等价修复。
+- 只适用于 1.7 的修复，在原提交信息中加一行 `No-Backport: <原因>`。
+- `.github/workflows/backport-check.yml` 在指向 `develop` 的 PR、`release/**` 推送和每周定时任务中运行 `scripts/check_backports.py`，发现漏合即失败。
 
 ## 版本规则
 
@@ -45,15 +52,19 @@ uv pip install ruff mypy bandit import-linter
 
 ## 提交前自检
 
-与 CI 门禁一致：
+与 CI 门禁（`.github/workflows/test.yml`）一致：
 
 ```bash
-python -m pytest tests/unit tests/arch -m "not browser" -q   # 单元 + 架构测试
-ruff check crawlo --select F --ignore F821                    # 静态检查
-lint-imports                                                  # 分层架构约束
-bandit -q -r crawlo -s B608,B105                              # 安全扫描
-crawlo release --dry-run                                      # 版本 / CHANGELOG / 发布说明一致性
+python -m pytest tests/unit tests/arch tests/downloader tests/cli tests/legacy tests/examples_smoke \
+    -m "not browser" -q                                      # 单元 / 架构 / 下载器 / CLI / 旧引擎 / 示例冒烟
+ruff check crawlo --select F,E4,E7,E9                        # 静态检查
+ruff format --check crawlo tests scripts examples           # 格式检查
+lint-imports                                                 # 分层架构约束
+bandit -q -r crawlo -s B608,B105                             # 安全扫描
+python scripts/release_check.py --dry-run                    # 版本 / CHANGELOG / 发布说明一致性
 ```
+
+CI 另对核心包跑增量 mypy（具体模块清单见 `test.yml` 的 "Mypy incremental" 步骤）。
 
 集成测试需要本地 Redis：`python -m pytest tests/integration -m "not browser and not realsite"`。
 
@@ -92,8 +103,9 @@ crawlo release --dry-run                                      # 版本 / CHANGEL
 
 ## 发布流程（维护者）
 
-1. 在 `develop` 上：更新 `crawlo/__version__.py`，把 `[Unreleased]` 改为 `## [x.y.z] - YYYY-MM-DD`，补 `docs/releases/vx.y.z.md`，`crawlo release --dry-run` 通过。
+1. 在 `develop` 上：更新 `crawlo/__version__.py`，把 `[Unreleased]` 改为 `## [x.y.z] - YYYY-MM-DD`，补 `docs/releases/vx.y.z.md`，`python scripts/release_check.py --dry-run` 通过。
 2. 提 PR：`develop` → `master`（补丁版本则 `release/x.y` → `master`），CI 通过后合并。
 3. 在 `master` 的合并提交上打 tag 并推送：`git tag -a vx.y.z -m "vx.y.z" && git push origin vx.y.z`。
 4. `.github/workflows/release.yml` 自动完成：校验 tag 与版本号一致 → 全量测试 → 构建 → 发布到 PyPI → 创建 GitHub Release。
 5. 次版本发布后，从该 tag 切出维护分支 `release/x.y`。
+6. 预发布版本（`x.y.zaN` / `bN` / `rcN`）不合入 `master`：在 `develop` 上完成第 1 步后直接打 tag 推送，流水线允许预发布 tag 位于 `develop`；预发布**不发布到 PyPI**（`publish-pypi` 跳过），只创建标记为 pre-release 的 GitHub Release，用户从 Git tag 安装。

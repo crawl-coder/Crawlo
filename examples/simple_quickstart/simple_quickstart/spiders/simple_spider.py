@@ -16,8 +16,12 @@ class SimpleOfweekSpider(Spider):
             href = row.xpath("./h3/a/@href").get()
             title = row.xpath("./h3/a/text()").get("").strip()
             if href:
-                yield Request(response.urljoin(href), self.parse_detail, meta={"title": title})
+                yield Request(
+                    response.urljoin(href), self.parse_detail, meta={"title": title}
+                )
 
     def parse_detail(self, response):
-        title = response.meta.get("title") or response.xpath('//h1/text()').get("").strip()
+        title = (
+            response.meta.get("title") or response.xpath('//h1/text()').get("").strip()
+        )
         yield Item(title=title, url=response.url)

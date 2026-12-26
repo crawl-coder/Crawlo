@@ -8,16 +8,17 @@ Crawler 单爬虫控制器子模块。
 - CrawlerMetrics (dataclass)：性能指标容器
 - Crawler：单爬虫控制器（组件初始化 / 生命周期 / 清理）
 """
+
 from __future__ import annotations
 
 import asyncio
+import inspect
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Optional, Type
+from typing import TYPE_CHECKING, Any, Dict, Optional, Type
 
-from crawlo.core.factories import get_component_registry
 from crawlo.errors import NotConfigured
 from crawlo.event import CrawlerEvent
 from crawlo.http.response_adaptive import ResponseAdaptiveMixin
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
 
 class CrawlerState(Enum):
     """Crawler state enumeration"""
+
     CREATED = "created"
     INITIALIZING = "initializing"
     READY = "ready"
@@ -45,6 +47,7 @@ class CrawlerState(Enum):
 @dataclass
 class CrawlerMetrics:
     """Crawler performance metrics"""
+
     start_time: Optional[float] = None
     end_time: Optional[float] = None
     initialization_duration: float = 0.0
@@ -74,7 +77,9 @@ class Crawler:
     5. Unified resource management
     """
 
-    def __init__(self, spider_cls: Type['Spider'], settings: Optional['SettingManager'] = None) -> None:
+    def __init__(
+        self, spider_cls: Type['Spider'], settings: Optional['SettingManager'] = None
+    ) -> None:
         self._spider_cls: Type['Spider'] = spider_cls
         self._settings: Optional['SettingManager'] = settings
         self._state: CrawlerState = CrawlerState.CREATED
@@ -86,6 +91,10 @@ class Crawler:
         self._stats: Any = None
         self._subscriber: Any = None
         self._extension: Any = None
+
+        # 运行结束后保留的结果（cleanup 会断开 _stats 等引用，这两项供 `crawlo run` 判定退出码与 --json 输出）
+        self.close_reason: Optional[str] = None
+        self.final_stats: Optional[Dict[str, Any]] = None
 
         # Metrics
         self._metrics: CrawlerMetrics = CrawlerMetrics()
@@ -101,15 +110,21 @@ class Crawler:
         # 配置校验：类型 / 疑似拼写错误 / 无效配置项（SETTINGS_VALIDATION 控制）
         self._validate_settings()
 
-        self._logger = get_logger(f'crawler.{spider_cls.__name__ if spider_cls else "unknown"}')
+        self._logger = get_logger(
+            f'crawler.{spider_cls.__name__ if spider_cls else "unknown"}'
+        )
 
     def _validate_settings(self) -> None:
         from crawlo.settings.validation import (
-            format_issues, settings_validation_mode, validate_settings,
+            format_issues,
+            settings_validation_mode,
+            validate_settings,
         )
+
         issues = validate_settings(self._settings)
         if issues and settings_validation_mode(self._settings) == 'strict':
             from crawlo.errors import ConfigValidationError
+
             raise ConfigValidationError(format_issues(issues), errors=issues)
 
     def _ensure_framework_ready(self) -> None:
@@ -179,8 +194,9 @@ class Crawler:
         """Create Extension manager (backward compatibility)"""
         if self._extension is None:
             try:
-                registry = get_component_registry()
-                self._extension = registry.create('extension_manager', crawler=self)
+                from crawlo.extensions import ExtensionManager
+
+                self._extension = ExtensionManager.create_instance(self)
             except Exception as e:
                 if isinstance(e, NotConfigured):
                     self._logger.info(f"Extension manager not created (disabled): {e}")
@@ -211,6 +227,7 @@ class Crawler:
     async def _lifecycle_manager(self):
         self._metrics.start_time = time.time()
         cleaned_up = False
+        failed = False
         try:
             yield
         except asyncio.CancelledError:
@@ -219,6 +236,7 @@ class Crawler:
             await self._cleanup(reason='shutdown')
             raise
         except Exception as e:
+            failed = True
             await self._handle_error(e)
             raise
         finally:
@@ -227,7 +245,10 @@ class Crawler:
             if self._metrics is not None:
                 self._metrics.end_time = time.time()
             if not cleaned_up:
-                await self._cleanup()
+                # 关闭原因以引擎记录为准（关键错误、种子失败时为 error，CORE-02）
+                engine = getattr(self, '_engine', None)
+                reason = engine.close_reason if engine is not None else 'finished'
+                await self._cleanup(reason='error' if failed else reason)
 
     async def _initialize_components(self) -> None:
         """Initialize components"""
@@ -239,23 +260,42 @@ class Crawler:
         init_start = time.time()
 
         try:
-            registry = get_component_registry()
+            # 直接构造组件（BOOT-04：不再经组件注册表）
+            from crawlo.core.runtime.builder import build_engine
+            from crawlo.event import Subscriber
+            from crawlo.stats.collector import StatsCollector
 
-            self._subscriber = registry.create('subscriber')
+            self._subscriber = Subscriber()
             self._spider = self._create_spider()
-            # adaptive 选择器读取本 crawler 的 ADAPTIVE_* 设置（MW-B6b）
+            # adaptive 选择器读取本 crawler 的 ADAPTIVE_* 设置（MW-B6b）；类级配置只作为
+            # 未绑定服务时（crawler 之外构造 Response）的回退
             ResponseAdaptiveMixin._adaptive_settings = self._settings
+            # 每个 crawler 一份自适应选择器服务，绑定到本 crawler 的任务树（HTTP-06）
+            from crawlo.http.adaptive_service import (
+                AdaptiveSelectorService,
+                current_adaptive_service,
+            )
 
-            self._engine = registry.create('engine', crawler=self)
+            self._adaptive_service = AdaptiveSelectorService(self._settings)
+            current_adaptive_service.set(self._adaptive_service)
+            # 编码检测的 GB18030 安全阀判定（HTTP-02）
+            from crawlo.http._encoding import EncodingDetector
+
+            EncodingDetector.legacy_gb18030_valve = bool(
+                self._settings.get_bool('LEGACY_ENCODING_GB18030_VALVE', False)
+            )
+
+            # 按 LEGACY_ENGINE 选择现有引擎或新运行时（CORE-13）
+            self._engine = build_engine(self)
             if self._engine and hasattr(self._engine, 'close'):
                 self._resource_manager.register(
                     self._engine,
                     lambda e: e.close() if hasattr(e, 'close') else None,
                     ResourceType.OTHER,
-                    name="engine"
+                    name="engine",
                 )
 
-            self._stats = registry.create('stats', crawler=self)
+            self._stats = StatsCollector(self)
             self._create_extension()
 
             self._metrics.initialization_duration = time.time() - init_start
@@ -263,7 +303,9 @@ class Crawler:
             async with self._state_lock:
                 self._state = CrawlerState.READY
 
-            self._logger.debug(f"Crawler components initialized successfully in {self._metrics.initialization_duration:.2f}s")
+            self._logger.debug(
+                f"Crawler components initialized successfully in {self._metrics.initialization_duration:.2f}s"
+            )
 
         except Exception as e:
             async with self._state_lock:
@@ -294,7 +336,9 @@ class Crawler:
                 raise RuntimeError("Engine not initialized")
 
             self._metrics.crawl_duration = time.time() - crawl_start
-            self._logger.debug(f"Crawler completed successfully in {self._metrics.crawl_duration:.2f}s")
+            self._logger.debug(
+                f"Crawler completed successfully in {self._metrics.crawl_duration:.2f}s"
+            )
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -313,6 +357,8 @@ class Crawler:
                 return  # 幂等：避免 CrawlerProcess 兜底清理时二次执行（字段已置None）
             if self._state not in [CrawlerState.CLOSING, CrawlerState.CLOSED]:
                 self._state = CrawlerState.CLOSING
+        if getattr(self, 'close_reason', None) is None:  # 测试中可能经 __new__ 构造
+            self.close_reason = reason
 
         try:
             self._logger.debug("Starting Crawler resource cleanup...")
@@ -324,8 +370,27 @@ class Crawler:
 
             await self._cleanup_stats(reason)
 
+            # 自适应选择器：等待后台写入完成并关闭存储（HTTP-06）
+            adaptive = getattr(self, '_adaptive_service', None)
+            if adaptive is not None:
+                self._adaptive_service = None
+                try:
+                    await asyncio.to_thread(adaptive.close)
+                except Exception as e:
+                    self._logger.debug(f"Adaptive selector close failed: {e}")
+
             if self.subscriber:
                 await self.subscriber.notify(CrawlerEvent.SPIDER_CLOSED, reason=reason)
+
+            # 扩展在 SPIDER_CLOSED 之后关闭：取消订阅并调用各扩展的 close()（EXT-02）
+            extension_close = getattr(self._extension, 'close', None)
+            if extension_close is not None:
+                try:
+                    result = extension_close()
+                    if inspect.isawaitable(result):
+                        await result
+                except Exception as e:
+                    self._logger.warning(f"Extension manager close failed: {e}")
 
             # 先记录 end_time（metrics 仍可用），再进入 CLOSED + 破环
             if self._metrics is not None:
@@ -380,33 +445,28 @@ class Crawler:
             except Exception as e:
                 get_logger(__name__).debug("Suppressed exception: %s", e)
             # 即使异常也尽最大努力破环
-            for attr in ('_spider', '_engine', '_stats', '_subscriber', '_extension',
-                         '_metrics', '_resource_manager', '_settings', '_logger'):
+            for attr in (
+                '_spider',
+                '_engine',
+                '_stats',
+                '_subscriber',
+                '_extension',
+                '_metrics',
+                '_resource_manager',
+                '_settings',
+                '_logger',
+            ):
                 try:
                     object.__setattr__(self, attr, None)
                 except Exception as e:
                     get_logger(__name__).debug("Suppressed exception: %s", e)
 
     def _cleanup_engine_sync(self, reason: str) -> None:
-        """同步版本 _cleanup_engine（破环专用，忽略失败）"""
+        """断开引擎引用（破环专用；引擎由 Engine.crawl 的 finally 关闭）"""
         if not self._engine:
             return
         # 异步 close 无法在同步代码里调用；这里只做引用断开
         self._engine = None
-
-    async def _cleanup_engine(self, reason: str) -> None:
-        if not self._engine:
-            return
-        if hasattr(self._engine, 'close'):
-            try:
-                await self._engine.close()
-            except Exception as e:
-                self._logger.warning(f"Engine cleanup failed: {e}")
-        if hasattr(self._engine, 'close_spider'):
-            try:
-                await self._engine.close_spider(reason=reason)
-            except Exception as e:
-                self._logger.warning(f"Engine close_spider failed: {e}")
 
     async def _cleanup_stats(self, reason: str) -> None:
         if not self._stats:
@@ -416,6 +476,11 @@ class Crawler:
                 self._stats.close_spider(self._spider, reason=reason)
             except Exception as e:
                 self._logger.warning(f"Stats close_spider failed: {e}")
+        if hasattr(self._stats, 'get_stats'):
+            try:
+                self.final_stats = dict(self._stats.get_stats())
+            except Exception as e:
+                self._logger.debug(f"Failed to snapshot final stats: {e}")
         self._record_stats()
         if hasattr(self._stats, 'close'):
             try:
@@ -427,11 +492,16 @@ class Crawler:
 
     def _record_stats(self) -> None:
         """STATS_RECORD_DIR 已设置时把最终统计写入文件（`crawlo run` 默认写到项目 logs/stats，供 `crawlo stats` 查看）"""
-        record_dir = self._settings.get('STATS_RECORD_DIR') if self._settings is not None else None
+        record_dir = (
+            self._settings.get('STATS_RECORD_DIR')
+            if self._settings is not None
+            else None
+        )
         if not record_dir or not hasattr(self._stats, 'get_stats'):
             return
         try:
             from crawlo.stats.collector import write_stats_record
+
             spider_name = getattr(self._spider, 'name', None) or 'unknown'
             path = write_stats_record(record_dir, spider_name, self._stats.get_stats())
             self._logger.debug(f"Stats saved to {path}")
@@ -441,9 +511,13 @@ class Crawler:
     def _close_logger_handlers(self) -> None:
         try:
             if self._logger:
+                from crawlo.logging.factory import is_shared_file_handler
+
                 for handler in self._logger.handlers[:]:
                     try:
-                        handler.close()
+                        # 共享文件 handler 还被其他 logger 使用，只摘下不关闭（LOG-02）
+                        if not is_shared_file_handler(handler):
+                            handler.close()
                         self._logger.removeHandler(handler)
                     except Exception as e:
                         get_logger(__name__).debug("Suppressed exception: %s", e)
@@ -452,6 +526,10 @@ class Crawler:
 
 
 __all__ = [
-    'CrawlerState', 'CrawlerMetrics', 'Crawler',
-    'initialize_framework', 'is_framework_ready', 'get_logger',
+    'CrawlerState',
+    'CrawlerMetrics',
+    'Crawler',
+    'initialize_framework',
+    'is_framework_ready',
+    'get_logger',
 ]

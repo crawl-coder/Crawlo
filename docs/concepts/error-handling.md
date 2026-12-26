@@ -1,447 +1,133 @@
 # 错误处理机制
 
-完善的错误处理是爬虫稳定运行的关键。
+> 本文描述 1.8 默认的新运行时（`LEGACY_ENGINE = False`）。现有引擎的差异见文末。
+> 一个请求在各种失败情形下走 callback 还是 errback，以[请求生命周期](request-lifecycle.md#4-callback--errback-路由规则)
+> 中的路由表为准，本文讲异常体系、各层的处理职责与排查方法。
 
 ---
 
-## 错误分类
+## 1. 异常体系
 
-Crawlo 中的错误主要分为三类：
+框架异常都继承自 `CrawloException`（`crawlo.errors`；`crawlo.core.errors` 为兼容别名）：
 
 ```
-错误类型
-├── 网络错误（Network Errors）
-│ ├── 连接超时
-│ ├── DNS 解析失败
-│ ├── 连接被拒绝
-│ └── SSL 证书错误
-│
-├── HTTP 错误（HTTP Errors）
-│ ├── 4xx 客户端错误
-│ │ ├── 400 Bad Request
-│ │ ├── 403 Forbidden
-│ │ ├── 404 Not Found
-│ │ └── 429 Too Many Requests
-│ └── 5xx 服务器错误
-│ ├── 500 Internal Server Error
-│ ├── 502 Bad Gateway
-│ ├── 503 Service Unavailable
-│ └── 504 Gateway Timeout
-│
-└── 解析错误（Parse Errors）
- ├── 选择器未匹配
- ├── 数据格式错误
- └── 编码问题
+CrawloException
+├── ComponentInitException: MiddlewareInitError / PipelineInitError / ExtensionInitError
+├── ConfigException: NotConfigured / NotConfiguredError / ConfigValidationError
+├── ScheduleException (crawlo.queue.exceptions): QueueFullError / QueueFullTimeout / QueueEmptyError / QueueClosedError
+├── OutputException: OutputError / InvalidOutputError
+├── DataException (crawlo.items.exceptions): ItemInitError / ItemAttributeError / ItemValidationError / ItemDiscard
+├── RequestException (crawlo.http.exceptions)
+│   ├── IgnoreRequestError
+│   │   └── HttpError            # 响应状态码被 ResponseFilterMiddleware 过滤；.response 为原响应，.status 为状态码
+│   ├── DownloadError / DecodeError / RequestMethodError / RetryError
+├── SpiderException (crawlo.spider.exceptions): SpiderTypeError / SpiderCreationError / AmbiguousSpiderError
+└── TransformTypeError / ReceiverTypeError / DetailedException
 ```
+
+属于正常流程控制、不代表故障的异常：
+
+| 异常 | 含义 | 处理 |
+|---|---|---|
+| `IgnoreRequestError` | 中间件决定放弃该请求（如 offsite） | errback，DEBUG 日志，计 `request_ignore_count` |
+| `HttpError` | 状态码不在处理范围内 | 1.8 默认仍交给 callback（`LEGACY_RESPONSE_PASSTHROUGH = True`）；设为 False 后走 errback |
+| `ItemDiscard` | 管道丢弃 Item（如去重） | 不进入后续管道，不记错误 |
+| `NotConfigured` / `NotConfiguredError` | 组件因缺少配置而不加载 | 扩展在构造时抛 `NotConfigured` → 跳过该扩展；中间件抛 `NotConfiguredError` → 跳过该中间件（两者不是继承关系，不能混用）；管道不支持跳过，构造时抛出的异常会被记录后重新抛出 |
 
 ---
 
-## 框架异常体系（类层次）
+## 2. 各层的职责
 
-所有框架异常继承自 `CrawloException`（`crawlo.core.errors`），可按基类统一捕获。
+| 层 | 负责 | 不负责 |
+|---|---|---|
+| 下载器 | 把客户端库的异常抛给中间件链 | 重试 |
+| `RetryMiddleware` | 按状态码与异常类型产出重试副本、计算退避 | 最终失败的处理 |
+| `ResponseFilterMiddleware` | 把不在处理范围内的响应变成 `HttpError` | — |
+| 引擎（`RequestRunner`） | 把最终失败路由到 errback、写统计与日志、分布式 NACK；关键错误时停止爬取 | 重试 |
+| errback | 业务侧的失败处理：记录、补发请求、产出兜底 Item | — |
+| Redis Stream | 失败请求的重新投递与死信 | 单机模式 |
 
-```
-CrawloException (crawlo.core.errors)
-├── ComponentInitException
-│ ├── MiddlewareInitError # 中间件初始化失败
-│ ├── PipelineInitError # Pipeline 初始化失败
-│ └── ExtensionInitError # 扩展初始化失败
-├── ConfigException # 配置类异常
-│ ├── NotConfigured # 组件未配置（跳过）
-│ ├── NotConfiguredError # 组件配置缺失（硬失败）
-│ └── ConfigValidationError # 配置校验失败
-├── ScheduleException # 调度/队列类异常
-│ ├── QueueFullError # 队列已满
-│ ├── QueueFullTimeout # 入队阻塞超时
-│ ├── QueueEmptyError # 队列为空
-│ └── QueueClosedError # 队列已关闭
-├── OutputException
-│ ├── OutputError
-│ └── InvalidOutputError # 中间件/管道返回值非法
-├── DataException (crawlo.items.exceptions) # 数据项类异常
-│ ├── ItemInitError
-│ ├── ItemAttributeError
-│ ├── ItemValidationError
-│ └── ItemDiscard # 数据项被丢弃（去重等，正常流程控制）
-├── RequestException (crawlo.http.exceptions) # 请求/响应类异常
-│ ├── RequestMethodError
-│ ├── IgnoreRequestError # 请求被忽略（正常流程控制）
-│ ├── DecodeError
-│ ├── DownloadError
-│ └── RetryError
-├── SpiderException (crawlo.spider.exceptions)
-│ ├── SpiderTypeError
-│ ├── SpiderCreationError
-│ └── AmbiguousSpiderError # 爬虫重名
-├── TransformTypeError / ReceiverTypeError # 类型不匹配
-└── DetailedException # 带上下文的详细错误
-```
-
-**流程控制异常**（不应视为故障，通常由框架内部捕获）：
-
-- `IgnoreRequestError`：请求被中间件忽略（如 offsite 过滤），直接终止该请求的处理链。
-- `ItemDiscard`：数据项被去重管道丢弃，不会进入后续存储管道。
-- `NotConfigured`：可选组件未配置时跳过加载（如未配置 UA 的中间件）。
-
-**捕获建议**：业务代码一般捕获具体子类；框架层统一捕获 `CrawloException` 可覆盖所有框架错误，`Exception` 兜底网络/第三方错误。
+重试的条件、退避与 `RETRY_QUEUE_MODE` 见[请求生命周期 · 重试](request-lifecycle.md#5-重试)。分布式下
+中间件层重试（`MAX_RETRY_TIMES`）与 Stream 重新投递（`STREAM_DELIVERY_COUNT_LIMIT`）是两层独立机制：
+一个持续失败的请求在中间件层重试耗尽后进入 errback，然后被 NACK 重新投递，再经历一轮中间件重试，
+直到达到投递上限进入死信（见[队列后端](queues.md#3-stream-的确认重投与回收)）。
 
 ---
 
-## 1 重试机制
+## 3. 统计与日志
 
-### 1.1 配置重试
+| 失败类别 | 日志 | 统计键 |
+|---|---|---|
+| 下载异常（重试耗尽或不可重试） | ERROR | `downloader/exception_count`、`downloader/exception_type_count/<类型>`、`downloader/failed_urls_count` |
+| 中间件链中出现的异常（含会被重试的） | — | `download_error/<类型>` |
+| `IgnoreRequestError` | DEBUG | `request_ignore_count`、`request_ignore_count/reason/<原因>`、`request_ignore_count/domain/<域名>` |
+| `HttpError` | DEBUG | `request_ignore_count/status_code/<状态码>`；走 errback 时另计 `response_filtered/<状态码>` |
+| callback / 输出处理异常 | ERROR | `spider_exceptions/count`、`spider_exceptions/<类型>` |
+| 重试 | DEBUG | `retry_count` |
+| 种子入队因队列满被丢弃 | ERROR | `scheduler/enqueue_dropped_count` |
+| 请求已通过去重但入队失败（如 Redis 写入重试后仍失败） | ERROR | `queue/put_failed` |
+| 分布式 ACK / NACK 写入失败（Redis Stream 的 ACK 重试后仍失败） | WARNING | `scheduler/ack_failure_count` |
 
-```python
-# settings.py
-RETRY_ENABLED = True
-RETRY_TIMES = 3 # 最大重试次数
-RETRY_HTTP_CODES = [500, 502, 503, 504, 408] # 触发重试的状态码
-```
+单个输出（一个 Item 或一个子请求）处理失败只记 ERROR 日志并继续，不影响同一 callback 的其他输出。
 
-### 1.2 重试中间件
-
-```python
-# 内置 RetryMiddleware 工作流程
-def process_response(self, request, response, spider):
- # 检查状态码
- if response.status in RETRY_HTTP_CODES:
- retry_times = request.meta.get('retry_times', 0)
- 
- if retry_times < RETRY_TIMES:
- # 创建重试请求
- retry_request = request.copy()
- retry_request.meta['retry_times'] = retry_times + 1
- 
- # 指数退避
- delay = 2 **retry_times
- retry_request.meta['download_delay'] = delay
- 
- spider.logger.info(
- f"重试 {retry_request.url} "
- f"(第 {retry_times + 1}/{RETRY_TIMES} 次)"
- )
- 
- return retry_request
- 
- return response
-```
-
-### 1.3 自定义重试逻辑
-
-```python
-class CustomRetryMiddleware:
- async def process_response(self, request, response, spider):
- # 自定义重试条件
- if response.status == 403:
- # 403 错误，切换代理后重试
- request.meta['change_proxy'] = True
- return request
- 
- if '验证码' in response.text:
- # 检测到验证码，使用浏览器渲染
- request.meta['use_dynamic_loader'] = True
- return request
- 
- return response
-```
+**关键错误**：`MemoryError`、`SystemError`、`RecursionError` 在 errback 之后停止整个爬取，关闭原因为 `error`。
 
 ---
 
-## 2 异常处理
-
-### 2.1 下载异常
+## 4. 在 errback 中处理失败
 
 ```python
+from crawlo import Request, Spider
+from crawlo.http.exceptions import HttpError, IgnoreRequestError
+
+
 class MySpider(Spider):
- async def parse(self, response):
- try:
- # 正常解析
- data = response.css('div.data::text').get()
- yield {'data': data}
- 
- except Exception as e:
- # 捕获异常
- self.logger.error(f"解析失败: {e}")
- 
- # 记录错误 URL
- self.logger.error(f"错误 URL: {response.url}")
- 
- # 可以选择不 yield 任何数据
- # 或者 yield 一个错误标记
- yield {
- 'error': str(e),
- 'url': response.url,
- }
+    name = 'my'
+
+    def start_requests(self):
+        yield Request('https://example.com', callback=self.parse, errback=self.on_error)
+
+    async def on_error(self, failure):
+        request = failure.request
+        if failure.check(HttpError):
+            self.logger.warning("HTTP %s: %s", failure.value.status, request.url)
+        elif failure.check(IgnoreRequestError):
+            return  # 被中间件放弃，通常无需处理
+        else:
+            # 下载失败：可以产出兜底数据或新请求（errback 的输出与 callback 一样处理）
+            yield {'url': request.url, 'error': failure.getErrorMessage()}
 ```
 
-### 2.2 中间件异常
+- errback 只接收一个 `Failure` 参数，可以是同步或异步函数、普通函数或生成器；
+- errback 自身抛出的异常只记 ERROR 日志，不会再次触发 errback；
+- 请求经 Redis 队列传递时只能恢复爬虫实例上的方法，见[请求生命周期 · 跨进程传递](request-lifecycle.md#6-跨进程传递)。
 
-```python
-class MyMiddleware:
- def process_exception(self, request, exception, spider):
- """处理下载异常"""
- 
- spider.logger.error(f"下载异常: {exception}")
- spider.logger.error(f"请求 URL: {request.url}")
- 
- # 选择处理方式：
- 
- # 1. 返回 Request - 重试
- if 'timeout' in str(exception).lower():
- return request.copy()
- 
- # 2. 返回 None - 传递给下一个中间件
- return None
- 
- # 3. 返回 Response - 模拟响应
- # return Response(url=request.url, status=500)
-```
+需要让某些非 2xx 响应进入 callback（例如自行处理 404），在 Spider 上设置 `handle_httpstatus_list`，
+或在请求上设置 `meta['handle_httpstatus_list']` / `meta['handle_httpstatus_all'] = True`；
+全局放行用 `ALLOWED_RESPONSE_CODES`，强制拒绝用 `DENIED_RESPONSE_CODES`。
 
 ---
 
-## 3 降级策略
+## 5. 常见问题
 
-### 3.1 下载器降级
-
-```python
-class MySpider(Spider):
- async def parse(self, response):
- # 如果静态请求失败，降级到浏览器渲染
- if response.status == 403:
- yield Request(
- url=response.url,
- callback=self.parse,
- meta={'use_dynamic_loader': True} # 使用浏览器
- )
- return
-```
-
-### 3.2 数据提取降级
-
-```python
-async def parse(self, response):
- # 方式1: CSS 选择器
- title = response.css('h1.title::text').get()
- 
- # 方式1 失败，使用 XPath
- if not title:
- title = response.xpath('//h1[@class="title"]/text()').get()
- 
- # 方式2 失败，使用正则
- if not title:
- import re
- match = re.search(r'<h1 class="title">(.*?)</h1>', response.text)
- if match:
- title = match.group(1)
- 
- yield {'title': title or '未找到标题'}
-```
+| 现象 | 排查方向 |
+|---|---|
+| 请求"消失"，callback 与 errback 都没被调用 | 被去重过滤（DEBUG 日志 "Filtered duplicate request"）；中间件返回了新的 Request（原请求静默结束）；`process_exception` 返回了真值 |
+| 404 / 403 响应进入了 callback | 1.8 默认 `LEGACY_RESPONSE_PASSTHROUGH = True`（日志中每个状态码一次 WARNING）；需要 errback 语义时设为 False |
+| 分布式下同一个失败请求的 errback 被调用多次 | Stream 按 `STREAM_DELIVERY_COUNT_LIMIT` 重新投递，每次投递重新执行整个请求；errback 中的副作用需要幂等 |
+| 大量 `downloader/exception_type_count/TimeoutError` | 调大 `DOWNLOAD_TIMEOUT`，或调小 `CONCURRENCY` / 调大 `DOWNLOAD_DELAY` |
+| 内存持续上涨 | 子请求不受队列上限约束，回调大量产出时队列会超过 `SCHEDULER_MAX_QUEUE_SIZE`（超过 2 倍有 WARNING）；改用 Redis 队列或调小 `SEED_QUEUE_WATERMARK` |
 
 ---
 
-## 4 错误监控
+## 现有引擎（仅 `LEGACY_ENGINE = True`）
 
-### 4.1 统计错误
-
-```python
-# settings.py
-STATS_ENABLED = True
-STATS_INTERVAL = 60 # 每 60 秒打印统计
-```
-
-日志输出：
-```
-INFO: 统计信息:
-  - 总请求数: 1234
-  - 成功数: 1200
-  - 失败数: 34
-  - 错误率: 2.76%
-  - 重试次数: 50
-```
-
-### 4.2 错误告警
-
-```python
-# settings.py
-NOTIFICATION_ENABLED = True
-NOTIFICATION_ON_ERROR = True
-NOTIFICATION_ERROR_THRESHOLD = 0.1 # 错误率超过 10% 告警
-NOTIFICATION_CHANNELS = ['feishu', 'email']
-```
-
-### 4.3 自定义错误处理
-
-```python
-class ErrorTrackingMiddleware:
- def __init__(self):
- self.errors = []
- 
- def process_exception(self, request, exception, spider):
- # 记录错误
- self.errors.append({
- 'url': request.url,
- 'error': str(exception),
- 'timestamp': datetime.now().isoformat(),
- })
- 
- # 错误数过多时告警
- if len(self.errors) > 100:
- spider.logger.warning(f"错误数过多: {len(self.errors)}")
- # 发送告警
- # await send_alert(self.errors)
- 
- return None
-```
-
----
-
-## 最佳实践
-
-### 1. 区分可重试和不可重试错误
-
-```python
-RETRYABLE_ERRORS = [
- 'timeout',
- 'connection reset',
- '502',
- '503',
- '504',
-]
-
-NON_RETRYABLE_ERRORS = [
- '404',
- '400',
- 'SSL Error', # SSL 错误通常不可重试
-]
-```
-
-### 2. 使用指数退避
-
-```python
-# 重试延迟逐渐增加
-retry_delay = min(2 **retry_times, 60) # 最大 60 秒
-```
-
-### 3. 记录详细错误信息
-
-```python
-self.logger.error(
- f"请求失败:\n"
- f" URL: {request.url}\n"
- f" 状态码: {response.status}\n"
- f" 错误: {exception}\n"
- f" 重试次数: {request.meta.get('retry_times', 0)}"
-)
-```
-
-### 4. 优雅降级
-
-```python
-async def parse(self, response):
- try:
- # 尝试完整解析
- data = self.extract_full_data(response)
- except Exception as e:
- self.logger.warning(f"完整解析失败，使用简化解析: {e}")
- try:
- # 降级到简化解析
- data = self.extract_simple_data(response)
- except Exception as e2:
- self.logger.error(f"简化解析也失败: {e2}")
- data = {'error': '解析失败'}
- 
- yield data
-```
-
----
-
-## 常见错误和解决方案
-
-### 错误 1: 连接超时
-
-**现象**：
-```
-TimeoutError: Connection timed out
-```
-
-**解决方案**：
-```python
-# 增加超时时间
-DOWNLOAD_TIMEOUT = 60
-
-# 启用代理：注册中间件 + 配置代理池
-MIDDLEWARES = {
-    'crawlo.middleware.ProxyMiddleware': 500,
-}
-PROXY_LIST = ['http://proxy1:8080', 'http://proxy2:8080']
-
-# 降低并发
-CONCURRENCY = 4
-```
-
-### 错误 2: 403 Forbidden
-
-**现象**：
-```
-HTTP 403 Forbidden
-```
-
-**解决方案**：
-```python
-# 使用浏览器渲染
-yield Request(url, meta={'use_dynamic_loader': True})
-
-# 使用代理
-yield Request(url, meta={'proxy': 'http://proxy:8080'})
-
-# 启用 Cloudflare 绕过
-CLOUDFLARE_BYPASS_ENABLED = True
-```
-
-### 错误 3: 选择器未匹配
-
-**现象**：
-```
-WARNING: 未找到数据
-```
-
-**解决方案**：
-```python
-# 使用自适应选择器
-title = response.css('h1.title::text', adaptive=True).get()
-
-# 打印 HTML 调试
-self.logger.debug(response.text[:1000])
-```
-
-### 错误 4: 内存溢出
-
-**现象**：
-```
-MemoryError
-```
-
-**解决方案**：
-```python
-# 限制队列大小
-MEMORY_SCHEDULER_MAX_QUEUE_SIZE = 5000
-
-# 启用背压
-BACKPRESSURE_ENABLED = True
-
-# 分批处理
-BATCH_SIZE = 1000
-```
-
----
+所有最终失败都按下载异常处理：记 ERROR 日志（含堆栈）并计入 `downloader/exception_*`，
+不区分 `IgnoreRequestError`、callback 异常与真正的下载失败。
 
 ## 相关文档
 
 - [请求生命周期](request-lifecycle.md)
-- [爬虫生命周期](spider-lifecycle.md)
 - [中间件链](middleware-chain.md)
-- [背压系统](../guides/scheduling/backpressure.md)
-
----
-
-**需要更多帮助？**查看 [故障排查](../faq/troubleshooting.md) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)。
+- [队列后端与投递语义](queues.md)
+- [通知指南](../guides/notification-guide.md)

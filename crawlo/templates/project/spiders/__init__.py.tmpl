@@ -3,8 +3,7 @@
 {{project_name}}.spiders
 ========================
 存放所有的爬虫。
-"""
 
-# 自动导入所有爬虫以确保它们被注册
-# 示例：
-# from .YourSpider import YourSpider
+框架按 settings.SPIDER_MODULES 自动导入本目录下的 *.py 并注册其中的 Spider 子类
+（按 name 属性），无需在此手动导入。新建爬虫：crawlo genspider <名称> <域名>
+"""

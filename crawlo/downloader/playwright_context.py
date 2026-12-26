@@ -5,11 +5,13 @@ Playwright 下载器拆分模块（P2-6）
 ===============================
 按关注点从 playwright_downloader.py 拆分出的 Mixin。
 """
+
 from __future__ import annotations
 
 import asyncio
 from typing import Optional, Dict  # noqa: F401  # 仅注解引用（future annotations）
 from playwright.async_api import Page, BrowserContext  # noqa: F401  # 仅注解引用
+from crawlo.utils.redact import redact_url
 
 
 class ContextProxyMixin:
@@ -47,7 +49,9 @@ class ContextProxyMixin:
 
         context = await self.browser.new_context(**context_options)
         self._current_proxy = proxy
-        self.logger.info(f"Created browser context (proxy={proxy or 'direct'})")
+        self.logger.info(
+            f"Created browser context (proxy={redact_url(proxy or 'direct')})"
+        )
         return context
 
     async def _check_proxy_change(self, request):
@@ -83,7 +87,7 @@ class ContextProxyMixin:
         if target_proxy != self._current_proxy:
             old_proxy = self._current_proxy
             self.logger.info(
-                f"Proxy changed: {old_proxy or 'direct'} → {target_proxy or 'direct'}, "
+                f"Proxy changed: {redact_url(old_proxy or 'direct')} → {redact_url(target_proxy or 'direct')}, "
                 f"rebuilding context..."
             )
             await self._rebuild_context(target_proxy)
@@ -102,7 +106,6 @@ class ContextProxyMixin:
                 except Exception as e:
                     self.logger.debug("Suppressed exception: %s", e)
             self._page_pool.clear()
-            self._used_pages.clear()
 
         # 2. 关闭旧 Context
         if self.context:
@@ -115,25 +118,34 @@ class ContextProxyMixin:
         # 3. 创建新 Context
         self.context = await self._create_context(new_proxy)
 
-        # 4. 重置信号量
-        if self.single_browser_mode:
-            self._page_semaphore = asyncio.Semaphore(self.max_pages_per_browser)
+        # 4. 归还旧页面占用的信号量名额（DL-B10）：保留原信号量而非新建，
+        #    否则旧信号量上的等待者永远等不到 release 而挂起
+        async with self._page_semaphore_lock:
+            stale = len(self._used_pages)
+            self._used_pages.clear()
+            if self._page_semaphore is not None:
+                for _ in range(stale):
+                    self._page_semaphore.release()
+            elif self.single_browser_mode:
+                self._page_semaphore = asyncio.Semaphore(self.max_pages_per_browser)
 
         # 5. 应用全局设置
         await self._apply_global_settings()
 
-        self.logger.info(f"Context rebuilt with proxy: {new_proxy or 'direct'}")
+        self.logger.info(
+            f"Context rebuilt with proxy: {redact_url(new_proxy or 'direct')}"
+        )
 
     async def _apply_global_settings(self):
         """应用全局浏览器设置"""
         if not self.context:
             return
-            
+
         # 设置用户代理
         user_agent = self.crawler.settings.get("USER_AGENT")
         if user_agent:
             await self.context.set_extra_http_headers({"User-Agent": user_agent})
-        
+
         # 添加 Google Referer
         if self.google_referer:
             # 在请求级别设置，这里只做标记

@@ -5,9 +5,198 @@ Redis Key 管理
 ================
 提供 Redis Key 管理器、Key 验证器和相关便利函数
 """
-from typing import Optional, Any, List, Tuple
+
+import warnings
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from crawlo.logging import get_logger
+
+KEY_PREFIX = "crawlo"
+
+# 组件 → 合法子组件（RedisKeyManager / 校验器 / get_key_info 的唯一来源，CLU-02）
+KEY_COMPONENTS: Dict[str, FrozenSet[str]] = {
+    "queue": frozenset({"requests", "processing", "failed"}),
+    "filter": frozenset({"fingerprint"}),
+    "item": frozenset({"fingerprint"}),
+    "dedup": frozenset({"request", "item"}),
+    "stream": frozenset({"tasks", "failed"}),
+    "group": frozenset({"workers"}),
+}
+
+
+class ClusterKeys:
+    """Crawlo 在 Redis 中使用的全部键名的唯一来源（CLU-02）
+
+    键名格式 ``crawlo:{project}[:{spider}]:<组件>:<子组件>``，与 1.7 生成的完全一致。
+    队列、去重、集群组件与 CLI 运维命令都应从这里取键名，不再各自拼接字符串。
+    """
+
+    __slots__ = ("project", "spider", "namespace", "base")
+
+    def __init__(self, project: str = "default", spider: Optional[str] = None):
+        self.project = project
+        self.spider = spider or None
+        self.namespace = f"{project}:{self.spider}" if self.spider else project
+        self.base = f"{KEY_PREFIX}:{self.namespace}"
+
+    @classmethod
+    def from_namespace(cls, namespace: str) -> 'ClusterKeys':
+        """由 ``{project}[:{spider}]`` 命名空间构造（与 RedisKeyManager.namespace 一致）"""
+        project, _, spider = namespace.partition(":")
+        keys = cls(project, spider or None)
+        keys.namespace = namespace
+        keys.base = f"{KEY_PREFIX}:{namespace}"
+        return keys
+
+    @classmethod
+    def from_base(cls, base: str) -> 'ClusterKeys':
+        """由完整前缀 ``crawlo:{project}[:{spider}]`` 构造（集群组件的 namespace 参数）"""
+        prefix = f"{KEY_PREFIX}:"
+        namespace = base[len(prefix) :] if base.startswith(prefix) else base
+        keys = cls.from_namespace(namespace)
+        keys.base = base
+        return keys
+
+    @classmethod
+    def of(cls, key_manager: Any) -> 'ClusterKeys':
+        """取 RedisKeyManager（或带 ``namespace`` 属性的对象）对应的 ClusterKeys"""
+        keys = getattr(key_manager, "keys", None)
+        if isinstance(keys, cls):
+            return keys
+        return cls.from_namespace(key_manager.namespace)
+
+    def key(self, *parts: str) -> str:
+        return ":".join((self.base, *parts))
+
+    # ---- 请求队列（Redis 优先级队列） ----
+    @property
+    def requests_queue(self) -> str:
+        return self.key("queue", "requests")
+
+    @property
+    def processing_queue(self) -> str:
+        return self.key("queue", "processing")
+
+    @property
+    def failed_queue(self) -> str:
+        return self.key("queue", "failed")
+
+    @property
+    def requests_data(self) -> str:
+        return self.key("queue", "requests", "data")
+
+    @property
+    def processing_data(self) -> str:
+        return self.key("queue", "processing", "data")
+
+    def failed_retries(self, request_key: str) -> str:
+        return self.key("queue", "failed", "retries", request_key)
+
+    # ---- 去重 ----
+    @property
+    def dedup_request(self) -> str:
+        return self.key("dedup", "request")
+
+    @property
+    def dedup_item(self) -> str:
+        return self.key("dedup", "item")
+
+    # ---- Redis Stream 队列 ----
+    @property
+    def stream_tasks(self) -> str:
+        return self.key("stream", "tasks")
+
+    @property
+    def stream_tasks_high(self) -> str:
+        return self.key("stream", "tasks", "high")
+
+    @property
+    def stream_failed(self) -> str:
+        return self.key("stream", "failed")
+
+    @property
+    def stream_legacy(self) -> str:
+        return self.key("stream", "legacy")
+
+    @property
+    def consumer_group(self) -> str:
+        return self.key("group", "workers")
+
+    # ---- 集群：注册表 / 进度 / 控制 / 配置 ----
+    @property
+    def registry_workers(self) -> str:
+        return self.key("registry", "workers")
+
+    @property
+    def registry_heartbeats(self) -> str:
+        return self.key("registry", "heartbeats")
+
+    @property
+    def progress_stats(self) -> str:
+        return self.key("progress", "stats")
+
+    @property
+    def progress_items(self) -> str:
+        return self.key("progress", "items")
+
+    @property
+    def progress_first_report(self) -> str:
+        return self.key("progress", "first_report")
+
+    @property
+    def control_state(self) -> str:
+        return self.key("control", "state")
+
+    @property
+    def config_rate_limits(self) -> str:
+        return self.key("config", "rate_limits")
+
+    @property
+    def config_seed_urls(self) -> str:
+        return self.key("config", "seed_urls")
+
+    @property
+    def config_concurrency(self) -> str:
+        return self.key("config", "concurrency")
+
+    @property
+    def seed_generator_lock(self) -> str:
+        """分布式种子生成锁（只有一个 worker 生成 start_requests）"""
+        return self.key("seed", "generator")
+
+    def lock_name(self, name: str) -> str:
+        """DistributedLock 的 lock_name（锁实际键为 ``crawlo:{lock_name}``）"""
+        return f"{self.namespace}:lock:{name}"
+
+    def lock(self, name: str) -> str:
+        """锁的完整键名，如 ``lock("leader")``"""
+        return self.key("lock", name)
+
+    def rate(self, domain: str) -> str:
+        return self.key("rate", domain)
+
+    def channel(self, name: str) -> str:
+        """Pub/Sub 频道（control / config）"""
+        return self.key(name)
+
+    def all_static_keys(self) -> Dict[str, str]:
+        """所有不带参数的键（用于快照测试与运维命令列举）"""
+        names = [
+            n
+            for n, v in vars(type(self)).items()
+            if isinstance(v, property) and n not in ("namespace",)
+        ]
+        return {n: getattr(self, n) for n in sorted(names)}
+
+
+def _warn_validator_deprecated(name: str) -> None:
+    """Key 校验工具的弃用警告（b1 核对补警告，方案 5.5）"""
+    warnings.warn(
+        f"{name} 已弃用（计划 2.0 删除）：Key 请经 ClusterKeys / RedisKeyManager 生成"
+        "（生成即符合命名规范），无需事后校验",
+        DeprecationWarning,
+        stacklevel=3,
+    )
 
 
 def validate_redis_key_naming(key: str, project_name: Optional[str] = None) -> bool:
@@ -20,15 +209,20 @@ def validate_redis_key_naming(key: str, project_name: Optional[str] = None) -> b
 
     Returns:
         bool: 是否符合命名规范
+
+    .. deprecated:: 1.8
+        计划 2.0 删除；Key 经 ``ClusterKeys`` / ``RedisKeyManager`` 生成即合规。
     """
-    validator = RedisKeyValidator()
-    return validator.validate_key_naming(key, project_name)
+    _warn_validator_deprecated('validate_redis_key_naming()')
+    return _KeyValidator().validate_key_naming(key, project_name)
 
 
 class RedisKeyManager:
     """Redis Key 管理器"""
 
-    def __init__(self, project_name: str = "default", spider_name: Optional[str] = None):
+    def __init__(
+        self, project_name: str = "default", spider_name: Optional[str] = None
+    ):
         """
         初始化 Redis Key 管理器
 
@@ -39,27 +233,29 @@ class RedisKeyManager:
         self.project_name = project_name
         self.spider_name = spider_name
         self.logger = get_logger(self.__class__.__name__)
-
-        if self.spider_name:
-            self.namespace = f"{self.project_name}:{self.spider_name}"
-        else:
-            self.namespace = self.project_name
+        self._key_cache: Dict[Tuple[str, str], str] = {}
+        self.keys = ClusterKeys(project_name, spider_name)
+        self.namespace = self.keys.namespace
 
     def set_spider_name(self, spider_name: str) -> None:
         """设置爬虫名称"""
         self.spider_name = spider_name if spider_name else None
-        if self.spider_name:
-            self.namespace = f"{self.project_name}:{self.spider_name}"
-        else:
-            self.namespace = self.project_name
+        self.keys = ClusterKeys(self.project_name, self.spider_name)
+        self.namespace = self.keys.namespace
+        self._key_cache.clear()
 
     def _generate_key(self, component: str, sub_component: str) -> str:
-        """生成 Redis Key"""
-        key = f"crawlo:{self.namespace}:{component}:{sub_component}"
+        """生成 Redis Key（CLU-02：按 (组件, 子组件) 缓存，校验只做一次）"""
+        cache_key = (component, sub_component)
+        key = self._key_cache.get(cache_key)
+        if key is not None:
+            return key
+        key = self.keys.key(component, sub_component)
 
-        if not validate_redis_key_naming(key, self.project_name):
+        if not _KeyValidator().validate_key_naming(key, self.project_name):
             self.logger.warning(f"生成的 Redis Key 不符合命名规范: {key}")
 
+        self._key_cache[cache_key] = key
         return key
 
     # ==================== 队列相关 Key ====================
@@ -111,7 +307,7 @@ class RedisKeyManager:
     @staticmethod
     def from_settings(settings: Any) -> 'RedisKeyManager':
         """从配置创建 Redis Key 管理器实例"""
-        project_name = RedisKeyManager._get_setting(settings, 'PROJECT_NAME', 'default')
+        project_name = RedisKeyManager._get_setting(settings, 'PROJECT_NAME', 'crawlo')
         spider_name = RedisKeyManager._get_setting(settings, 'SPIDER_NAME', None)
         return RedisKeyManager(project_name, spider_name)
 
@@ -140,14 +336,16 @@ class RedisKeyManager:
             return None
 
         parts = key.split(':')
-        if len(parts) >= 4:
-            if parts[2] not in ['queue', 'filter', 'item']:
-                return parts[2]
+        # crawlo:{P}:{S}:<组件>:...；无爬虫名时 parts[2] 就是组件（如 dedup / stream）
+        if len(parts) >= 5 and parts[2] not in KEY_COMPONENTS:
+            return parts[2]
         return None
 
 
 # 便利函数
-def create_redis_key_manager(project_name: str = "default", spider_name: Optional[str] = None) -> RedisKeyManager:
+def create_redis_key_manager(
+    project_name: str = "default", spider_name: Optional[str] = None
+) -> RedisKeyManager:
     """创建 Redis Key 管理器实例"""
     return RedisKeyManager(project_name, spider_name)
 
@@ -157,8 +355,8 @@ def get_redis_key_manager_from_settings(settings: Any) -> RedisKeyManager:
     return RedisKeyManager.from_settings(settings)
 
 
-class RedisKeyValidator:
-    """Redis Key 验证器"""
+class _KeyValidator:
+    """Redis Key 校验实现（框架内部使用；公开名 ``RedisKeyValidator`` 已弃用）"""
 
     def __init__(self):
         self.logger = None
@@ -185,56 +383,23 @@ class RedisKeyValidator:
         if parts[0] != 'crawlo':
             return False
 
-        valid_components = ['filter', 'queue', 'item', 'dedup', 'stream', 'group']
-
-        if len(parts) >= 4 and parts[3] in valid_components:
-            if project_name and parts[1] != project_name:
-                return False
-            if parts[3] not in valid_components:
-                return False
-            if parts[3] == 'queue':
-                valid_subcomponents = ['requests', 'processing', 'failed']
-                if len(parts) < 5 or parts[4] not in valid_subcomponents:
-                    return False
-            elif parts[3] in ['filter', 'item']:
-                if len(parts) < 5 or parts[4] != 'fingerprint':
-                    return False
-            elif parts[3] == 'dedup':
-                valid_subcomponents = ['request', 'item']
-                if len(parts) < 5 or parts[4] not in valid_subcomponents:
-                    return False
-            elif parts[3] == 'stream':
-                valid_subcomponents = ['tasks', 'failed']
-                if len(parts) < 5 or parts[4] not in valid_subcomponents:
-                    return False
-            elif parts[3] == 'group':
-                valid_subcomponents = ['workers']
-                if len(parts) < 5 or parts[4] not in valid_subcomponents:
-                    return False
+        # 组件表单一来源（KEY_COMPONENTS）；带爬虫名时组件在 parts[3]，否则在 parts[2]
+        if project_name and parts[1] != project_name:
+            return False
+        if len(parts) >= 4 and parts[3] in KEY_COMPONENTS:
+            idx = 3
+        elif parts[2] in KEY_COMPONENTS:
+            idx = 2
         else:
-            if project_name and parts[1] != project_name:
-                return False
-            if parts[2] not in valid_components:
-                return False
-            if parts[2] == 'queue':
-                valid_subcomponents = ['requests', 'processing', 'failed']
-                if len(parts) < 4 or parts[3] not in valid_subcomponents:
-                    return False
-            elif parts[2] in ['filter', 'item']:
-                if len(parts) < 4 or parts[3] != 'fingerprint':
-                    return False
-            elif parts[2] == 'dedup':
-                valid_subcomponents = ['request', 'item']
-                if len(parts) < 4 or parts[3] not in valid_subcomponents:
-                    return False
-            elif parts[2] == 'stream':
-                valid_subcomponents = ['tasks', 'failed']
-                if len(parts) < 4 or parts[3] not in valid_subcomponents:
-                    return False
+            return False
+        if len(parts) < idx + 2 or parts[idx + 1] not in KEY_COMPONENTS[parts[idx]]:
+            return False
 
         return True
 
-    def validate_multiple_keys(self, keys: List[str], project_name: Optional[str] = None) -> Tuple[bool, List[str]]:
+    def validate_multiple_keys(
+        self, keys: List[str], project_name: Optional[str] = None
+    ) -> Tuple[bool, List[str]]:
         """验证多个Redis Key"""
         invalid_keys = []
         for key in keys:
@@ -246,18 +411,12 @@ class RedisKeyValidator:
     def get_key_info(self, key: str) -> dict:
         """获取Redis Key的信息"""
         if not self.validate_key_naming(key):
-            return {
-                'valid': False,
-                'error': 'Key不符合命名规范'
-            }
+            return {'valid': False, 'error': 'Key不符合命名规范'}
 
         parts = key.split(':')
-        info = {
-            'valid': True,
-            'framework': parts[0]
-        }
+        info = {'valid': True, 'framework': parts[0]}
 
-        if len(parts) >= 4 and parts[3] in ['filter', 'queue', 'item', 'dedup']:
+        if len(parts) >= 4 and parts[3] in KEY_COMPONENTS:
             info['project'] = parts[1]
             info['spider'] = parts[2]
             info['component'] = parts[3]
@@ -272,23 +431,37 @@ class RedisKeyValidator:
         return info
 
 
-def validate_multiple_redis_keys(keys: List[str], project_name: Optional[str] = None) -> Tuple[bool, List[str]]:
-    """验证多个Redis Key"""
-    validator = RedisKeyValidator()
-    return validator.validate_multiple_keys(keys, project_name)
+class RedisKeyValidator(_KeyValidator):
+    """Redis Key 验证器
+
+    .. deprecated:: 1.8
+        计划 2.0 删除；Key 经 ``ClusterKeys`` / ``RedisKeyManager`` 生成即合规。
+    """
+
+    def __init__(self):
+        _warn_validator_deprecated('RedisKeyValidator')
+        super().__init__()
+
+
+def validate_multiple_redis_keys(
+    keys: List[str], project_name: Optional[str] = None
+) -> Tuple[bool, List[str]]:
+    """验证多个Redis Key（已弃用，计划 2.0 删除）"""
+    _warn_validator_deprecated('validate_multiple_redis_keys()')
+    return _KeyValidator().validate_multiple_keys(keys, project_name)
 
 
 def get_redis_key_info(key: str) -> dict:
     """获取Redis Key的信息"""
-    validator = RedisKeyValidator()
-    return validator.get_key_info(key)
+    return _KeyValidator().get_key_info(key)
 
 
 def print_validation_report(keys: List[str], project_name: Optional[str] = None):
-    """打印Redis Key验证报告"""
+    """打印Redis Key验证报告（已弃用，计划 2.0 删除）"""
+    _warn_validator_deprecated('print_validation_report()')
     logger = get_logger('RedisKeyValidator')
 
-    validator = RedisKeyValidator()
+    validator = _KeyValidator()
     is_valid, invalid_keys = validator.validate_multiple_keys(keys, project_name)
 
     logger.info("=" * 50)
