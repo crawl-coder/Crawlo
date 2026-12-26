@@ -179,7 +179,7 @@ nav:
     - Curl 转换: migration/curl-conversion.md
     - 发布说明:
       - 1.8:
-        # 1.8.0 正式版发布时在此首位加入：- v1.8.0: releases/v1.8.0.md
+        - v1.8.0: releases/v1.8.0.md
         - v1.8.0rc3: releases/v1.8.0rc3.md
         - v1.8.0rc2: releases/v1.8.0rc2.md
         - v1.8.0rc1: releases/v1.8.0rc1.md
