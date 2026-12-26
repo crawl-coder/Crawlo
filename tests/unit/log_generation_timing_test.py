@@ -9,22 +9,36 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 # 添加项目根目录到Python路径
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
 from crawlo.logging import configure_logging as configure, get_logger
+from crawlo.logging.factory import LoggerFactory
+from crawlo.logging.manager import LogManager
 
 
-def test_log_file_generation_timing():
+@pytest.fixture(autouse=True)
+def _isolated_logging():
+    """每个用例独立日志配置：相对 LOG_FILE 会污染后续 chdir 的测试。"""
+    LogManager().reset()
+    LoggerFactory.clear_cache()
+    yield
+    LogManager().reset()
+    LoggerFactory.clear_cache()
+
+
+def test_log_file_generation_timing(tmp_path):
     """测试日志文件的生成时机"""
     print("=== 测试日志文件的生成时机 ===")
 
-    # 设置日志文件路径
-    log_file = "logs/timing_test.log"
+    # 设置日志文件路径（绝对路径，避免污染全局相对路径）
+    log_file = str(tmp_path / "logs" / "timing_test.log")
 
     # 确保日志目录存在
-    os.makedirs("logs", exist_ok=True)
+    os.makedirs(os.path.dirname(log_file), exist_ok=True)
 
     # 删除可能存在的旧日志文件
     if os.path.exists(log_file):
@@ -84,12 +98,13 @@ def test_log_file_generation_timing():
     print("\n=== 测试完成 ===")
 
 
-def test_buffering_behavior():
+def test_buffering_behavior(tmp_path):
     """测试日志缓冲行为"""
     print("\n=== 测试日志缓冲行为 ===")
 
-    # 设置日志文件路径
-    log_file = "logs/buffering_test.log"
+    # 设置日志文件路径（绝对路径，避免污染全局相对路径）
+    log_file = str(tmp_path / "logs" / "buffering_test.log")
+    os.makedirs(os.path.dirname(log_file), exist_ok=True)
 
     # 删除可能存在的旧日志文件
     if os.path.exists(log_file):

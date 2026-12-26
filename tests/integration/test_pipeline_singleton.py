@@ -539,8 +539,14 @@ class TestMySQLDedupPipeline:
                 'DB_PORT': 3306,
             }.get(k, d)
         )
-        # settings.get 需遵循 default 回退
-        crawler.settings.get = Mock(side_effect=lambda k, d=None: d)
+        # settings.get 需遵循 schema 默认值（真实 SettingManager 中 MYSQL_PORT=3306、MYSQL_DEDUP_TABLE='item_fingerprints'）
+        crawler.settings.get = Mock(
+            side_effect=lambda k, d=None: {
+                'MYSQL_PORT': 3306,
+                'DB_PORT': 3306,
+                'MYSQL_DEDUP_TABLE': 'item_fingerprints',
+            }.get(k, d)
+        )
         pipe = MySQLDedupPipeline.from_crawler(crawler)
         assert pipe.table_name == 'item_fingerprints'
 
@@ -558,6 +564,12 @@ class TestMySQLDedupPipeline:
         import asyncio
 
         crawler = make_crawler()
+        crawler.settings.get = Mock(
+            side_effect=lambda k, d=None: {
+                'MYSQL_PORT': 3306,
+                'DB_PORT': 3306,
+            }.get(k, d)
+        )
         pipe = MySQLDedupPipeline.from_crawler(crawler)
         # 无连接池时应该安全返回
         # (这个测试验证 pool 为 None 不会崩溃)

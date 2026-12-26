@@ -155,7 +155,8 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/crawlo-175"
           "$RUNNER_TEMP/crawlo-175/bin/pip" install "crawlo==1.7.5"
-          "$RUNNER_TEMP/crawlo-175/bin/python" -c "import crawlo; assert crawlo.__version__ == '1.7.5', crawlo.__version__"
+          # -I 隔离模式：避免 -c 从当前 checkout 目录导入工作区的 crawlo
+          "$RUNNER_TEMP/crawlo-175/bin/python" -I -c "import crawlo; assert crawlo.__version__ == '1.7.5', crawlo.__version__"
 
       - name: Run mixed-version cluster tests (new runtime)
         env:

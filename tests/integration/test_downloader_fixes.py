@@ -150,7 +150,9 @@ def test_p1_5_drissionpage_exception_logging():
         mod.DrissionPageDownloader._cleanup_orphan_processes()
 
     get_logger.return_value.debug.assert_called_once()
-    assert "denied" in get_logger.return_value.debug.call_args[0][0]
+    args = get_logger.return_value.debug.call_args[0]
+    message = args[0] % args[1:] if len(args) > 1 else args[0]
+    assert "denied" in message
 
 
 def test_p2_1_dynamic_sub_downloader_detection():

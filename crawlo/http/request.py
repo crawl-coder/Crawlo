@@ -703,6 +703,11 @@ class Request:
         if not escaped_url.startswith(('http://', 'https://')):
             raise ValueError(f"URL 缺少 HTTP(S) scheme: {escaped_url[:50]}...")
 
+        # safe_url_string 只转义路径，不转义 netloc；主机名含空白或控制字符必须在构造时拒绝
+        netloc = urlparse(escaped_url).netloc
+        if any(ch.isspace() or ord(ch) < 0x20 for ch in netloc):
+            raise ValueError(f"URL 主机名包含非法空白字符: {escaped_url[:50]}...")
+
         # 检查 URL 长度
         if len(escaped_url) > 8192:  # 大多数服务器支持的最大 URL 长度
             raise ValueError(f"URL 过长 (超过 8192 字符): {len(escaped_url)} 字符")
