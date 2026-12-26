@@ -1,0 +1,5 @@
+# 文档站构建依赖（Read the Docs 使用，见 .readthedocs.yaml）
+# 文档只用 mkdocs + material 主题与 pymdown-extensions，不需要安装 crawlo 本身的运行依赖
+mkdocs>=1.6,<2
+mkdocs-material>=9.5,<10
+pymdown-extensions>=10.0

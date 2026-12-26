@@ -8,6 +8,7 @@ site_dir: site
 # 不进入站点构建的文件：内部审计报告（含缺陷细节，见 GitHub 仓库）、发布说明草稿
 exclude_docs: |
   roadmap/audit-1.8/
+  requirements.txt
   releases/v1.7.3-gh.md
 
 # 构建但不进导航的页面（被其他页面链接，或为已迁移页面保留的跳转页）
