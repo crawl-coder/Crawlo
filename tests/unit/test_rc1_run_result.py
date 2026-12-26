@@ -10,6 +10,7 @@ rc1：`crawlo run` 按关闭原因决定退出码，`--json` 输出关闭原因�
 
 import asyncio
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -122,6 +123,10 @@ def test_seed_error_reason_is_error(project):
     assert r["success"] is False and r["spider"] == "rc1_seed_error"
 
 
+@pytest.mark.skipif(
+    os.environ.get("CRAWLO_TEST_LEGACY_ENGINE", "").lower() in ("1", "true", "yes"),
+    reason="只针对新运行时的 LifecycleStack；旧引擎测试轮（CRAWLO_TEST_LEGACY_ENGINE=1）不适用",
+)
 def test_seed_error_closes_lifecycle_stack(project, monkeypatch):
     """新运行时 start_requests 抛错时也要关闭 LifecycleStack，不泄漏下载器 session"""
     from crawlo.core.runtime.lifecycle import LifecycleStack

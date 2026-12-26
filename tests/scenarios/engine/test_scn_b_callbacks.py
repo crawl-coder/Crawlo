@@ -231,13 +231,18 @@ def test_start_requests_raises(site, legacy_engine, mode):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SCN-B-05：start_requests 是普通函数且在返回迭代器前抛异常时，crawl() 直接抛 RuntimeError，"
-    "close_spider 未执行：spider_closed 钩子不调用、统计无 reason（两种引擎）；生成器中途抛异常时正常",
-)
-def test_start_requests_plain_raise_calls_spider_closed(site, legacy_engine):
+def test_start_requests_plain_raise_calls_spider_closed(site, legacy_engine, request):
     """普通函数 start_requests 立即抛异常：仍应走关闭流程（spider_closed 被调用、关闭原因 error）"""
+    if legacy_engine:
+        # 新运行时已修复（早期失败走 close_spider(reason="error")），现有引擎仍有此问题
+        request.applymarker(
+            pytest.mark.xfail(
+                strict=True,
+                reason="SCN-B-05：现有引擎 start_requests 是普通函数且在返回迭代器前抛异常时，"
+                "crawl() 直接抛 RuntimeError，close_spider 未执行：spider_closed 钩子不调用、"
+                "统计无 reason；生成器中途抛异常时正常",
+            )
+        )
 
     class S(Spider):
         name = unique("srplain")
