@@ -43,7 +43,8 @@ def _jsonl_urls(path):
 
 def _seed_worker_pid(client, project):
     """持有种子锁的 worker 进程号（worker_id 形如 ``host-<pid>-<随机串>``）"""
-    for key in client.scan_iter(match=f"crawlo:{project}*seed*", count=1000):
+    # 只读种子锁本身（STAB-15 起同一前缀下还有种子完成标记 seed:done）
+    for key in client.scan_iter(match=f"crawlo:{project}*:seed:generator", count=1000):
         holder = client.get(key)
         if holder:
             try:
@@ -115,7 +116,7 @@ def test_kill9_worker_acked_items_not_lost(
         spawn(proj, conf, n=1, sets={"JSON_FILE": str(files[i])})[0] for i in range(2)
     ]
     assert wait_until(lambda: site.total("/s/") >= n // 3, timeout=90)
-    # 只从不生成种子的 worker 中挑：种子 worker 在生成中途被杀时剩余种子无人接手（另立 STAB-15，与 ACK 顺序无关）
+    # 只从不生成种子的 worker 中挑：本用例只验证 ACK 与落盘顺序（种子 worker 中途被杀的接手见 test_seed_takeover.py）
     seed_pid = _seed_worker_pid(redis_server.client(), project_name)
     assert seed_pid in {w.pid for w in ws}, seed_pid
     victim = _just_parsed(out, [w for w in ws if w.pid != seed_pid])

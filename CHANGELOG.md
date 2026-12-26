@@ -23,6 +23,7 @@
 - **统计口径**（STAB-12）：响应缺少 `Content-Length` 时按响应体长度累加 `response_total_bytes`（EXT-API-05）；新运行时 `max_concurrent_seen` 按下载槽位统计，不超过 `CONCURRENCY`，`concurrency_utilization` ≤ 100%（EXT-API-06，SCN-B-02）；引擎关闭前刷新 `queue_size` / `queue/backlog`；HealthCheck 的 `total_requests` 计入重试。
 
 - **kill -9 后重抓的数据被当作重复丢弃**（STAB-13）：数据项去重管道（Redis / Memory / Bloom / MySQL）改为先检查、数据通过整条管道链（写入完成）后才登记指纹；被下游丢弃、写入出错或处理中进程被 kill -9 时不登记（此前在写入前即登记，分布式 worker 被杀后回收重抓的同内容数据被当作重复丢弃）。同一进程内并发到达的同内容数据仍只写入一份；跨 worker 几乎同时处理同内容数据时可能各写一份（至少一次，下游需幂等）。直接调用去重管道 `process_item` 的行为不变。
+- **种子 worker 中途退出后剩余种子漏抓**（STAB-15）：生成种子的 worker 在 `start_requests` 尚未执行完时被杀（kill -9 / 崩溃）或被停止，剩余种子此前无人生成，其他 worker 消费完队列即以 finished 退出（实测 600 页漏 293 页，两种引擎）。现在其他在线 worker 在种子锁失效（持有者心跳超时，或锁已释放 / 过期）后接手，重新运行 `start_requests`，已入队 / 已抓过的种子由 Redis 请求去重过滤（`dont_filter=True` 的种子会再处理一次）。种子 worker 跑完 `start_requests` 后写入集群级标记 `{ns}:seed:done`，写入前其他 worker 不按空闲退出，leader 也不发起协调退出；种子 worker 健在、只是生成慢时不会被接手。
 - 文档：分布式部署指南中"现有引擎请求可能先于数据被确认"的说法有误（经核实现有引擎同样在数据经过管道后才 ACK），已更正并以回归测试锁定（STAB-14）。
 
 ### Added

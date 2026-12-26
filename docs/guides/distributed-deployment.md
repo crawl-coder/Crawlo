@@ -103,7 +103,7 @@ crawlo run my_spider
 ```
 
 - **种子只生成一次**：抢到种子锁的 worker 运行 `start_requests`，其余 worker 只消费队列，日志中会看到
-  `another Worker is generating seed URLs, skipping start_requests`。
+  `another Worker is generating seed URLs, skipping start_requests`。种子 worker 在生成完之前退出时由其他 worker 接手，见[常见问题](#6-常见问题)。
 - **并发按 worker 计算**：`CONCURRENCY`、`DOWNLOAD_DELAY`、`CONCURRENCY_PER_DOMAIN` 都是每个 worker 各自生效；
   N 个 worker 的总并发是 N 倍。需要所有 worker 共享按域名的限速时开启 `DISTRIBUTED_RATE_LIMIT_ENABLED`，
   见[分布式架构](../distributed_architecture.md)。
@@ -129,8 +129,8 @@ Docker Compose（`docker compose up --scale crawler=N`）与 Kubernetes（Deploy
 
 | 情况 | 行为 |
 |---|---|
-| 任务全部完成 | leader 确认种子耗尽、队列为空、所有 worker 无在途请求后广播 `shutdown`，所有 worker 一起退出（`DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED`，默认开启） |
-| 长时间没有任务 | 连续空闲 `DISTRIBUTED_WORKER_IDLE_TIMEOUT` 秒（默认 120，0 = 不按空闲退出）后退出 |
+| 任务全部完成 | leader 确认种子已全部生成、队列为空、所有 worker 无在途请求后广播 `shutdown`，所有 worker 一起退出（`DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED`，默认开启） |
+| 长时间没有任务 | 连续空闲 `DISTRIBUTED_WORKER_IDLE_TIMEOUT` 秒（默认 120，0 = 不按空闲退出）后退出；种子尚未全部生成时不计空闲 |
 | Ctrl+C / SIGTERM | 优雅退出：停止取新任务，在 `CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT` 秒内处理完在途请求、刷出管道后注销；关闭原因为 `shutdown` |
 | `crawlo cluster shutdown` | 所有在线 worker 停止，见下节 |
 
@@ -313,9 +313,12 @@ $ crawlo dead-letter retry my_project broken
 数据项去重：1.8.1 起去重管道只先检查，数据通过整条管道链（写入完成）后才登记指纹，被杀 worker 在途请求产出、
 尚未写出的数据不会留下指纹，回收重抓的同内容数据正常写入（1.8.0 及以前在写入之前就登记，重抓的数据被当作重复丢弃）。
 代价是两个 worker 几乎同时处理同内容数据时（都在对方登记之前完成检查），两条都可能写入，下游仍需幂等。
-种子层：生成种子的 worker 在 `start_requests` 尚未执行完时被杀，正在运行的其他 worker 不会接着生成剩余种子
-（已入队的种子不受影响；它的心跳过期后新启动的 worker 会重新运行 `start_requests`，已抓过的请求由去重过滤）。
-`LEGACY_ENGINE = True` 按队列余量分批生成种子，种子生成持续的时间更长。
+种子层：生成种子的 worker 在 `start_requests` 尚未执行完时被杀，1.8.1 起由在线的其他 worker 接手：种子锁失效
+（持有者心跳超过 `CLUSTER_WORKER_TIMEOUT`，或锁已释放 / 过期）后，某个 worker 抢到锁并重新运行 `start_requests`
+（日志 `taking over start_requests`），已入队 / 已抓过的种子由 Redis 请求去重过滤，不会重复抓取；`dont_filter=True`
+的种子不经去重，会再处理一次。种子全部生成之前（集群级标记 `seed:done` 写入之前），其他 worker 不因队列暂时为空而按空闲退出，
+leader 也不发起协调退出。1.8.0 及以前其他 worker 不接手，消费完队列即以 finished 退出，未生成的种子页全部漏抓
+（实测 600 页种子、生成到约 300 页时被杀，漏抓 293 页）。种子 worker 健在、只是生成慢时不会被接手（锁每 60 秒续期，以心跳判断存活）。
 正常停止请用 Ctrl+C / SIGTERM，对数据完整性要求高时用数据库管道并做幂等写入。
 
 **Q：如何扩容、缩容？**

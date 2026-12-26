@@ -74,7 +74,7 @@ RUN_MODE = 'distributed'
 |---|---|
 | 至少一次投递 | Stream + 消费组：成功 XACK + XDEL，失败按错误分类 NACK（重投或进死信） |
 | 双流优先级 | 用户优先级 ≥ `STREAM_HIGH_PRIORITY_THRESHOLD`（默认 100）进 `stream:tasks:high`，其余进 `stream:tasks`；先读高优流 |
-| 单一种子生成者 | 种子锁 `seed:generator`：只有一个 worker 运行 `start_requests`，其余只消费；可随时加入新 worker |
+| 单一种子生成者 | 种子锁 `seed:generator`：只有一个 worker 运行 `start_requests`，其余只消费；可随时加入新 worker；种子 worker 生成完之前退出时，其他 worker 在锁失效后接手（已抓过的种子由去重过滤） |
 | 两阶段故障检测 | 心跳超时 → suspect → 30 秒后再次确认 → 只回收死亡 worker 自己 consumer 的 PEL |
 | 三条回收路径 | 启动孤儿回收、failover、空闲主动扫描，共用 `RedisStreamQueue.recover_pending`（每条消息一个 Lua：XCLAIM + XACK/XDEL + XADD） |
 | 协调退出 | leader 确认种子耗尽、队列为空、所有 worker 无在途请求后把 `control:state` 设为 `shutdown` |
@@ -140,7 +140,7 @@ XPENDING（扩展形式）列出候选、在 Python 侧按 idle 过滤，再逐�
 每个 worker 都运行维护循环，只有持有 `lock:leader`（TTL = 2 × `CLUSTER_HEARTBEAT_INTERVAL`）的 worker 执行维护。
 `DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED=True`（默认）时，leader 每 10 秒检查一次：
 
-1. 本 worker 的种子已生成完毕；
+1. 本 worker 的种子已生成完毕，且集群种子已全部生成（种子完成标记 `seed:done` 已写入）；
 2. 队列为空、本 worker 无在途请求，2 秒后再确认一次队列为空；
 3. 注册表中其他活跃 worker 的心跳都报告在途请求数为 0。
 

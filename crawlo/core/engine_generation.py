@@ -44,6 +44,15 @@ class RequestGenerationMixin:
     async def enqueue_request(self, request, **kwargs):  # 由 Engine 提供
         raise NotImplementedError
 
+    async def _seeds_completed(self) -> None:
+        """start_requests 已跑完（耗尽或抛错）：分布式下写入集群种子完成标记（STAB-15）。
+
+        被停止中断的生成（``running`` 已为 False / 任务被取消）不调用：剩余种子由其他 worker 接手。
+        """
+        node = getattr(self, '_cluster_node', None)
+        if node is not None and self.running:
+            await node.mark_seeds_done()
+
     async def _traditional_request_generation(self):
         """流式请求生成方法（支持 sync/async 生成器，带背压控制）
 
@@ -53,6 +62,7 @@ class RequestGenerationMixin:
         """
         self.logger.debug("开始流式请求生成（带背压控制）")
         processed_count = 0
+        completed = False
 
         # 背压阈值：响应 BACKPRESSURE_RATIO 配置
         # ratio 越低 → 阈值越低 → 更积极暂停生成
@@ -93,6 +103,7 @@ class RequestGenerationMixin:
                     processed_count += 1
                 except (StopIteration, StopAsyncIteration):
                     self.logger.debug("所有起始请求处理完成，共 %s 个", processed_count)
+                    completed = True
                     break
                 except Exception as exp:
                     # 生成器抛错后即已结束，不会再产出种子：记录 error 并停止生成，
@@ -101,6 +112,7 @@ class RequestGenerationMixin:
                         f"start_requests 抛出异常，停止生成种子: {exp}", exc_info=True
                     )
                     self._mark_seed_error()
+                    completed = True
                     break
                 # 短暂让出控制权
                 await asyncio.sleep(0.00001)
@@ -115,6 +127,8 @@ class RequestGenerationMixin:
                 except Exception as e:
                     self.logger.debug("Suppressed exception: %s", e)
             self._start_requests_source = None
+        if completed:
+            await self._seeds_completed()
         self.logger.debug("流式请求生成完成，总共处理了 %s 个请求", processed_count)
 
     async def _controlled_request_generation(self):
@@ -126,6 +140,7 @@ class RequestGenerationMixin:
 
         batch = []
         total_generated = 0
+        completed = False
 
         try:
             if self._start_requests_is_async:
@@ -151,10 +166,12 @@ class RequestGenerationMixin:
             if batch:
                 generated = await self._process_generation_batch(batch)
                 total_generated += generated
+            completed = True
 
         except Exception as e:
             self.logger.error(f"受控请求生成失败: {e}", exc_info=True)
             self._mark_seed_error()
+            completed = True
 
         finally:
             # 确保异步生成器被正确关闭，避免资源泄露
@@ -168,6 +185,8 @@ class RequestGenerationMixin:
                     self.logger.debug("Suppressed exception: %s", e)
             self._start_requests_source = None
             self.logger.debug("受控请求生成完成，总计: %s", total_generated)
+        if completed:
+            await self._seeds_completed()
 
     async def _process_generation_batch(self, batch) -> int:
         """

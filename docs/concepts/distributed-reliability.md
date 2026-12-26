@@ -56,6 +56,13 @@ leader 的下一轮检测：确认前再读一次心跳，仍未恢复
 
 每次回收都计为一次投递，`retry_count` 加 1。
 
+### 种子生成中途崩溃
+
+上面三条路径回收的是已入队的消息；尚未生成的种子由种子接手补上（1.8.1）：种子 worker 在 `start_requests` 跑完之前
+崩溃时，其他 worker 在种子锁失效（持有者心跳超过 `CLUSTER_WORKER_TIMEOUT`，或锁已释放 / 过期）后抢锁、重新运行
+`start_requests`，已入队 / 已抓过的种子由请求去重过滤；种子完成标记 `seed:done` 写入之前，worker 不按空闲退出、leader 不发起协调退出。
+详见[分布式 Worker 生命周期 · 启动](distributed-worker-lifecycle.md#2-启动)。
+
 ---
 
 ## 3. 重复处理与幂等
@@ -67,6 +74,7 @@ leader 的下一轮检测：确认前再读一次心跳，仍未恢复
 | 处理完成、ACK 之前 worker 崩溃 | 消息仍在 PEL 中，被回收后重新执行 |
 | 请求因下载异常被 NACK | 按设计重新投递，最多 `STREAM_DELIVERY_COUNT_LIMIT` 次；每次都会重新执行 callback / errback（被忽略的请求与 callback 异常不重投） |
 | 关闭时 drain 超时 | 被取消的请求未确认，由其他 worker 回收 |
+| 种子 worker 中途崩溃后被接手 | 接手者重新运行 `start_requests`：带 `dont_filter=True` 的种子不经去重，会再处理一次（其余种子由请求去重过滤） |
 | worker 与 Redis 网络分区 | 见第 4 节 |
 
 建议按写入方式选择幂等手段：
