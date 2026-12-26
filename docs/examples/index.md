@@ -12,6 +12,19 @@ Crawlo 内置了多个实战案例，您可以直接参考其项目结构和抓�
 | `mcp_quickstart` | MCP 客户端调用 `crawlo-mcp` |
 | `plugin_hello_world` | 插件机制：自定义中间件 / 管道 / 扩展 |
 
+## 文档内案例
+
+| 文档 | 案例 |
+|------|------|
+| [基础爬虫示例](basic-spiders.md) | [简单网页抓取](basic-spiders.md#案例1-简单网页抓取) · [分页抓取](basic-spiders.md#案例2-分页抓取) · [表单提交](basic-spiders.md#案例3-表单提交) |
+| [进阶爬虫示例](advanced-spiders.md) | [动态渲染](advanced-spiders.md#案例4-动态渲染) · [API 抓取](advanced-spiders.md#案例5-api-抓取) · [登录抓取](advanced-spiders.md#案例6-登录抓取) |
+| [生产级爬虫示例](production-spiders.md) | [分布式抓取](production-spiders.md#案例7-分布式抓取) · [定时任务](production-spiders.md#案例8-定时任务) · [数据监控](production-spiders.md#案例9-数据监控) |
+| [整站抓取 Cookbook（教程）](../tutorials/real-world-catalog.md) | 分页 / 去重 / 存储 / 监控，配套仓库示例 `real_world_catalog` |
+
+---
+
+## 仓库示例精选
+
 以下精选了 `ofweek_standalone` 中两个基于同一站点的不同抓取方式，方便您对比学习。
 
 ---

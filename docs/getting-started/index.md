@@ -23,10 +23,11 @@
 
 ### 4. 生产部署
 - **部署指南**：[生产环境部署指南](../deployment.md) — Linux 服务器上线
+- **分布式**：[分布式部署指南](../guides/distributed-deployment.md) — 多 worker 共享 Redis 队列
 - **运行模式**：查看 [部署模式详解](../guides/configuration/run-modes.md) — 三种模式选择
 
 ### 5. 学习更多
-- **基础教程**：查看 [教程系列](../tutorials/index.md)
+- **编写爬虫**：查看 [Spider 编写指南](../guides/spider-guide.md)、[Item 与管道](../guides/items-pipelines.md)
 - **实战案例**：查看 [实战案例](../examples/index.md)
 - **核心概念**：查看 [核心概念](../concepts/index.md)
 
@@ -42,7 +43,7 @@
 
 完成快速开始系列后，你可以：
 
-- 📚 阅读 [教程系列](../tutorials/index.md) 学习更多技巧
+- ✍️ 阅读 [Spider 编写指南](../guides/spider-guide.md) 学习爬虫的完整写法
 - 🎯 查看 [使用指南](../guides/index.md) 解决具体问题
 - 📖 了解 [核心概念](../concepts/index.md) 深入理解框架
 - 💡 参考 [实战案例](../examples/index.md) 学习最佳实践

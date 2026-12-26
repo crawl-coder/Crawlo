@@ -48,64 +48,27 @@ class MySpider(Spider):
 
 ## 文档导航
 
-### [ 新手教程](tutorials/index.md)
-**推荐！**从零开始，系统学习Crawlo爬虫框架。
-
-### [ 快速入门](getting-started/index.md)
-项目初始化、爬虫编写及运行基础。
-
-### [ 核心架构](concepts/architecture.md)
-了解 Crawlo 的异步引擎、洋葱模型中间件、核心组件交互与数据流转。
-
-### [ 三种部署模式详解](architecture-overview.md)
-三种部署模式（单机/多节点协作/分布式）的设计原理、架构图、适用场景与对比，帮助你在不同阶段选择合适的模式。
-
-### [ 核心组件](concepts/core-components.md)
-详解下载器、调度器、管道和爬虫基类。学习如何配置代理、处理重试以及对接 MySQL/MongoDB。
-
-### [ 下载器指南](guides/downloader-guide.md)
-选择合适的下载器（AioHttp / Playwright / CloakBrowser），配置混合下载器自动路由。
-
-### [ 配置指南](guides/configuration/index.md)
-三种部署模式详解（内存/多节点协作/分布式系统），配置优先级与合并策略。
-
-### [ 实战案例库](examples/index.md)
-OFweek 维科网等真实场景案例，以及入门、整站抓取、分布式、MCP、插件示例的说明。
-
-### [ 高级特性](reference/index.md)
-探索 Crawlo 的杀手级功能：
-- **AI 适配层 (MCP)**：让 Claude/Cursor 直接驱动爬虫。
-- **自适应选择器**：网页改版后的自动修复技术。
-- **混合下载器**：协议与浏览器的智能切换。
-- **CloakBrowser**：57 项 C++ 补丁的隐身 Chromium，绕过 Cloudflare/reCAPTCHA。
-- **Cloudflare 绕过**：自动识别并处理验证码挑战。
-
-### [ 命令行参考](reference/cli-reference.md)
-一站式查阅所有 `crawlo` 命令及参数。
-
-### [ Shell 交互式终端](guides/shell-guide.md)
-实时调试选择器、测试动态渲染，无需编写完整爬虫。
-
-### [ curl 命令转换](migration/curl-conversion.md)
-将浏览器 DevTools 的 curl 命令直接转换为 Crawlo Request，快速复现浏览器请求。
-
-### [ 检查点持久化](concepts/checkpoint-guide.md)
-Ctrl+C 优雅关闭后从断点续爬，支持 JSON/SQLite 双存储后端。
+| 栏目 | 内容 |
+|------|------|
+| [快速开始](getting-started/index.md) | 安装、5 分钟上手、创建第一个爬虫 |
+| [编写爬虫](guides/index.md) | [Spider 编写指南](guides/spider-guide.md)、[Request & Response](guides/request-response-usage.md)、[选择器](guides/adaptive-selector.md)、[Item 与管道](guides/items-pipelines.md)、[去重与队列](guides/dedup-queue.md)、[中间件](concepts/middleware-reference.md)、[扩展](guides/extension-guide.md)、[Shell](guides/shell-guide.md) |
+| 配置与运行 | [配置指南](guides/configuration/index.md)、[运行模式](guides/configuration/run-modes.md)、[命令行](reference/cli-reference.md)、[定时任务](guides/scheduling/scheduler.md)、[背压](guides/scheduling/backpressure.md)、[检查点（断点续爬）](concepts/checkpoint-guide.md) |
+| 分布式 | [分布式部署指南](guides/distributed-deployment.md)、[分布式架构](distributed_architecture.md)、[Worker 生命周期](concepts/distributed-worker-lifecycle.md)、[可靠性与故障恢复](concepts/distributed-reliability.md) |
+| [生产部署](deployment.md) | systemd、Docker、Kubernetes、Redis 高可用、监控告警、代理池、升级回滚 |
+| 进阶专题 | [下载器](guides/downloader-guide.md)、[CloakBrowser](guides/cloakbrowser-guide.md)、[Cloudflare 绕过](guides/cloudflare-bypass.md)、[通知](guides/notification-guide.md)、[MCP](guides/mcp-guide.md)、[插件开发](guides/plugin-development.md)、[场景决策树](guides/when-to-use.md) |
+| [核心概念](concepts/index.md) | [架构设计](concepts/architecture.md)、[三种部署模式](architecture-overview.md)、请求 / 爬虫生命周期、并发与限流、队列语义、错误处理 |
+| [参考](reference/index.md) | 命令行、全部配置项、统计字段、下载器能力表、API |
+| [实战案例](examples/index.md) | 基础 / 进阶 / 生产级示例，[整站抓取教程](tutorials/real-world-catalog.md) |
+| 升级与发布说明 | [1.7 → 1.8 升级指南](migration/1.7-to-1.8.md)、[curl 转换](migration/curl-conversion.md)、[发布说明](releases/v1.8.0rc3.md) |
+| [常见问题](faq/index.md) | 安装、配置、性能、故障排查 |
 
 ## 学习路径
 
-如果您是 Crawlo 的新用户，建议按以下顺序学习：
-
-1. **入门**- 阅读[快速入门指南](getting-started/index.md)，运行第一个示例
-2. **架构**- 了解[核心架构](concepts/architecture.md)和[三种部署模式](architecture-overview.md)
-3. **组件**- 掌握[核心组件](concepts/core-components.md)的使用
-4. **调试**- 使用 [Shell 交互式终端](guides/shell-guide.md)实时调试选择器
-
-**进阶路径（生产部署）**：
-
-5. **下载器**- 学习[下载器选择指南](guides/downloader-guide.md)
-6. **持久化**- 了解[检查点持久化](concepts/checkpoint-guide.md)：Ctrl+C 后断点续爬
-7. **高阶**- 探索[高级特性](reference/index.md)如 AI 适配、自适应选择器、分布式架构
+1. **入门**：[5 分钟快速上手](getting-started/5min-quickstart.md) → [创建第一个爬虫](getting-started/first-spider.md)
+2. **写爬虫**：[Spider 编写指南](guides/spider-guide.md) → [Request & Response](guides/request-response-usage.md) → [Item 与管道](guides/items-pipelines.md)；用 [Shell](guides/shell-guide.md) 调试选择器
+3. **跑起来**：[配置指南](guides/configuration/index.md) → [命令行](reference/cli-reference.md) → [检查点](concepts/checkpoint-guide.md)
+4. **扩展到集群**：[三种部署模式](architecture-overview.md) → [分布式部署指南](guides/distributed-deployment.md) → [生产部署](deployment.md)
+5. **深入**：[核心概念](concepts/index.md)，以及[下载器](guides/downloader-guide.md)、[自适应选择器](guides/adaptive-selector.md)等进阶专题
 
 ## 贡献
 

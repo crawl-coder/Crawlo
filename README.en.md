@@ -115,8 +115,8 @@ crawlo run example
 | You are? | Recommended Reading |
 |----------|-------------------|
 | **Beginner** | [5-Min Quickstart](https://crawlo.readthedocs.io/en/master/getting-started/5min-quickstart/) → [Installation](https://crawlo.readthedocs.io/en/master/getting-started/installation/) |
-| **Developer** | [Configuration Guide](https://crawlo.readthedocs.io/en/master/guides/configuration/) → [Scheduling Guide](https://crawlo.readthedocs.io/en/master/guides/scheduling/) |
-| **Ops** | [Deployment Modes](https://crawlo.readthedocs.io/en/master/architecture-overview/) → [Checkpoint System](https://crawlo.readthedocs.io/en/master/concepts/checkpoint-guide/) → **[Production Deployment](https://crawlo.readthedocs.io/en/master/deployment/)** |
+| **Developer** | [Spider Guide](https://crawlo.readthedocs.io/en/master/guides/spider-guide/) → [Items & Pipelines](https://crawlo.readthedocs.io/en/master/guides/items-pipelines/) → [Configuration Guide](https://crawlo.readthedocs.io/en/master/guides/configuration/) → [Cron Scheduler](https://crawlo.readthedocs.io/en/master/guides/scheduling/scheduler/) |
+| **Ops** | [Deployment Modes](https://crawlo.readthedocs.io/en/master/architecture-overview/) → [Checkpoint System](https://crawlo.readthedocs.io/en/master/concepts/checkpoint-guide/) → [Distributed Deployment](https://crawlo.readthedocs.io/en/master/guides/distributed-deployment/) → **[Production Deployment](https://crawlo.readthedocs.io/en/master/deployment/)** |
 
 👉 **[Browse Complete Docs →](https://crawlo.readthedocs.io/en/master/)**
 

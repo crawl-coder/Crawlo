@@ -31,7 +31,7 @@
 ### [弃用记录](DEPRECATION.md)
 - 弃用项、替代写法、`LEGACY_*` 开关与计划删除版本
 
-### [中间件参考](../concepts/middleware-chain.md)
+### [中间件参考](../concepts/middleware-reference.md) · [中间件链](../concepts/middleware-chain.md)
 - 内置中间件
 - 自定义中间件
 - 优先级配置
@@ -44,8 +44,8 @@
 
 ## 相关资源
 
-- 📚 [教程系列](../tutorials/index.md) - 实践学习
-- 🎯 [使用指南](../guides/index.md) - 解决具体问题
+- 💡 [实战案例](../examples/index.md) - 实践学习
+- 🎯 [使用指南总览](../guides/index.md) - 解决具体问题
 - 📖 [核心概念](../concepts/index.md) - 深入理解
 
 ---

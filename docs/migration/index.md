@@ -1,5 +1,7 @@
 # 迁移指南
 
+> 本页内容已并入导航"升级与发布说明"栏目：[1.7 → 1.8 升级指南](1.7-to-1.8.md)、[Curl 转换](curl-conversion.md)。
+
 帮助你从其他框架或旧版本平滑迁移到 Crawlo。
 
 ## 迁移指南
@@ -22,7 +24,7 @@
 
 ## 相关资源
 
-- 📚 [教程系列](../tutorials/index.md) - 学习 Crawlo
+- 💡 [实战案例](../examples/index.md) - 学习 Crawlo
 - 🎯 [使用指南](../guides/index.md) - 解决具体问题
 
 ---

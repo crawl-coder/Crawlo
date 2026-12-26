@@ -3,6 +3,7 @@
 请求队列由 `QueueManager`（`crawlo.queue.queue_manager`）管理，它按后端声明的能力
 （`crawlo.queue.protocol` 中的 `SupportsReceipt`、`SupportsRecovery`、`SupportsDomainAwareGet` 等）调用后端，
 不按类名分支。本文说明三个内置后端的语义差异，以及容量控制如何作用在它们上面。
+用法（队列类型选择、跨运行去重、从头抓取）见[去重与队列用法](../guides/dedup-queue.md)。
 
 ---
 

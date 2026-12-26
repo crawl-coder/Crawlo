@@ -220,7 +220,8 @@ crawlo run quotes
 
 ### 进阶教程
 
-- 📚 [教程系列](../tutorials/index.md) - 从基础到生产
+- ✍️ [Spider 编写指南](../guides/spider-guide.md) - 爬虫的完整写法
+- 💡 [实战案例](../examples/index.md) - 从基础到生产（含整站抓取教程）
 - 🎯 [使用指南](../guides/index.md) - 解决具体问题
 - 💡 [实战案例](../examples/index.md) - 学习真实项目
 

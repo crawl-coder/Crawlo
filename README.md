@@ -111,8 +111,8 @@ crawlo run example
 | 你是？ | 推荐阅读 |
 |--------|---------|
 | **新手** | [5分钟快速上手](https://crawlo.readthedocs.io/en/master/getting-started/5min-quickstart/) → [安装指南](https://crawlo.readthedocs.io/en/master/getting-started/installation/) |
-| **开发者** | [配置指南](https://crawlo.readthedocs.io/en/master/guides/configuration/) → [调度指南](https://crawlo.readthedocs.io/en/master/guides/scheduling/) |
-| **运维** | [三种部署模式详解](https://crawlo.readthedocs.io/en/master/architecture-overview/) → [检查点系统](https://crawlo.readthedocs.io/en/master/concepts/checkpoint-guide/) → **[生产部署指南](https://crawlo.readthedocs.io/en/master/deployment/)** |
+| **开发者** | [Spider 编写指南](https://crawlo.readthedocs.io/en/master/guides/spider-guide/) → [Item 与管道](https://crawlo.readthedocs.io/en/master/guides/items-pipelines/) → [配置指南](https://crawlo.readthedocs.io/en/master/guides/configuration/) → [定时任务调度器](https://crawlo.readthedocs.io/en/master/guides/scheduling/scheduler/) |
+| **运维** | [三种部署模式详解](https://crawlo.readthedocs.io/en/master/architecture-overview/) → [检查点系统](https://crawlo.readthedocs.io/en/master/concepts/checkpoint-guide/) → [分布式部署指南](https://crawlo.readthedocs.io/en/master/guides/distributed-deployment/) → **[生产部署指南](https://crawlo.readthedocs.io/en/master/deployment/)** |
 
 ---
 

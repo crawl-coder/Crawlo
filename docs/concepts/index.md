@@ -7,7 +7,7 @@
 
 ### [架构设计](architecture.md)
 - 新运行时的组件与职责
-- 三种部署模式对比
+- 三种部署模式摘要
 - 数据流
 
 ### [核心组件](core-components.md)
@@ -43,10 +43,14 @@
 - 执行顺序与优先级
 - 内置中间件
 
-### [检查点系统](checkpoint-guide.md)
-- 断点续爬与状态恢复
+### [三种部署模式详解](../architecture-overview.md)
+- standalone / auto / distributed 的队列、去重、投递语义与集群能力对比
+
+用法类文档（[检查点](checkpoint-guide.md)、[去重与队列用法](../guides/dedup-queue.md)等）见"编写爬虫"与"配置与运行"栏目。
 
 ## 分布式
+
+分布式相关文档集中在"分布式"栏目，从[分布式部署指南](../guides/distributed-deployment.md)开始。
 
 ### [分布式 Worker 生命周期](distributed-worker-lifecycle.md)
 - ClusterNode 的职责
@@ -60,9 +64,8 @@
 ### [Redis Key 说明](redis-keys.md)
 - 分布式模式下各 Redis Key 的用途
 
-### 更多
-- [三种部署模式详解](../architecture-overview.md)
-- [分布式架构设计文档](../distributed_architecture.md)
+### [分布式架构设计文档](../distributed_architecture.md)
+- 组成、任务生命周期、协调退出、控制命令
 
 ## 阅读建议
 

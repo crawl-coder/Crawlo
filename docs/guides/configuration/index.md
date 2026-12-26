@@ -215,9 +215,11 @@ CLOAKBROWSER_PROXY = 'socks5://user:pass@proxy:1080'
 
 ## 6. 数据存储 (Pipeline) 配置
 
+> 管道的写法、执行顺序、`DropItem` 与全部内置管道清单见 [Item 与管道](../items-pipelines.md)。
+
 | 参数 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `PIPELINES` | `{}` | 启用的管道列表。键为管道类路径，值为优先级（0-1000）。 |
+| `PIPELINES` | `{}` | 启用的管道列表。键为管道类路径，值为优先级数字（小的先执行，`None` 表示禁用）。 |
 
 **MySQL 配置（MySQLPipeline，依赖 `pip install crawlo[database]`）：**
 

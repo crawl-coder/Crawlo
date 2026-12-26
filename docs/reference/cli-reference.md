@@ -234,13 +234,14 @@ crawlo dead-letter replay my_project my_spider --max-per-round 100 --interval 60
 ### `crawlo cluster`
 
 ```bash
-crawlo cluster state    [project] [spider]                 # 查看 control:state 与 worker 注册表摘要
-crawlo cluster pause    [project] [spider]                 # 持久化暂停所有 worker
-crawlo cluster resume   [project] [spider]                 # 恢复所有 worker
-crawlo cluster shutdown [project] [spider] [--no-cleanup]  # 通知所有 worker 停止
-crawlo cluster reset    [project] [spider]                 # 清除 control:state 与 leader 锁（兜底）
+crawlo cluster state    <project> <spider>                   # 查看 control:state 与 worker 注册表摘要
+crawlo cluster pause    <project> <spider>                   # 持久化暂停所有 worker
+crawlo cluster resume   <project> <spider>                   # 恢复所有 worker
+crawlo cluster shutdown <project> <spider>   [--no-cleanup]  # 通知所有 worker 停止
+crawlo cluster reset    <project> <spider>                   # 清除 control:state 与 leader 锁（兜底）
 ```
 
+- `project` / `spider` 必填（与 `dead-letter` 不同，缺省时报错退出），对应 `PROJECT_NAME` 与爬虫名；Redis 地址默认读 `CRAWLO_REDIS_URL` 等环境变量，不读项目 settings，用 `--redis-url` 指定。
 - `pause` / `resume` / `shutdown` 写入 `control:state` 并发布 Pub/Sub 消息，在线 worker 立即生效，错过消息的 worker 最迟在 `CLUSTER_CONTROL_POLL_INTERVAL`（默认 5 秒）后由轮询生效。
 - `shutdown` 默认删除 leader 锁，`control:state` 保持 `shutdown`；`--no-cleanup` 不删除 leader 锁。下次启动由 `CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START` 清除，或执行 `crawlo cluster reset`。
 

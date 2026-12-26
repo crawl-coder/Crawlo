@@ -1,6 +1,7 @@
 # 爬虫生命周期
 
 > 本文描述 1.8 默认的新运行时（`LEGACY_ENGINE = False`）。现有引擎的差异见文末。
+> 爬虫的写法（类属性、回调、errback、钩子示例）见 [Spider 编写指南](../guides/spider-guide.md)。
 
 ---
 

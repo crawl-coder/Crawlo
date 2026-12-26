@@ -141,48 +141,18 @@ REDIS_PORT = 6379
 leader 维护循环（failover 检测与协调退出）、控制消息、分布式 ACK 与可选的全局限速。引擎以组合方式持有它
 （`engine._cluster_node`）；1.7 的 `ClusterMixin` 与 `DistributedCoordinator` 已并入 ClusterNode。
 
-### 核心机制
+### 核心机制（摘要）
 
-**Stream + 消费组**：任务 `XADD` 进 Stream，worker 用 `XREADGROUP` 读取，消息进入本 consumer 的 PEL，
-请求结束时确认：
+- **Stream + 消费组**：任务 `XADD` 进 Stream，worker 用 `XREADGROUP` 读取；成功 XACK + XDEL，可重试的失败 NACK 重投，
+  达到 `STREAM_DELIVERY_COUNT_LIMIT`（默认 5）转入死信 `stream:failed`。
+- **注册与心跳、两阶段故障检测**：心跳超过 `CLUSTER_WORKER_TIMEOUT` 先标记 suspect，观察期后仍未恢复才回收该 worker 的未确认消息。
+- **leader**：持有 `lock:leader` 的 worker 执行 failover 检测与协调退出；锁过期后由其他 worker 接任。
+- **种子锁**：只有抢到 `seed:generator` 的 worker 运行 `start_requests`，可以随时加入新 worker。
+- **双流优先级**：用户优先级 ≥ `STREAM_HIGH_PRIORITY_THRESHOLD`（默认 100）进高优流，worker 先读高优流。
+- **控制**：`crawlo cluster pause / resume / shutdown` 写入持久化的 `control:state`，并经 Pub/Sub 即时通知。
 
-```
-XADD → XREADGROUP（进入 PEL）→ 处理 → 成功：XACK + XDEL（Lua 原子执行）
-                                    → 失败：NACK（XACK + XDEL + 重新 XADD，retry_count + 1）
-                                    → 达到 STREAM_DELIVERY_COUNT_LIMIT（默认 5）：转入 stream:failed
-未确认的消息（worker 崩溃）→ failover / 空闲扫描 / 启动孤儿回收 → 原子重新入队
-```
-
-**注册与心跳**：worker 启动时写入 `registry:workers`，每 `CLUSTER_HEARTBEAT_INTERVAL`（默认 15 秒，±20% 抖动）
-更新 `registry:heartbeats`，心跳携带真实在途请求数与暂停状态。
-
-**两阶段故障检测**（leader 执行）：
-
-```
-心跳超过 CLUSTER_WORKER_TIMEOUT（默认 90 秒）
- → 标记 suspect
- → 30 秒观察期（心跳恢复则取消）
- → 仍未恢复：只回收该 worker 自己 consumer 的 PEL，逐条原子重新入队
- → 注销该 worker
-```
-
-**leader**：持有 `lock:leader`（SET NX PX + 持有者校验续期，TTL = 2 × 心跳间隔）的 worker 执行 failover 检测，
-并在种子耗尽、队列为空、所有 worker 无在途请求时把 `control:state` 设为 `shutdown`，协调整个集群退出。
-leader 退出或崩溃后锁过期，由其他 worker 接任。
-
-**种子锁**：只有抢到 `seed:generator` 的 worker 运行 `start_requests`，其余只消费，随时可以加入新 worker。
-
-**双流优先级**：
-
-```
-stream:tasks:high ← 用户优先级 ≥ STREAM_HIGH_PRIORITY_THRESHOLD（默认 100，即 RequestPriority.HIGH）
-stream:tasks      ← 其余请求
-```
-
-worker 先读高优流，没有消息时再读普通流。同一流内按入队顺序，`DEPTH_PRIORITY` 对 Stream 基本没有影响。
-
-**控制**：`crawlo cluster pause / resume / shutdown` 写入持久化的 `control:state`，worker 按
-`CLUSTER_CONTROL_POLL_INTERVAL`（默认 5 秒）兜底读取；经 Pub/Sub 发布的控制消息即时生效。
+各机制的完整说明（含 Redis 命令序列与时序）见[分布式架构设计文档](distributed_architecture.md)；
+操作步骤见[分布式部署指南](guides/distributed-deployment.md)。
 
 ```python
 RUN_MODE = 'distributed'
@@ -286,22 +256,7 @@ standalone    →     auto + Redis     →     distributed
 
 ## 8. 共享的运行时
 
-三种模式运行同一套新运行时（`crawlo/core/runtime/`）：
-
-```
-start_requests ─SeedFeeder→ RequestSink → Scheduler（去重 + 队列后端）
-      ↓
-RuntimeDispatcher（出队，每个请求一个任务）
-      ↓
-Limiter（分布式令牌 → 域名间隔 → 全局 / 域名并发槽）
-      ↓
-MiddlewareManager：process_request → Downloader → process_response / process_exception
-      ↓
-callback / errback → OutputHandler：Request 入队（depth + 1），Item 进管道
-      ↓
-ACK / NACK（仅 Stream）→ 释放 Limiter 槽
-```
-
+三种模式运行同一套新运行时（`crawlo/core/runtime/`），组件与数据流见[核心架构](concepts/architecture.md)。
 差异只在可替换的部件：
 
 | 部件 | 单机 | 多进程共享队列 | 分布式 |
@@ -316,4 +271,4 @@ ACK / NACK（仅 Stream）→ 释放 Limiter 槽
 ---
 
 *更多详情：[核心架构](concepts/architecture.md) | [分布式架构设计文档](distributed_architecture.md) |
-[部署模式配置指南](guides/configuration/run-modes.md) | [生产部署](deployment.md)*
+[部署模式配置指南](guides/configuration/run-modes.md) | [分布式部署指南](guides/distributed-deployment.md) | [生产部署](deployment.md)*

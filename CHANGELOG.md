@@ -7,6 +7,14 @@
 
 ## [Unreleased]
 
+### Documentation
+
+- 文档站导航重组：新增"编写爬虫""配置与运行""分布式""进阶专题""开发者文档"栏目；发布说明加入 1.8.0a1–rc3 与稳定性报告，1.7→1.8 升级指南置于"升级与发布说明"首位；1.8 开发方案移入"开发者文档"。
+- 新增使用文档：Spider 编写指南、Item 与管道（含内置管道清单与所需 extras）、去重与队列用法、分布式部署指南（多 worker、`crawlo cluster`、`crawlo dead-letter`），示例均对本地站点实测。
+- 内部审计报告 `docs/roadmap/audit-1.8/` 不再发布到文档站（链接改为指向 GitHub）。
+- `deployment.md` 精简为生产部署概览，与 deployment/ 各篇及分布式部署指南去重；`architecture-overview.md` 与分布式架构文档去重；基础示例、教程系列并入"实战案例"，原页面保留为跳转页。
+- 修复 README 中"调度指南"链接 404；修正部署文档中 `--fresh` 的说明（删除检查点，而非忽略）；命令行参考中 `crawlo cluster` 的 `project` / `spider` 改为必填并说明 Redis 地址来源。
+
 ## [1.8.0rc3] - 2026-12-26
 
 ### Fixed

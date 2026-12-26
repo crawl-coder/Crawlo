@@ -51,7 +51,8 @@ graph LR
 `DOWNLOAD_DELAY` 与 `CONCURRENCY` 在分布式下按 worker 生效；集群总速率用分布式全局限速控制，
 见[并发与限流模型](concurrency.md#5-分布式每-worker-生效的间隔与全局限速)。
 
-更多部署细节见[三种部署模式详解](../architecture-overview.md)与[分布式架构设计文档](../distributed_architecture.md)。
+各模式的完整对比（去重、崩溃恢复、集群管理能力、切换方法）见[三种部署模式详解](../architecture-overview.md)；
+分布式实现见[分布式架构设计文档](../distributed_architecture.md)，操作步骤见[分布式部署指南](../guides/distributed-deployment.md)。
 
 ---
 

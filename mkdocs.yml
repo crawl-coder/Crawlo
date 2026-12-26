@@ -5,6 +5,18 @@ site_author: Crawlo Team
 docs_dir: docs
 site_dir: site
 
+# 不进入站点构建的文件：内部审计报告（含缺陷细节，见 GitHub 仓库）、发布说明草稿
+exclude_docs: |
+  roadmap/audit-1.8/
+  releases/v1.7.3-gh.md
+
+# 构建但不进导航的页面（被其他页面链接，或为已迁移页面保留的跳转页）
+not_in_nav: |
+  releases/_TEMPLATE.md
+  migration/index.md
+  examples/basic-examples.md
+  tutorials/index.md
+
 repo_url: https://github.com/crawl-coder/Crawlo
 repo_name: crawl-coder/Crawlo
 edit_uri: edit/master/docs/
@@ -91,51 +103,55 @@ nav:
   - 🏠 首页: index.md
   - 🚀 快速开始:
     - 概览: getting-started/index.md
-    - 5分钟快速上手: getting-started/5min-quickstart.md
     - 安装指南: getting-started/installation.md
+    - 5分钟快速上手: getting-started/5min-quickstart.md
     - 创建第一个爬虫: getting-started/first-spider.md
-  - 📚 教程系列:
-    - 概览: tutorials/index.md
-    - 整站抓取 Cookbook: tutorials/real-world-catalog.md
+  - ✍️ 编写爬虫:
+    - 指南总览: guides/index.md
+    - Spider 编写指南: guides/spider-guide.md
+    - Request & Response: guides/request-response-usage.md
+    - 选择器与自适应选择器: guides/adaptive-selector.md
+    - Item 与管道: guides/items-pipelines.md
+    - 去重与队列用法: guides/dedup-queue.md
+    - 中间件参考: concepts/middleware-reference.md
+    - 扩展系统: guides/extension-guide.md
+    - 交互式终端 Shell: guides/shell-guide.md
+  - ⚙️ 配置与运行:
+    - 配置指南: guides/configuration/index.md
+    - 运行模式详解: guides/configuration/run-modes.md
+    - 定时任务调度器: guides/scheduling/scheduler.md
+    - 背压系统: guides/scheduling/backpressure.md
+    - 检查点（断点续爬）: concepts/checkpoint-guide.md
+  - 🌐 分布式:
+    - 分布式部署指南: guides/distributed-deployment.md
+    - 分布式架构: distributed_architecture.md
+    - Worker 生命周期: concepts/distributed-worker-lifecycle.md
+    - 可靠性与故障恢复: concepts/distributed-reliability.md
+    - Redis Key 说明: concepts/redis-keys.md
+    - 分布式测试: guides/distributed-test.md
   - 🖥 生产部署:
     - 概览: deployment.md
     - Docker 部署: deployment/docker-deployment.md
+    - Kubernetes 部署: deployment/kubernetes-deployment.md
     - Redis 高可用与验证: deployment/redis-ha.md
     - 监控与告警: deployment/monitoring-alerting.md
     - 代理池与轮换: deployment/proxy-rotation.md
     - 升级与回滚: deployment/upgrade-rollback.md
-    - Kubernetes 部署: deployment/kubernetes-deployment.md
-  - 🎯 使用指南:
-    - 概览: guides/index.md
-    - 配置指南:
-      - 概览: guides/configuration/index.md
-      - 运行模式详解: guides/configuration/run-modes.md
+  - 🧩 进阶专题:
     - 下载器指南: guides/downloader-guide.md
-    - 自适应选择器: guides/adaptive-selector.md
-    - 交互式终端 Shell: guides/shell-guide.md
-    - Request & Response: guides/request-response-usage.md
-    - 扩展系统: guides/extension-guide.md
+    - CloakBrowser: guides/cloakbrowser-guide.md
+    - Cloudflare 绕过: guides/cloudflare-bypass.md
+    - 代理配置: guides/proxy-guide.md
+    - 通知系统: guides/notification-guide.md
+    - Prometheus 集成: guides/prometheus-integration.md
     - MCP 集成: guides/mcp-guide.md
     - 插件开发: guides/plugin-development.md
-    - 场景决策树: guides/when-to-use.md
-    - 通知系统: guides/notification-guide.md
-    - 中间件参考: concepts/middleware-reference.md
-    - 代理配置: guides/proxy-guide.md
-    - Cloudflare 绕过: guides/cloudflare-bypass.md
     - Helpers 工具集: guides/helpers-reference.md
-    - 分布式测试: guides/distributed-test.md
-    - CloakBrowser: guides/cloakbrowser-guide.md
-    - Prometheus 集成: guides/prometheus-integration.md
-    - 调度指南:
-      - 定时任务调度器: guides/scheduling/scheduler.md
-      - 背压系统: guides/scheduling/backpressure.md
+    - 场景决策树: guides/when-to-use.md
   - 📖 核心概念:
     - 概览: concepts/index.md
-    - 三种部署模式详解: architecture-overview.md
     - 架构设计: concepts/architecture.md
-    - 分布式架构: distributed_architecture.md
-    - 分布式 Worker 生命周期: concepts/distributed-worker-lifecycle.md
-    - 分布式可靠性与故障恢复: concepts/distributed-reliability.md
+    - 三种部署模式详解: architecture-overview.md
     - 核心组件: concepts/core-components.md
     - 请求生命周期: concepts/request-lifecycle.md
     - 爬虫生命周期: concepts/spider-lifecycle.md
@@ -143,9 +159,7 @@ nav:
     - 队列后端与投递语义: concepts/queues.md
     - 中间件链: concepts/middleware-chain.md
     - 错误处理机制: concepts/error-handling.md
-    - 检查点系统: concepts/checkpoint-guide.md
-    - Redis Key 说明: concepts/redis-keys.md
-  - 🔧 API参考:
+  - 🔧 参考:
     - 概览: reference/index.md
     - 命令行参考: reference/cli-reference.md
     - 配置参考（由 schema 生成）: reference/settings.md
@@ -154,19 +168,29 @@ nav:
     - 核心 API: reference/api/index.md
     - API 面（冻结清单）: reference/api-surface.md
     - Deprecation 周期: reference/DEPRECATION.md
-  - 📦 发布记录:
-    - 1.8 重构开发方案: roadmap/v1.8.md
-    - 1.8 开发计划: roadmap/v1.8-dev-plan.md
-    - 1.8.x 开发方案: roadmap/v1.8.x-dev-plan.md
-    - v1.7.5: releases/v1.7.5.md
-    - v1.7.4: releases/v1.7.4.md
-    - v1.7.3: releases/v1.7.3.md
   - 💡 实战案例:
     - 概览: examples/index.md
-    - 基础示例: examples/basic-examples.md
     - 基础爬虫示例: examples/basic-spiders.md
     - 进阶爬虫示例: examples/advanced-spiders.md
     - 生产级爬虫示例: examples/production-spiders.md
+    - 教程 · 整站抓取 Cookbook: tutorials/real-world-catalog.md
+  - 🔄 升级与发布说明:
+    - 1.7 → 1.8 升级指南: migration/1.7-to-1.8.md
+    - Curl 转换: migration/curl-conversion.md
+    - 发布说明:
+      - 1.8:
+        # 1.8.0 正式版发布时在此首位加入：- v1.8.0: releases/v1.8.0.md
+        - v1.8.0rc3: releases/v1.8.0rc3.md
+        - v1.8.0rc2: releases/v1.8.0rc2.md
+        - v1.8.0rc1: releases/v1.8.0rc1.md
+        - v1.8.0b1: releases/v1.8.0b1.md
+        - v1.8.0a2: releases/v1.8.0a2.md
+        - v1.8.0a1: releases/v1.8.0a1.md
+        - 1.8 稳定性报告: releases/stability-report.md
+      - 1.7:
+        - v1.7.5: releases/v1.7.5.md
+        - v1.7.4: releases/v1.7.4.md
+        - v1.7.3: releases/v1.7.3.md
   - ❓ 常见问题:
     - 概览: faq/index.md
     - 一般问题: faq/general.md
@@ -174,9 +198,10 @@ nav:
     - 配置问题: faq/configuration.md
     - 性能问题: faq/performance.md
     - 故障排查: faq/troubleshooting.md
-  - 🔄 迁移指南:
-    - 概览: migration/index.md
-    - Curl转换: migration/curl-conversion.md
+  - 🛠 开发者文档:
+    - 1.8 重构开发方案: roadmap/v1.8.md
+    - 1.8 开发计划: roadmap/v1.8-dev-plan.md
+    - 1.8.x 开发方案: roadmap/v1.8.x-dev-plan.md
 
 plugins:
   - search:
