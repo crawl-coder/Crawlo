@@ -9,19 +9,15 @@ version: 2
 build:
   os: ubuntu-22.04
   tools:
-    python: "3.11"
+    python: "3.12"
 
 # Build documentation in the docs/ directory with MkDocs
 mkdocs:
   configuration: mkdocs.yml
   fail_on_warning: false
 
-# Optionally setup formats
-formats:
-  - pdf
-  - htmlzip
-
 # Python 依赖管理
 python:
   install:
-    - requirements: requirements.txt
+    # 只安装文档构建依赖（mkdocs + material + pymdown-extensions）；crawlo 运行依赖文档构建用不到
+    - requirements: docs/requirements.txt
