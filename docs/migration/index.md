@@ -22,8 +22,8 @@
 
 ## 相关资源
 
-- 📚 [教程系列](../tutorials/) - 学习 Crawlo
-- 🎯 [使用指南](../guides/) - 解决具体问题
+- 📚 [教程系列](../tutorials/index.md) - 学习 Crawlo
+- 🎯 [使用指南](../guides/index.md) - 解决具体问题
 
 ---
 

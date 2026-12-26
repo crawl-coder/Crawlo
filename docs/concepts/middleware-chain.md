@@ -395,8 +395,8 @@ inline 重试的退避在原任务内 sleep（占用并发），并发由现有�
 - [中间件参考](middleware-reference.md)
 - [并发与限流模型](concurrency.md)
 - [错误处理机制](error-handling.md)
-- [使用指南](../guides/)
+- [使用指南](../guides/index.md)
 
 ---
 
-**需要更多帮助？** 查看 [常见问题](../faq/) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)。
+**需要更多帮助？** 查看 [常见问题](../faq/index.md) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)。

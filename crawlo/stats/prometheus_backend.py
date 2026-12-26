@@ -28,6 +28,8 @@ STAT-03：
       第一次写入指标会自动 open（失败只记日志、不影响统计）。
 """
 
+from __future__ import annotations
+
 import atexit
 import logging
 import re

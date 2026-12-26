@@ -7,7 +7,8 @@
 从框架配置中加载通知系统相关配置并应用到各渠道。
 """
 
-from typing import Optional
+from collections.abc import Mapping
+from typing import Any, Dict, Optional
 
 from crawlo.logging import get_logger
 from crawlo.utils.app_state import notification_state
@@ -45,12 +46,13 @@ def ensure_config_loaded():
     notif_ctx.bot_config_loaded = True
 
 
-def load_notification_config(settings: Optional[dict] = None):
+def load_notification_config(settings: Optional[Any] = None):
     """
     从框架配置加载通知系统配置
 
     Args:
-        settings: 框架配置字典，如果为None则尝试从全局配置获取
+        settings: 框架配置（dict / SettingManager / settings 模块），
+            如果为None则尝试从全局配置获取
     """
     try:
         # 如果没有传入settings，尝试从框架获取
@@ -63,6 +65,9 @@ def load_notification_config(settings: Optional[dict] = None):
             except Exception:
                 logger.warning("[ConfigLoader] 无法导入框架配置，使用默认配置")
                 settings = {}
+        elif not isinstance(settings, Mapping):
+            # settings 模块等非映射对象
+            settings = _settings_to_dict(settings)
 
         # 获取通知器实例
         get_notifier()
@@ -163,6 +168,21 @@ def _get_settings_module_from_cfg():
     return settings_path
 
 
+def _settings_to_dict(settings: Any) -> Dict[str, Any]:
+    """把 SettingManager / 映射 / settings 模块统一转成 ``{大写键: 值}``
+
+    SettingManager 的配置存放在实例的映射里（``dir()`` 只能看到类常量），
+    必须按映射接口取值；settings 模块则按模块属性取值。
+    """
+    if isinstance(settings, Mapping):
+        items = settings.items()
+    else:
+        items = ((attr, getattr(settings, attr)) for attr in dir(settings))
+    return {
+        key: value for key, value in items if isinstance(key, str) and key.isupper()
+    }
+
+
 def apply_settings_config():
     """
     应用 settings.py 中的配置到通知系统
@@ -184,12 +204,7 @@ def apply_settings_config():
 
             settings = get_settings()
             if settings:
-                # 获取所有大写的配置项
-                settings_dict = {
-                    attr: getattr(settings, attr)
-                    for attr in dir(settings)
-                    if attr.isupper()
-                }
+                settings_dict = _settings_to_dict(settings)
                 logger.debug(
                     "[ConfigLoader] 成功从 crawlo.project.get_settings() 加载配置"
                 )
@@ -211,10 +226,7 @@ def apply_settings_config():
             for settings_path in settings_paths:
                 try:
                     settings_module = importlib.import_module(settings_path)
-                    # 获取所有大写的配置项
-                    for attr in dir(settings_module):
-                        if attr.isupper():
-                            settings_dict[attr] = getattr(settings_module, attr)
+                    settings_dict = _settings_to_dict(settings_module)
                     logger.debug(f"[ConfigLoader] 成功从 {settings_path} 加载配置")
                     break
                 except ImportError:

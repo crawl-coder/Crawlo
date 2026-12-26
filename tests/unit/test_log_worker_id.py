@@ -337,3 +337,59 @@ def test_cleanup_old_logs_removes_expired_only(tmp_path):
     assert deleted == 1
     assert not old.exists(), "过期文件应被清理"
     assert recent.exists(), "新文件不应被清理"
+
+
+def _configure_file_log(path):
+    from crawlo.logging import configure_logging
+
+    configure_logging(
+        _FakeSettings({'LOG_FILE': str(path), 'LOG_CONSOLE_ENABLED': False})
+    )
+
+
+def test_apply_worker_id_does_not_stack_across_nodes(tmp_path):
+    """同一进程先后启动多个节点：后缀基于原始路径，不叠加成 app.<w1>.<w2>.log"""
+    _configure_file_log(tmp_path / "app.log")
+    n1 = _make_mixin_stub({}, worker_id="w1")
+    n2 = _make_mixin_stub({}, worker_id="w2")
+    n1.apply_worker_id_to_log_file()
+    n1.apply_worker_id_to_log_file()  # 重复调用幂等
+    assert LogManager().config.file_path == str(tmp_path / "app.w1.log")
+    n2.apply_worker_id_to_log_file()
+    assert LogManager().config.file_path == str(tmp_path / "app.w2.log")
+
+
+def test_worker_log_path_restored_when_nodes_stop(tmp_path):
+    """节点停止时还原：仍有其他节点在运行则用它的后缀，全部停止后回到原始路径"""
+    import asyncio
+
+    _configure_file_log(tmp_path / "app.log")
+    n1 = _make_mixin_stub({}, worker_id="w1")
+    n2 = _make_mixin_stub({}, worker_id="w2")
+    n1.apply_worker_id_to_log_file()
+    n2.apply_worker_id_to_log_file()
+    asyncio.run(n2.stop())
+    assert LogManager().config.file_path == str(tmp_path / "app.w1.log")
+    asyncio.run(n1.stop())
+    assert LogManager().config.file_path == str(tmp_path / "app.log")
+    # 再启动一个节点：仍基于原始路径
+    n3 = _make_mixin_stub({}, worker_id="w3")
+    n3.apply_worker_id_to_log_file()
+    assert LogManager().config.file_path == str(tmp_path / "app.w3.log")
+    asyncio.run(n3.stop())
+    assert LogManager().config.file_path == str(tmp_path / "app.log")
+
+
+def test_worker_log_path_follows_reconfigured_logging(tmp_path):
+    """节点运行期间日志被重新配置（新的 LOG_FILE）：以新路径为原始路径，停止时不改回旧路径"""
+    import asyncio
+
+    _configure_file_log(tmp_path / "app.log")
+    n1 = _make_mixin_stub({}, worker_id="w1")
+    n1.apply_worker_id_to_log_file()
+    _configure_file_log(tmp_path / "other.log")
+    asyncio.run(n1.stop())
+    assert LogManager().config.file_path == str(tmp_path / "other.log")
+    n2 = _make_mixin_stub({}, worker_id="w2")
+    n2.apply_worker_id_to_log_file()
+    assert LogManager().config.file_path == str(tmp_path / "other.w2.log")

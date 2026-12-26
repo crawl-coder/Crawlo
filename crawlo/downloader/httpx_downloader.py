@@ -17,6 +17,7 @@ except ImportError as _e:  # DEP-02：缺失时给出安装命令
 
 import importlib.util
 
+from crawlo.utils.redact import redact_url
 from crawlo.http.response import Response
 from crawlo.downloader._http_base import HttpDownloaderBase
 from crawlo.logging import get_logger
@@ -253,7 +254,7 @@ class HttpXDownloader(HttpDownloaderBase):
                         httpx_proxy_config = next(iter(request.proxy.values()), None)
                         if httpx_proxy_config:
                             self.logger.warning(
-                                f"No specific proxy for scheme '{request_scheme}', using '{httpx_proxy_config}'"
+                                f"No specific proxy for scheme '{request_scheme}', using '{redact_url(httpx_proxy_config)}'"
                             )
 
             # 选择本次请求的 client 配置：(proxy, verify, timeout) 与主 client 不同时
@@ -297,13 +298,13 @@ class HttpXDownloader(HttpDownloaderBase):
                         raise
                     # 代理客户端创建失败，快速失败；重试和降级由 RetryMiddleware 处理
                     self.logger.error(
-                        f"Failed to create proxy client {httpx_proxy_config} for {request.url}: {e}"
+                        f"Failed to create proxy client {redact_url(httpx_proxy_config)} for {request.url}: {e}"
                     )
                     return None
                 effective_client = cached_entry.client
                 if httpx_proxy_config:
                     self.logger.info(
-                        f"Using proxy: {httpx_proxy_config} for {request.url}"
+                        f"Using proxy: {redact_url(httpx_proxy_config)} for {request.url}"
                     )
 
             # 发送请求（使用绝对超时保护，防止代理连接永久阻塞）

@@ -14,17 +14,15 @@
 打开终端，运行以下命令：
 
 ```bash
-# 1.8 预发布（本教程描述的版本）：从 Git tag 安装
-pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+pip install crawlo
 ```
 
-> **稳定版**：`pip install crawlo` 安装的是 PyPI 上的稳定版（目前为 1.7.x），与本教程的 1.8 行为有差异；
-> 1.8.0 正式版发布到 PyPI 后改回 `pip install crawlo`。详见[安装指南](installation.md)。
+> 本教程基于 Crawlo 1.8（需要 Python 3.10+）。更多安装方式详见[安装指南](installation.md)。
 
 > **提示**：如果需要浏览器渲染支持（处理动态网页），可以安装 `render` extra：
 >
 > ```bash
-> pip install "crawlo[render] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+> pip install "crawlo[render]"
 > playwright install # 安装浏览器内核
 > ```
 
@@ -54,15 +52,18 @@ cd myproject
 
 ```
 myproject/
-├── crawlo.cfg # 框架配置文件
-├── myproject/
-│ ├── spiders/ # 爬虫代码目录
-│ │ └── __init__.py
-│ ├── items.py # 数据模型
-│ ├── middlewares.py # 中间件
-│ ├── pipelines.py # 数据管道
-│ └── settings.py # 项目设置
-└── run.py # 运行入口
+├── crawlo.cfg # 项目标识文件（crawlo 命令据此定位项目）
+├── run.py # 运行入口（python run.py <爬虫名>）
+├── logs/ # 日志目录（默认日志文件 logs/myproject.log）
+├── output/ # 输出目录（导出文件等）
+└── myproject/
+    ├── __init__.py
+    ├── items.py # 数据模型
+    ├── middlewares.py # 中间件
+    ├── pipelines.py # 数据管道
+    ├── settings.py # 项目设置
+    └── spiders/ # 爬虫代码目录
+        └── __init__.py
 ```
 
 ---
@@ -130,7 +131,9 @@ crawlo run quotes
 
 **你会看到**：启动日志（启用的中间件 / 管道 / 扩展）、每 `LOG_INTERVAL` 秒（默认 60）一行的
 `Crawled N pages (at X pages/min), ...` 进度，以及结束时的统计汇总（`response_received_count`、`item_successful_count` 等）。
-爬虫以 error 关闭或抛出异常时，`crawlo run` 以退出码 1 结束。
+只有爬虫的关闭原因为 `error`（关键错误、`start_requests` 抛异常、组件加载失败等）时，`crawlo run` 以退出码 1 结束；
+回调（`parse`）抛异常、下载失败不改变关闭原因，爬虫仍以 `finished` 结束、退出码为 0，请查看日志与统计中的
+`spider_exceptions/count`、`downloader/failed_urls_count`。
 
 ---
 
@@ -217,9 +220,9 @@ crawlo run quotes
 
 ### 进阶教程
 
-- 📚 [教程系列](../tutorials/) - 从基础到生产
-- 🎯 [使用指南](../guides/) - 解决具体问题
-- 💡 [实战案例](../examples/) - 学习真实项目
+- 📚 [教程系列](../tutorials/index.md) - 从基础到生产
+- 🎯 [使用指南](../guides/index.md) - 解决具体问题
+- 💡 [实战案例](../examples/index.md) - 学习真实项目
 
 ### 常用配置
 
@@ -266,4 +269,4 @@ crawlo run quotes --log-level DEBUG
 
 ---
 
-**遇到问题？**查看 [常见问题 FAQ](../faq/) 获取帮助。
+**遇到问题？**查看 [常见问题 FAQ](../faq/index.md) 获取帮助。

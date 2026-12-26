@@ -23,7 +23,7 @@ class OfWeekWithExistsCheckerSpider(Spider):
 
     custom_settings = {
         'LOG_LEVEL': 'INFO',
-        'CONCURRENT_REQUESTS': 8,
+        'CONCURRENCY': 8,
     }
 
     def __init__(self, *args, **kwargs):

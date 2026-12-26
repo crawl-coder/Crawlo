@@ -421,6 +421,23 @@ async def test_proxy_used(name, form, servers, make_downloader):
 
 
 @pytest.mark.parametrize("name", _params())
+@pytest.mark.parametrize("form", ["str", "dict"])
+async def test_proxy_credentials_not_logged(name, form, servers, make_downloader):
+    """K2：带凭据的代理经下载器转发时，日志中不得出现明文密码（httpx 曾以 INFO 输出）"""
+    from unittest.mock import MagicMock
+
+    dl = make_downloader(name)
+    dl.logger = MagicMock()
+    secret = "S3cr3t-pw"
+    proxy_url = servers.proxy.replace("http://", f"http://user:{secret}@")
+    proxy = proxy_url if form == "str" else {"http": proxy_url}
+    resp = await dl.download(Request(f"{servers.http}/echo", proxy=proxy))
+    assert resp.status == 200
+    logged = repr(dl.logger.mock_calls)
+    assert secret not in logged
+
+
+@pytest.mark.parametrize("name", _params())
 async def test_redirect_followed_by_default(name, servers, make_downloader):
     """默认跟随重定向，Response.url 为最终地址"""
     dl = make_downloader(name)

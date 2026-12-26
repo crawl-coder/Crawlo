@@ -328,15 +328,14 @@ class TaskManager(Generic[T]):
                 # 防止回调函数本身出现异常
                 self.logger.error(f"Error in task done callback: {e}")
             finally:
-                if not acquire:
-                    return
-                # 确保信号量始终被释放
-                self.semaphore.release()
+                if acquire:
+                    # 确保信号量始终被释放
+                    self.semaphore.release()
 
-                # 定期调整并发数：先同步判断是否到了调整时机，避免每完成一个请求都建一个
-                # 进去就返回的任务（每请求任务数优化）
-                if self._stats.total_tasks % 2 == 0 and self.semaphore.adjust_due():
-                    asyncio.create_task(self.semaphore.adjust_concurrency())
+                    # 定期调整并发数：先同步判断是否到了调整时机，避免每完成一个请求都建一个
+                    # 进去就返回的任务（每请求任务数优化）
+                    if self._stats.total_tasks % 2 == 0 and self.semaphore.adjust_due():
+                        asyncio.create_task(self.semaphore.adjust_concurrency())
 
         task.add_done_callback(done_callback)
         return task

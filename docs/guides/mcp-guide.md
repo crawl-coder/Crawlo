@@ -9,8 +9,8 @@ MCP（Model Context Protocol）是 AI 助手与外部工具之间的标准协议
 ## 安装与启动
 
 ```bash
-# 安装带 mcp 扩展的 Crawlo（1.8 预发布版；开发版把 @v1.8.0rc1 换成 @develop）
-pip install "crawlo[mcp] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+# 安装带 mcp 扩展的 Crawlo
+pip install "crawlo[mcp]"
 
 # 启动服务器（stdio，供 MCP 客户端拉起）
 crawlo-mcp
@@ -26,7 +26,7 @@ crawlo-mcp --help # 若正常输出帮助即安装成功
 ```
 
 > 说明：`stealth` 模式使用 DrissionPage，`max-stealth` 模式使用 Camoufox，两者都在 `render` 扩展里（`stealth` 扩展只含 CloakBrowser，MCP 用不到）：
-> `pip install "crawlo[mcp,render] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"`。
+> `pip install "crawlo[mcp,render]"`。
 > `stealth` 模式需要本机已安装 Chrome / Chromium；`max-stealth` 模式需先执行一次 `python -m camoufox fetch` 下载浏览器。
 
 ## 六个工具

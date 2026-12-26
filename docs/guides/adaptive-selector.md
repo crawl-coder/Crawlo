@@ -32,15 +32,25 @@
 
 ```python
 class MySpider(Spider):
-    def parse(self, response):
-        # 自适应模式：首次命中时保存指纹，失效时自动匹配恢复
-        items = response.css('.product-list li', adaptive=True, identifier='products')
+    name = 'products'
 
-        for item in items:
-            title = item.xpath('.//h2/a/text()', adaptive=True, identifier='title').get()
-            price = item.css('.price', adaptive=True, identifier='price').get()
-            yield {'title': title, 'price': price}
+    def parse(self, response):
+        # 自适应模式：首次命中时保存指纹，失效时自动匹配恢复。
+        # 每个字段在 response 上单独查询并使用不同的 identifier，选中元素节点（不要带 ::text / /text()）
+        titles = response.css('.product-list li h2 a', adaptive=True, identifier='title')
+        prices = response.css('.product-list li .price', adaptive=True, identifier='price')
+
+        for title, price in zip(titles, prices):
+            # 拿到元素后再用普通子选择器取文本
+            yield {'title': title.css('::text').get(), 'price': price.css('::text').get()}
 ```
+
+!!! warning "只有 `response.css()` / `response.xpath()` 支持 `adaptive`"
+
+    `adaptive` / `identifier` / `percentage` 是 `Response` 上的参数。`response.css(...)` 返回的元素是普通的
+    parsel `Selector`，在它上面继续调用 `.css(..., adaptive=True)` 会抛 `TypeError`，
+    `.xpath(..., adaptive=True)` 则会把这些参数当作 XPath 变量忽略掉，**都没有自适应效果**。
+    需要改版后仍能找到的字段，请像上例一样直接在 `response` 上查询；子选择器只用于从已定位的元素中取文本或属性。
 
 ### 参数说明
 

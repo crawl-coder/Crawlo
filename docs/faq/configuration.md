@@ -267,8 +267,11 @@ Crawlo 配置有多个层级，优先级从低到高：
 1. **默认配置**（框架内置）
 2. **`RUN_MODE` 预设**（只填补未显式设置的值）
 3. **项目配置**（settings.py）
-4. **爬虫配置**（Spider 的 `custom_settings`）
-5. **命令行参数**（`crawlo run -s KEY=VALUE`，最高）
+4. **命令行参数**（`crawlo run -s KEY=VALUE` / `--concurrency` / `-L` 等，覆盖项目配置）
+5. **爬虫配置**（Spider 的 `custom_settings`）
+6. **运行时参数**（`CrawlerProcess.crawl(..., settings={...})`，最高）
+
+> 命令行参数作用于项目配置层，**不会**覆盖爬虫 `custom_settings` 中的同名键：`custom_settings = {'CONCURRENCY': 16}` 时 `crawlo run myspider --concurrency 32` 仍按 16 运行。需要从命令行调整的配置项不要写进 `custom_settings`。
 
 单个请求的行为（代理、超时、是否走浏览器等）通过 `Request` 的构造参数或 `meta` 控制，不属于配置层级。
 
@@ -331,4 +334,4 @@ DEPTH_PRIORITY = 0 # 仅按用户设置的 priority 排序
 
 ---
 
-**还有其他配置问题？**查看 [配置指南](../guides/configuration/) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)。
+**还有其他配置问题？**查看 [配置指南](../guides/configuration/index.md) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)。

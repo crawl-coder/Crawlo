@@ -103,10 +103,11 @@ class AioRedisFilter(BaseFilter):
         # Get project name
         project_name = safe_get_config(settings, 'PROJECT_NAME', 'crawlo')
 
-        # Get spider name (try settings first, then crawler.spider)
-        spider_name = safe_get_config(settings, 'SPIDER_NAME')
-        if not spider_name and hasattr(crawler, 'spider') and crawler.spider:
-            spider_name = getattr(crawler.spider, 'name', None)
+        # 爬虫名优先取本 crawler 的 spider（settings 中的 SPIDER_NAME 仅作回退）
+        spider = getattr(crawler, 'spider', None)
+        spider_name = getattr(spider, 'name', None) if spider else None
+        if not spider_name:
+            spider_name = safe_get_config(settings, 'SPIDER_NAME')
 
         # Create Redis Key manager
         key_manager = RedisKeyManager(project_name, spider_name)

@@ -401,16 +401,17 @@ class RuntimeEngine(Engine):
         if self.scheduler is None:
             return None
         saturated = self.limiter.saturated_domains(self._pending_by_domain)
+        # SCN-B-06：dequeue 登记已出队请求，关闭时未完成的（在途 / 预取 / 出队中途被取消）写回检查点
         if saturated:
-            request = await self.scheduler.next_request(saturated=saturated)
+            request = await self._checkpoint.dequeue(
+                self.scheduler.next_request(saturated=saturated)
+            )
             if request is None:
                 self._saturated_skips += 1
         else:
-            request = await self.scheduler.next_request()
+            request = await self._checkpoint.dequeue(self.scheduler.next_request())
         if request is not None:
             self._pending_by_domain[request_slot(request)] += 1
-            # SCN-B-06：登记已出队请求，关闭时未完成的（在途 / 预取）写回检查点
-            self._checkpoint.request_dequeued(request)
         return request
 
     def _request_entered_limiter(self, request) -> None:

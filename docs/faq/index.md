@@ -43,8 +43,8 @@
 
 如果这里没有找到答案：
 
-1. 查看[使用指南](../guides/)获取详细说明
-2. 查看[教程系列](../tutorials/)学习最佳实践
+1. 查看[使用指南](../guides/index.md)获取详细说明
+2. 查看[教程系列](../tutorials/index.md)学习最佳实践
 3. 在 GitHub 提交 Issue
 
 ---

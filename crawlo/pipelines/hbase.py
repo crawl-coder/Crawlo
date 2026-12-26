@@ -10,7 +10,7 @@ HBase Pipeline — HBase 数据管道
 - 无传统 UPSERT 语义（直接 put 覆盖）
 - 批量使用 table.batch() 上下文管理器
 
-依赖：happybase>=1.2.0
+依赖：happybase>=1.3.0
 
 设计文档：docs/internal/db-pipelines-design.md §3.7
 """
@@ -57,7 +57,7 @@ class HBasePipeline(ResourceManagedPipeline):
         if not HBASE_AVAILABLE:
             raise ImportError(
                 "happybase is required for HBasePipeline. "
-                "Install: pip install happybase>=1.2.0"
+                "Install: pip install happybase>=1.3.0"
             )
 
         self.hbase_host = self.settings.get('HBASE_HOST', '127.0.0.1')

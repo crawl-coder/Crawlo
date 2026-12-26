@@ -399,6 +399,11 @@ class CrawlerProcess:
             combined.update(additional_settings or {})
             additional_settings = combined
         merged = SettingsUtils.merge_settings(self._settings, additional_settings)
+        if merged is self._settings and isinstance(merged, SettingManager):
+            # 每个 Crawler 持有独立的配置副本：调度器写入的 SPIDER_NAME、模式切换改写的
+            # FILTER_CLASS / PIPELINES 等运行时配置不能串到同进程的兄弟爬虫（否则队列键 /
+            # 去重键取到别的爬虫名，请求被别的爬虫消费或当作重复丢弃）
+            merged = merged.copy()
         if additional_settings and isinstance(merged, SettingManager):
             # RUN_MODE 在运行时被改写时补齐该模式预设（BOOT-B19）
             from crawlo.project import _apply_runtime_run_mode

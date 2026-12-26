@@ -1,6 +1,6 @@
 """
 EXT-02 ExtensionManager 契约：
-- 按方法名订阅 async 钩子（含 spider_opened，此前不订阅）；同名同步方法加载时报错；
+- 按方法名订阅 async 钩子（含 spider_opened，此前不订阅）；有同名同步方法的扩展报错并跳过（其余扩展照常）；
 - 钩子只需声明用到的参数（spider_closed(self) / spider_closed(self, reason) 都能收到通知）；
 - 跳过 enabled=False 的实例；支持 from_crawler；
 - 订阅幂等（扩展自行订阅过的同一方法不重复订阅）；
@@ -12,7 +12,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from crawlo.errors import ExtensionInitError
 from crawlo.event import CrawlerEvent, Subscriber
 from crawlo.extensions import ExtensionManager
 from crawlo.settings.setting_manager import SettingManager
@@ -113,9 +112,22 @@ async def test_hooks_subscribed_by_name_with_flexible_signatures():
     assert "disabled-called" not in _calls
 
 
-def test_sync_hook_rejected():
-    with pytest.raises(ExtensionInitError, match="async def"):
-        ExtensionManager(_crawler("SyncHookExt"))
+async def test_sync_hook_extension_skipped_others_still_work():
+    """同步钩子的扩展被跳过并报 ERROR（指出扩展类名与钩子名），其余扩展照常加载、订阅。
+    此前整个 ExtensionManager 建不起来，LogStats 等默认扩展全部失效"""
+    from unittest.mock import patch
+
+    crawler = _crawler("SyncHookExt", "OpenCloseExt")
+    logger = MagicMock()
+    with patch("crawlo.extensions.get_logger", return_value=logger):
+        manager = ExtensionManager(crawler)
+    assert [type(e).__name__ for e in manager.extensions] == ["OpenCloseExt"]
+    errors = [str(c.args[0]) for c in logger.error.call_args_list]
+    assert any("SyncHookExt.spider_opened" in m and "async def" in m for m in errors), (
+        errors
+    )
+    await crawler.subscriber.notify(CrawlerEvent.SPIDER_OPENED)
+    assert _calls == ["opened"]
 
 
 async def test_subscription_is_idempotent():

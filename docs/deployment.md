@@ -18,7 +18,7 @@
 - [Kubernetes 部署](deployment/kubernetes-deployment.md) — 规模化 Worker 集群
 - [部署模式详解](guides/configuration/run-modes.md) — 三种运行模式的配置与工作机制
 - [分布式架构设计](distributed_architecture.md) — 集群架构、任务生命周期、故障恢复、协调退出
-- [配置指南](guides/configuration/) — 全部配置项说明
+- [配置指南](guides/configuration/index.md) — 全部配置项说明
 - [故障排查](faq/troubleshooting.md) — 常见问题诊断
 
 ---
@@ -56,11 +56,11 @@ sudo apt install -y python3.10 python3.10-venv python3-pip
 python3 -m venv /opt/crawlo/venv
 source /opt/crawlo/venv/bin/activate
 
-# 安装 Crawlo（1.8 预发布从 Git tag 安装；稳定版 1.7.x 为 pip install crawlo）
+# 安装 Crawlo
 pip install --upgrade pip
-pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+pip install crawlo
 
-# 若需 MySQL 入库，安装 asyncmy（或使用 extras："crawlo[database] @ git+...@v1.8.0rc1"）
+# 若需 MySQL 入库，安装 asyncmy（或使用 extras：pip install "crawlo[database]"）
 pip install asyncmy
 
 # 创建项目

@@ -125,3 +125,121 @@ def test_stub_unknown_option_warns(patched_release, capsys):
     patched_release("1.8.0.dev0", "## [Unreleased]\n")
     assert release.main(["--dry-run", "--bogus"]) == 0
     assert "--bogus" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------------
+# 非 --dry-run 的测试门禁：与 CI test job 同范围（不跑 tests/ 全量），开发版本也要跑
+# ---------------------------------------------------------------------------
+
+
+class _FakeRun:
+    """替换脚本模块里的 subprocess.run，记录调用并返回指定退出码"""
+
+    def __init__(self, returncode=0):
+        self.returncode = returncode
+        self.calls = []
+
+    def __call__(self, cmd, **kwargs):
+        self.calls.append((list(cmd), kwargs))
+        return subprocess.CompletedProcess(cmd, self.returncode)
+
+
+def _check(script, tmp_path, version, changelog, run_tests, release_doc=False):
+    vf, cf, rd = _fake_repo(tmp_path, version, changelog)
+    if release_doc:
+        (rd / f"v{version}.md").write_text(f"# v{version}\n", encoding="utf-8")
+    return script.check_release_readiness(
+        run_tests,
+        root=tmp_path,
+        version_file=vf,
+        changelog_file=cf,
+        releases_dir=rd,
+        head_tag=lambda: None,
+    )
+
+
+def test_test_command_matches_ci_scope():
+    script = _load_script()
+    cmd = script.build_test_command(python="py")
+    assert cmd[:3] == ["py", "-m", "pytest"]
+    for path in script.CI_TEST_PATHS:
+        assert path in cmd
+    assert "tests/" not in cmd and "tests" not in cmd
+    assert cmd[cmd.index("-m", 3) + 1] == "not browser"
+
+
+def test_dry_run_never_runs_tests(monkeypatch, tmp_path):
+    script = _load_script()
+    fake = _FakeRun()
+    monkeypatch.setattr(script.subprocess, "run", fake)
+    assert _check(script, tmp_path, "1.8.0.dev0", "## [Unreleased]\n", False) == []
+    assert (
+        _check(
+            script,
+            tmp_path,
+            "9.9.9",
+            "## [9.9.9] - 2027-01-01\n",
+            False,
+            release_doc=True,
+        )
+        == []
+    )
+    assert fake.calls == []
+
+
+@pytest.mark.parametrize(
+    "version, changelog",
+    [
+        ("1.8.0.dev0", "## [Unreleased]\n"),
+        ("1.8.0rc3", "## [1.8.0rc3] - 2027-01-01\n"),
+        ("1.8.0", "## [1.8.0] - 2027-01-01\n"),
+    ],
+)
+def test_non_dry_run_runs_ci_scope_tests(monkeypatch, tmp_path, version, changelog):
+    """开发版本不再提前返回；发布版本不再跑 tests/ 全量"""
+    script = _load_script()
+    fake = _FakeRun()
+    monkeypatch.setattr(script.subprocess, "run", fake)
+    assert _check(script, tmp_path, version, changelog, True, release_doc=True) == []
+    assert len(fake.calls) == 1
+    cmd, kwargs = fake.calls[0]
+    assert cmd == script.build_test_command()
+    assert kwargs["cwd"] == tmp_path
+    assert kwargs["timeout"] == script.TEST_RUN_TIMEOUT
+
+
+def test_non_dry_run_reports_test_failure(monkeypatch, tmp_path):
+    script = _load_script()
+    monkeypatch.setattr(script.subprocess, "run", _FakeRun(returncode=1))
+    failures = _check(script, tmp_path, "1.8.0.dev0", "## [Unreleased]\n", True)
+    assert failures == ["测试未通过（pytest 退出码 1）"]
+    assert script.report(failures, "1.8.0.dev0", dry_run=False) == 1
+
+
+def test_non_dry_run_reports_timeout(monkeypatch, tmp_path):
+    script = _load_script()
+
+    def _timeout(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+    monkeypatch.setattr(script.subprocess, "run", _timeout)
+    failures = _check(script, tmp_path, "1.8.0.dev0", "## [Unreleased]\n", True)
+    assert len(failures) == 1 and "测试超时" in failures[0]
+
+
+def test_tests_skipped_when_readiness_fails(monkeypatch, tmp_path):
+    """文档项未通过时不跑测试（先修文档项，省去一轮半小时的测试）"""
+    script = _load_script()
+    fake = _FakeRun()
+    monkeypatch.setattr(script.subprocess, "run", fake)
+    failures = _check(script, tmp_path, "1.8.0", "## [Unreleased]\n", True)
+    assert any("CHANGELOG.md 缺少当前版本条目" in f for f in failures)
+    assert fake.calls == []
+
+
+def test_report_messages(capsys):
+    script = _load_script()
+    assert script.report([], "1.8.0.dev0", dry_run=False) == 0
+    assert "CI 同范围测试已通过" in capsys.readouterr().out
+    assert script.report([], "1.8.0", dry_run=True) == 0
+    assert "dry-run" in capsys.readouterr().out

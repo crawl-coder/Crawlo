@@ -113,8 +113,52 @@ class TestSqliteStorageContextManager(unittest.TestCase):
             pass
 
 
+_ADAPTIVE_CLASS_ATTRS = (
+    '_adaptive_storage',
+    '_adaptive_matcher',
+    '_adaptive_config_key',
+    '_adaptive_enabled_global',
+    '_adaptive_initialized',
+    '_adaptive_max_fingerprint_elements',
+    '_adaptive_settings',
+    '_adaptive_manual',
+)
+_MISSING = object()
+
+
 class TestMaxFingerprintElements(unittest.TestCase):
     """ADAPTIVE_MAX_FINGERPRINT_ELEMENTS 可配置性测试"""
+
+    def setUp(self):
+        # 这些用例改写 Mixin / Response 的类属性（含 _cleanup_adaptive），结束后原样还原，
+        # 且不关闭用例开始前已有的存储（避免影响后续用例）
+        from crawlo.http.response import Response
+        from crawlo.http.response_adaptive import ResponseAdaptiveMixin
+
+        classes = (ResponseAdaptiveMixin, Response)
+        saved = [
+            (cls, name, cls.__dict__.get(name, _MISSING))
+            for cls in classes
+            for name in _ADAPTIVE_CLASS_ATTRS
+        ]
+        original_storages = {id(v) for _, _, v in saved if v is not _MISSING}
+        for cls in classes:
+            if '_adaptive_storage' in cls.__dict__:
+                cls._adaptive_storage = None
+
+        def restore():
+            for cls in classes:
+                storage = cls.__dict__.get('_adaptive_storage')
+                if storage is not None and id(storage) not in original_storages:
+                    storage.close()
+            for cls, name, value in saved:
+                if value is _MISSING:
+                    if name in cls.__dict__:
+                        delattr(cls, name)
+                else:
+                    setattr(cls, name, value)
+
+        self.addCleanup(restore)
 
     def test_class_attribute_default(self):
         """默认 _adaptive_max_fingerprint_elements = 10"""

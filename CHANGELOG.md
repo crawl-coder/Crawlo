@@ -7,6 +7,34 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **同一进程运行多个爬虫时请求串到别的爬虫并丢失**（`crawlo run all` / `CrawlerProcess().crawl([...])`，Redis 队列）：没有 `custom_settings` 的爬虫共用进程级配置对象，调度器写入的 `SPIDER_NAME` 被后启动的爬虫覆盖，Redis 队列键与去重键取到别的爬虫名，请求被别的爬虫处理或当作重复丢弃（3 个爬虫各 30 个 URL：6 / 21 / 33 条，旧引擎丢 30 条；1.7.5 无此问题）。现在每个 Crawler 持有独立的配置副本，`AioRedisFilter` 也优先使用本爬虫名。
+- **通知系统发不出任何消息**：从 SettingManager 读取配置时只拿到类常量，`DINGTALK_WEBHOOK` / `FEISHU_WEBHOOK` / `WECOM_WEBHOOK` 从未加载，所有渠道返回"Webhook URL 未配置"。同时修复钉钉加签 `sign` 未做 URL 编码、飞书签名算法与字段位置不符合官方要求（改为放在请求体中）。`ofweek_standalone` 示例不再对同步函数使用 `await`。
+- **代理凭据明文写入日志**：httpx 下载器在 INFO 级别输出含密码的代理地址，RetryMiddleware 的 DEBUG 日志、aiohttp / curl_cffi / Playwright / Camoufox / CloakBrowser 下载器与 ProxyMiddleware 中也有明文代理或代理 API 地址，现在统一脱敏。`redact_url` 新增查询参数凭据（`?password=` / `?token=` 等）、密码中未编码 `@`、字典形式代理配置的脱敏。
+- **依赖声明**：`pip install "crawlo[all]"` 无法解析（`all` 中的 `redis-py-cluster` 要求 `redis<4`），`all` 改为其他各 extras 的并集，移除没有代码使用的 `redis-py-cluster`、`PyExecJS`、`bitarray`，补上 `bloom`。依赖下限按代码实际需要上调：`redis>=5.0.1`（低版本缺 `aclose()`，分布式模式误报连不上 Redis）、`curl-cffi>=0.11.1`（低版本不支持 chrome136，所有请求失败）、`lxml>=6.0.1`、`mcp>=1.22.0`、`markdownify>=0.14.1`、`prometheus-client>=0.20.0`、`happybase>=1.3.0`、`pybloom-live>=2.1.0`。
+- **检查点续爬偶发漏抓**（SCN-B-06 后续，Redis 队列）：启用 `CHECKPOINT_ENABLED` 时，关闭信号可能在两处打断请求，造成指纹已登记、请求却丢失，续爬时被去重过滤：出队中途（Redis ZSET 已弹出，请求还没交给引擎）与入队中途（去重已执行，请求还没写入队列，常见于种子生成被取消时）。现在出队与入队对取消屏蔽：出队取得的请求登记后在保存检查点时放回队列，已通过去重的请求完成入队（正在等待队列容量时改为不阻塞入队，关闭不会卡住）。新运行时与 `LEGACY_ENGINE` 均已修复；未启用检查点时无额外开销。
+- 扩展的钩子是同步方法时整个扩展管理器创建失败，LogStats / LogInterval / HealthCheck 等默认扩展全部失效；现在只跳过该扩展，以 ERROR 指出扩展类名与钩子名。
+- 未安装 prometheus-client 时 `STATS_BACKEND='prometheus'` 因类型注解求值抛 NameError、爬虫启动失败；现在按文档回退到 memory 后端并告警。
+- Python 3.14 下 `task_manager` 在 finally 中 return 引发 SyntaxWarning（PEP 765）。
+- `crawlo check`：spiders 目录下文件导入失败（ImportError / SyntaxError 等）计为错误，`--ci` / `--json` 下以 1 退出，JSON 新增 `import_errors`；`crawlo list --json` 同样给出 `import_errors`（退出码不变）。爬虫包中出现非 ImportError 异常时不再中断其余模块的注册。
+- `crawlo run --json`：`--concurrency` 非法值等提示改写到 stderr，stdout 只输出一个 JSON 对象；缺少爬虫名时输出 JSON 错误。`crawlo run <不存在的爬虫>` 的报错面板不再显示 `[cyan]` 等标记原文。
+- 分布式节点把 worker_id 追加进日志文件名时反复叠加（`crawlo.<w1>.<w2>.log`），现在基于原始路径，节点停止时还原。
+- `scripts/release_check.py` 不加 `--dry-run` 时改为运行与 CI test job 相同的测试集（此前开发版本跳过测试，发布版本跑 `tests/` 全量、需要外网与浏览器），由 arch 测试保证与 `test.yml` 同步。
+- 测试：进程级日志配置、自适应选择器类属性、通知处理器单例在用例之间自动还原，消除测试结果随执行顺序变化（CI 有 Redis 时 `test_http06` 因此失败）。
+
+### Changed
+
+- 包元数据：classifiers 增加 Python 3.10–3.14、Development Status 5 - Production/Stable、Framework :: AsyncIO、Typing :: Typed 等；增加 `project_urls`（Documentation / Changelog / Issues / Source）；许可证改为 PEP 639 `License-Expression: BSD-3-Clause`，构建依赖提升为 `setuptools>=77.0.3`。`requirements.txt` 中 `rich` 移入核心依赖。
+- 文档 / `run -h` 更正配置优先级：命令行覆盖项（`-s` / `--concurrency` / `-L` 等）覆盖 settings.py，但低于爬虫的 `custom_settings`（与 1.7 一致），此前误称命令行优先级最高。
+
+### Documentation
+
+- 安装说明统一为 `pip install crawlo` / `pip install "crawlo[...]"`，预发布安装方式只在安装指南保留；README 的相对链接改为绝对 URL（用作 PyPI 长描述）；修复 mkdocs 不改写的目录链接等死链。
+- 迁移指南补充：1.7.5 模板项目应把 Redis 参数移进 `CrawloConfig.auto()`（否则 Redis 不在默认地址时失去跨运行去重）；1.7.5 的 run.py 不可用；扩展钩子必须 `async def`；`CRAWLO_SETTINGS_MODULE` 不能代替 crawlo.cfg；回滚到 1.7.5 的注意事项；1.7 检查点可能缺在途请求；更正退出码说明（回调异常、下载失败仍以 0 退出）、`BACKPRESSURE_*` / `VERSION` 的替代写法、`STREAM_CONSUMER_IDLE_TIMEOUT` 的单位变化。
+- 运行统计字段说明按实测更正（日志与 `--json` 的差异、`p99_response_ms` 仅 AioHttpDownloader、`avg_response_time_ms` 新运行时不产出），补充状态码、忽略与异常类字段；修正 UA 轮换、自适应选择器子选择器用法、MySQL 8 `caching_sha2_password` 报 2061 的处理、快速上手的项目结构。
+- 示例：ofweek_distributed 的 Redis 参数改为传给 `CrawloConfig.distributed()`（此前写在前面的 `REDIS_*` 被覆盖）；示例中的数据库 / Redis 密码改为从环境变量读取；`CONCURRENT_REQUESTS` 改为 `CONCURRENCY`；plugin_hello_world 显式调用 `register_plugins()`；mcp_quickstart 退出方式与 simple_quickstart 日志文件名注释更正。
+
 ## [1.8.0rc2] - 2026-12-25
 
 ### Fixed

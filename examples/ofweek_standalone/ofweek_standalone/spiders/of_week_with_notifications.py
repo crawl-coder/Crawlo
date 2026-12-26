@@ -15,7 +15,11 @@ from crawlo import Request, Response
 from ..items import OfWeekStandaloneItem
 
 # 正确的导入路径：crawlo.extensions.notifications（crawlo.bot 已于 1.7.4 移除）
-from crawlo.extensions.notifications import ChannelType, send_crawler_status
+from crawlo.extensions.notifications import (
+    ChannelType,
+    async_send_crawler_status,
+    send_crawler_status,
+)
 from crawlo.extensions.notifications import (
     send_template_notification,
     Template,
@@ -813,7 +817,7 @@ def run_spider_with_notifications():
 
     async def demo():
         # 模拟爬虫运行过程中的通知
-        await send_crawler_status(
+        await async_send_crawler_status(
             title="【示例】爬虫通知功能演示",
             content="这是演示如何在爬虫中使用通知功能的示例",
             channel=ChannelType.DINGTALK,

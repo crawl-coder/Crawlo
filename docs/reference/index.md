@@ -44,9 +44,9 @@
 
 ## 相关资源
 
-- 📚 [教程系列](../tutorials/) - 实践学习
-- 🎯 [使用指南](../guides/) - 解决具体问题
-- 📖 [核心概念](../concepts/) - 深入理解
+- 📚 [教程系列](../tutorials/index.md) - 实践学习
+- 🎯 [使用指南](../guides/index.md) - 解决具体问题
+- 📖 [核心概念](../concepts/index.md) - 深入理解
 
 ---
 

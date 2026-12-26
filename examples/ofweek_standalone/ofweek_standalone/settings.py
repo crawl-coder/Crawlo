@@ -4,15 +4,16 @@ ofweek_standalone 项目配置文件
 =============================
 基于 Crawlo 框架的爬虫项目配置。
 
-此配置使用 CrawloConfig.auto() 工厂方法创建自动检测模式配置，
-框架会自动检测Redis可用性，可用则使用分布式模式，否则使用单机模式。
+此配置使用 CrawloConfig.standalone() 工厂方法创建单机模式配置（内存队列 + 内存去重）。
+下方的 REDIS_* 只供需要 Redis 的可选功能使用；若改用 CrawloConfig.auto() / distributed()，
+Redis 连接参数要作为 redis_host= 等参数传给工厂方法，而不是写在后面。
 """
 
 import os
 
 from crawlo.core.config import CrawloConfig
 
-# 使用自动检测模式配置工厂创建配置
+# 使用单机模式配置工厂创建配置
 config = CrawloConfig.standalone(
     project_name='ofweek_standalone',
     concurrency=12,  # 降低并发以便测试中断
@@ -77,7 +78,7 @@ PIPELINES = [
 LOG_LEVEL = 'INFO'
 # 固定日志文件名（按天轮转，保留 LOG_FILE_BACKUP_COUNT 份），便于日志采集与排查。
 # 如需每次启动独立文件，可改为带时间戳：f'logs/{{project_name}}_{{timestamp}}.log'
-LOG_FILE = f'logs/ofweek_standalone.log'
+LOG_FILE = 'logs/ofweek_standalone.log'
 LOG_FILE_WHEN = 'midnight'  # 轮转周期：每天 0 点（可改 S/M/H/D）
 LOG_FILE_BACKUP_COUNT = 7  # 保留 7 份轮转文件
 # 分布式模式：日志文件名自动追加 worker_id（多 Worker 各自独立日志）。
@@ -98,11 +99,11 @@ REDIS_PASSWORD = ''
 REDIS_DB = 0
 
 
-# MySQL配置
+# MySQL配置（密码从环境变量 MYSQL_PASSWORD 读取；MySQL 8 认证方式见 ../schema.sql 头注释）
 MYSQL_HOST = '127.0.0.1'
 MYSQL_PORT = 3306
 MYSQL_USER = 'crawlo'
-MYSQL_PASSWORD = 'crawlo123'
+MYSQL_PASSWORD = os.environ.get('MYSQL_PASSWORD', '')
 MYSQL_DB = 'crawlo_deployer'
 
 MYSQL_TABLE = 'ofweek_news'  # 表结构见 examples/ofweek_standalone/schema.sql（MySQLPipeline 不自动建表）

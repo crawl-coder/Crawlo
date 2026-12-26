@@ -44,7 +44,8 @@ docker push registry.example.com/crawlo-worker:1.8.0
 - `CRAWLO_*` 环境变量只有 settings.py 使用 `CrawloConfig.from_env()` 时才会被完整读取。`CRAWLO_MODE` /
   `CRAWLO_PROJECT_NAME` / `CRAWLO_CONCURRENCY` 另外是 `RUN_MODE` / `PROJECT_NAME` / `CONCURRENCY` 的框架默认值，
   但会被 settings.py 中的显式值覆盖（`crawlo startproject` 生成的 settings.py 都会显式设置），所以对生成的项目
-  单独设置这几个变量不会生效。`CRAWLO_SETTINGS_MODULE` 用于指定 settings 模块。
+  单独设置这几个变量不会生效。`CRAWLO_SETTINGS_MODULE` 用于指定 settings 模块，只对 `CrawlerProcess` 等 Python API 生效；
+  `crawlo run` 仍要求工作目录（或其上级目录）中有 `crawlo.cfg`，镜像中请把 `WORKDIR` 设为项目目录。
 - 运行模式、并发与单项配置推荐写在容器命令里：`crawlo run <spider> --mode ... --concurrency ... -s KEY=VALUE`
   （见第 4 节 `args`），命令行优先级高于 settings.py。
 - 其他配置（Redis 地址、Sentinel 等）**不会**从同名环境变量自动读取，需要在 settings.py 中显式读取：

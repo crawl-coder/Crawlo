@@ -131,3 +131,38 @@ def test_prerelease_version_needs_entry_and_notes(monkeypatch, tmp_path):
     assert any("v1.8.0a1.md" in f for f in check_release_readiness())
     (rd / "v1.8.0a1.md").write_text("# v1.8.0a1\n", encoding="utf-8")
     assert check_release_readiness() == []
+
+
+def _ci_test_job_pytest_args():
+    """从 .github/workflows/test.yml 的 test job 取出 pytest 命令的参数（不依赖 PyYAML）"""
+    import re
+    import shlex
+
+    workflow = (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
+    # test job 位于 "  test:" 与下一个顶层 job "  integration:" 之间
+    job = re.search(r"^  test:\n(.*?)^  integration:", workflow, re.S | re.M)
+    assert job, "test.yml 中找不到 test job"
+    command = re.search(r"python -m pytest \\\n(.*?)(?:\n\s*\n|\Z)", job.group(1), re.S)
+    assert command, "test job 中找不到 python -m pytest 命令"
+    return shlex.split(command.group(1).replace("\\\n", " "))
+
+
+def test_release_check_runs_same_tests_as_ci():
+    """scripts/release_check.py（非 --dry-run）与 CI test job 的测试范围、marker 一致"""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "_arch_release_check", ROOT / "scripts" / "release_check.py"
+    )
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+
+    args = _ci_test_job_pytest_args()
+    paths = tuple(a for a in args if a.startswith("tests/"))
+    assert paths == script.CI_TEST_PATHS, (
+        f"test.yml 的测试目录 {paths} 与 release_check.CI_TEST_PATHS "
+        f"{script.CI_TEST_PATHS} 不一致，请同步"
+    )
+    assert args[args.index("-m") + 1] == script.CI_TEST_MARKER
+    timeout = next(a for a in args if a.startswith("--timeout="))
+    assert timeout == f"--timeout={script.CI_TEST_CASE_TIMEOUT}"

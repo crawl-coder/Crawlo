@@ -268,11 +268,11 @@ class TestBotNotificationExtremeScenarios:
 
             # 验证签名生成
             call_args = mock_post.call_args
-            # 如果带 secret,params 应包含 timestamp 和 sign
+            # 带 secret 时 timestamp 和 sign 放在请求体中（飞书要求）
             if channel.secret:
-                params = call_args[1].get('params', {})
-                assert 'timestamp' in params
-                assert 'sign' in params
+                body = call_args[1].get('json', {})
+                assert 'timestamp' in body
+                assert 'sign' in body
 
     def test_email_channel_invalid_recipients(self):
         """测试: 邮件渠道非法收件人"""

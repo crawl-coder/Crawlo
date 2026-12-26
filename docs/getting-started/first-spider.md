@@ -30,6 +30,8 @@ cd myfirstspider
 myfirstspider/
 ├── crawlo.cfg              # 项目配置（指向 settings 模块）
 ├── run.py                  # 运行入口（python run.py <爬虫名>）
+├── logs/                   # 日志目录
+├── output/                 # 输出目录
 └── myfirstspider/
     ├── __init__.py
     ├── spiders/            # 爬虫目录
@@ -57,7 +59,7 @@ crawlo genspider quotes quotes.toscrape.com
 
 ## 步骤3: 编写爬虫代码
 
-打开 `myfirstspider/spiders/quotes.py`，编写爬虫逻辑：
+打开 `myfirstspider/myfirstspider/spiders/quotes.py`（即项目目录下的 `myfirstspider/spiders/quotes.py`），编写爬虫逻辑：
 
 ```python
 from crawlo import Spider
@@ -208,10 +210,10 @@ async def parse(self, response):
 ## 下一步
 
 - 📖 [5分钟快速上手](5min-quickstart.md) - 完整的快速入门教程
-- 🎯 [实战案例](../examples/) - 学习更多爬虫技巧
-- 📊 [配置指南](../guides/configuration/) - 了解配置选项
-- ❓ [常见问题 FAQ](../faq/) - 解决问题
+- 🎯 [实战案例](../examples/index.md) - 学习更多爬虫技巧
+- 📊 [配置指南](../guides/configuration/index.md) - 了解配置选项
+- ❓ [常见问题 FAQ](../faq/index.md) - 解决问题
 
 ---
 
-**遇到问题？**查看 [FAQ](../faq/) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)
+**遇到问题？**查看 [FAQ](../faq/index.md) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)

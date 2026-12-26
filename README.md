@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="Crawlo Logo" width="150"/>
+  <img src="https://raw.githubusercontent.com/crawl-coder/Crawlo/master/assets/logo.svg" alt="Crawlo Logo" width="150"/>
 </p>
 
 <h1 align="center">Crawlo</h1>
@@ -25,8 +25,8 @@
 </p>
 
 <p align="center">
-  <a href="README.md">中文</a> ·
-  <a href="README.en.md">English</a>
+  <a href="https://github.com/crawl-coder/Crawlo/blob/master/README.md">中文</a> ·
+  <a href="https://github.com/crawl-coder/Crawlo/blob/master/README.en.md">English</a>
 </p>
 
 <p align="center">
@@ -42,15 +42,11 @@
 
 ### 1. 安装
 ```bash
-# 1.8 预发布（本文档描述的版本）：从 Git tag 安装
-pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
-
-# 稳定版（PyPI，目前为 1.7.x）
 pip install crawlo
 ```
 
-> 1.8 预发布不发布到 PyPI，正式版 1.8.0 发布后改回 `pip install crawlo`。需要 extras 时写成
-> `"crawlo[render] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"`；开发版把 tag 换成 `@develop`。
+> 需要 extras 时写成 `pip install "crawlo[render]"`（浏览器渲染）、`pip install "crawlo[database]"`（数据库驱动）等；
+> 从 1.7.x 升级请先阅读[迁移指南](https://crawlo.readthedocs.io/en/master/migration/1.7-to-1.8/)。
 
 ### 2. 创建爬虫
 ```bash
@@ -64,7 +60,7 @@ crawlo genspider example example.com
 crawlo run example
 ```
 
-👉 **[查看5分钟快速上手教程 →](docs/getting-started/5min-quickstart.md)**
+👉 **[查看5分钟快速上手教程 →](https://crawlo.readthedocs.io/en/master/getting-started/5min-quickstart/)**
 
 ---
 
@@ -80,7 +76,7 @@ crawlo run example
 - **Cloudflare 绕过**：在 `MIDDLEWARES` 中启用 `CloudflareBypassMiddleware`（默认不启用）后，检测到挑战页面自动切换隐身浏览器
 - **4 种浏览器下载器**：Playwright / Camoufox / CloakBrowser / DrissionPage
 - **BROWSER_* 统一配置层**：一套参数覆盖所有浏览器下载器
-- **自适应选择器**：网站改版时自动重新定位元素（选择器自愈） — [使用指南 →](docs/guides/adaptive-selector.md)
+- **自适应选择器**：网站改版时自动重新定位元素（选择器自愈） — [使用指南 →](https://crawlo.readthedocs.io/en/master/guides/adaptive-selector/)
 
 ### 🤖 AI 集成（MCP Server）
 - Claude / Cursor 直接调用 Crawlo 抓取能力
@@ -91,7 +87,7 @@ crawlo run example
 ### 📊 并发与容量控制
 - 唯一限流点 Limiter：全局 / 按域名并发（`CONCURRENCY` / `CONCURRENCY_PER_DOMAIN`），`DOWNLOAD_DELAY` 在槽外按域名排队
 - 容量只约束种子：`SCHEDULER_MAX_QUEUE_SIZE` 硬上限 + `SEED_QUEUE_WATERMARK` 种子水位，回调产出的子请求不阻塞
-- 分布式全局限速：Redis 令牌桶跨 worker 共享域名配额 — [并发与限流模型 →](docs/concepts/concurrency.md)
+- 分布式全局限速：Redis 令牌桶跨 worker 共享域名配额 — [并发与限流模型 →](https://crawlo.readthedocs.io/en/master/concepts/concurrency/)
 
 ### 📬 多渠道通知系统
 - 4 种渠道：钉钉 / 飞书 / 企业微信 / 邮件（短信渠道从未接入服务商，1.8 起弃用）
@@ -106,7 +102,7 @@ crawlo run example
 | **分布式系统** | `RUN_MODE='distributed'`（Redis Stream + 消费组） | ACK + 心跳 + 故障转移 + 协调退出 | 生产环境，任务可靠性高 |
 
 > 三种模式的优先级模型完全一致，切换模式无需修改爬虫代码。
-> [详细了解 →](docs/architecture-overview.md) · [生产部署指南 →](docs/deployment.md)
+> [详细了解 →](https://crawlo.readthedocs.io/en/master/architecture-overview/) · [生产部署指南 →](https://crawlo.readthedocs.io/en/master/deployment/)
 
 ---
 
@@ -114,13 +110,13 @@ crawlo run example
 
 | 你是？ | 推荐阅读 |
 |--------|---------|
-| **新手** | [5分钟快速上手](docs/getting-started/5min-quickstart.md) → [安装指南](docs/getting-started/installation.md) |
-| **开发者** | [配置指南](docs/guides/configuration/) → [调度指南](docs/guides/scheduling/) |
-| **运维** | [三种部署模式详解](docs/architecture-overview.md) → [检查点系统](docs/concepts/checkpoint-guide.md) → **[生产部署指南](docs/deployment.md)** |
+| **新手** | [5分钟快速上手](https://crawlo.readthedocs.io/en/master/getting-started/5min-quickstart/) → [安装指南](https://crawlo.readthedocs.io/en/master/getting-started/installation/) |
+| **开发者** | [配置指南](https://crawlo.readthedocs.io/en/master/guides/configuration/) → [调度指南](https://crawlo.readthedocs.io/en/master/guides/scheduling/) |
+| **运维** | [三种部署模式详解](https://crawlo.readthedocs.io/en/master/architecture-overview/) → [检查点系统](https://crawlo.readthedocs.io/en/master/concepts/checkpoint-guide/) → **[生产部署指南](https://crawlo.readthedocs.io/en/master/deployment/)** |
 
 ---
 
-> ## 📖 [浏览完整文档](docs/index.md)
+> ## 📖 [浏览完整文档](https://crawlo.readthedocs.io/en/master/)
 >
 > 包含快速入门、使用指南、核心概念、API 参考、实战案例、FAQ 等全部内容。
 
@@ -128,7 +124,7 @@ crawlo run example
 
 ## <a id="examples-zh"></a>💡 示例项目
 
-查看 [`examples/`](examples/) 目录（索引见 [examples/README.md](examples/README.md)）：
+查看 [`examples/`](https://github.com/crawl-coder/Crawlo/tree/master/examples) 目录（索引见 [examples/README.md](https://github.com/crawl-coder/Crawlo/blob/master/examples/README.md)）：
 - **simple_quickstart** - 最小爬虫，快速上手
 - **real_world_catalog** - 整站抓取：分页 / 去重 / 存储 / 监控（自带本地 mock 站）
 - **ofweek_standalone** - 工程化单机爬虫：通知 / 数据库 / 自适应选择器
@@ -140,13 +136,13 @@ crawlo run example
 
 ## 🤝 贡献
 
-欢迎提交 Issue 和 Pull Request！提交前请阅读 [贡献指南](CONTRIBUTING.md)；安全问题请按 [安全策略](SECURITY.md) 私下报告。
+欢迎提交 Issue 和 Pull Request！提交前请阅读 [贡献指南](https://github.com/crawl-coder/Crawlo/blob/master/CONTRIBUTING.md)；安全问题请按 [安全策略](https://github.com/crawl-coder/Crawlo/blob/master/SECURITY.md) 私下报告。
 
 ---
 
 ## 📄 许可证
 
-本项目采用 BSD 3-Clause 许可证 - 查看 [LICENSE](LICENSE) 文件了解详情。
+本项目采用 BSD 3-Clause 许可证 - 查看 [LICENSE](https://github.com/crawl-coder/Crawlo/blob/master/LICENSE) 文件了解详情。
 
 ---
 

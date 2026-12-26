@@ -13,16 +13,21 @@
 
 ## 快速安装
 
-### 方式1: 安装 1.8 预发布（推荐，本文档描述的版本）
-
-1.8 预发布不发布到 PyPI，从 Git tag 安装：
+### 方式1: 从 PyPI 安装（推荐）
 
 ```bash
-pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+pip install crawlo
 ```
 
-> **稳定版**：`pip install crawlo` 安装的是 PyPI 上的稳定版（目前为 1.7.x），行为与本文档描述的 1.8 有差异
-> （见[迁移指南](../migration/1.7-to-1.8.md)）。1.8.0 正式版发布到 PyPI 后改回 `pip install crawlo`。
+> 从 1.7.x 升级时请先阅读[迁移指南](../migration/1.7-to-1.8.md)。
+
+### 安装预发布版本
+
+预发布版本（a/b/rc）只打 Git tag、不发布到 PyPI，需要试用时从 tag 安装：
+
+```bash
+pip install "git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc3"
+```
 
 ### 方式2: 安装最新开发版本
 
@@ -50,21 +55,21 @@ pip install -e .
 如果你需要抓取动态网页（JavaScript渲染），需要安装渲染依赖：
 
 ```bash
-pip install "crawlo[render] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+pip install "crawlo[render]"
 
 # 安装 Playwright 浏览器
 playwright install
 ```
 
 > **说明**：`render` 包含 Playwright、Camoufox 与 DrissionPage；CloakBrowser 在 `stealth` extra 中
-> （`"crawlo[stealth] @ git+...@v1.8.0rc1"`）。稳定版写法为 `pip install "crawlo[render]"`。
+> （`pip install "crawlo[stealth]"`）。
 
 ### MCP Server 支持
 
 如果你需要使用 AI 集成（MCP Server）：
 
 ```bash
-pip install "crawlo[mcp] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+pip install "crawlo[mcp]"
 ```
 
 > **版本兼容**：MCP Server 依赖 `mcp>=1.0,<2.0`（mcp 2.x 移除了 `mcp.server.fastmcp`，安装最新版会导致启动即崩溃）。Crawlo 已锁定该范围，无需手动干预。
@@ -81,11 +86,11 @@ pip install "crawlo[mcp] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0r
 ### 全部依赖
 
 ```bash
-pip install "crawlo[all] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+pip install "crawlo[all]"
 ```
 
 > **注意**：基础安装只包含 Redis 客户端（`redis`）。MySQL（asyncmy）、MongoDB（motor / pymongo）等数据库驱动
-> 在 `database` extra 中：`"crawlo[database] @ git+...@v1.8.0rc1"`；也可只装单个驱动，如 `pip install asyncmy`。
+> 在 `database` extra 中：`pip install "crawlo[database]"`；也可只装单个驱动，如 `pip install asyncmy`。
 
 ---
 
@@ -127,8 +132,8 @@ pip install --upgrade pip
 # 检查 Python 版本
 python --version
 
-# 重新安装（1.8 预发布）
-pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+# 重新安装
+pip install crawlo
 ```
 
 ### 问题2: Playwright 安装失败
@@ -171,4 +176,4 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
 
 ---
 
-**遇到问题？**查看 [FAQ](../faq/) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)
+**遇到问题？**查看 [FAQ](../faq/index.md) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)

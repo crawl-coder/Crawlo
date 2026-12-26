@@ -3,6 +3,7 @@
 import asyncio
 from typing import List, Type
 
+from crawlo.utils.redact import redact_url
 from crawlo.middleware import BaseMiddleware
 from crawlo.logging import get_logger
 from crawlo.stats import StatsCollector
@@ -208,7 +209,7 @@ class RetryMiddleware(BaseMiddleware):
                 if is_http_error and retry_times <= self.proxy_switch_threshold:
                     # HTTP error, continue using current proxy
                     self.logger.debug(
-                        f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), using proxy: {request_copy.proxy}, URL: {request.url}"
+                        f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), using proxy: {redact_url(request_copy.proxy)}, URL: {request.url}"
                     )
                 else:
                     # Network error (non-HTTP) or exceeded threshold, clear proxy
@@ -216,12 +217,12 @@ class RetryMiddleware(BaseMiddleware):
                     if is_http_error:
                         # HTTP error but exceeded threshold, switch to direct connection
                         self.logger.debug(
-                            f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), removing proxy: {old_proxy}, switching to direct connection, URL: {request.url}"
+                            f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), removing proxy: {redact_url(old_proxy)}, switching to direct connection, URL: {request.url}"
                         )
                     else:
                         # Network error, clear proxy to get new one
                         self.logger.debug(
-                            f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), clearing proxy: {old_proxy}, will get new proxy, URL: {request.url}"
+                            f"[Retry {retry_times}/{self.max_retry_times}] ({reason}), clearing proxy: {redact_url(old_proxy)}, will get new proxy, URL: {request.url}"
                         )
                     request_copy.proxy = (
                         None  # Clear proxy, let proxy middleware reassign

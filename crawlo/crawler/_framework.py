@@ -129,9 +129,13 @@ class CrawloFramework:
         return Crawler(spider_cls, merged_settings)
 
     def _merge_settings(self, additional_settings):
-        if not additional_settings:
-            return self._settings
         from crawlo.settings.setting_manager import SettingManager
+
+        if not additional_settings:
+            # 每个 Crawler 持有独立的配置副本（运行时写入的 SPIDER_NAME 等不能串到兄弟爬虫）
+            if isinstance(self._settings, SettingManager):
+                return self._settings.copy()
+            return self._settings
 
         # 以框架配置为基础合并；SettingManager 取配置项而非实例 __dict__（BOOT-B2）
         if isinstance(self._settings, SettingManager):

@@ -26,9 +26,9 @@
 - **运行模式**：查看 [部署模式详解](../guides/configuration/run-modes.md) — 三种模式选择
 
 ### 5. 学习更多
-- **基础教程**：查看 [教程系列](../tutorials/)
-- **实战案例**：查看 [实战案例](../examples/)
-- **核心概念**：查看 [核心概念](../concepts/)
+- **基础教程**：查看 [教程系列](../tutorials/index.md)
+- **实战案例**：查看 [实战案例](../examples/index.md)
+- **核心概念**：查看 [核心概念](../concepts/index.md)
 
 ## 快速导航
 
@@ -36,16 +36,16 @@
 |---------|---------|
 | **我想快速试试**| [5分钟快速上手](5min-quickstart.md) |
 | **我要正式开发**| [安装指南](installation.md) → [创建第一个爬虫](first-spider.md) |
-| **我遇到问题了**| [常见问题 FAQ](../faq/) |
+| **我遇到问题了**| [常见问题 FAQ](../faq/index.md) |
 
 ## 下一步
 
 完成快速开始系列后，你可以：
 
-- 📚 阅读 [教程系列](../tutorials/) 学习更多技巧
-- 🎯 查看 [使用指南](../guides/) 解决具体问题
-- 📖 了解 [核心概念](../concepts/) 深入理解框架
-- 💡 参考 [实战案例](../examples/) 学习最佳实践
+- 📚 阅读 [教程系列](../tutorials/index.md) 学习更多技巧
+- 🎯 查看 [使用指南](../guides/index.md) 解决具体问题
+- 📖 了解 [核心概念](../concepts/index.md) 深入理解框架
+- 💡 参考 [实战案例](../examples/index.md) 学习最佳实践
 
 ---
 

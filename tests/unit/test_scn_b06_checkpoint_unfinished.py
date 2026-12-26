@@ -245,3 +245,267 @@ async def test_stream_requests_not_requeued(tmp_path):
     assert await coordinator._requeue_unfinished(scheduler) == 1
     scheduler.queue_manager.put.assert_awaited_once()
     assert scheduler.queue_manager.put.await_args.args[0] is plain_req
+
+
+# ----------------------------------------------------------------------
+# 出队 await 中途被取消（关闭信号取消爬取任务）：已从后端取出的请求不丢
+# ----------------------------------------------------------------------
+
+
+def _gated_fetch(scheduler, gate, popped):
+    """模拟 Redis ZSET 出队：后端先弹出请求（指纹已在去重集合），等 gate（网络往返）后才返回"""
+
+    async def fetch():
+        request = await scheduler.queue_manager.get()
+        popped.set()
+        await gate.wait()
+        return request
+
+    return fetch()
+
+
+async def _cancel_during_dequeue(coordinator, scheduler, *, cancels=1):
+    import asyncio
+
+    gate, popped = asyncio.Event(), asyncio.Event()
+    task = asyncio.ensure_future(
+        coordinator.dequeue(_gated_fetch(scheduler, gate, popped))
+    )
+    await popped.wait()
+    for _ in range(cancels):
+        task.cancel()
+        await asyncio.sleep(0)
+    gate.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    for _ in range(5):  # 再次取消时由出队完成回调登记：让出几次事件循环
+        await asyncio.sleep(0)
+
+
+@pytest.mark.parametrize("cancels", [1, 2])
+@pytest.mark.asyncio
+async def test_request_popped_before_cancel_written_to_checkpoint(tmp_path, cancels):
+    settings = _settings(tmp_path)
+    coordinator = CheckpointCoordinator(settings)
+    scheduler = await _memory_scheduler()
+    try:
+        req = Request("http://a.com/popped")
+        await scheduler.dupe_filter.add_fingerprint_async(req.fingerprint())
+        await scheduler.queue_manager.put(req, priority=req.priority)
+
+        await _cancel_during_dequeue(coordinator, scheduler, cancels=cancels)
+        assert await scheduler.queue_manager.size() == 0  # 已从队列取出
+
+        await coordinator.save_checkpoint(scheduler, _Spider(), None, True)
+        data = CheckpointManager("scn_b06", settings).storage.load()
+        assert [r["url"] for r in data["requests"]] == ["http://a.com/popped"]
+    finally:
+        await scheduler.queue_manager.close()
+
+
+@pytest.mark.asyncio
+async def test_dequeue_registers_and_returns_request(tmp_path):
+    coordinator = CheckpointCoordinator(_settings(tmp_path))
+    req = Request("http://a.com/r")
+
+    async def fetch():
+        return req
+
+    assert await coordinator.dequeue(fetch()) is req
+    assert list(coordinator._unfinished.values()) == [req]
+
+    async def empty():
+        return None
+
+    assert await coordinator.dequeue(empty()) is None
+    assert len(coordinator._unfinished) == 1
+
+
+@pytest.mark.asyncio
+async def test_dequeue_without_checkpoint_is_plain_await():
+    import asyncio
+
+    coordinator = CheckpointCoordinator(SettingManager())
+    gate = asyncio.Event()
+    finished = []
+
+    async def fetch():
+        try:
+            await gate.wait()
+        except asyncio.CancelledError:
+            finished.append("cancelled")
+            raise
+
+    task = asyncio.ensure_future(coordinator.dequeue(fetch()))
+    await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert finished == ["cancelled"]  # 未启用检查点：不屏蔽取消、不登记
+    assert coordinator._unfinished == {}
+
+
+@pytest.mark.parametrize("engine", ["runtime", "legacy"])
+@pytest.mark.asyncio
+async def test_engine_get_next_request_cancelled_mid_dequeue(tmp_path, engine):
+    """新运行时与现有引擎的 _get_next_request：取消落在调度器出队 await 中途时请求仍被登记"""
+    import asyncio
+    from collections import Counter
+
+    from crawlo.core.engine import Engine
+    from crawlo.core.runtime.engine import RuntimeEngine
+
+    coordinator = CheckpointCoordinator(_settings(tmp_path))
+    req = Request("http://a.com/mid")
+    gate, popped = asyncio.Event(), asyncio.Event()
+
+    async def next_request(**kw):
+        popped.set()
+        await gate.wait()
+        return req
+
+    fake = SimpleNamespace(
+        scheduler=SimpleNamespace(next_request=next_request),
+        _checkpoint=coordinator,
+        limiter=SimpleNamespace(saturated_domains=lambda pending: set()),
+        _pending_by_domain=Counter(),
+        _saturated_skips=0,
+    )
+    method = (RuntimeEngine if engine == "runtime" else Engine)._get_next_request
+    task = asyncio.ensure_future(method(fake))
+    await popped.wait()
+    task.cancel()
+    await asyncio.sleep(0)
+    gate.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert list(coordinator._unfinished.values()) == [req]
+
+
+# ----------------------------------------------------------------------
+# 入队中途被取消（关闭信号取消种子生成 / 在途任务）：已通过去重的请求必须进入队列
+# ----------------------------------------------------------------------
+
+
+class _GatedFilter:
+    """去重往返已在后端生效（指纹已登记）、结果要等 gate 才返回：模拟 Redis SADD 往返中被取消"""
+
+    def __init__(self):
+        import asyncio
+
+        self.seen = set()
+        self.gate = asyncio.Event()
+        self.entered = asyncio.Event()
+
+    async def requested_async(self, request):
+        fp = request.fingerprint()
+        duplicate = fp in self.seen
+        self.seen.add(fp)
+        self.entered.set()
+        await self.gate.wait()
+        return duplicate
+
+    def log_stats(self, request):
+        pass
+
+
+async def _scheduler(tmp_path, *, checkpoint=True, max_queue_size=1000):
+    from crawlo.core.scheduling.task_scheduler import Scheduler
+    from crawlo.queue.config import QueueConfig
+    from crawlo.queue.queue_manager import QueueManager
+
+    crawler = MagicMock()
+    crawler.settings = _settings(tmp_path) if checkpoint else SettingManager()
+    scheduler = Scheduler(crawler, _GatedFilter(), None, 0)
+    qm = QueueManager(
+        QueueConfig(
+            queue_type="memory",
+            max_queue_size=max_queue_size,
+            settings=SettingManager(),
+        )
+    )
+    await qm.initialize()
+    scheduler.queue_manager = qm
+    return scheduler
+
+
+@pytest.mark.asyncio
+async def test_enqueue_cancelled_after_dedup_still_queued(tmp_path):
+    import asyncio
+
+    scheduler = await _scheduler(tmp_path)
+    try:
+        req = Request("http://a.com/seed")
+        task = asyncio.ensure_future(scheduler.enqueue_request(req))
+        await scheduler.dupe_filter.entered.wait()
+        task.cancel()
+        await asyncio.sleep(0)
+        scheduler.dupe_filter.gate.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert await scheduler.queue_manager.size() == 1
+        assert (await scheduler.queue_manager.get()).url == req.url
+    finally:
+        await scheduler.queue_manager.close()
+
+
+@pytest.mark.asyncio
+async def test_enqueue_cancelled_on_duplicate_not_queued(tmp_path):
+    import asyncio
+
+    scheduler = await _scheduler(tmp_path)
+    try:
+        req = Request("http://a.com/dup")
+        scheduler.dupe_filter.seen.add(req.fingerprint())
+        task = asyncio.ensure_future(scheduler.enqueue_request(req))
+        await scheduler.dupe_filter.entered.wait()
+        task.cancel()
+        await asyncio.sleep(0)
+        scheduler.dupe_filter.gate.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert await scheduler.queue_manager.size() == 0  # 重复请求不因取消而入队
+    finally:
+        await scheduler.queue_manager.close()
+
+
+@pytest.mark.asyncio
+async def test_enqueue_cancelled_while_waiting_capacity_put_without_blocking(tmp_path):
+    """队列满、正在等容量时被取消：不再等待，直接不阻塞入队（否则关闭会卡在等容量上）"""
+    import asyncio
+
+    scheduler = await _scheduler(tmp_path, max_queue_size=1)
+    scheduler.dupe_filter.gate.set()
+    try:
+        await scheduler.enqueue_request(Request("http://a.com/first"))
+        task = asyncio.ensure_future(
+            scheduler.enqueue_request(Request("http://a.com/second"))
+        )
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert not task.done()  # 队列已满：等待容量
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, timeout=2)
+        urls = sorted(r.url for r in scheduler.queue_manager.pending_requests())
+        assert urls == ["http://a.com/first", "http://a.com/second"]
+    finally:
+        await scheduler.queue_manager.close()
+
+
+@pytest.mark.asyncio
+async def test_enqueue_without_checkpoint_not_shielded(tmp_path):
+    import asyncio
+
+    scheduler = await _scheduler(tmp_path, checkpoint=False)
+    try:
+        task = asyncio.ensure_future(
+            scheduler.enqueue_request(Request("http://a.com/plain"))
+        )
+        await scheduler.dupe_filter.entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert await scheduler.queue_manager.size() == 0  # 未启用检查点：行为不变
+    finally:
+        await scheduler.queue_manager.close()

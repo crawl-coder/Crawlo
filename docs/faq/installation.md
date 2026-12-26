@@ -12,23 +12,19 @@
 ### 基础安装
 
 ```bash
-# 1.8 预发布（文档描述的版本）：从 Git tag 安装
-pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
-
-# 稳定版（PyPI，目前为 1.7.x）
 pip install crawlo
 ```
 
-包含核心功能：异步请求、CSS/XPath 选择器、数据管道等。1.8 预发布不在 PyPI 上，1.8.0 正式版发布后改回 `pip install crawlo`。
+包含核心功能：异步请求、CSS/XPath 选择器、数据管道等。安装预发布版本见[安装指南](../getting-started/installation.md#安装预发布版本)。
 
 ### 完整安装（推荐）
 
 ```bash
-pip install "crawlo[render] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1" # 浏览器渲染
+pip install "crawlo[render]" # 浏览器渲染
 playwright install # 安装浏览器内核
 
 # 或者安装全部依赖
-pip install "crawlo[all] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+pip install "crawlo[all]"
 ```
 
 包含：浏览器渲染、AI 集成等高级功能。
@@ -56,7 +52,7 @@ pip install --upgrade pip
 pip install crawlo
 ```
 
-> 注意：PyPI 上只有稳定版（1.7.x）。1.8 预发布要从 Git tag 安装，见上文"基础安装"。
+> 注意：Crawlo 1.8 要求 Python 3.10+，Python 版本过低时同样会出现上面的报错。
 
 ### 问题 2: Python 版本不兼容
 
@@ -71,7 +67,7 @@ ERROR: Package 'crawlo' requires a different Python: 3.9.x not in '>=3.10'
 # 使用 conda
 conda create -n crawlo python=3.10
 conda activate crawlo
-pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+pip install crawlo
 ```
 
 ### 问题 3: 权限不足
@@ -84,13 +80,13 @@ ERROR: Could not install packages due to an EnvironmentError: [Errno 13] Permiss
 **解决方案**：
 ```bash
 # 方式1: 使用 --user
-pip install --user "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+pip install --user crawlo
 
 # 方式2: 使用虚拟环境（推荐）
 python -m venv venv
 source venv/bin/activate # Linux/Mac
 venv\Scripts\activate # Windows
-pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+pip install crawlo
 ```
 
 ## Playwright 安装失败怎么办？
@@ -168,14 +164,11 @@ pip install crawlo scrapy # 可以同时安装
 ## 如何升级 Crawlo？
 
 ```bash
-# 升级到 PyPI 最新稳定版
+# 升级到 PyPI 最新版本
 pip install --upgrade crawlo
 
-# 升级到指定版本（PyPI 稳定版）
-pip install crawlo==1.7.5
-
-# 升级到指定的预发布 tag
-pip install --upgrade "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+# 安装指定版本
+pip install crawlo==1.8.0
 ```
 
 ## 如何卸载 Crawlo？
@@ -205,7 +198,7 @@ where python # Windows
 pip show crawlo
 
 # 重新安装
-pip install --force-reinstall "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+pip install --force-reinstall crawlo
 ```
 
 ## 需要安装可选依赖吗？
@@ -214,16 +207,16 @@ pip install --force-reinstall "crawlo @ git+https://github.com/crawl-coder/Crawl
 
 | 依赖 | 功能 | 安装命令 |
 |------|------|---------|
-| **render**| 浏览器渲染（Playwright / Camoufox / DrissionPage） | `pip install "crawlo[render] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"` |
-| **stealth**| CloakBrowser 隐身浏览器 | `pip install "crawlo[stealth] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"` |
-| **mcp**| AI 集成 | `pip install "crawlo[mcp] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"` |
-| **database**| MySQL / MongoDB / PostgreSQL / SQLite / ClickHouse / Elasticsearch / HBase 驱动 | `pip install "crawlo[database] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"` |
-| **sqlite** / **postgresql** / **clickhouse** / **elasticsearch** / **hbase** | 单个数据库驱动 | 如 `pip install "crawlo[sqlite] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"` |
-| **monitoring**| Prometheus 指标、内存监控（psutil） | `pip install "crawlo[monitoring] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"` |
-| **cli** / **dates** / **bloom** | `crawlo check --watch` 文件监听 / 日期解析 / Bloom 去重管道 | 如 `pip install "crawlo[cli] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"` |
-| **all**| 全部依赖 | `pip install "crawlo[all] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"` |
+| **render**| 浏览器渲染（Playwright / Camoufox / DrissionPage） | `pip install "crawlo[render]"` |
+| **stealth**| CloakBrowser 隐身浏览器 | `pip install "crawlo[stealth]"` |
+| **mcp**| AI 集成 | `pip install "crawlo[mcp]"` |
+| **database**| MySQL / MongoDB / PostgreSQL / SQLite / ClickHouse / Elasticsearch / HBase 驱动 | `pip install "crawlo[database]"` |
+| **sqlite** / **postgresql** / **clickhouse** / **elasticsearch** / **hbase** | 单个数据库驱动 | 如 `pip install "crawlo[sqlite]"` |
+| **monitoring**| Prometheus 指标、内存监控（psutil） | `pip install "crawlo[monitoring]"` |
+| **cli** / **dates** / **bloom** | `crawlo check --watch` 文件监听 / 日期解析 / Bloom 去重管道 | 如 `pip install "crawlo[cli]"` |
+| **all**| 全部依赖 | `pip install "crawlo[all]"` |
 
-稳定版（PyPI）写法为 `pip install "crawlo[render]"` 等。
+多个 extras 用逗号分隔，如 `pip install "crawlo[render,database]"`。
 
 > **说明**：基础安装只包含 Redis 客户端（`redis`）；MySQL（asyncmy）、MongoDB（motor / pymongo）等数据库驱动需安装 `database` extra 或单独安装对应驱动。
 >
@@ -245,7 +238,7 @@ FROM python:3.11-slim
 
 # slim 镜像没有 git，从 Git tag 安装前先装 git
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
-RUN pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+RUN pip install crawlo
 
 WORKDIR /app
 COPY . /app

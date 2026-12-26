@@ -23,10 +23,6 @@ Crawlo 是一个基于 asyncio 的现代异步网络爬虫框架，专为高性�
 ### 安装
 
 ```bash
-# 1.8 预发布（本文档描述的版本）：从 Git tag 安装
-pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
-
-# 稳定版（PyPI，目前为 1.7.x）
 pip install crawlo
 ```
 
@@ -122,4 +118,4 @@ Ctrl+C 优雅关闭后从断点续爬，支持 JSON/SQLite 双存储后端。
 
 ## 许可证
 
-Crawlo 采用 BSD 3-Clause 许可证发布，详见 [LICENSE](../LICENSE)。
+Crawlo 采用 BSD 3-Clause 许可证发布，详见 [LICENSE](https://github.com/crawl-coder/Crawlo/blob/master/LICENSE)。

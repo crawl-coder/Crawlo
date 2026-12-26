@@ -8,9 +8,8 @@
 安装：
 
 ```bash
-pip install crawlo                                                                 # 稳定版（PyPI，目前 1.7.x）
-pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"     # 1.8 预发布
-pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@develop"      # 开发版
+pip install crawlo                                                             # PyPI 正式版
+pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@develop"   # 开发版
 ```
 
 本页示例以 1.8 为准。示例中的 `http://127.0.0.1:9100` 是仓库自带的本地 mock 站，可先运行

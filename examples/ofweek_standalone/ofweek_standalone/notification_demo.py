@@ -10,12 +10,19 @@ ofweek_standalone 项目钉钉通知使用示例
 import asyncio
 
 # 从 crawlo.extensions.notifications 统一导入（crawlo.bot 已于 1.7.4 移除）
+# send_crawler_status / send_crawler_alert / send_crawler_progress 是同步函数（不可 await）；
+# 协程中使用异步版本，避免阻塞事件循环
 from crawlo.extensions.notifications import (
-    send_crawler_status,
-    send_crawler_alert,
+    async_send_crawler_status,
+    async_send_crawler_alert,
     send_crawler_progress,
     ChannelType,
 )
+
+
+async def async_send_crawler_progress(title, content, channel=ChannelType.DINGTALK):
+    """进度通知没有异步版本：放到线程中执行同步函数"""
+    return await asyncio.to_thread(send_crawler_progress, title, content, channel)
 
 
 class NotificationDemo:
@@ -30,7 +37,7 @@ class NotificationDemo:
 
         # 1. 发送状态通知
         print("\n--- 发送状态通知 ---")
-        status_response = await send_crawler_status(
+        status_response = await async_send_crawler_status(
             title="【状态】ofweek爬虫运行中",
             content="ofweek_standalone 爬虫已启动，正在抓取数据...",
             channel=ChannelType.DINGTALK,
@@ -41,7 +48,7 @@ class NotificationDemo:
 
         # 2. 发送进度通知
         print("\n--- 发送进度通知 ---")
-        progress_response = await send_crawler_progress(
+        progress_response = await async_send_crawler_progress(
             title="【进度】数据抓取进度",
             content="已完成 50% 的数据抓取任务，预计还需要 30 分钟完成",
             channel=ChannelType.DINGTALK,
@@ -52,7 +59,7 @@ class NotificationDemo:
 
         # 3. 发送告警通知
         print("\n--- 发送告警通知 ---")
-        alert_response = await send_crawler_alert(
+        alert_response = await async_send_crawler_alert(
             title="【告警】爬虫异常",
             content="检测到网络连接不稳定，部分请求失败，已自动重试",
             channel=ChannelType.DINGTALK,
@@ -67,7 +74,7 @@ class NotificationDemo:
 
         # 1. 发送详细的任务报告
         print("\n--- 发送任务报告 ---")
-        report_response = await send_crawler_status(
+        report_response = await async_send_crawler_status(
             title="【日报】ofweek爬虫每日报告",
             content="""今日爬虫运行情况总结：
 📊 抓取数据量：1,250 条
@@ -81,7 +88,7 @@ class NotificationDemo:
 
         # 2. 发送异常告警
         print("\n--- 发送异常告警 ---")
-        error_response = await send_crawler_alert(
+        error_response = await async_send_crawler_alert(
             title="【紧急】数据库连接失败",
             content="""数据库连接出现异常：
 🔴 错误类型：ConnectionError
@@ -98,7 +105,7 @@ class NotificationDemo:
 
         # 模拟爬虫启动通知
         print("\n--- 爬虫启动通知 ---")
-        await send_crawler_status(
+        await async_send_crawler_status(
             title="【启动】ofweek爬虫开始运行",
             content="爬虫任务已启动，开始抓取 ofweek 新闻数据...",
             channel=ChannelType.DINGTALK,
@@ -106,7 +113,7 @@ class NotificationDemo:
 
         # 模拟进度更新（可以放在爬虫的关键节点）
         print("\n--- 进度更新通知 ---")
-        await send_crawler_progress(
+        await async_send_crawler_progress(
             title="【进度】爬虫执行进度",
             content="已完成第一阶段抓取：新闻列表页数据获取完毕",
             channel=ChannelType.DINGTALK,
@@ -114,7 +121,7 @@ class NotificationDemo:
 
         # 模拟完成通知
         print("\n--- 任务完成通知 ---")
-        await send_crawler_status(
+        await async_send_crawler_status(
             title="【完成】ofweek爬虫任务完成",
             content="今日爬虫任务已完成！共抓取数据 1,250 条，存储到 MySQL 数据库。",
             channel=ChannelType.DINGTALK,
@@ -131,7 +138,7 @@ class OfWeekSpiderWithNotifications:
     async def start_requests_with_notification(self):
         """带通知的起始请求"""
         # 发送启动通知
-        await send_crawler_status(
+        await async_send_crawler_status(
             title="【启动】ofweek爬虫开始运行",
             content="爬虫任务已启动，开始抓取 ofweek 新闻数据...",
             channel=ChannelType.DINGTALK,
@@ -152,7 +159,7 @@ class OfWeekSpiderWithNotifications:
 
         # 发送进度通知（每处理100条发送一次）
         if len(rows) > 0 and len(rows) % 100 == 0:
-            await send_crawler_progress(
+            await async_send_crawler_progress(
                 title="【进度】数据处理进度",
                 content=f"已处理 {len(rows)} 条数据，继续抓取中...",
                 channel=ChannelType.DINGTALK,
@@ -163,7 +170,7 @@ class OfWeekSpiderWithNotifications:
     async def handle_error_with_alert(self, error_info):
         """带告警的错误处理"""
         # 发送错误告警
-        await send_crawler_alert(
+        await async_send_crawler_alert(
             title="【告警】爬虫执行异常",
             content=f"发生错误：{error_info}\n已记录日志并尝试恢复...",
             channel=ChannelType.DINGTALK,

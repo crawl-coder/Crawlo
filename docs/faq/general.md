@@ -85,11 +85,11 @@ Crawlo 提供多层反反爬机制：
 - **多节点协作**：多机并发（Redis ZSET），`RUN_MODE='auto'`（Redis 可达时用 ZSET 队列，否则退回内存队列）
 - **分布式系统**：生产级（Redis Stream + ACK + 故障转移），`RUN_MODE='distributed'`（预设 `QUEUE_TYPE='redis_stream'`）
 
-查看 [配置指南](../guides/configuration/) 了解详细信息。
+查看 [配置指南](../guides/configuration/index.md) 了解详细信息。
 
 ## 如何获取帮助？
 
-- 📖 查看 [文档](../)
+- 📖 查看 [文档](../index.md)
 - ❓ 查看 [常见问题](index.md)
 - 🐛 提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)
 - 💬 参与社区讨论

@@ -9,6 +9,13 @@
 
 这份文档解释其中每个字段的含义、单位、写入时机，以及如何用它们判断爬虫运行状况。字段名里的 `/` 只是命名空间，不表示目录或父子事件。
 
+!!! note "日志与 `--json` / `final_stats` 的差异"
+
+    `crawlo run --json` 的 `stats` 与 API 返回的 `final_stats` 是原始统计；`<spider> stats:` 日志在输出前会把
+    `response_status_code/200`、`response_status_code/201` 等具体状态码**合并**为 `response_status_code/2xx` 等区间，
+    因此 `response_status_code/2xx` 只出现在日志里，具体状态码只出现在 `--json` / `final_stats` 里。
+    其余字段两边相同（日志中的浮点数保留 2 位小数）。字段只在对应事件发生过时出现，没有发生时不会以 0 出现。
+
 ## 先读这几个字段
 
 | 字段 | 一句话含义 | 本次示例值 |
@@ -19,7 +26,7 @@
 | `response_received_count` | 收到的响应数 | `44` |
 | `item_successful_count` | 通过全部管道的成功 item 数 | `42` |
 | `queue/backlog` | 当前队列积压 | `0` |
-| `downloader/p99_response_ms` | 下载响应耗时 P99 | `1668.33` ms |
+| `downloader/p99_response_ms` | 下载响应耗时 P99（仅 `AioHttpDownloader`，见下文） | `1668.33` ms |
 | `resource/eventloop_lag_ms_p99` | 事件循环延迟 P99 | `0.27` ms |
 
 正常完成的一次运行通常是：`reason=finished`、`queue/backlog=0`、所有响应都是 2xx，`item_successful_count` 与预期条目数一致。
@@ -46,13 +53,19 @@
 |---|---|---|---|---:|
 | `request_scheduler_count` | 成功调度入队的请求数；**不含重试副本** | 累计整数 | `Scheduler` 入队成功且 `is_retry=False` 时累加 | `44` |
 | `response_received_count` | 下载完成并进入中间件链的响应数，不区分状态码 | 累计整数 | `MiddlewareManager` 收到响应时累加 | `44` |
-| `response_status_code/2xx` | 2xx 响应汇总 | 累计整数 | 输出日志时由 `StatsCollector` 把单个状态码聚合为区间 | `44` |
+| `response_status_code/<状态码>` | 每个具体状态码的响应数，如 `response_status_code/200`、`response_status_code/404` | 累计整数 | `MiddlewareManager` 收到响应时累加；**只在 `--json` / `final_stats` 中**，日志里被合并为区间 | `44`（200） |
+| `response_status_code/3xx` / `4xx` / `5xx` | 3xx / 4xx / 5xx 响应数 | 累计整数 | `MiddlewareManager` 收到响应时累加（日志与 `--json` 都有） | — |
+| `response_status_code/2xx` | 2xx 响应汇总 | 累计整数 | **只在日志中**：输出 `<spider> stats:` 日志时由 `StatsCollector` 把具体状态码聚合为区间；`--json` / `final_stats` 中没有该键，请用 `response_status_code/success_count` | `44` |
 | `response_status_code/success_count` | 2xx 响应计数 | 累计整数 | `ResponseCodeMiddleware` 判断 `200 <= status < 300` 时累加 | `44` |
+| `response_status_code/error_count` | 4xx + 5xx 响应计数 | 累计整数 | `ResponseCodeMiddleware` 判断为客户端 / 服务端错误时累加 | — |
+| `response_total_bytes` | 响应体字节数累计 | 累计字节 | `ResponseCodeMiddleware` 按 `response.content_length` 累加 | — |
 | `item_successful_count` | 通过全部管道且未被丢弃的 item 数 | 累计整数 | `PipelineManager` 在 item 成功走完管道后累加 | `42` |
+| `item_discard_count` | 被管道丢弃（抛出 `ItemDiscard`，包括去重管道判定为重复）的 item 数 | 累计整数 | `PipelineManager` 捕获 `ItemDiscard` 时累加 | — |
+| `item_error_count` | 管道抛出 `ItemDiscard` 以外异常的 item 数 | 累计整数 | `PipelineManager` 捕获其他异常时累加 | — |
 | `items_per_minute` | 平均每分钟成功 item 数 | 浮点数 | `item_successful_count / elapsed_seconds * 60` | `55.51` |
 | `pages_per_minute` | 平均每分钟响应数 | 浮点数 | `response_received_count / elapsed_seconds * 60` | `58.16` |
 
-`response_status_code/2xx` 与 `response_status_code/success_count` 在本次日志中相同，但来源不同：前者是收尾时对 `response_status_code/200`、`response_status_code/201` 等具体状态码的汇总，后者是响应进入 `ResponseCodeMiddleware` 时直接累加的成功计数。
+`response_status_code/2xx` 与 `response_status_code/success_count` 在本次日志中相同，但来源不同：前者是输出日志时对 `response_status_code/200`、`response_status_code/201` 等具体状态码的汇总（只存在于日志文本中），后者是响应进入 `ResponseCodeMiddleware` 时直接累加的成功计数。脚本或监控读取 `--json` / `final_stats` 时请使用 `success_count` 或具体状态码。
 
 `pages_per_minute` 严格来说是“响应/分钟”，并不等于“详情页/分钟”；列表页、详情页、重定向响应都会计入 `response_received_count`。
 
@@ -60,6 +73,20 @@
 
 - `42 / 45.40 × 60 ≈ 55.51`，即 `items_per_minute`；
 - `44 / 45.40 × 60 ≈ 58.16`，即 `pages_per_minute`。
+
+## 忽略与异常
+
+| 字段 | 含义 | 单位 / 类型 | 写入时机与来源 | 示例值 |
+|---|---|---|---|---:|
+| `request_ignore_count` | 被忽略的请求总数（中间件抛 `IgnoreRequestError`，包括被 `ResponseFilterMiddleware` 过滤的非 2xx 响应） | 累计整数 | `RequestIgnoreMiddleware` 累加 | — |
+| `request_ignore_count/reason/<原因>` | 按忽略原因计数，原因取异常消息 | 累计整数 | 同上 | — |
+| `request_ignore_count/status_code/<状态码>` | 按状态码计数（异常带响应时） | 累计整数 | 同上 | — |
+| `request_ignore_count/domain/<域名>` | 按域名（含端口）计数；无法解析的 URL 计入 `domain/invalid_url` | 累计整数 | 同上 | — |
+| `spider_exceptions/count`、`spider_exceptions/<异常类型>` | 回调（callback）抛出的异常数 | 累计整数 | 新运行时在回调异常时累加；回调异常不会改变关闭原因 | — |
+| `download_error/<异常类型>` | 下载阶段异常（如 `DownloadError`） | 累计整数 | `MiddlewareManager` 在下载异常时累加 | — |
+| `downloader/exception_count`、`downloader/exception_type_count/<异常类型>`、`downloader/failed_urls_count` | 下载失败（重试耗尽后仍失败）的请求数及类型 | 累计整数 | 引擎在下载失败时累加 | — |
+
+`<过滤器类名>/filtered_count`（如 `MemoryFilter/filtered_count`、`AioRedisFilter/filtered_count`）是请求去重过滤器拦下的重复请求数。
 
 ## 去重
 
@@ -99,7 +126,7 @@
 | `concurrency_limit` | 配置的初始并发上限 | 整数 | 关闭时从 TaskManager 收集 | `12` |
 | `max_concurrent_seen` | 运行期间登记到的峰值请求任务数 | 整数 | TaskManager 每次创建任务时更新 | `15` |
 | `concurrency_utilization` | `max_concurrent_seen / max(1, concurrency_limit) × 100` | 百分比 | 关闭时计算 | `125.0` |
-| `downloader/p99_response_ms` | 下载响应耗时的 P99 | 毫秒 | `LogIntervalExtension` 周期读取下载器的最近样本 | `1668.33` |
+| `downloader/p99_response_ms` | 下载响应耗时的 P99 | 毫秒 | `LogIntervalExtension` 周期读取下载器的最近样本；**只有 `DOWNLOADER = 'crawlo.downloader.AioHttpDownloader'` 时产出**（默认的 `HybridDownloader` 及其他下载器不提供），且至少经过一个 `LOG_INTERVAL` 周期才写入 | `1668.33` |
 | `pipeline/item/p99_latency_ms` | 各管道单 item 处理延迟 P99 的最大值 | 毫秒 | `LogIntervalExtension` 周期读取各管道的 P99 并取最大值 | `4.87` |
 | `resource/eventloop_lag_ms_p50` | 事件循环延迟 P50 | 毫秒 | `EventloopLagProbe` 周期写入 | `0.1` |
 | `resource/eventloop_lag_ms_p95` | 事件循环延迟 P95 | 毫秒 | 同上 | `0.21` |
@@ -111,11 +138,17 @@
 
 延迟字段都是**快照值**，不是全程聚合：
 
-- `downloader/p99_response_ms` 来自下载器最近 1000 条响应耗时；
+- `downloader/p99_response_ms` 来自 `AioHttpDownloader` 最近 1000 条响应耗时（示例 `ofweek_standalone` 显式配置了该下载器）；
 - `pipeline/item/p99_latency_ms` 来自管道最近 1000 条 item 处理延迟；
 - `resource/eventloop_lag_ms_*` 来自事件循环探针最近约 60 个 1 秒采样点。
 
 示例日志中下载 P99 为 1668 ms，而事件循环 P99 只有 0.27 ms，说明主要等待发生在网络/站点侧，事件循环没有被明显阻塞。
+
+!!! note "`avg_response_time_ms`"
+
+    1.7 的统计中有 `avg_response_time_ms`（平均响应耗时）。1.8 默认的新运行时**不再产出**该字段；
+    只有设置 `LEGACY_ENGINE = True` 回到现有引擎时仍会在关闭时写入。新运行时下请改用
+    `downloader/p99_response_ms`（需 `AioHttpDownloader`）或 Prometheus 指标观察下载耗时。
 
 ## MySQL 管道
 
@@ -136,7 +169,7 @@
 |---|---|---|
 | `reason=error` | 运行或关闭阶段出错 | 日志中的 ERROR / Traceback |
 | `queue/backlog` 长期不为 0 | 下游管道阻塞、并发不足或派发停止 | `pipeline/item/p99_latency_ms`、`mysql/batch_time` |
-| `response_received_count` 高但 `item_successful_count` 低 | 解析选择器未命中、item 被丢弃 | 爬虫日志、`item_discard_count` |
+| `response_received_count` 高但 `item_successful_count` 低 | 解析选择器未命中、item 被丢弃、回调抛异常 | 爬虫日志、`item_discard_count`、`spider_exceptions/count` |
 | `downloader/p99_response_ms` 很高而事件循环 P99 很低 | 目标站点慢、网络抖动或域名延迟限制 | 站点响应时间、`DOWNLOAD_DELAY` |
 | `eventloop_lag_ms_p99` 很高 | 同步阻塞代码占用事件循环 | 自定义中间件/管道中的同步耗时操作 |
 | `mysql/rows` 与 item 数不一致 | UPSERT/REPLACE 的影响行数口径 | `mysql/batch_items`、`MYSQL_AUTO_UPDATE` |

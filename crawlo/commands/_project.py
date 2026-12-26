@@ -148,7 +148,7 @@ class ProjectContext:
     def load_settings(
         self, overrides: Optional[dict] = None, *, loader: Optional[Callable] = None
     ):
-        """初始化框架并加载项目 settings（``overrides`` 优先级最高）"""
+        """初始化框架并加载项目 settings（``overrides`` 覆盖项目 settings.py）"""
         load = loader or _default_settings_loader
         self._settings = load(overrides if overrides else None)
         return self._settings
@@ -182,6 +182,38 @@ class ProjectContext:
     def stats_dir(self) -> Path:
         """``crawlo run`` 记录、``crawlo stats`` 读取的统计目录"""
         return self.root / STATS_SUBDIR
+
+
+def _module_file(module: str) -> Optional[str]:
+    """导入失败的模块对应的源文件（找不到时返回 None）"""
+    import importlib.util
+
+    try:
+        spec = importlib.util.find_spec(module)
+    except Exception:
+        return None
+    return spec.origin if spec is not None and spec.origin else None
+
+
+def spider_import_errors(spider_modules: List[str]) -> List[dict]:
+    """爬虫模块（及其下的爬虫文件）导入失败的记录
+
+    来自爬虫发现过程（``SpiderDiscoveryState``），只保留 ``spider_modules`` 范围内的，
+    每个模块一条：``{"module", "file", "error"}``。
+    """
+    from crawlo.spider import SpiderDiscoveryState
+
+    errors: List[dict] = []
+    seen = set()
+    for raw in SpiderDiscoveryState.get_discovery_errors():
+        module, _, error = str(raw).partition(': ')
+        if module in seen or not any(
+            module == m or module.startswith(m + '.') for m in spider_modules
+        ):
+            continue
+        seen.add(module)
+        errors.append({'module': module, 'file': _module_file(module), 'error': error})
+    return errors
 
 
 def load_settings_optional(start: Optional[str] = None):

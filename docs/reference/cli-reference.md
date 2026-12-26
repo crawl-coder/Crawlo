@@ -83,13 +83,15 @@ crawlo run <spider>|all|schedule [--json] [--no-stats] [-L LEVEL] [--concurrency
 | `--json` | 以 JSON 输出运行结果（stdout 只有一个 JSON 对象，进度与失败原因写 stderr） |
 | `--no-stats` | 不输出统计信息（`STATS_DUMP=False`） |
 | `-L LEVEL`, `--log-level LEVEL` | 日志级别（DEBUG / INFO / WARNING / ERROR） |
-| `--concurrency NUM` | 并发数（正整数，覆盖 `CONCURRENCY`） |
-| `-s KEY=VALUE`, `--set KEY=VALUE` | 覆盖配置项，可重复，优先级最高。值按 Python 字面量解析（`1` / `1.5` / `True` / `None` / `[1, 2]` / `{"a": 1}`），其余按字符串；需要字符串形式的数字时加引号：`-s 'REDIS_PASSWORD="123"'` |
+| `--concurrency NUM` | 并发数（正整数，覆盖 settings.py 的 `CONCURRENCY`；爬虫 `custom_settings` 中的同名键优先） |
+| `-s KEY=VALUE`, `--set KEY=VALUE` | 覆盖项目配置项，可重复（与 `-L` / `--concurrency` 等快捷选项冲突时以 `-s` 为准）。值按 Python 字面量解析（`1` / `1.5` / `True` / `None` / `[1, 2]` / `{"a": 1}`），其余按字符串；需要字符串形式的数字时加引号：`-s 'REDIS_PASSWORD="123"'` |
 | `-a KEY=VALUE` | 爬虫参数，可重复；值始终为字符串，运行前设置为爬虫类属性。只对单个爬虫生效（`run all` 时忽略并提示），不能覆盖 `name` |
 | `--mode {standalone,distributed,auto}` | 覆盖 `RUN_MODE`，并同步对应的队列 / 去重配置：`standalone` 内存队列与内存去重；`distributed` Redis Stream 队列、Redis 去重与集群组件；`auto` 启动时探测 Redis，可用则用 Redis 队列与去重，否则退回内存（不启用集群组件） |
 | `--fresh` | 删除该爬虫的检查点后从头开始（仅单个爬虫） |
 | `--no-resume` | 同 `--fresh`（兼容别名） |
 | `--clean-checkpoint` | 删除检查点并打印提示（仅单个爬虫） |
+
+> **优先级**：命令行覆盖项（`-L` / `--concurrency` / `--no-stats` / `-s` / `--mode`）作用于项目配置层——覆盖 settings.py，但**低于爬虫的 `custom_settings`**（与 1.7 一致）。需要从命令行调整的配置项，不要写进 `custom_settings`。完整层级见 [配置文件优先级](../faq/configuration.md#配置文件优先级)。
 
 ```bash
 crawlo run baidu

@@ -8,18 +8,23 @@
     2. CHANGELOG.md：必须存在，且包含当前版本的条目（格式 ## [x.y.z] - YYYY-MM-DD）；
     3. 发布说明：docs/releases/v{x.y.z}.md 必须存在；
     4. Git tag：若已打 tag，tag 必须与版本号一致；
-    5. 测试（非 --dry-run）：全量测试套件必须通过。
-开发版本（x.y.z.devN，develop 分支）只要求 CHANGELOG 有 ``## [Unreleased]`` 段且 HEAD 未打 tag。
+    5. 测试（非 --dry-run）：与 CI test job 相同的测试范围与 marker 必须通过
+       （见 ``CI_TEST_PATHS`` / ``CI_TEST_MARKER``，与 .github/workflows/test.yml 保持一致，
+       由 tests/arch/test_release_discipline.py 守护）。不跑 tests/ 全量：其余目录需要真实
+       Redis、全套浏览器与外网，那些由 CI 的 integration / mixed-version job 覆盖。
+开发版本（x.y.z.devN，develop 分支）的文档项只要求 CHANGELOG 有 ``## [Unreleased]`` 段且
+HEAD 未打 tag；非 --dry-run 时同样跑上述测试。
 
 用法（在仓库根目录）：
     python scripts/release_check.py --dry-run   # 只检查发布就绪度，不跑测试（CI 用）
-    python scripts/release_check.py             # 检查 + 跑全量测试
+    python scripts/release_check.py             # 检查 + 跑 CI test job 同范围测试
 
 本脚本只依赖标准库，不导入 crawlo（版本号按文本解析），未安装 crawlo 也能运行。
 ``crawlo release`` 在 1.8 保留为弃用桩并转调本脚本，2.0 删除。
 """
 
 import argparse
+import importlib.util
 import logging
 import re
 import subprocess  # nosec B404  # 固定命令数组 + shell=False，无注入面
@@ -43,6 +48,54 @@ CHANGELOG_ENTRY_RE = re.compile(
     r"^## \[(\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?)\] - \d{4}-\d{2}-\d{2}",
     re.MULTILINE,
 )
+
+# 非 --dry-run 时跑的测试：与 .github/workflows/test.yml 的 test job 相同的目录与 marker
+# （单元 + 架构 + 下载器 + CLI + 旧引擎 + examples 冒烟；无外网、无浏览器、Redis 缺失时
+# 用 fakeredis）。修改 test.yml 的测试范围时同步这里，tests/arch/test_release_discipline.py 守护
+CI_TEST_PATHS = (
+    "tests/unit",
+    "tests/arch",
+    "tests/downloader",
+    "tests/cli",
+    "tests/legacy",
+    "tests/examples_smoke",
+)
+CI_TEST_MARKER = "not browser"
+# 单条用例超时（pytest-timeout，未安装时不加）与整体超时（与 CI test job 的 30 分钟一致）
+CI_TEST_CASE_TIMEOUT = 300
+TEST_RUN_TIMEOUT = 1800
+
+
+def build_test_command(python: Optional[str] = None) -> List[str]:
+    """与 CI test job 相同范围的 pytest 命令。"""
+    cmd = [
+        sys.executable if python is None else python,
+        "-m",
+        "pytest",
+        *CI_TEST_PATHS,
+        "-m",
+        CI_TEST_MARKER,
+        "-q",
+        "--tb=short",
+    ]
+    if importlib.util.find_spec("pytest_timeout") is not None:
+        cmd.append(f"--timeout={CI_TEST_CASE_TIMEOUT}")
+    return cmd
+
+
+def run_tests_like_ci(root: Path) -> Optional[str]:
+    """运行 CI 同范围测试；通过返回 None，否则返回失败信息。"""
+    cmd = build_test_command()
+    logger.info("运行 CI test job 同范围测试（发布前验证）: %s", " ".join(cmd[1:]))
+    try:
+        result = subprocess.run(  # nosec B607, B603
+            cmd, cwd=root, timeout=TEST_RUN_TIMEOUT
+        )
+    except subprocess.TimeoutExpired:
+        return f"测试超时（>{TEST_RUN_TIMEOUT}s）"
+    if result.returncode != 0:
+        return f"测试未通过（pytest 退出码 {result.returncode}）"
+    return None
 
 
 def get_current_version(version_file: Optional[Path] = None) -> str:
@@ -94,23 +147,48 @@ def check_release_readiness(
         def head_tag():
             return _head_tag(root)
 
-    failures: List[str] = []
-
     version = get_current_version(version_file)
 
-    # 开发版本（develop 分支）：只要求 CHANGELOG 有 [Unreleased] 段、HEAD 未被打 tag；
-    # 版本条目与发布说明在切发布版本时才需要
     if DEV_VERSION_RE.match(version):
-        if not changelog_file.exists():
-            failures.append(f"缺少 CHANGELOG.md（{changelog_file}）")
-        elif not UNRELEASED_RE.search(changelog_file.read_text(encoding="utf-8")):
-            failures.append("开发版本要求 CHANGELOG.md 包含 '## [Unreleased]' 段")
-        tag = head_tag()
-        if tag:
-            failures.append(
-                f"开发版本 {version} 不应被打 tag（当前 HEAD tag: {tag!r}）"
-            )
-        return failures
+        failures = _check_dev_version(version, changelog_file, head_tag)
+    else:
+        failures = _check_release_version(
+            version, changelog_file, releases_dir, head_tag
+        )
+
+    # 5. 测试（仅非 --dry-run，且前面的检查已通过）
+    if run_tests and not failures:
+        failure = run_tests_like_ci(root)
+        if failure:
+            failures.append(failure)
+
+    return failures
+
+
+def _check_dev_version(
+    version: str, changelog_file: Path, head_tag: Callable[[], Optional[str]]
+) -> List[str]:
+    """开发版本（develop 分支）：只要求 CHANGELOG 有 [Unreleased] 段、HEAD 未被打 tag；
+    版本条目与发布说明在切发布版本时才需要"""
+    failures: List[str] = []
+    if not changelog_file.exists():
+        failures.append(f"缺少 CHANGELOG.md（{changelog_file}）")
+    elif not UNRELEASED_RE.search(changelog_file.read_text(encoding="utf-8")):
+        failures.append("开发版本要求 CHANGELOG.md 包含 '## [Unreleased]' 段")
+    tag = head_tag()
+    if tag:
+        failures.append(f"开发版本 {version} 不应被打 tag（当前 HEAD tag: {tag!r}）")
+    return failures
+
+
+def _check_release_version(
+    version: str,
+    changelog_file: Path,
+    releases_dir: Path,
+    head_tag: Callable[[], Optional[str]],
+) -> List[str]:
+    """发布版本（含 aN / bN / rcN）：semver + CHANGELOG 条目 + 发布说明 + tag 一致性"""
+    failures: List[str] = []
 
     # 1. semver
     if not SEMVER_RE.match(version):
@@ -146,17 +224,6 @@ def check_release_readiness(
                 f"当前 HEAD 的 git tag {tag!r} 与版本号 {expected!r} 不一致"
             )
 
-    # 5. 全量测试（仅非 --dry-run）
-    if run_tests and not failures:
-        logger.info("运行全量测试套件（发布前验证）...")
-        result = subprocess.run(  # nosec B607, B603
-            [sys.executable, "-m", "pytest", "tests/", "-q"],
-            cwd=root,
-            timeout=1800,
-        )
-        if result.returncode != 0:
-            failures.append("全量测试未通过")
-
     return failures
 
 
@@ -167,7 +234,9 @@ def build_parser(prog: str = "release_check.py") -> argparse.ArgumentParser:
         allow_abbrev=False,
     )
     parser.add_argument(
-        "--dry-run", action="store_true", help="只检查发布就绪度，不跑全量测试（CI 用）"
+        "--dry-run",
+        action="store_true",
+        help="只检查发布就绪度，不跑测试（CI 用）；不加时另跑 CI test job 同范围测试",
     )
     return parser
 
@@ -175,13 +244,13 @@ def build_parser(prog: str = "release_check.py") -> argparse.ArgumentParser:
 def report(failures: Sequence[str], version: str, dry_run: bool) -> int:
     """打印检查结果并返回退出码。"""
     if not failures:
+        tests = "（dry-run，未跑测试）" if dry_run else "（CI 同范围测试已通过）"
         if DEV_VERSION_RE.match(version):
-            print(f"OK: Crawlo {version} 为开发版本，开发分支检查通过（不可发布）")
+            print(
+                f"OK: Crawlo {version} 为开发版本（不可发布），开发分支检查通过{tests}"
+            )
             return 0
-        print(
-            f"OK: Crawlo {version} 发布就绪"
-            + ("（dry-run，未跑测试）" if dry_run else "（全量测试已通过）")
-        )
+        print(f"OK: Crawlo {version} 发布就绪{tests}")
         return 0
 
     print(f"发布就绪检查失败（{len(failures)} 项）：", file=sys.stderr)

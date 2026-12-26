@@ -6,7 +6,7 @@
 发布就绪检查已迁到仓库脚本 ``scripts/release_check.py``（只在源码仓库中存在）：
 
     python scripts/release_check.py --dry-run   # 只检查发布就绪度，不跑测试（CI 用）
-    python scripts/release_check.py             # 检查 + 跑全量测试
+    python scripts/release_check.py             # 检查 + 跑 CI 测试集
 
 本命令的行为：
 - 在源码仓库（含 editable 安装）中运行：打印弃用提示后转调该脚本，结果与退出码不变；
@@ -118,7 +118,7 @@ def build_parser():
         "请改用 python scripts/release_check.py [--dry-run]",
     )
     parser.add_argument(
-        "--dry-run", action="store_true", help="只检查发布就绪度，不跑全量测试"
+        "--dry-run", action="store_true", help="只检查发布就绪度，不跑测试"
     )
     return parser
 

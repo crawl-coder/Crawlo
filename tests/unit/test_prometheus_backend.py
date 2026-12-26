@@ -369,6 +369,27 @@ class TestFactory(unittest.TestCase):
             backend = StatsBackendFactory.from_settings(settings)
             self.assertIsInstance(backend, MemoryStatsBackend)
 
+    def test_factory_fallback_when_package_truly_missing(self):
+        """真正未安装 prometheus_client 时模块可导入（注解不在定义时求值），工厂回退 memory。
+        此前 ``Optional[CollectorRegistry]`` 在类定义时抛 NameError，工厂的 except ImportError 接不住"""
+        import sys
+
+        from crawlo.stats.backends import MemoryStatsBackend, StatsBackendFactory
+
+        settings = MockSettings({'STATS_BACKEND': 'prometheus'})
+        with patch.dict(
+            sys.modules,
+            {'prometheus_client': None, 'prometheus_client.exposition': None},
+        ):
+            sys.modules.pop('crawlo.stats.prometheus_backend', None)
+            backend = StatsBackendFactory.from_settings(settings)
+            self.assertIsInstance(backend, MemoryStatsBackend)
+            import crawlo.stats.prometheus_backend as mod
+
+            self.assertFalse(mod.PROMETHEUS_AVAILABLE)
+            with self.assertRaises(ImportError):
+                mod.PrometheusStatsBackend(port=0)
+
 
 # ==================================================================
 # 5. 统计 key 完整性测试

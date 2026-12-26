@@ -177,8 +177,24 @@ class SpiderDiscoveryUtils:
                 try:
                     __import__(module_path)
                     logger.debug(f"Successfully imported spider module: {module_path}")
-                except ImportError as e:
-                    logger.warning(f"Failed to import spider module {module_path}: {e}")
+                except Exception as e:
+                    # SyntaxError 等也只影响本模块，不中断其余模块的注册
+                    logger.warning(
+                        f"Failed to import spider module {module_path}: {type(e).__name__}: {e}"
+                    )
+                    # 模块本身不存在（如未建 spiders 包）不算导入错误；
+                    # 模块里的代码出错（语法错误、依赖缺失）记录下来，供 crawlo check / list 报告
+                    missing_self = isinstance(e, ModuleNotFoundError) and bool(
+                        e.name
+                        and (
+                            module_path == e.name
+                            or module_path.startswith(e.name + '.')
+                        )
+                    )
+                    if not missing_self:
+                        SpiderDiscoveryState.add_discovery_error(
+                            f"{module_path}: {type(e).__name__}: {e}"
+                        )
 
             # 统一对未发现的模块执行自动发现（auto_discover 内部通过 is_discovered 跳过已扫描的）
             undiscovered = [

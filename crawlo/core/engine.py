@@ -627,11 +627,8 @@ class Engine(_RequestGenerationMixin):
 
     async def _get_next_request(self):
         if self.scheduler is not None:
-            request = await self.scheduler.next_request()
-            if request is not None:
-                # SCN-B-06：登记已出队请求，关闭时未完成的写回检查点
-                self._checkpoint.request_dequeued(request)
-            return request
+            # SCN-B-06：登记已出队请求，关闭时未完成的写回检查点（出队中途被取消也登记）
+            return await self._checkpoint.dequeue(self.scheduler.next_request())
         return None
 
     # ======================================================================

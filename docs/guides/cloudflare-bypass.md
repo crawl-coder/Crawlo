@@ -20,7 +20,7 @@ CLOUDFLARE_BYPASS_DOWNLOADER_CHAIN = ['cloakbrowser'] # 默认；依次尝试，
 ```
 
 ```bash
-pip install "crawlo[stealth] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"   # CloakBrowser
+pip install "crawlo[stealth]"   # CloakBrowser
 ```
 
 ## 原理

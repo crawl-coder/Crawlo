@@ -126,6 +126,8 @@ Backpressure activated: queue=2955/8000 (utilization: 37%, delay: 0.50s, level: 
 
   ```python
   class MySpider(Spider):
+      name = 'my_spider'
+
       async def parse(self, response):
           queue_size = await self.crawler.engine.scheduler.async_size()
           self.logger.info(f"队列大小: {queue_size}")

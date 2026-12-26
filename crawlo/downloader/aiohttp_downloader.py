@@ -36,6 +36,7 @@ except ImportError:
             return f"Basic {token}"
 
 
+from crawlo.utils.redact import redact_url
 from crawlo.http.response import Response
 from crawlo.logging import get_logger
 from crawlo.downloader._http_base import HttpDownloaderBase
@@ -456,7 +457,7 @@ class AioHttpDownloader(HttpDownloaderBase):
                 kwargs["proxy"] = proxy
 
             except Exception as e:
-                raise ValueError(f"Invalid proxy URL: {proxy}") from e
+                raise ValueError(f"Invalid proxy URL: {redact_url(proxy)}") from e
 
         # 处理通过 meta 传递的代理认证信息
         meta_proxy_auth = request.meta.get("proxy_auth")

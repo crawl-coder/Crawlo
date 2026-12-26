@@ -11,7 +11,8 @@ Engine 持有 ``self._checkpoint = CheckpointCoordinator(settings, logger)``，
 底层序列化/存储仍由 ``crawlo.checkpoint.CheckpointManager`` 完成。
 """
 
-from typing import Any, Dict, Optional
+import asyncio
+from typing import Any, Awaitable, Dict, Optional
 
 from crawlo.checkpoint import CheckpointManager
 from crawlo.logging import get_logger
@@ -52,6 +53,36 @@ class CheckpointCoordinator:
         """引擎从调度器取出请求时调用"""
         if self._track_unfinished and request is not None:
             self._unfinished[id(request)] = request
+
+    async def dequeue(self, fetch: Awaitable[Any]) -> Any:
+        """执行一次出队（``fetch``：调度器 ``next_request()`` 协程）并登记取出的请求。
+
+        启用检查点时出队对取消屏蔽：关闭信号取消爬取任务时，取消可能落在出队 await 中途——
+        后端已取出请求（Redis ZSET 的出队 Lua 已执行、指纹已在去重集合中），请求却还没交给
+        引擎，既不在队列也不在未完成登记里，续爬时被去重过滤而漏抓。此时等出队完成、登记
+        取出的请求（保存检查点时由 :meth:`_requeue_unfinished` 交回队列），再继续上抛取消。
+        未启用检查点时直接出队，不产生额外开销。
+        """
+        if not self._track_unfinished:
+            return await fetch
+        task = asyncio.ensure_future(fetch)
+        try:
+            request = await asyncio.shield(task)
+        except asyncio.CancelledError:
+            try:
+                # asyncio.wait 被再次取消时不会取消 task；那时改由完成回调登记
+                await asyncio.wait((task,))
+            except asyncio.CancelledError:
+                task.add_done_callback(self._register_dequeued)
+                raise
+            self._register_dequeued(task)
+            raise
+        self.request_dequeued(request)
+        return request
+
+    def _register_dequeued(self, task: 'asyncio.Future[Any]') -> None:
+        if not task.cancelled() and task.exception() is None:
+            self.request_dequeued(task.result())
 
     def request_finished(self, request: Any) -> None:
         """请求处理结束（成功或已走失败处理 / errback）时调用；被取消的请求不调用"""

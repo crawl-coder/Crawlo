@@ -15,10 +15,28 @@ from rich import box
 from crawlo.crawler import CrawlerProcess
 from crawlo.logging import get_logger
 from crawlo.commands._output import Reporter
-from crawlo.commands._project import ProjectContext, ProjectError
+from crawlo.commands._project import (
+    ProjectContext,
+    ProjectError,
+    spider_import_errors,
+)
 
 logger = get_logger(__name__)
 console = Console()
+
+
+def _warn_import_errors(import_errors) -> None:
+    """文本模式下告警导入失败的爬虫文件（异常信息按纯文本输出）"""
+    if not import_errors:
+        return
+    console.print(
+        Text(
+            f"警告: {len(import_errors)} 个爬虫模块导入失败，其中的爬虫未列出:",
+            style="bold yellow",
+        )
+    )
+    for err in import_errors:
+        console.print(Text(f"  • {err['file'] or err['module']}: {err['error']}"))
 
 
 def build_parser():
@@ -66,18 +84,25 @@ def main(args):
 
         # 爬虫模块读 SPIDER_MODULES（与 crawlo run 一致，[11 X2]），为空时回退 <包>.spiders
         settings = ctx.settings
-        process = CrawlerProcess(
-            settings=settings, spider_modules=ctx.spider_modules(settings)
-        )
+        spider_modules = ctx.spider_modules(settings)
+        process = CrawlerProcess(settings=settings, spider_modules=spider_modules)
 
         # 获取所有爬虫名称
         spider_names = process.get_spider_names()
+        # 导入失败的爬虫文件：JSON 中给出 import_errors，文本模式告警（不改变退出码）
+        import_errors = spider_import_errors(spider_modules)
         if not spider_names:
             if show_json:
                 console.print_json(
-                    data={"success": True, "spiders": [], "message": "项目中未找到爬虫"}
+                    data={
+                        "success": True,
+                        "spiders": [],
+                        "message": "项目中未找到爬虫",
+                        "import_errors": import_errors,
+                    }
                 )
             else:
+                _warn_import_errors(import_errors)
                 console.print(
                     Panel(
                         Text.from_markup(
@@ -123,6 +148,7 @@ def main(args):
                     "success": True,
                     "count": len(spider_info),
                     "spiders": spider_info,
+                    "import_errors": import_errors,
                 }
             )
             return 0
@@ -159,6 +185,7 @@ def main(args):
             )
 
         console.print(table)
+        _warn_import_errors(import_errors)
 
         # 显示使用提示
         console.print("\n[bold]下一步操作:[/bold]")

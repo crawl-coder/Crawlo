@@ -464,6 +464,90 @@ CHECKPOINT_DIR = {str(ckpt_dir)!r}
     assert not ckpt_file.exists(), "续爬正常结束后应清除检查点"
 
 
+def _parse_count(events: str) -> int:
+    """已写完整的 parse 事件行数（高频轮询时不解析可能写了一半的行）"""
+    if not os.path.exists(events):
+        return 0
+    with open(events, encoding="utf-8") as f:
+        return sum(1 for line in f if line.endswith("\n") and '"parse"' in line)
+
+
+def test_checkpoint_repeated_interrupts_redis(
+    tmp_path, site, legacy_engine, redis_server
+):
+    """SCN-B-06：Redis ZSET 队列（RUN_MODE='auto'）、CONCURRENCY=1 下反复"运行 → 本次运行再 parse
+    6~10 页后立即 SIGINT → 续爬"，直到某次运行正常结束；全部运行的 parse 合起来覆盖全部页面且每页恰好一次。
+
+    主循环在一个请求结束、批内最后一个请求派发后紧接着出队下一批：parse 事件一出现就（2ms 轮询）
+    发信号，并让中断点在各次运行间错开，使取消更容易落在出队 await 中途（Redis 已弹出、请求尚未
+    交给引擎；修复前这样的请求会丢失而指纹已在去重集合中）"""
+    n = _CK_N
+    tag = unique("ckr")
+    events = str(tmp_path / "events.jsonl")
+    pkg = unique("scnckr")
+    ckpt_dir = tmp_path / "ckpt"
+    settings_py = f"""
+CHECKPOINT_ENABLED = True
+CHECKPOINT_SAVE_ON_SIGNAL = True
+CHECKPOINT_DIR = {str(ckpt_dir)!r}
+RUN_MODE = 'auto'
+REDIS_URL = {redis_server['url']!r}
+"""
+    root = make_project(
+        tmp_path,
+        pkg,
+        {"ckr": _ck_matrix_spider_src("scn_ckr", site.base, tag, events)},
+        settings_py,
+    )
+    ckpt_file = ckpt_dir / pkg / "scn_ckr.json"
+    args = ("scn_ckr", "--json", "--concurrency", "1", *_engine_args(legacy_engine))
+    interrupts = 0
+    try:
+        for i in range(n):
+            target = len(_parses(events)) + 6 + i % 5
+            # 只剩最后几页时不再中断：信号若落在正常结束的收尾阶段，会走 KeyboardInterrupt 退出
+            interrupt = target < n - _CK_SLOW
+            proc = crawlo_popen(root, *args)
+            try:
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline and proc.poll() is None:
+                    if interrupt and _parse_count(events) >= target:
+                        break
+                    time.sleep(0.002)
+                if proc.poll() is None:
+                    proc.send_signal(signal.SIGINT)
+                    interrupts += 1
+                out, err = proc.communicate(timeout=30)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+            data = parse_json_stdout(out)
+            reason = data.get("reason")
+            if reason == "finished":
+                break
+            assert reason == "shutdown", (data, err[-1500:])
+            assert ckpt_file.exists(), err[-1500:]
+        else:
+            pytest.fail("续爬未能结束")
+    finally:
+        client = redis_server["client"]
+        keys = client.keys(f"crawlo:{pkg}*")
+        if keys:
+            client.delete(*keys)
+
+    all_urls = _parses(events)
+    expected = {f"{site.base}/{tag}/p{i}" for i in range(n)}
+    print(
+        f"\n[SCN-B checkpoint repeated] legacy={legacy_engine} interrupts={interrupts} "
+        f"total={len(all_urls)} dup={len(all_urls) - len(set(all_urls))} "
+        f"missing={len(expected - set(all_urls))}"
+    )
+    assert interrupts >= 2
+    assert len(all_urls) == len(set(all_urls)), "续爬后有页面被重复处理"
+    assert set(all_urls) == expected, f"漏抓 {sorted(expected - set(all_urls))}"
+    assert not ckpt_file.exists(), "续爬正常结束后应清除检查点"
+
+
 def test_checkpoint_saved_cleared_and_fresh(tmp_path, site, legacy_engine):
     """检查点生命周期：SIGINT 时保存（reason=shutdown）→ 续爬只处理检查点中的待处理请求、不重复已完成页面，
     正常结束后清除检查点 → 再次中断产生检查点后 --fresh 删除它并从头抓取全部页面"""

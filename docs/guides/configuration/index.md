@@ -169,7 +169,7 @@ DOWNLOAD_DELAY_OVERRIDES = {
 
 ## 5. CloakBrowser（隐身浏览器）配置
 
-CloakBrowser 是源码级修补的 Chromium，用于高强度反爬站点。安装（1.8 预发布）：`pip install "crawlo[stealth] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"`
+CloakBrowser 是源码级修补的 Chromium，用于高强度反爬站点。安装：`pip install "crawlo[stealth]"`
 
 ### 场景化配置
 
@@ -228,6 +228,18 @@ CLOAKBROWSER_PROXY = 'socks5://user:pass@proxy:1080'
 | `MYSQL_DB` | `"crawlo_db"` | 数据库名。 |
 | `MYSQL_TABLE` | `"{spider_name}_items"` | 表名。 |
 | `MYSQL_BATCH_SIZE` | `500` | 批量插入数据量。 |
+
+> **MySQL 8 认证方式**：MySQL 8 默认的 `caching_sha2_password` 在**未启用 TLS** 的连接上需要取服务器公钥，
+> asyncmy 默认不允许，会报 `(2061, 'Public key retrieval is not allowed over an insecure connection ...')`。
+> `MySQLPipeline` 目前没有传递 `ssl` 等额外连接参数的配置项，请为爬虫单独建一个使用 `mysql_native_password` 的用户：
+>
+> ```sql
+> CREATE USER 'crawler'@'%' IDENTIFIED WITH mysql_native_password BY '<密码>';
+> GRANT ALL ON crawlo_db.* TO 'crawler'@'%';
+> -- 已有用户：ALTER USER 'crawler'@'%' IDENTIFIED WITH mysql_native_password BY '<密码>';
+> ```
+>
+> MySQL 8.4 起 `mysql_native_password` 插件默认不加载，需要在服务端配置 `mysql_native_password=ON`（9.0 起已移除该插件）。
 
 **SQLite 配置（SQLitePipeline，依赖 `pip install crawlo[sqlite]`）：**
 
@@ -410,7 +422,7 @@ LOG_INTERVAL = 10 # 每 10 秒输出一次监控日志
 ## 小贴士
 - **优先加载顺序**：项目中的 `settings.py` 会覆盖框架默认配置。
 - **命令行覆盖**：可以使用 `crawlo run myspider -s CONCURRENCY=20` 这种方式临时修改配置。
-- **配置优先级**（低 → 高）：框架默认配置 < 项目 `settings.py` < 爬虫类的 `custom_settings` < 运行时 `crawl(settings=...)` / 命令行。
+- **配置优先级**（低 → 高）：框架默认配置 < 项目 `settings.py` < 命令行（`-s` / `--concurrency` 等） < 爬虫类的 `custom_settings` < 运行时 `crawl(settings=...)`。命令行不会覆盖 `custom_settings` 中的同名键。
 
 ## 配置校验（1.7.5+）
 

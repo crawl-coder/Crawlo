@@ -1,21 +1,22 @@
-# Core runtime dependencies (mirrors setup.cfg install_requires)
+# Core runtime dependencies (mirrors setup.cfg install_requires; keep the two in sync)
 aiohttp>=3.9.0
 aiofiles>=23.1.0
 chardet>=5.2.0
 httpx[http2]>=0.27.0
-curl-cffi>=0.6.0
-lxml>=4.9.0
+curl-cffi>=0.11.1
+lxml>=6.0.1
 parsel>=1.8.0
 python-dateutil>=2.8.2
-redis>=4.6.0
+redis>=5.0.1
+rich>=13.0.0
 ujson>=5.8.0
 w3lib>=2.1.0
 msgpack>=1.0.0
 pytz>=2023.3
 tzdata; sys_platform == "win32"  # time_utils 使用 zoneinfo（UTIL-09），Windows 无系统时区库
 
-# Optional extras: pip install "crawlo[cli,dates,monitoring]"
-rich>=13.0.0
+# Optional (mirrors setup.cfg extras cli / dates / monitoring[psutil]; installed here for
+# local development). Users: pip install "crawlo[cli,dates,monitoring]" or "crawlo[all]"
 watchdog>=2.3.0
 dateparser>=1.2.0
 psutil>=5.9.0

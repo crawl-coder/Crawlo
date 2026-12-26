@@ -243,11 +243,23 @@ PROXY_LIST = ['http://proxy1:8080', 'http://proxy2:8080']
 
 ### 3. 设置合理的 User-Agent
 
+固定一个真实浏览器 UA：
+
 ```python
 # settings.py
 USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...'
-USER_AGENT_ROTATION = True # 随机轮换 User-Agent
 ```
+
+或随机轮换内置 UA 列表——必须同时把 `USER_AGENT` 设为 `None`（`USER_AGENT` 有非空默认值，只要它存在就不会轮换）：
+
+```python
+# settings.py
+USER_AGENT = None
+USER_AGENT_ROTATION = True
+USER_AGENT_TYPE = 'desktop'
+```
+
+详见[中间件参考](../concepts/middleware-reference.md)。
 
 ### 4. 添加随机延迟
 
@@ -310,4 +322,4 @@ CHECKPOINT_SAVE_ON_SIGNAL = True # Ctrl+C / SIGTERM 关闭时保存，下次启�
 
 ---
 
-**还有其他性能问题？**查看 [调度指南](../guides/scheduling/) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)。
+**还有其他性能问题？**查看 [调度指南](../guides/scheduling/scheduler.md) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)。

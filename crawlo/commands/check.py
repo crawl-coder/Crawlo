@@ -20,7 +20,11 @@ from rich.text import Text
 from rich import box
 
 from crawlo.commands._output import Reporter
-from crawlo.commands._project import ProjectContext, ProjectError
+from crawlo.commands._project import (
+    ProjectContext,
+    ProjectError,
+    spider_import_errors,
+)
 from crawlo.crawler import CrawlerProcess
 from crawlo.logging import get_logger
 
@@ -359,6 +363,17 @@ def watch_spiders(
     observer.join()
 
 
+def _print_import_errors(import_errors, *, rich: bool) -> None:
+    """输出爬虫文件导入失败列表（异常信息按纯文本输出，不解析 rich 标记）"""
+    if not import_errors:
+        return
+    header = f"{len(import_errors)} 个爬虫模块导入失败:"
+    console.print(Text(header, style="bold red") if rich else Text(header))
+    for err in import_errors:
+        location = err["file"] or err["module"]
+        console.print(Text(f"  • {location}: {err['error']}"))
+
+
 _CHECK_USAGE = "[bold red]错误:[/bold red] 用法: [blue]crawlo check[/blue] [<爬虫名称>] [--fix] [--ci] [--json] [--watch]"
 
 
@@ -395,7 +410,12 @@ def main(args):
     ns, unknown = parse_known(build_parser(), args)
     # check 历来对未知选项 / 多余位置参数报错退出 1（比"警告"更严格，保持不变）
     if unknown:
-        console.print(_CHECK_USAGE)
+        if ns.json:
+            console.print_json(
+                data={"success": False, "error": Text.from_markup(_CHECK_USAGE).plain}
+            )
+        else:
+            console.print(_CHECK_USAGE)
         return 1
 
     show_fix = ns.fix
@@ -421,8 +441,10 @@ def main(args):
         spider_modules = ctx.spider_modules(settings)
         process = CrawlerProcess(settings=settings, spider_modules=spider_modules)
         spider_names = process.get_spider_names()
+        # 爬虫文件导入失败（ImportError / SyntaxError …）计为错误，CI 下非零退出
+        import_errors = spider_import_errors(spider_modules)
 
-        if not spider_names:
+        if not spider_names and not import_errors:
             msg = "未找到爬虫。"
             if show_json:
                 console.print_json(data={"success": True, "warning": msg})
@@ -463,11 +485,21 @@ def main(args):
         # 指定爬虫名时，校验其存在性并只检查该爬虫
         if spider_arg is not None:
             if spider_arg not in spider_names:
-                msg = f"爬虫 '[cyan]{escape(spider_arg)}[/cyan]' 未找到。可用爬虫: {', '.join(sorted(spider_names))}"
+                available = ', '.join(sorted(spider_names))
                 if show_json:
-                    console.print_json(data={"success": False, "error": msg})
+                    data = {
+                        "success": False,
+                        "error": f"爬虫 '{spider_arg}' 未找到。可用爬虫: {available}",
+                    }
+                    if import_errors:
+                        data["import_errors"] = import_errors
+                    console.print_json(data=data)
                     return 1
-                console.print(f"[bold red]{msg}[/bold red]")
+                console.print(
+                    f"[bold red]爬虫 '[cyan]{escape(spider_arg)}[/cyan]' 未找到。"
+                    f"可用爬虫: {escape(available)}[/bold red]"
+                )
+                _print_import_errors(import_errors, rich=not show_ci)
                 return 1
             spider_names = [spider_arg]
 
@@ -531,10 +563,14 @@ def main(args):
             if issues:
                 issues_found = True
 
+        if import_errors:
+            issues_found = True
+
         # 7. 生成报告数据
         report = {
             "success": not issues_found,
             "total_spiders": len(spider_names),
+            "import_errors": import_errors,
             "issues": [
                 {
                     "name": r["name"],
@@ -557,7 +593,10 @@ def main(args):
                 console.print("合规性检查失败。")
                 for r in results:
                     if r["issues"]:
-                        console.print(f"  • {r['name']}: {', '.join(r['issues'])}")
+                        console.print(
+                            Text(f"  • {r['name']}: {', '.join(r['issues'])}")
+                        )
+                _print_import_errors(import_errors, rich=False)
             else:
                 console.print("所有爬虫合规。")
             return 1 if issues_found else 0
@@ -587,6 +626,7 @@ def main(args):
 
         console.print(table)
         console.print()
+        _print_import_errors(import_errors, rich=True)
 
         if issues_found:
             console.print(

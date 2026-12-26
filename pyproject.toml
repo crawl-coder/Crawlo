@@ -1,5 +1,7 @@
 [build-system]
-requires = ["setuptools>=68.0.0", "wheel"]
+# setuptools 77.0.3+：setup.cfg 的 license_expression（PEP 639 License-Expression）；
+# 更早版本会静默丢弃许可证字段。wheel 由 setuptools 自带的 bdist_wheel 构建，不再单列
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [tool.pytest.ini_options]

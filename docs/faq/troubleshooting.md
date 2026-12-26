@@ -234,6 +234,16 @@ MYSQL_DB = 'mydb'
 CREATE DATABASE mydb CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 ```
 
+4. 报 `(2061, 'Public key retrieval is not allowed ...')`：MySQL 8 默认的 `caching_sha2_password`
+   在未启用 TLS 的连接上无法完成认证，`MySQLPipeline` 目前也没有传 `ssl` 等连接参数的配置项。
+   为爬虫建一个 `mysql_native_password` 用户：
+```sql
+CREATE USER 'crawler'@'%' IDENTIFIED WITH mysql_native_password BY '<密码>';
+GRANT ALL ON mydb.* TO 'crawler'@'%';
+-- 已有用户：ALTER USER 'crawler'@'%' IDENTIFIED WITH mysql_native_password BY '<密码>';
+```
+   MySQL 8.4 起该插件默认不加载，需在服务端配置 `mysql_native_password=ON`（9.0 起已移除）。
+
 ### 问题 3: MongoDB 连接失败
 
 **错误信息**：
@@ -452,4 +462,4 @@ LOG_CONSOLE_ENABLED = True # 同时输出到控制台（默认 True）
 
 ---
 
-**还有其他问题？**查看 [使用指南](../guides/) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)。
+**还有其他问题？**查看 [使用指南](../guides/index.md) 或提交 [GitHub Issue](https://github.com/crawl-coder/Crawlo/issues)。

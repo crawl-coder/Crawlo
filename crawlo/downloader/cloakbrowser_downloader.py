@@ -30,6 +30,7 @@ import time
 import asyncio
 from typing import Optional, Dict, List, Set
 
+from crawlo.utils.redact import redact_url
 from crawlo.logging import get_logger
 from crawlo.http.response import Response
 from crawlo.downloader import DownloaderBase, _utf8_content_type_headers
@@ -206,7 +207,7 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
             launch_timeout = self.timeout / 1000.0  # ms -> s
             self.logger.info(
                 f"Launching CloakBrowser (headless={self.headless}, "
-                f"proxy={proxy or 'none'}, humanize={self.humanize}, "
+                f"proxy={redact_url(proxy or 'none')}, humanize={self.humanize}, "
                 f"geoip={self.geoip}, timeout={launch_timeout}s)..."
             )
 
@@ -251,7 +252,7 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
         except ImportError:
             raise
         except asyncio.TimeoutError:
-            proxy_info = f" with proxy {proxy}" if proxy else ""
+            proxy_info = f" with proxy {redact_url(proxy)}" if proxy else ""
             self.logger.error(
                 f"CloakBrowser launch timed out after {self.timeout / 1000:.0f}s"
                 f"{proxy_info}. "
@@ -492,7 +493,9 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
 
         context = await self._browser.new_context(**context_kwargs)
         self._current_proxy = proxy
-        self.logger.info(f"Created browser context (proxy={proxy or 'direct'})")
+        self.logger.info(
+            f"Created browser context (proxy={redact_url(proxy or 'direct')})"
+        )
         return context
 
     async def _check_proxy_change(self, request):
@@ -521,7 +524,7 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
             ) or proxy_downgraded:
                 self.logger.warning(
                     f"Proxy change detected but persistent context "
-                    f"does not support context rebuild. Current proxy: {self._current_proxy}"
+                    f"does not support context rebuild. Current proxy: {redact_url(self._current_proxy)}"
                 )
             return
 
@@ -543,7 +546,7 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
         if target_proxy != self._current_proxy:
             old_proxy = self._current_proxy
             self.logger.info(
-                f"Proxy changed: {old_proxy or 'direct'} → {target_proxy or 'direct'}, "
+                f"Proxy changed: {redact_url(old_proxy or 'direct')} → {redact_url(target_proxy or 'direct')}, "
                 f"rebuilding context..."
             )
             await self._rebuild_context(target_proxy)
@@ -584,7 +587,9 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
             else:
                 self._page_semaphore = asyncio.Semaphore(self.max_pages)
 
-        self.logger.info(f"Context rebuilt with proxy: {new_proxy or 'direct'}")
+        self.logger.info(
+            f"Context rebuilt with proxy: {redact_url(new_proxy or 'direct')}"
+        )
 
     async def _resolve_proxy(self):
         """解析代理地址
@@ -600,14 +605,14 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
         """
         # 1. 直接指定的代理
         if self.proxy:
-            self.logger.info(f"Using configured proxy: {self.proxy}")
+            self.logger.info(f"Using configured proxy: {redact_url(self.proxy)}")
             return self.proxy
 
         # 2. 从代理 API 获取
         if not self.proxy_api_url:
             return None
 
-        self.logger.info(f"Fetching proxy from API: {self.proxy_api_url}")
+        self.logger.info(f"Fetching proxy from API: {redact_url(self.proxy_api_url)}")
         try:
             import aiohttp
             import json
@@ -644,7 +649,7 @@ class CloakBrowserDownloader(DownloaderBase, SmartWaitMixin):
                                 if not proxy_value.startswith("http"):
                                     proxy_value = f"http://{proxy_value}"
                                 self.logger.info(
-                                    f"Resolved proxy from API: {proxy_value}"
+                                    f"Resolved proxy from API: {redact_url(proxy_value)}"
                                 )
                                 return proxy_value
 

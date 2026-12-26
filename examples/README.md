@@ -21,6 +21,12 @@
 | **mcp_quickstart** | MCP 客户端调用 `crawlo-mcp` 抓取 | `python client_example.py` | `pip install "crawlo[mcp]"` |
 | **plugin_hello_world** | 插件机制：自定义中间件/管道/扩展 + 短名称启用 | 见其 README | 无 |
 
+> **数据库账号**：`ofweek_standalone` / `ofweek_distributed` 的 MySQL 密码从环境变量 `MYSQL_PASSWORD` 读取
+> （`ofweek_distributed` 的 Redis 密码读 `REDIS_PASSWORD`），示例代码中不写密码。
+> MySQL 8 默认的 `caching_sha2_password` 在未启用 TLS 时会让 asyncmy 报
+> `(2061) Public key retrieval is not allowed`，`MySQLPipeline` 目前没有传 `ssl` 等连接参数的配置项，
+> 请建用户时使用 `IDENTIFIED WITH mysql_native_password`，见 `ofweek_standalone/schema.sql` 头注释。
+
 ## 通用运行方式
 
 ```bash

@@ -13,16 +13,15 @@ FROM python:3.12-slim AS builder
 WORKDIR /build
 
 # 系统依赖：lxml/curl-cffi 编译所需
-# （git：从 GitHub tag 安装 1.8 预发布版时需要）
+# （git：requirements.txt 中有 git+ 依赖时需要）
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential curl git \
     && rm -rf /var/lib/apt/lists/*
 
 # 先装 crawlo（含常用 extras），利用层缓存。
-# 1.8 预发布版尚未上 PyPI，从 GitHub tag 安装；使用 PyPI 稳定版（1.7.x）时改为 "crawlo[monitoring,mcp]"
 COPY requirements.txt .
 RUN pip install --prefix=/install \
-    "crawlo[monitoring,mcp] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1" \
+    "crawlo[monitoring,mcp]" \
     asyncmy aiosqlite \
     -r requirements.txt
 

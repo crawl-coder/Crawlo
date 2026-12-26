@@ -38,19 +38,19 @@
 ### 新手路径
 1. [5分钟快速上手](../getting-started/5min-quickstart.md) - 5分钟上手
 2. [创建第一个爬虫](../getting-started/first-spider.md) - 实战练习
-3. [使用指南](../guides/) - 解决具体问题
+3. [使用指南](../guides/index.md) - 解决具体问题
 
 ### 开发者路径
-1. [配置指南](../guides/configuration/) - 深入了解配置系统
-2. [核心概念](../concepts/) - 理解架构设计
-3. [实战案例](../examples/) - 学习真实项目
+1. [配置指南](../guides/configuration/index.md) - 深入了解配置系统
+2. [核心概念](../concepts/index.md) - 理解架构设计
+3. [实战案例](../examples/index.md) - 学习真实项目
 
 ## 学习建议
 
 - ✅ 动手实践：每个教程都有示例代码，建议跟着练习
 - ✅ 循序渐进：不要跳过基础教程，打好基础很重要
-- ✅ 查阅文档：遇到问题时，及时查阅[使用指南](../guides/)
-- ✅ 参考案例：查看[实战案例](../examples/)了解最佳实践
+- ✅ 查阅文档：遇到问题时，及时查阅[使用指南](../guides/index.md)
+- ✅ 参考案例：查看[实战案例](../examples/index.md)了解最佳实践
 
 ---
 

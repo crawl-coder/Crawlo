@@ -473,6 +473,12 @@ class TestMessageTemplateManager(unittest.TestCase):
         self.assertIn('100', rendered['content'])
 
 
+def _reset_notification_handler():
+    from crawlo.utils.app_state import notification_state
+
+    notification_state().notification_handler = None
+
+
 class TestNotificationHandler(unittest.TestCase):
     """测试通知处理器"""
 
@@ -489,10 +495,10 @@ class TestNotificationHandler(unittest.TestCase):
         )
         mock_get_settings.return_value = mock_settings
 
-        # 重置全局处理器
-        import crawlo.extensions.notifications.core.handlers as handlers_module
-
-        handlers_module._notification_handler = None
+        # 重置全局处理器（单例存放在 NotificationContext，不是模块属性
+        # handlers._notification_handler；只清模块属性时会拿到前一个用例缓存的处理器）
+        _reset_notification_handler()
+        self.addCleanup(_reset_notification_handler)
 
     @patch('crawlo.project.get_settings')
     def test_handler_disabled_notification(self, mock_get_settings):
@@ -506,9 +512,7 @@ class TestNotificationHandler(unittest.TestCase):
         mock_get_settings.return_value = mock_settings
 
         # 重新创建处理器
-        import crawlo.extensions.notifications.core.handlers as handlers_module
-
-        handlers_module._notification_handler = None
+        _reset_notification_handler()
 
         handler = get_notification_handler()
         response = handler.send_status_notification("测试", "内容")

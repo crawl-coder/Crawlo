@@ -337,3 +337,65 @@ def test_100k_seeds_lazy_generator(legacy_engine, max_queue):
     )
     assert rss.growth < 400, f"RSS 增长 {rss.growth:.0f}MB"
     assert_clean(r)
+
+
+@pytest.mark.parametrize("filter_kind", ["memory", "redis"])
+def test_multi_spider_shared_process_redis_queue_isolated(
+    site, legacy_engine, redis_server, filter_kind
+):
+    """同一 CrawlerProcess 里多个没有 custom_settings 的爬虫共用 Redis 队列：每个爬虫只处理
+    自己的请求、一个不丢（之前共享同一个 settings 对象，调度器写入的 SPIDER_NAME 被后启动的爬虫
+    覆盖，队列键 / 去重键串到别的爬虫：结果 6/21/33 且错配，旧引擎 20/20/20）"""
+    import asyncio
+
+    from crawlo.crawler import CrawlerProcess
+    from crawlo.settings.setting_manager import SettingManager
+    from crawlo.utils.redis import close_all_pools
+
+    tag = unique("multi")
+    n = 30
+    got = []
+
+    def mk(nm):
+        class S(Spider):
+            name = nm
+
+            def start_requests(self):
+                for i in range(n):
+                    yield Request(site.url(tag, str(i)), meta={"origin": nm})
+
+            def parse(self, response):
+                got.append((self.name, response.meta.get("origin")))
+
+        return S
+
+    names = [unique("alpha"), unique("beta"), unique("gamma")]
+    spiders = [mk(nm) for nm in names]
+    project = unique("multi")
+    extra = {
+        "QUEUE_TYPE": "redis",
+        "REDIS_URL": redis_server["url"],
+        "PROJECT_NAME": project,
+    }
+    if filter_kind == "redis":
+        extra["FILTER_CLASS"] = "crawlo.filters.aioredis_filter.AioRedisFilter"
+    settings = make_settings(legacy_engine, extra)
+
+    async def go():
+        try:
+            # 不传 crawl(settings=...)：三个爬虫直接使用进程级配置（缺陷的复现路径）
+            return await asyncio.wait_for(
+                CrawlerProcess(SettingManager(settings)).crawl(spiders), 120
+            )
+        finally:
+            await close_all_pools()
+
+    results = asyncio.run(go())
+    assert all(not isinstance(r, BaseException) for r in results), results
+    mismatched = [g for g in got if g[0] != g[1]]
+    assert not mismatched, f"请求被别的爬虫处理: {mismatched[:5]}"
+    counts = {nm: sum(1 for g in got if g[0] == nm) for nm in names}
+    assert counts == dict.fromkeys(names, n), counts
+    keys = redis_server["client"].keys(f"crawlo:{project}*")
+    if keys:
+        redis_server["client"].delete(*keys)

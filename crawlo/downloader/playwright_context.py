@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 from typing import Optional, Dict  # noqa: F401  # 仅注解引用（future annotations）
 from playwright.async_api import Page, BrowserContext  # noqa: F401  # 仅注解引用
+from crawlo.utils.redact import redact_url
 
 
 class ContextProxyMixin:
@@ -48,7 +49,9 @@ class ContextProxyMixin:
 
         context = await self.browser.new_context(**context_options)
         self._current_proxy = proxy
-        self.logger.info(f"Created browser context (proxy={proxy or 'direct'})")
+        self.logger.info(
+            f"Created browser context (proxy={redact_url(proxy or 'direct')})"
+        )
         return context
 
     async def _check_proxy_change(self, request):
@@ -84,7 +87,7 @@ class ContextProxyMixin:
         if target_proxy != self._current_proxy:
             old_proxy = self._current_proxy
             self.logger.info(
-                f"Proxy changed: {old_proxy or 'direct'} → {target_proxy or 'direct'}, "
+                f"Proxy changed: {redact_url(old_proxy or 'direct')} → {redact_url(target_proxy or 'direct')}, "
                 f"rebuilding context..."
             )
             await self._rebuild_context(target_proxy)
@@ -129,7 +132,9 @@ class ContextProxyMixin:
         # 5. 应用全局设置
         await self._apply_global_settings()
 
-        self.logger.info(f"Context rebuilt with proxy: {new_proxy or 'direct'}")
+        self.logger.info(
+            f"Context rebuilt with proxy: {redact_url(new_proxy or 'direct')}"
+        )
 
     async def _apply_global_settings(self):
         """应用全局浏览器设置"""

@@ -6,6 +6,7 @@ Scheduler — 请求调度器
 负责请求队列管理、去重过滤、Redis/Memory 双模式自动切换。
 """
 
+import asyncio
 import traceback
 from typing import Optional, Callable
 
@@ -31,6 +32,15 @@ _DEFAULT_DEDUP_REDIS = 'crawlo.pipelines.RedisDedupPipeline'
 _DEFAULT_CONCURRENCY = 8
 _DEFAULT_DELAY = 1.0
 _DEFAULT_DEPTH_PRIORITY = 0
+
+
+class _EnqueueProgress:
+    """一次受保护入队的进度（SCN-B-06）：是否正在等待队列容量"""
+
+    __slots__ = ('waiting_capacity',)
+
+    def __init__(self) -> None:
+        self.waiting_capacity = False
 
 
 # ---- 配置映射：每种队列模式对应的过滤器、去重管道 ----
@@ -60,6 +70,8 @@ class Scheduler:
     #: 出队不等待（QUE-10）：新运行时的组合根设为 True，走 ``QueueManager.try_get``；
     #: 现有引擎保持 False（其主循环依赖出队时最多 10ms 的等待作为空闲节奏）
     nonblocking_get: bool = False
+    #: 启用检查点时入队对取消屏蔽（SCN-B-06，见 enqueue_request；__init__ 按 CHECKPOINT_ENABLED 设置）
+    _complete_enqueue: bool = False
 
     def __init__(self, crawler, dupe_filter, stats, priority):
         self.crawler = crawler
@@ -71,6 +83,13 @@ class Scheduler:
         self.dupe_filter = dupe_filter
         self.priority = priority
         self._duplicate_filtered_count = 0
+        # SCN-B-06：启用检查点时入队对取消屏蔽（见 enqueue_request）
+        self._complete_enqueue = bool(
+            crawler is not None
+            and safe_get_config(
+                getattr(crawler, 'settings', None), 'CHECKPOINT_ENABLED', False, bool
+            )
+        )
 
     # ============================
     # Settings helpers (消除 settings 链式访问样板)
@@ -426,7 +445,27 @@ class Scheduler:
             - ``block``            : 无限等待（受 ``ENQUEUE_BLOCK_TIMEOUT`` 上限约束），超时按 drop 处理
             - ``drop_with_counter``: 超时丢弃并递增 ``scheduler/enqueue_dropped_count``（默认）
             - ``raise``            : 超时抛 ``QueueFullTimeout`` 给上层
+
+        启用检查点时入队对取消屏蔽（SCN-B-06）：关闭信号取消种子生成 / 在途任务时，取消可能落在
+        去重之后、入队完成之前（Redis 去重的 SADD 已执行），请求的指纹已登记却不在队列中，续爬时
+        被去重过滤而漏抓。此时等本次入队完成（去重与入队各是一次有界的往返）再继续上抛取消；
+        正在等队列容量（可能长时间阻塞）时不再等待，改为不阻塞入队（队列允许暂时超限）。
         """
+        if not self._complete_enqueue:
+            return await self._enqueue_request(request, block)
+        progress = _EnqueueProgress()
+        task = asyncio.ensure_future(self._enqueue_request(request, block, progress))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if progress.waiting_capacity:
+                task.cancel()  # 只会落在等容量的 await 上，由 _enqueue_request 改为不阻塞入队
+            await asyncio.wait((task,))
+            raise
+
+    async def _enqueue_request(
+        self, request, block: bool, progress: Optional['_EnqueueProgress'] = None
+    ):
         # 去重检查
         if not request.dont_filter:
             if hasattr(self.dupe_filter, 'requested_async'):
@@ -460,7 +499,9 @@ class Scheduler:
                     timeout=put_timeout,
                 )
             elif block:
-                await self.queue_manager.wait_for_capacity(put_timeout)
+                await self._wait_for_capacity(
+                    self.queue_manager, request, put_timeout, progress
+                )
                 success = await self.queue_manager.put(
                     request, priority=getattr(request, 'priority', 0), wait=False
                 )
@@ -486,6 +527,29 @@ class Scheduler:
             return success
         except QueueFullTimeout as e:
             return await self._handle_queue_full_timeout(e, request, policy)
+
+    @staticmethod
+    async def _wait_for_capacity(
+        queue_manager: QueueManager,
+        request,
+        timeout,
+        progress: Optional['_EnqueueProgress'],
+    ) -> None:
+        if progress is None:
+            await queue_manager.wait_for_capacity(timeout)
+            return
+        progress.waiting_capacity = True
+        try:
+            await queue_manager.wait_for_capacity(timeout)
+        except asyncio.CancelledError:
+            # SCN-B-06：关闭时被取消（见 enqueue_request）：请求已通过去重，不阻塞入队后继续上抛
+            progress.waiting_capacity = False
+            await queue_manager.put(
+                request, priority=getattr(request, 'priority', 0), block=False
+            )
+            raise
+        finally:
+            progress.waiting_capacity = False
 
     def _get_enqueue_full_policy(self) -> str:
         """读取入队满策略配置"""

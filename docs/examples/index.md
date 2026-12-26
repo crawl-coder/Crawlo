@@ -48,7 +48,7 @@ Crawlo 内置了多个实战案例，您可以直接参考其项目结构和抓�
  ```
 2. **安装 Crawlo**（该示例没有单独的 requirements.txt）:
  ```bash
- pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+ pip install crawlo
  # 或在仓库根目录: pip install -e .
  ```
 3. **运行指定爬虫**:

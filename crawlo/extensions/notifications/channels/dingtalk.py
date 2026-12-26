@@ -12,6 +12,7 @@ import hmac
 import base64
 import time
 from typing import Dict, Any, Optional
+from urllib.parse import quote_plus
 from crawlo.utils.optional_deps import lazy_module, lazy_object
 from crawlo.utils.app_state import notification_state
 
@@ -107,7 +108,9 @@ class DingTalkChannel(NotificationChannel):
         ).digest()
         sign = base64.b64encode(hmac_code).decode('utf-8')
 
-        return f"{self.webhook_url}&timestamp={timestamp}&sign={sign}"
+        # sign 是 Base64（含 + / =），必须 URL 编码，否则 '+' 会被服务端解码成空格导致验签失败
+        sep = '&' if '?' in self.webhook_url else '?'
+        return f"{self.webhook_url}{sep}timestamp={timestamp}&sign={quote_plus(sign)}"
 
     def send(self, message: NotificationMessage) -> NotificationResponse:
         """

@@ -85,7 +85,7 @@ class ExtensionManager:
       表示未启用；创建后 ``enabled`` 为 False 的实例跳过（不登记、不订阅）；
     - 按方法名订阅钩子（``spider_opened`` / ``spider_closed`` / ``item_successful`` /
       ``item_discard`` / ``response_received`` / ``request_scheduled``），钩子必须是 ``async def``，
-      同名同步方法在加载时报错；钩子只需声明自己用到的参数（如 ``spider_closed(self, reason)``）；
+      有同名同步方法的扩展在加载时报 ERROR 并跳过（不影响其余扩展）；钩子只需声明自己用到的参数（如 ``spider_closed(self, reason)``）；
     - 订阅幂等：扩展已自行订阅的同一方法不会重复订阅；
     - ``close()``：取消订阅并调用各扩展的 ``close()``（同步或异步），只执行一次；Crawler 关闭时调用。
     """
@@ -121,15 +121,14 @@ class ExtensionManager:
         return factory(self.crawler)
 
     @staticmethod
-    def _check_hooks(extension_path: str, extension: Any) -> None:
-        for method_name, _event in _HOOKS:
-            method = getattr(extension, method_name, None)
-            if method is not None and not inspect.iscoroutinefunction(method):
-                raise ExtensionInitError(
-                    f"Extension '{extension_path}': {type(extension).__name__}."
-                    f"{method_name} 必须是 async def（扩展钩子按方法名订阅为事件处理器，"
-                    "同步方法不会被调用）"
-                )
+    def _sync_hooks(extension: Any) -> List[str]:
+        """返回扩展中不是 async def 的钩子方法名"""
+        return [
+            method_name
+            for method_name, _event in _HOOKS
+            if getattr(extension, method_name, None) is not None
+            and not inspect.iscoroutinefunction(getattr(extension, method_name))
+        ]
 
     def _add_extensions(self, extensions: List[str]) -> None:
         from crawlo.errors import NotConfigured
@@ -143,7 +142,17 @@ class ExtensionManager:
                 if getattr(extension, 'enabled', True) is False:
                     self.logger.debug(f"Extension '{extension_path}' disabled")
                     continue
-                self._check_hooks(extension_path, extension)
+                sync_hooks = self._sync_hooks(extension)
+                if sync_hooks:
+                    # 只跳过该扩展，不影响其余扩展（LogStats / HealthCheck 等）
+                    cls_name = type(extension).__name__
+                    hooks = ', '.join(f"{cls_name}.{name}" for name in sync_hooks)
+                    self.logger.error(
+                        f"Extension '{extension_path}' skipped: {hooks} 必须是 async def"
+                        "（扩展钩子按方法名订阅为事件处理器，同步方法不会被调用）；"
+                        "其余扩展照常加载"
+                    )
+                    continue
                 self.extensions.append(extension)
                 enabled_extensions.append(extension_path)
             except NotConfigured as e:

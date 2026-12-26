@@ -8,8 +8,7 @@
 
 ### 1.1 配置
 
-前置条件：安装 `prometheus-client`（`pip install "crawlo[monitoring]"`；1.8 预发布版写成
-`pip install "crawlo[monitoring] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"`）。
+前置条件：安装 `prometheus-client`（`pip install "crawlo[monitoring]"`）。
 
 ```python
 # settings.py

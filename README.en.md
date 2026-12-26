@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="Crawlo Logo" width="150"/>
+  <img src="https://raw.githubusercontent.com/crawl-coder/Crawlo/master/assets/logo.svg" alt="Crawlo Logo" width="150"/>
 </p>
 
 <h1 align="center">Crawlo</h1>
@@ -25,8 +25,8 @@
 </p>
 
 <p align="center">
-  <a href="README.md">中文</a> ·
-  <a href="README.en.md">English</a>
+  <a href="https://github.com/crawl-coder/Crawlo/blob/master/README.md">中文</a> ·
+  <a href="https://github.com/crawl-coder/Crawlo/blob/master/README.en.md">English</a>
 </p>
 
 <p align="center">
@@ -42,15 +42,11 @@
 
 ### 1. Install
 ```bash
-# 1.8 pre-release (the version these docs describe): install from the Git tag
-pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
-
-# Stable release (PyPI, currently 1.7.x)
 pip install crawlo
 ```
 
-> 1.8 pre-releases are not published to PyPI; switch back to `pip install crawlo` once 1.8.0 is released.
-> With extras: `"crawlo[render] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"`; for the development version use `@develop`.
+> With extras: `pip install "crawlo[render]"` (browser rendering), `pip install "crawlo[database]"` (database drivers), etc.
+> Upgrading from 1.7.x? Read the [migration guide](https://crawlo.readthedocs.io/en/master/migration/1.7-to-1.8/) (Chinese) first.
 
 ### 2. Create a Spider
 ```bash
@@ -64,7 +60,7 @@ crawlo genspider example example.com
 crawlo run example
 ```
 
-👉 **[5-Minute Quickstart Tutorial →](docs/getting-started/5min-quickstart.md)**
+👉 **[5-Minute Quickstart Tutorial →](https://crawlo.readthedocs.io/en/master/getting-started/5min-quickstart/)**
 
 ---
 
@@ -80,7 +76,7 @@ crawlo run example
 - **Cloudflare Bypass**: once `CloudflareBypassMiddleware` is enabled in `MIDDLEWARES` (off by default), detects challenge pages and switches to a stealth browser
 - **4 Browser Downloaders**: Playwright / Camoufox / CloakBrowser / DrissionPage
 - **BROWSER_* Unified Config Layer**: One set of params for all browser downloaders
-- **Adaptive Selectors**: Auto-relocate elements when site structure changes (selector self-healing) — [Guide →](docs/guides/adaptive-selector.md)
+- **Adaptive Selectors**: Auto-relocate elements when site structure changes (selector self-healing) — [Guide →](https://crawlo.readthedocs.io/en/master/guides/adaptive-selector/)
 
 ### 🤖 AI Integration (MCP Server)
 - Claude / Cursor directly invoke Crawlo scraping capabilities
@@ -91,7 +87,7 @@ crawlo run example
 ### 📊 Concurrency & Capacity Control
 - **Single limiter**: global / per-domain concurrency (`CONCURRENCY` / `CONCURRENCY_PER_DOMAIN`); `DOWNLOAD_DELAY` is queued per domain outside the concurrency slots
 - **Capacity applies to seeds only**: hard limit `SCHEDULER_MAX_QUEUE_SIZE` + seed watermark `SEED_QUEUE_WATERMARK`; child requests from callbacks never block
-- **Distributed global rate limit**: Redis token bucket shared by all workers — [Concurrency model →](docs/concepts/concurrency.md)
+- **Distributed global rate limit**: Redis token bucket shared by all workers — [Concurrency model →](https://crawlo.readthedocs.io/en/master/concepts/concurrency/)
 
 ### 📬 Multi-Channel Notification
 - **4 Channels**: DingTalk / Feishu / WeCom / Email (the SMS channel was never wired to a provider and is deprecated since 1.8)
@@ -108,7 +104,7 @@ crawlo run example
 | **Distributed** | `RUN_MODE='distributed'` (Redis Stream + consumer group) | ACK + heartbeat + failover + coordinated shutdown | Production, high reliability |
 
 > All three modes share the same priority model — switch without modifying spider code.
-> [Learn More →](docs/architecture-overview.md) · [Production Deployment →](docs/deployment.md)
+> [Learn More →](https://crawlo.readthedocs.io/en/master/architecture-overview/) · [Production Deployment →](https://crawlo.readthedocs.io/en/master/deployment/)
 
 ---
 
@@ -118,17 +114,17 @@ crawlo run example
 
 | You are? | Recommended Reading |
 |----------|-------------------|
-| **Beginner** | [5-Min Quickstart](docs/getting-started/5min-quickstart.md) → [Installation](docs/getting-started/installation.md) |
-| **Developer** | [Configuration Guide](docs/guides/configuration/) → [Scheduling Guide](docs/guides/scheduling/) |
-| **Ops** | [Deployment Modes](docs/architecture-overview.md) → [Checkpoint System](docs/concepts/checkpoint-guide.md) → **[Production Deployment](docs/deployment.md)** |
+| **Beginner** | [5-Min Quickstart](https://crawlo.readthedocs.io/en/master/getting-started/5min-quickstart/) → [Installation](https://crawlo.readthedocs.io/en/master/getting-started/installation/) |
+| **Developer** | [Configuration Guide](https://crawlo.readthedocs.io/en/master/guides/configuration/) → [Scheduling Guide](https://crawlo.readthedocs.io/en/master/guides/scheduling/) |
+| **Ops** | [Deployment Modes](https://crawlo.readthedocs.io/en/master/architecture-overview/) → [Checkpoint System](https://crawlo.readthedocs.io/en/master/concepts/checkpoint-guide/) → **[Production Deployment](https://crawlo.readthedocs.io/en/master/deployment/)** |
 
-👉 **[Browse Complete Docs →](docs/index.md)**
+👉 **[Browse Complete Docs →](https://crawlo.readthedocs.io/en/master/)**
 
 ---
 
 ## <a id="examples-en"></a>💡 Examples
 
-Check out the [`examples/`](examples/) directory (index: [examples/README.md](examples/README.md)):
+Check out the [`examples/`](https://github.com/crawl-coder/Crawlo/tree/master/examples) directory (index: [examples/README.md](https://github.com/crawl-coder/Crawlo/blob/master/examples/README.md)):
 - **simple_quickstart** - Minimal spider, quick start
 - **real_world_catalog** - Whole-site crawl: pagination / dedup / storage / monitoring (bundled local mock site)
 - **ofweek_standalone** - Production-style single-node spider: notifications / database / adaptive selectors
@@ -140,7 +136,7 @@ Check out the [`examples/`](examples/) directory (index: [examples/README.md](ex
 
 ## 🤝 Contributing
 
-Issues and Pull Requests are welcome! Please read the [contribution guide](CONTRIBUTING.md) (in Chinese) first, and report security issues privately as described in [SECURITY.md](SECURITY.md).
+Issues and Pull Requests are welcome! Please read the [contribution guide](https://github.com/crawl-coder/Crawlo/blob/master/CONTRIBUTING.md) (in Chinese) first, and report security issues privately as described in [SECURITY.md](https://github.com/crawl-coder/Crawlo/blob/master/SECURITY.md).
 
 1. Fork the repository
 2. Create your branch from `develop` (`git checkout -b feat/amazing-feature develop`)
@@ -152,7 +148,7 @@ Issues and Pull Requests are welcome! Please read the [contribution guide](CONTR
 
 ## 📄 License
 
-Licensed under BSD 3-Clause - see the [LICENSE](LICENSE) file for details.
+Licensed under BSD 3-Clause - see the [LICENSE](https://github.com/crawl-coder/Crawlo/blob/master/LICENSE) file for details.
 
 ---
 

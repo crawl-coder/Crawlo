@@ -11,7 +11,7 @@
 > 例外：安全问题可以在次版本或补丁版本中改变默认行为（如 1.7.4 起 Redis 队列不再读取 pickle），
 > 但必须提供迁移路径，并在 CHANGELOG 与发布说明中单列。
 >
-> 当前版本：已发布 **v1.8.0rc1**，`develop` 为 1.8.0.dev0（公开 API 自 1.8.0b1 冻结）。权威符号清单见 [api-surface.md](api-surface.md)；
+> 当前版本：已发布 **v1.8.0rc3**（Git tag），即将发布 **1.8.0** 正式版（公开 API 自 1.8.0b1 冻结）。权威符号清单见 [api-surface.md](api-surface.md)；
 > 升级步骤与 `LEGACY_*` 开关的完整说明见[迁移指南](../migration/1.7-to-1.8.md)。
 
 **守护**：`tests/arch/test_deprecation_registry.py` 扫描 `crawlo/` 中每个 `warnings.warn(..., DeprecationWarning)`

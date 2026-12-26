@@ -34,6 +34,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import aiohttp
 
+from crawlo.utils.redact import redact_url
 from crawlo.http import Request, Response
 from crawlo.logging import get_logger
 from crawlo.middleware.retry import _MW_PROXY_META_KEY
@@ -54,13 +55,14 @@ def mask_proxy(proxy: Optional[str]) -> str:
     try:
         parts = urlsplit(proxy)
         if parts.username is None and parts.password is None:
-            return proxy
+            return redact_url(proxy)
         host = parts.hostname or ""
         netloc = f"***:***@{host}"
         if parts.port:
             netloc = f"{netloc}:{parts.port}"
-        return urlunsplit(
-            (parts.scheme, netloc, parts.path, parts.query, parts.fragment)
+        # 查询参数中的凭据（?token= 等）同样打码
+        return redact_url(
+            urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
         )
     except ValueError:
         return "***masked***"
@@ -116,7 +118,7 @@ class ProxyMiddleware:
             self.mode = "dynamic"
             self.enabled = True
             self.logger.info(
-                f"ProxyMiddleware enabled (dynamic mode) | API: {self.api_url}"
+                f"ProxyMiddleware enabled (dynamic mode) | API: {redact_url(self.api_url)}"
             )
         else:
             self.mode = None

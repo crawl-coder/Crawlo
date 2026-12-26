@@ -244,7 +244,7 @@ DOWNLOADER = 'crawlo.downloader.CurlCffiDownloader'
 基础浏览器渲染下载器，适合需要 JS 渲染但无强反爬的站点。
 
 ```bash
-pip install "crawlo[render] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+pip install "crawlo[render]"
 playwright install chromium
 ```
 
@@ -280,7 +280,7 @@ yield Request(
 基于 Firefox C++ 补丁的反检测浏览器，适合中度反爬站点。
 
 ```bash
-pip install "crawlo[render] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+pip install "crawlo[render]"
 python -m camoufox fetch   # 首次使用需下载 Camoufox 浏览器
 ```
 

@@ -64,7 +64,12 @@ def test_custom_spider_modules_seen_by_list_check_run(custom_modules_project):
     assert listed['spiders'][0]['module'] == 'crawlers.probe'
 
     checked = json.loads(run_crawlo('check', '--json', cwd=project).stdout)
-    assert checked == {'success': True, 'total_spiders': 1, 'issues': []}
+    assert checked == {
+        'success': True,
+        'total_spiders': 1,
+        'import_errors': [],
+        'issues': [],
+    }
 
     proc = run_crawlo(
         'run',

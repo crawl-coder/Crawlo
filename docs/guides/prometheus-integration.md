@@ -9,9 +9,8 @@
 ### 1. 安装依赖
 
 ```bash
-# 1.8 预发布版
-pip install "crawlo[monitoring] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
-# 开发版把 @v1.8.0rc1 换成 @develop；或单独安装：pip install "prometheus-client>=0.19.0"
+pip install "crawlo[monitoring]"
+# 或单独安装：pip install "prometheus-client>=0.19.0"
 ```
 
 ### 2. 配置爬虫

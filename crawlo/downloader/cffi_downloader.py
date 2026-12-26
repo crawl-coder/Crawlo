@@ -13,6 +13,7 @@ except ImportError as _e:  # DEP-02：缺失时给出安装命令
         name='curl_cffi',
     ) from _e
 
+from crawlo.utils.redact import redact_url
 from crawlo.http.response import Response
 from crawlo.downloader._http_base import HttpDownloaderBase
 from crawlo.logging import get_logger
@@ -304,12 +305,16 @@ class CurlCffiDownloader(HttpDownloaderBase):
                 if proxy.startswith(('http://', 'https://', 'socks5://', 'socks4://')):
                     kwargs["proxies"] = {"http": proxy, "https": proxy}
                 else:
-                    self.logger.warning(f"代理协议未知，尝试直接使用: {proxy}")
+                    self.logger.warning(
+                        f"代理协议未知，尝试直接使用: {redact_url(proxy)}"
+                    )
                     kwargs["proxies"] = {"http": proxy, "https": proxy}
             elif isinstance(proxy, dict):
                 kwargs["proxies"] = proxy
             else:
-                self.logger.error(f"不支持的 proxy 类型: {type(proxy)}，值: {proxy}")
+                self.logger.error(
+                    f"不支持的 proxy 类型: {type(proxy)}，值: {redact_url(proxy)}"
+                )
 
         # 处理通过 meta 传递的代理认证信息
         proxy_auth_header = request.headers.get(

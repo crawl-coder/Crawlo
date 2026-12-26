@@ -24,8 +24,9 @@ Engine 以组合方式持有（``engine._cluster_node``），双方只经 :class
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
-from typing import TYPE_CHECKING, Any, List, Optional, Protocol
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Protocol
 
 from crawlo.cluster.coordinator import ClusterState, ack_stream_message
 from crawlo.cluster.coordinator_seed import SEED_LOCK_LUA, SEED_UNLOCK_LUA
@@ -64,6 +65,18 @@ except ImportError:  # pragma: no cover
     worker_consumer_matcher: Any = None  # type: ignore[no-redef]
 
 from crawlo.utils.alerting import send_alert
+
+
+# 日志文件名追加 worker_id 的进程级状态（日志配置是进程级单例）：
+# - base：追加前的原始路径，后缀总是基于它计算（多个节点 / 重复调用不叠加）；
+# - applied：最近一次由节点写入的路径，不一致说明日志被重新配置过，以新路径为原始路径；
+# - nodes：已追加后缀、尚未停止的节点（停止时还原为剩余节点的后缀或原始路径）。
+_worker_log_lock = threading.Lock()
+_worker_log_state: Dict[str, Any] = {'base': None, 'applied': None, 'nodes': []}
+
+
+def _reset_worker_log_state() -> None:
+    _worker_log_state.update(base=None, applied=None, nodes=[])
 
 
 class EngineHooks(Protocol):
@@ -549,11 +562,50 @@ class ClusterNode:
             worker_id = self.state.worker_id
             if not worker_id:
                 return
-            new_path = worker_log_path(log_config.file_path, str(worker_id))
-            if new_path != log_config.file_path:
-                LogManager().set_file_path(new_path)
+            with _worker_log_lock:
+                st = _worker_log_state
+                current = log_config.file_path
+                if st['base'] is None or current != st['applied']:
+                    # 首次追加，或日志已被重新配置：当前路径即原始路径
+                    _reset_worker_log_state()
+                    st['base'] = current
+                new_path = worker_log_path(st['base'], str(worker_id))
+                if new_path != current:
+                    LogManager().set_file_path(new_path)
+                st['nodes'] = [n for n in st['nodes'] if n is not self] + [self]
+                st['applied'] = LogManager().config.file_path
         except Exception as exc:
             self.logger.debug("LOG_FILE_WORKER_ID 动态更新跳过（不影响运行）: %s", exc)
+
+    def _restore_log_file(self) -> None:
+        """节点停止时撤销本节点追加的 worker_id 后缀（见 :meth:`apply_worker_id_to_log_file`）。"""
+        try:
+            from crawlo.logging.manager import LogManager
+
+            with _worker_log_lock:
+                st = _worker_log_state
+                if self not in st['nodes']:
+                    return
+                st['nodes'] = [n for n in st['nodes'] if n is not self]
+                log_config = LogManager().config
+                if not log_config or log_config.file_path != st['applied']:
+                    # 日志已被重新配置：不覆盖新配置
+                    if not st['nodes']:
+                        _reset_worker_log_state()
+                    return
+                if st['nodes']:
+                    last = st['nodes'][-1]
+                    target = worker_log_path(st['base'], str(last.state.worker_id))
+                else:
+                    target = st['base']
+                if target != log_config.file_path:
+                    LogManager().set_file_path(target)
+                if st['nodes']:
+                    st['applied'] = LogManager().config.file_path
+                else:
+                    _reset_worker_log_state()
+        except Exception as exc:
+            self.logger.debug("日志文件路径还原跳过（不影响运行）: %s", exc)
 
     # ------------------------------------------------------------------
     # 生命周期：后台任务 / 关闭
@@ -632,6 +684,8 @@ class ClusterNode:
 
         except Exception as e:
             self.logger.debug(f"Cluster shutdown error: {e}")
+        finally:
+            self._restore_log_file()
 
     async def drain(self) -> None:
         """等待在途请求结束后再注销 Worker；超时后取消残留请求（由 failover 回收）。

@@ -31,6 +31,7 @@ import functools
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional, Set
 
+from crawlo.utils.redact import redact_url
 from crawlo.downloader import DownloaderBase, _utf8_content_type_headers
 from crawlo.http.response import Response
 from crawlo.logging import get_logger
@@ -144,7 +145,7 @@ class CamoufoxDownloader(DownloaderBase):
         self._current_proxy = effective_proxy
         self.logger.info(
             f"Camoufox initialized (headless={self.headless}, "
-            f"proxy={effective_proxy or 'direct'})"
+            f"proxy={redact_url(effective_proxy or 'direct')})"
         )
 
     # ---- 同步下载核心（在后台线程运行）----
@@ -237,7 +238,7 @@ class CamoufoxDownloader(DownloaderBase):
         if target_proxy != self._current_proxy:
             old_proxy = self._current_proxy
             self.logger.info(
-                f"Proxy changed: {old_proxy or 'direct'} → {target_proxy or 'direct'}, "
+                f"Proxy changed: {redact_url(old_proxy or 'direct')} → {redact_url(target_proxy or 'direct')}, "
                 f"restarting browser..."
             )
             await self._restart_browser(target_proxy)

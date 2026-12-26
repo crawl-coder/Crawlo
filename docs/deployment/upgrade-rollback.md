@@ -59,9 +59,7 @@ python scripts/release_check.py
 pip freeze > requirements-backup.txt
 
 # 2. 升级 Crawlo
-pip install --upgrade crawlo   # PyPI 稳定版（目前 1.7.x）
-# 1.8 预发布版尚未上 PyPI，从 GitHub tag 安装（extras 写成 "crawlo[render] @ git+...@v1.8.0rc1"）：
-# pip install "crawlo @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+pip install --upgrade crawlo   # 带 extras 时写成 pip install --upgrade "crawlo[render]"
 
 # 3. 验证导入：把 DeprecationWarning 升级为错误，并导入项目自己的 settings
 #    （DeprecationWarning 默认不显示；只 import crawlo 触发不到项目代码中的弃用用法）

@@ -44,12 +44,8 @@ def logger():
 
 
 console = Console()
-_err_console = Console(stderr=True)
-
-
-def _warn(message: str, *, show_json: bool = False) -> None:
-    """--json 模式下警告写 stderr，保证 stdout 只留一个 JSON 对象"""
-    (_err_console if show_json else console).print(message)
+# --json 模式下 stdout 只留一个 JSON 对象，提示 / 警告 / 进度改写 stderr
+stderr_console = Console(stderr=True)
 
 
 def check_redis_connection(settings, quiet=False):
@@ -130,6 +126,9 @@ _RUN_EPILOG = """\
 -s 的值按 Python 字面量解析（1 / 1.5 / True / None / [1, 2] / {"a": 1}），
 其余按字符串处理；需要字符串形式的数字时加引号：-s 'REDIS_PASSWORD="123"'。
 -a 的值始终为字符串，运行前设置为爬虫类属性（仅对单个爬虫生效）。
+
+命令行覆盖项（-L / --concurrency / --no-stats / -s / --mode）作用于项目配置层：
+覆盖 settings.py，但爬虫 custom_settings 中的同名键仍以 custom_settings 为准。
 """
 
 
@@ -177,7 +176,9 @@ def build_parser():
         help='日志级别（DEBUG/INFO/WARNING/ERROR）',
     )
     parser.add_argument(
-        '--concurrency', metavar='NUM', help='并发数（正整数，覆盖 CONCURRENCY）'
+        '--concurrency',
+        metavar='NUM',
+        help='并发数（正整数，覆盖 settings.py 的 CONCURRENCY；custom_settings 中的同名键优先）',
     )
     parser.add_argument(
         '-s',
@@ -187,7 +188,7 @@ def build_parser():
         type=_key_value,
         default=[],
         metavar='KEY=VALUE',
-        help='覆盖配置项，可重复（优先级最高）',
+        help='覆盖项目配置项，可重复（custom_settings 中的同名键优先）',
     )
     parser.add_argument(
         '-a',
@@ -217,8 +218,11 @@ def build_parser():
     return parser
 
 
-def _parse_concurrency(raw):
-    """--concurrency：非法值或非正数给出提示并忽略（保持历史上"忽略"的退出码）"""
+def _parse_concurrency(raw, out=None):
+    """--concurrency：非法值或非正数给出提示并忽略（保持历史上"忽略"的退出码）
+
+    ``out``：提示输出到的 Console（--json 时为 stderr）
+    """
     if raw is None:
         return None
     try:
@@ -226,7 +230,7 @@ def _parse_concurrency(raw):
     except (TypeError, ValueError):
         value = 0
     if value <= 0:
-        console.print(
+        (out or console).print(
             f"[yellow]--concurrency 需要正整数，收到 {escape(str(raw))!r}，已忽略。[/yellow]"
         )
         return None
@@ -340,6 +344,14 @@ def main(args):
     ns = parse_command_args(build_parser(), args)
 
     if not ns.spider:
+        if ns.json:
+            console.print_json(
+                data={
+                    "success": False,
+                    "error": "用法: crawlo run <爬虫名称>|all|schedule（完整参数: crawlo run -h）",
+                }
+            )
+            return 1
         console.print(
             "[bold red]用法:[/bold red] [blue]crawlo run[/blue] <爬虫名称>|all|schedule [bold yellow][--json] [--no-stats] [-L LEVEL] [--concurrency NUM] [-s KEY=VALUE] [-a KEY=VALUE] [--mode MODE][/bold yellow]"
         )
@@ -374,24 +386,28 @@ def main(args):
     show_json = ns.json
     no_stats = ns.no_stats
     log_level = ns.log_level
+    # 非结果类输出（提示、警告、进度）：--json 时写 stderr
+    notice = stderr_console if show_json else console
 
     # --config 从未实现（settings 模块由 crawlo.cfg 指定），明确告知而不是静默忽略
     if ns.config is not None:
-        _warn(
-            "[yellow]--config 参数暂不支持，已忽略；settings 模块请在 crawlo.cfg 中配置。[/yellow]",
-            show_json=show_json,
+        notice.print(
+            "[yellow]--config 参数暂不支持，已忽略；settings 模块请在 crawlo.cfg 中配置。[/yellow]"
         )
 
-    concurrency = _parse_concurrency(ns.concurrency)
+    concurrency = _parse_concurrency(ns.concurrency, out=notice)
     setting_overrides = {key: _setting_value(value) for key, value in ns.settings}
     spider_args = dict(ns.spider_args)
     if 'name' in spider_args:
-        console.print("[bold red]-a 不能覆盖爬虫的 name 属性[/bold red]")
+        msg = "-a 不能覆盖爬虫的 name 属性"
+        if show_json:
+            console.print_json(data={"success": False, "error": msg})
+        else:
+            console.print(f"[bold red]{msg}[/bold red]")
         return 1
     if spider_args and spider_arg.lower() == 'all':
-        _warn(
-            "[yellow]-a 爬虫参数只对单个爬虫生效，crawlo run all 时已忽略。[/yellow]",
-            show_json=show_json,
+        notice.print(
+            "[yellow]-a 爬虫参数只对单个爬虫生效，crawlo run all 时已忽略。[/yellow]"
         )
         spider_args = {}
 
@@ -424,7 +440,8 @@ def main(args):
             custom_settings['CONCURRENCY'] = concurrency
         if no_stats:
             custom_settings['STATS_DUMP'] = False
-        # -s 覆盖项优先级最高（显式 -s 与上面的快捷选项冲突时以 -s 为准）
+        # 显式 -s 与上面的快捷选项冲突时以 -s 为准；这些覆盖项作用于项目配置层，
+        # 爬虫 custom_settings 中的同名键仍优先（与 1.7 行为一致）
         run_mode = setting_overrides.get('RUN_MODE', ns.mode)
         if run_mode in RUN_MODES:
             custom_settings.update(_mode_priority_overrides(run_mode))
@@ -448,9 +465,9 @@ def main(args):
                 checkpoint_mgr = CheckpointManager(spider_arg, settings)
                 asyncio.run(checkpoint_mgr.clear())
                 if clean_checkpoint:
-                    console.print(f"[green]检查点已清除: {spider_arg}[/green]")
+                    notice.print(f"[green]检查点已清除: {escape(spider_arg)}[/green]")
             except Exception as e:
-                console.print(f"[yellow]清除检查点失败: {escape(str(e))}[/yellow]")
+                notice.print(f"[yellow]清除检查点失败: {escape(str(e))}[/yellow]")
 
         # 检查Redis连接（如果是分布式模式）
         if not check_redis_connection(settings, quiet=show_json):
@@ -512,6 +529,7 @@ def main(args):
                 SpinnerColumn(),
                 TextColumn("[progress.description]{task.description}"),
                 transient=True,
+                console=notice,
             ) as progress:
                 progress.add_task("正在运行所有爬虫...", total=None)
                 result = run_with_cleanup(process.crawl(spider_names))
@@ -548,7 +566,6 @@ def main(args):
         spider_name = spider_arg
         if not process.is_spider_registered(spider_name):
             available = process.get_spider_names()
-            msg = f"爬虫 '[cyan]{escape(spider_name)}[/cyan]' 未找到。"
             if show_json:
                 console.print_json(
                     data={
@@ -559,15 +576,20 @@ def main(args):
                 )
                 return 1
             else:
-                panel_content = Text.from_markup(msg + "\n")
+                # Text.append 不解析 rich 标记：样式用 style 参数给出，用户输入按原文显示
+                panel_content = Text("爬虫 '")
+                panel_content.append(spider_name, style="cyan")
+                panel_content.append("' 未找到。\n")
                 if available:
                     panel_content.append("\n可用爬虫:\n")
                     for name in sorted(available):
                         cls = process.get_spider_class(name)
                         class_name = cls.__name__ if cls else 'Unknown'
-                        panel_content.append(
-                            f"  • [cyan]{name}[/cyan] ([green]{class_name}[/green])\n"
-                        )
+                        panel_content.append("  • ")
+                        panel_content.append(name, style="cyan")
+                        panel_content.append(" (")
+                        panel_content.append(class_name, style="green")
+                        panel_content.append(")\n")
                 else:
                     panel_content.append("\n未找到爬虫。请检查爬虫模块。")
 
@@ -588,6 +610,7 @@ def main(args):
             SpinnerColumn(),
             TextColumn("[progress.description]{task.description}"),
             transient=True,
+            console=notice,
         ) as progress:
             progress.add_task(f"正在运行 {spider_name}...", total=None)
             result = run_with_cleanup(process.crawl(spider_name))
@@ -598,7 +621,7 @@ def main(args):
         elif r["success"]:
             console.print(
                 Panel(
-                    f"[bold green]爬虫 '[cyan]{spider_name}[/cyan]' 运行完成！[/bold green]",
+                    f"[bold green]爬虫 '[cyan]{escape(spider_name)}[/cyan]' 运行完成！[/bold green]",
                     title="完成",
                     border_style="green",
                 )
@@ -606,7 +629,7 @@ def main(args):
         else:
             console.print(
                 Panel(
-                    f"[bold red]爬虫 '[cyan]{spider_name}[/cyan]' 运行失败（关闭原因：{escape(str(r['reason']))}）[/bold red]",
+                    f"[bold red]爬虫 '[cyan]{escape(spider_name)}[/cyan]' 运行失败（关闭原因：{escape(str(r['reason']))}）[/bold red]",
                     title="运行失败",
                     border_style="red",
                 )

@@ -11,8 +11,8 @@ CloakBrowser 是源码级修补的 Chromium 浏览器，通过 57 项 C++ 补丁
 ### 1. 安装
 
 ```bash
-# 推荐：通过 Crawlo 的 stealth extra 安装（CloakBrowser 下载器随 1.8 提供，目前为预发布版）
-pip install "crawlo[stealth] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+# 推荐：通过 Crawlo 的 stealth extra 安装（CloakBrowser 下载器自 1.8 起提供）
+pip install "crawlo[stealth]"
 
 # 或在已安装 Crawlo 1.8 的环境中单独补装依赖
 pip install "cloakbrowser[geoip]>=0.4.0,<0.5"
@@ -376,7 +376,7 @@ Crawlo 没有提供指定 CloakBrowser 二进制路径的配置项（`CLOAKBROWS
 ### 提示 "cloakbrowser not installed"
 
 ```bash
-pip install "crawlo[stealth] @ git+https://github.com/crawl-coder/Crawlo.git@v1.8.0rc1"
+pip install "crawlo[stealth]"
 # 或只补装依赖
 pip install "cloakbrowser[geoip]>=0.4.0,<0.5"
 ```

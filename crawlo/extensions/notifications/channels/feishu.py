@@ -97,9 +97,10 @@ class FeishuChannel(NotificationChannel):
         import hmac
         import base64
 
+        # 飞书自定义机器人签名：以 "timestamp\nsecret" 为密钥、对空串做 HMAC-SHA256
         string_to_sign = f'{timestamp}\n{self.secret}'
         hmac_code = hmac.new(
-            self.secret.encode('utf-8'), string_to_sign.encode('utf-8'), hashlib.sha256
+            string_to_sign.encode('utf-8'), digestmod=hashlib.sha256
         ).digest()
         return base64.b64encode(hmac_code).decode('utf-8')
 
@@ -122,20 +123,19 @@ class FeishuChannel(NotificationChannel):
             # 构建飞书消息格式
             feishu_message = self._build_feishu_message(message)
 
-            # 准备请求参数
-            params = {'timestamp': '', 'sign': ''}
-
-            # 如果设置了密钥，则生成签名
+            # 如果设置了密钥，签名字段放在请求体中（飞书要求）
             if self.secret:
                 timestamp = str(int(time.time()))
-                signature = self._get_signature(timestamp)
-                params = {'timestamp': timestamp, 'sign': signature}
+                feishu_message = {
+                    'timestamp': timestamp,
+                    'sign': self._get_signature(timestamp),
+                    **feishu_message,
+                }
 
             # 发送请求
             response = _HTTP_CLIENT.post(
                 url=self.webhook_url,
                 json=feishu_message,
-                params=params,
                 headers={'Content-Type': 'application/json'},
                 timeout=10,
             )
