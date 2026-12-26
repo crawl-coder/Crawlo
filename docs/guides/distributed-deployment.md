@@ -307,11 +307,15 @@ $ crawlo dead-letter retry my_project broken
 `CLUSTER_WORKER_TIMEOUT`，默认 90 秒，再经 30 秒确认）、空闲 worker 的主动扫描（pending 超过
 `DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE`，默认 120 秒）、以及新 worker 启动时的孤儿回收。投递语义是"至少一次"，被回收的任务可能被处理两次，
 写库请做幂等（见[可靠性与故障恢复](../concepts/distributed-reliability.md)）。
-管道层：默认引擎下，一个请求要等它产出的数据全部经过管道后才确认；1.8.1 起 JSON Lines / CSV 管道在每条数据写入文件
+管道层：一个请求要等它产出的数据全部经过管道后才确认（默认引擎与 `LEGACY_ENGINE = True` 相同）；1.8.1 起 JSON Lines / CSV 管道在每条数据写入文件
 （flush 到操作系统）后才返回，所以 kill -9 不会丢失已确认请求的数据（1.8.0 及以前 JSON Lines 每 100 条落盘一次，
 实测崩溃 worker 丢失了 29 条已确认的数据）。仍需注意：写入只保证交给操作系统，整机掉电不在保证范围内；
-`LEGACY_ENGINE = True` 时数据经内部队列异步进入管道，请求可能先于数据写入被确认；被杀 worker 的在途请求被回收重抓时，
-若它产出的数据已在 `RedisDedupPipeline` 登记过指纹，重抓的同内容数据会被当作重复丢弃。
+数据项去重：1.8.1 起去重管道只先检查，数据通过整条管道链（写入完成）后才登记指纹，被杀 worker 在途请求产出、
+尚未写出的数据不会留下指纹，回收重抓的同内容数据正常写入（1.8.0 及以前在写入之前就登记，重抓的数据被当作重复丢弃）。
+代价是两个 worker 几乎同时处理同内容数据时（都在对方登记之前完成检查），两条都可能写入，下游仍需幂等。
+种子层：生成种子的 worker 在 `start_requests` 尚未执行完时被杀，正在运行的其他 worker 不会接着生成剩余种子
+（已入队的种子不受影响；它的心跳过期后新启动的 worker 会重新运行 `start_requests`，已抓过的请求由去重过滤）。
+`LEGACY_ENGINE = True` 按队列余量分批生成种子，种子生成持续的时间更长。
 正常停止请用 Ctrl+C / SIGTERM，对数据完整性要求高时用数据库管道并做幂等写入。
 
 **Q：如何扩容、缩容？**

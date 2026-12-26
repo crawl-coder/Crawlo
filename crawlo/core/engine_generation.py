@@ -284,6 +284,8 @@ class RequestGenerationMixin:
 
         if self.processor is None:
             return
+        # 现有引擎不启动 Processor 后台循环：enqueue 在本任务内立即处理（入队与取出之间无 await），
+        # 所以本请求的数据 / 子请求都在 crawl_task 的 ACK 之前经过管道 / 入队（STAB-14）
         async for spider_output in outputs:
             if isinstance(spider_output, Request):
                 # 框架级 depth 传播：子请求 depth = 父请求 depth + 1

@@ -22,6 +22,9 @@
 - **下载与重试**（STAB-11）：重定向跳到 `allowed_domains` 之外时在跟随前拦截并交给 errback（SCN-A-04）；证书校验失败、重定向环、URL 无主机等确定性错误不再重试（SCN-A-09）；429 / 503 的 `Retry-After` 作为重试等待下限，最长 60 秒（SCN-A-02）；`DOWNLOAD_TIMEOUT` 按浮点数读取（SCN-A-01）；aiohttp / httpx 读取超时由 `DOWNLOAD_TIMEOUT` 的 50% 改为完整超时，协议库自身的超时不再被误报为"绝对超时 / 代理连接可能死锁"，`DownloadError` 保留 `__cause__` / `.original`（SCN-A-11）。
 - **统计口径**（STAB-12）：响应缺少 `Content-Length` 时按响应体长度累加 `response_total_bytes`（EXT-API-05）；新运行时 `max_concurrent_seen` 按下载槽位统计，不超过 `CONCURRENCY`，`concurrency_utilization` ≤ 100%（EXT-API-06，SCN-B-02）；引擎关闭前刷新 `queue_size` / `queue/backlog`；HealthCheck 的 `total_requests` 计入重试。
 
+- **kill -9 后重抓的数据被当作重复丢弃**（STAB-13）：数据项去重管道（Redis / Memory / Bloom / MySQL）改为先检查、数据通过整条管道链（写入完成）后才登记指纹；被下游丢弃、写入出错或处理中进程被 kill -9 时不登记（此前在写入前即登记，分布式 worker 被杀后回收重抓的同内容数据被当作重复丢弃）。同一进程内并发到达的同内容数据仍只写入一份；跨 worker 几乎同时处理同内容数据时可能各写一份（至少一次，下游需幂等）。直接调用去重管道 `process_item` 的行为不变。
+- 文档：分布式部署指南中"现有引擎请求可能先于数据被确认"的说法有误（经核实现有引擎同样在数据经过管道后才 ACK），已更正并以回归测试锁定（STAB-14）。
+
 ### Added
 
 - 统计键 `queue/dedup_discard_failed`、`queue/backend_unavailable`；`crawlo run --json` 的 `checkpoint_saved` 字段与 `Crawler.checkpoint_saved` 属性。

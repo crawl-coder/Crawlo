@@ -42,6 +42,7 @@ Pipeline体系说明：
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import inspect
 import time
 import warnings
@@ -62,6 +63,13 @@ from crawlo.utils.request.fingerprint import FingerprintGenerator
 # aiofiles 按需导入（DEP-02）：只检查是否安装，首次使用时才真正 import
 aiofiles = lazy_module('aiofiles', 'aiofiles 异步文件写入')
 AIOFILES_AVAILABLE = _dep_available('aiofiles')
+
+# STAB-13：PipelineManager 处理一条数据期间，去重管道把"已检查、待登记"的指纹放进这个列表，
+# 由管道链成功结束时登记（``_commit_deferred_fingerprints``）、丢弃 / 出错 / 取消时撤销
+# （``_release_deferred_fingerprints``）。不在管道链中（直接调用 ``process_item``）时为 None，立即登记。
+_deferred_fingerprints: contextvars.ContextVar[Optional[list]] = contextvars.ContextVar(
+    'crawlo_deferred_item_fingerprints', default=None
+)
 
 
 class BasePipeline(ABC):
@@ -407,8 +415,16 @@ class DedupPipeline(ResourceManagedPipeline):
             # 生成数据项指纹
             fingerprint = self._generate_item_fingerprint(item)
 
-            # 检查并记录指纹（PIPE-04：后端可一次往返完成）
-            added = await self._add_if_absent(fingerprint)
+            deferred = _deferred_fingerprints.get()
+            if deferred is not None and self._can_defer_record():
+                # STAB-13：经管道链处理时只检查（进程内占位），整条管道链成功后才登记，
+                # 避免"指纹已登记、数据未写出"时进程被杀，重抓的同内容数据被当作重复丢弃
+                added = await self._claim_fingerprint(fingerprint)
+                if added:
+                    deferred.append((self, fingerprint))
+            else:
+                # 检查并记录指纹（PIPE-04：后端可一次往返完成）
+                added = await self._add_if_absent(fingerprint)
 
             if not added:
                 # 如果已存在，丢弃这个数据项
@@ -475,6 +491,63 @@ class DedupPipeline(ResourceManagedPipeline):
         await self._record_fingerprint(fingerprint)
         return True
 
+    @property
+    def _inflight_fingerprints(self) -> set:
+        """本进程中已检查、尚未登记（数据还在管道链中）的指纹（STAB-13）"""
+        inflight = self.__dict__.get('_inflight_fps')
+        if inflight is None:
+            inflight = self.__dict__['_inflight_fps'] = set()
+        return inflight
+
+    def _can_defer_record(self) -> bool:
+        """能否拆成"检查 → 链尾登记"两步（STAB-13）
+
+        需要实现了 ``_check_fingerprint_exists``；子类自行改写了 ``_add_if_absent``
+        （内置去重管道之外）时，其检查与登记逻辑无法拆开，保持立即登记。
+        """
+        cls = type(self)
+        if cls._check_fingerprint_exists is DedupPipeline._check_fingerprint_exists:
+            return False
+        if cls._record_fingerprint is DedupPipeline._record_fingerprint:
+            return False
+        add = cls._add_if_absent
+        return add is DedupPipeline._add_if_absent or getattr(
+            add, '__module__', ''
+        ).startswith('crawlo.pipelines.')
+
+    async def _claim_fingerprint(self, fingerprint: str) -> bool:
+        """检查指纹（不登记）：True 表示放行（已在本进程占位），False 表示重复（STAB-13）
+
+        进程内占位在第一个 ``await`` 之前完成，并发到达的同内容数据只有一条放行。
+        """
+        inflight = self._inflight_fingerprints
+        if fingerprint in inflight:
+            return False
+        inflight.add(fingerprint)
+        try:
+            exists = await self._check_fingerprint_exists(fingerprint)
+        except BaseException:
+            inflight.discard(fingerprint)
+            raise
+        if exists:
+            inflight.discard(fingerprint)
+            return False
+        return True
+
+    async def _commit_fingerprint(self, fingerprint: str) -> None:
+        """数据通过整条管道链后登记指纹并解除占位（STAB-13）；登记失败只记录，数据已写出"""
+        try:
+            await self._record_fingerprint(fingerprint)
+        except Exception as e:
+            self.logger.error(f"Error recording fingerprint {fingerprint}: {e}")
+            self.crawler.stats.inc_value('dedup/process_error_count')
+        finally:
+            self._inflight_fingerprints.discard(fingerprint)
+
+    def _release_fingerprint(self, fingerprint: str) -> None:
+        """数据被下游丢弃 / 出错 / 取消：解除占位，不登记（STAB-13）"""
+        self._inflight_fingerprints.discard(fingerprint)
+
     def _uses_legacy_hooks(self, owner: type) -> bool:
         """子类改写了 ``owner`` 的 check/record 钩子时，应走默认两步实现以保留其行为"""
         cls = type(self)
@@ -503,6 +576,20 @@ class DedupPipeline(ResourceManagedPipeline):
             fingerprint: 数据项指纹
         """
         raise NotImplementedError("子类必须实现 _record_fingerprint 方法")
+
+
+async def _commit_deferred_fingerprints(pending: list) -> None:
+    """管道链成功结束：登记各去重管道待登记的指纹（STAB-13）"""
+    while pending:
+        pipeline, fingerprint = pending.pop(0)
+        await pipeline._commit_fingerprint(fingerprint)
+
+
+def _release_deferred_fingerprints(pending: list) -> None:
+    """管道链未成功结束：撤销各去重管道的占位，不登记（STAB-13）"""
+    while pending:
+        pipeline, fingerprint = pending.pop()
+        pipeline._release_fingerprint(fingerprint)
 
 
 class FileBasedPipeline(ResourceManagedPipeline):
