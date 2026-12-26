@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [1.8.0rc3] - 2026-12-26
+
 ### Fixed
 
 - **同一进程运行多个爬虫时请求串到别的爬虫并丢失**（`crawlo run all` / `CrawlerProcess().crawl([...])`，Redis 队列）：没有 `custom_settings` 的爬虫共用进程级配置对象，调度器写入的 `SPIDER_NAME` 被后启动的爬虫覆盖，Redis 队列键与去重键取到别的爬虫名，请求被别的爬虫处理或当作重复丢弃（3 个爬虫各 30 个 URL：6 / 21 / 33 条，旧引擎丢 30 条；1.7.5 无此问题）。现在每个 Crawler 持有独立的配置副本，`AioRedisFilter` 也优先使用本爬虫名。
