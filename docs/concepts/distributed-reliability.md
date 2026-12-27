@@ -9,7 +9,8 @@
 
 Redis Stream + 消费组提供**至少一次**投递：
 
-- 消息被 `XREADGROUP` 投递给某个 consumer 后进入 PEL（待确认列表），直到被确认才删除；
+- 消息被 `XREADGROUP` 投递给某个 consumer 后进入 PEL（待确认列表），直到被确认才删除；新运行时一次读取多条
+  （不超过就绪窗口空位），未处理完的留在本地缓冲，worker 退出时同样不确认、由回收机制重新投递；
 - 请求成功时以一个 Lua 脚本原子执行 `XACK` + `XDEL`；失败时 NACK：原子地确认并删除原消息、
   以 `retry_count + 1` 重新 `XADD`，达到 `STREAM_DELIVERY_COUNT_LIMIT` 时转入死信流 `stream:failed`；
 - 回执带流名（`<流名>|<消息 ID>`），高优流与普通流的消息不会被确认到错误的流上；

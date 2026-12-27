@@ -366,6 +366,34 @@ class RuntimeEngine(Engine):
             )
         return True
 
+    def _seed_batch_supported(self) -> bool:
+        """调度器能否按批入队种子（PERF-02，见 ``Scheduler._supports_seed_batch``）"""
+        supports = getattr(self.scheduler, "_supports_seed_batch", None)
+        return callable(supports) and supports() is True
+
+    async def _schedule_seed_batch(self, requests) -> int:
+        """一批种子入队（等价于逐个 ``request_sink.enqueue(request, origin='seed')``），返回入队数"""
+        scheduler = self.scheduler
+        if scheduler is None:
+            self.logger.warning("Scheduler 未初始化，无法入队请求")
+            return 0
+        results = await scheduler._enqueue_seed_batch(requests)
+        enqueued = 0
+        for request, ok in zip(requests, results):
+            if not ok:
+                continue
+            enqueued += 1
+            if self.crawler is not None and self.crawler.spider is not None:
+                self.crawler.subscriber.emit_nowait(
+                    CrawlerEvent.REQUEST_SCHEDULED,
+                    request,
+                    self.crawler.spider,
+                    _spawn=self._create_background_task,
+                )
+        if enqueued:
+            self._request_available.set()
+        return enqueued
+
     @staticmethod
     def _warn_ignored_generation_settings(settings) -> None:
         """现有引擎的生成设置在新运行时下不生效（1.8 弃用，CORE-05）"""

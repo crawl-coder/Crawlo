@@ -91,11 +91,18 @@ python scripts/throughput_bench.py --ceiling              # 同时测裸 aiohttp
 
 # 分布式基线（需要独立的 Redis 实例）
 python scripts/dist_bench.py --redis-url redis://127.0.0.1:6379/0 -n 6000 --workers 3
+python scripts/dist_bench.py --redis-url redis://127.0.0.1:6379/0 --modes seeds,children --children 4 \
+    --repeat 3 --json-out dist.json --baseline scripts/dist_bench_baseline.json
 ```
 
 `throughput_bench.py` 输出 页/秒 与进程峰值内存（`--json` 输出 JSON），用于版本间相对比较；
 mock 站与爬虫在同一台机器上竞争 CPU，结果不代表真实站点的绝对吞吐。
-`dist_bench.py` 输出分布式吞吐、每请求 Redis 命令数与各 worker 负载。
+`dist_bench.py` 输出分布式吞吐、每请求 Redis 命令数、各 worker 负载与 PEL 峰值，有两种模式：纯种子（`seeds`）与
+种子 + 子请求（`children`，每个种子页产出 `--children K` 个子请求）。每请求命令数给出两种口径：
+**客户端命令数**（worker 发出的命令，`EVALSHA` 计 1 条、pipeline 内每条计 1 条；"每请求 ≤ 6"按此口径）与
+**commandstats**（`INFO commandstats` 差分，Lua 脚本内部执行的命令也计入，数值更大）。
+`--baseline` 与上一版本的 JSON 结果对比，吞吐低于 95% 或客户端命令数超过 6 时在表格中标注；
+CI 的 integration job 每次运行两种模式并写入 job summary（只标注，不让 CI 失败）。
 结果与长跑报告一起归档到 `docs/releases/stability-report.md`。
 
 ## 4. 故障注入

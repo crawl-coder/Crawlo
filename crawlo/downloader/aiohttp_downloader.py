@@ -242,6 +242,11 @@ class AioHttpDownloader(HttpDownloaderBase):
         """
         super().__init__(crawler)
         self.session: Optional[ClientSession] = None
+        # 逐跳检查重定向目标用的 session（与 self.session 共用连接池与 CookieJar，首次需要时创建）
+        self._guarded_session: Optional[ClientSession] = None
+        self._session_options: Dict[str, Any] = {}
+        # DOWNLOAD_STATS（open() 时读取一次，不再每个请求查配置）
+        self._download_stats = True
         # 是否发起过 HTTPS 请求：关闭时只有 SSL 连接需要等待底层传输优雅关闭
         self._used_ssl = False
         self._timeout_secs: float = 30.0  # 总超时配置（DOWNLOAD_TIMEOUT，浮点秒数）
@@ -316,15 +321,22 @@ class AioHttpDownloader(HttpDownloaderBase):
         # 基于 DOWNLOAD_TIMEOUT 计算分层超时：total=100%、sock_read=100%、connect=33%（上限 10 秒）
         timeout = _client_timeout(timeout_secs)
 
+        self._download_stats = self.crawler.settings.get_bool("DOWNLOAD_STATS", True)
+
         # 创建持久化 session
         # unsafe=True：aiohttp 默认的 CookieJar 会丢弃 IP 地址站点设置的 Cookie，
         # 与 httpx / curl-cffi 行为不一致（按 IP 访问的内网接口、测试站登录态丢失）
+        # 重定向守卫的 TraceConfig 不挂在主 session 上：aiohttp 对挂了 TraceConfig 的 session
+        # 每个请求都创建 Trace 并发送 6～7 个信号（即使只订阅了重定向），单机吞吐约降 1%～2%。
+        # 只有登记了守卫的请求（OffsiteMiddleware 启用且跟随重定向）才走 _guarded_session（SCN-A-04）
+        self._session_options = {
+            "timeout": timeout,
+            "auto_decompress": auto_decompress,
+        }
         self.session = ClientSession(
             connector=connector,
-            timeout=timeout,
-            auto_decompress=auto_decompress,
             cookie_jar=CookieJar(unsafe=True),
-            trace_configs=[_redirect_trace_config()],
+            **self._session_options,
         )
 
         self.logger.info(
@@ -352,9 +364,7 @@ class AioHttpDownloader(HttpDownloaderBase):
             await self._semaphore.acquire()
             self._active_requests += 1
 
-        start_time = None
-        if self.crawler.settings.get_bool("DOWNLOAD_STATS", True):
-            start_time = time.time()
+        start_time = time.time() if self._download_stats else None
 
         try:
             # 检查是否为重试请求
@@ -374,7 +384,7 @@ class AioHttpDownloader(HttpDownloaderBase):
             if is_retry or self.has_request_timeout(request):
                 request_timeout = _client_timeout(timeout_secs)
             try:
-                response = await self._run_with_absolute_timeout(
+                response = await run_with_absolute_timeout(
                     self._download_with_timeout(request, request_timeout),
                     absolute_timeout,
                 )
@@ -423,11 +433,27 @@ class AioHttpDownloader(HttpDownloaderBase):
         except Exception:
             return None
 
-    @staticmethod
-    async def _run_with_absolute_timeout(coro, absolute_timeout: float):
-        """绝对超时保护：超时即取消下载并抛 ``AbsoluteTimeoutError``（asyncio.TimeoutError 子类）；
-        aiohttp 自身的超时异常原样抛出。实现见 ``_http_base.run_with_absolute_timeout``"""
-        return await run_with_absolute_timeout(coro, absolute_timeout)
+    #: 绝对超时保护：超时即取消下载并抛 ``AbsoluteTimeoutError``（asyncio.TimeoutError 子类）；
+    #: aiohttp 自身的超时异常原样抛出。实现见 ``_http_base.run_with_absolute_timeout``
+    #: （download() 直接调用该函数，少一层协程）
+    _run_with_absolute_timeout = staticmethod(run_with_absolute_timeout)
+
+    def _session_for_request(self) -> ClientSession:
+        """本次请求使用的 session：登记了重定向守卫时用挂 TraceConfig 的 session 逐跳检查（SCN-A-04）"""
+        session = self.session
+        if session is None or not redirect_guard_active():
+            return session  # type: ignore[return-value]
+        guarded = self._guarded_session
+        if guarded is None or guarded.closed:
+            # 共用主 session 的连接池（不拥有、不负责关闭）与 CookieJar：连接复用与 Cookie 与主 session 一致
+            guarded = self._guarded_session = ClientSession(
+                connector=session.connector,
+                connector_owner=False,
+                cookie_jar=session.cookie_jar,
+                trace_configs=[_redirect_trace_config()],
+                **self._session_options,
+            )
+        return guarded
 
     async def _download_with_timeout(
         self, request: 'Request', timeout: Optional[ClientTimeout] = None
@@ -449,7 +475,7 @@ class AioHttpDownloader(HttpDownloaderBase):
         ):
             self._used_ssl = True
         async with await self._send_request(
-            self.session, request, timeout=timeout
+            self._session_for_request(), request, timeout=timeout
         ) as resp:
             return await self._process_response(request, resp)
 
@@ -597,6 +623,13 @@ class AioHttpDownloader(HttpDownloaderBase):
 
     async def close(self) -> None:
         """关闭会话资源 + 破环"""
+        guarded, self._guarded_session = self._guarded_session, None
+        if guarded is not None and not guarded.closed:
+            try:
+                # 不拥有连接池：只关闭 session 本身，连接池随主 session 关闭
+                await guarded.close()
+            except Exception as e:
+                self.logger.debug("Suppressed exception: %s", e)
         if self.session and not self.session.closed:
             self.logger.debug("Closing AioHttpDownloader session...")
             try:

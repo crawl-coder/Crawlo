@@ -539,6 +539,134 @@ class Scheduler:
                 await dupe_filter._release_fingerprint(claim)
         return enqueued
 
+    # ============================
+    # 种子按批入队（PERF-02，框架内部，供新运行时的 SeedFeeder 使用）
+    # ============================
+
+    def _supports_seed_batch(self) -> bool:
+        """能否按批入队种子：Redis 去重（先占位、入队后登记）+ 支持 pipeline 入队的 Redis 队列。
+
+        启用检查点（``_complete_enqueue``）时不按批：入队对取消屏蔽、``seeds_pending`` 按单个种子
+        判定（SCN-B-06），保持逐个入队。其余情况（内存队列、自定义过滤器等）同样逐个入队。
+        """
+        queue_manager = self.queue_manager
+        if self._complete_enqueue or queue_manager is None:
+            return False
+        supports = getattr(queue_manager, '_supports_put_many', None)
+        return (
+            callable(supports)
+            and supports() is True
+            and _register_after_enqueue(self.dupe_filter)
+        )
+
+    async def _enqueue_seed_batch(self, requests) -> list:
+        """一批种子入队（等价于逐个 ``enqueue_request(request, block=True)``），返回逐个是否入队。
+
+        Redis 往返按批合并（STAB-16 的顺序不变）：一次 pipeline 占位 → 按 ``ENQUEUE_FULL_POLICY``
+        等待容量一次 → 一次 pipeline 写入 → 一次 pipeline 登记成功者的指纹、释放失败者的占位。
+        写入失败的请求逐个走单个入队的失败处理（STAB-01：后端不可达时等待恢复后重试，否则计
+        ``queue/put_failed``）。容量按批判断：调用方（SeedFeeder）按水位余量限制批大小。
+        不支持按批时逐个入队。
+        """
+        requests = list(requests)
+        if not requests:
+            return []
+        queue_manager = self.queue_manager
+        if queue_manager is None or not self._supports_seed_batch():
+            return [await self.enqueue_request(r, block=True) for r in requests]
+
+        dupe_filter = self.dupe_filter
+        results = [False] * len(requests)
+        # 去重：一次 pipeline 占位（dont_filter 的请求不去重）
+        check = [i for i, r in enumerate(requests) if not r.dont_filter]
+        claims: dict = {}
+        if check:
+            reserved = await dupe_filter._reserve_fingerprints(
+                [requests[i] for i in check]
+            )
+            for i, claim in zip(check, reserved):
+                if claim is None:
+                    # 统计已在 _reserve_fingerprints 中计入（不再调用 log_stats，避免双计数）
+                    self._duplicate_filtered_count += 1
+                    self.logger.debug("Filtered duplicate request: %s", requests[i].url)
+                else:
+                    claims[i] = claim
+        pending = [
+            i for i in range(len(requests)) if i in claims or requests[i].dont_filter
+        ]
+        if not pending:
+            return results
+
+        succeeded: set = set()
+        try:
+            for i in pending:
+                set_request(requests[i], self.priority)
+            policy = self._get_enqueue_full_policy()
+            put_timeout = self._resolve_put_timeout(policy)
+            try:
+                await self._wait_for_capacity(
+                    queue_manager, requests[pending[0]], put_timeout, None
+                )
+            except QueueFullTimeout as e:
+                for i in pending:
+                    # drop 策略逐个计数并返回 False；raise 策略在 finally 释放全部占位后上抛
+                    await self._handle_queue_full_timeout(e, requests[i], policy)
+                return results
+            written = await queue_manager._put_many(
+                [(requests[i], getattr(requests[i], 'priority', 0)) for i in pending]
+            )
+            failed = []
+            for i, ok in zip(pending, written):
+                if ok:
+                    self._seed_enqueued(requests[i], queue_manager)
+                    succeeded.add(i)
+                    results[i] = True
+                else:
+                    failed.append(i)
+            # 先登记写入成功的（不等失败者重试：重试可能长时间等待 Redis 恢复，占位会过期）
+            await self._settle_claims(claims, succeeded)
+            for i in failed:
+                request = requests[i]
+                if await self._retry_put_until_backend_back(request, False, None):
+                    self._seed_enqueued(request, queue_manager)
+                    succeeded.add(i)
+                    results[i] = True
+                elif self.stats is not None:
+                    self.stats.inc_value('queue/put_failed')
+                await self._settle_claims(claims, succeeded, (i,))
+            return results
+        finally:
+            # 其余（容量超时、被取消、出错）：写入成功的登记，其余释放占位
+            await self._settle_claims(claims, succeeded, tuple(claims))
+
+    async def _settle_claims(self, claims: dict, succeeded: set, only=None) -> None:
+        """登记已入队请求的指纹、释放未入队请求的占位，并从 ``claims`` 中移除。
+
+        ``only=None`` 时只处理已入队的；否则处理 ``only`` 中的位置（已入队的登记，其余释放）。
+        """
+        indexes = [i for i in claims if i in succeeded] if only is None else only
+        commit: list = []
+        release: list = []
+        for i in indexes:
+            claim = claims.pop(i, None)
+            if claim is not None:
+                (commit if i in succeeded else release).append(claim)
+        if commit:
+            await self.dupe_filter._commit_fingerprints(commit)
+        if release:
+            await self.dupe_filter._release_fingerprints(release)
+
+    def _seed_enqueued(self, request, queue_manager) -> None:
+        """一个种子已入队：与 ``_put_request`` 成功分支相同的统计"""
+        if getattr(queue_manager, 'use_priority_calculator', False):
+            queue_manager._priority_calculator.update_crawl_frequency(request)
+        if (
+            self.stats is not None
+            and not request.meta.get('is_retry', False)
+            and not self._get_setting('LEGACY_EVENT_COUNTERS', False)
+        ):
+            self.stats.inc_value('request_scheduler_count')
+
     async def _put_request(
         self,
         request,

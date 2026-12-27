@@ -7,6 +7,21 @@
 
 ## [Unreleased]
 
+## [1.8.2] - 2026-12-27
+
+1.8 的分布式性能版本：种子按批背压与批量入队、种子 worker 参与消费、Stream 消费端批量读取，每请求 Redis 命令数约 17.6 → 4.2；单机吞吐恢复到 1.8.0 水平。只做兼容改动，不新增配置项。发布说明见 [v1.8.2](docs/releases/v1.8.2.md)。
+
+### Performance
+
+- **分布式种子生成**（PERF-01～03）：新运行时 SeedFeeder 不再每个种子查询一次队列长度，改为缓存并本地累加（每 256 个种子或接近水位时重新查询，`SEED_QUEUE_WATERMARK` 语义不变）；Redis 去重 + Redis Stream / ZSET 队列下，种子每批最多 64 个，占位、写入、登记各合并为一次 pipeline（"先占位、入队成功后再登记"、Redis 不可达时暂存重试、优先级与 `ENQUEUE_FULL_POLICY` 语义不变；启用检查点时仍逐个入队）；持种子锁的 worker 生成种子的同时参与消费。单 worker 种子入队速率约 950 → 24000 个/秒。
+- **Stream 消费端批量读取**（PERF-04）：一次 `XREADGROUP` 的条数按就绪窗口空位计算，多读到的放本地缓冲，单个 worker 的 PEL 仍不超过 2×CONCURRENCY；下载槽全满时等空出一半并发再读；队列读空后直接转入阻塞读取，不再空轮询；回调产出的子请求入队时 Stream 队列长度改为抽查（只用于超限告警）。本地缓冲中未处理的消息在 worker 退出时不确认，由回收机制重新投递。ACK / NACK、failover 回收、协调退出、暂停 / 动态限速、空闲判断语义不变；现有引擎行为不变。
+- dist_bench（3 worker × 并发 32，3000 页）：纯种子约 675 → 3500 页/秒、种子 + 子请求约 1570 → 3270 页/秒，每请求客户端 Redis 命令数约 17.6 → 4.2，各 worker 页数分布从 [1500, 1500, 0] 变为基本均衡。
+- **单机吞吐恢复到 1.8.0 水平**：aiohttp 下载器的重定向守卫 TraceConfig 不再挂在主 session 上（aiohttp 对挂了 TraceConfig 的 session 每个请求都创建 Trace 并发送 6 个信号），只有 OffsiteMiddleware 登记了守卫、跟随重定向的请求才改用挂 TraceConfig 的 session（共用连接池与 CookieJar），逐跳检查行为不变；去掉绝对超时的一层多余协程，`DOWNLOAD_STATS` 在下载器打开时读取一次。throughput_bench 新运行时 4228 → 4326 页/秒、现有引擎 3676 → 3768 页/秒（1.8.0 为 4328 / 3764）。
+
+### Added
+
+- `scripts/dist_bench.py`：「种子 + 子请求」模式（`--children K`、`--modes`）、JSON 输出（`--json-out`）、两种每请求命令数口径（客户端发出的命令：`EVALSHA` 计 1、pipeline 内每条计 1；以及 `INFO commandstats` 原值，含 Lua 脚本内部命令）、各 worker 页数与 PEL 峰值、`--baseline` 对比；CI integration job 记录两种模式到 job summary，吞吐低于基线 95% 或客户端命令数超过 6 时标注（不让 CI 失败）。
+
 ## [1.8.1] - 2026-12-27
 
 1.8 的第一个稳定性修复版本：修复一批会丢数据或静默失败的问题（STAB-01～16）与定时任务守护进程问题（CRON-01～06），只修缺陷、不新增配置项。发布说明见 [v1.8.1](docs/releases/v1.8.1.md)。
