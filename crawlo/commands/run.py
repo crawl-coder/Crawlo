@@ -436,11 +436,13 @@ def main(args):
                     "[bold red]找不到 'crawlo.cfg'[/bold red]，请在项目目录中运行此命令。"
                 )
                 return 1
-            start_scheduler(str(project_root))
+            if start_scheduler(str(project_root)) is False:
+                return 1  # 未启用定时任务：与 crawlo schedule 一致以 1 退出
         except KeyboardInterrupt:
             console.print("[bold yellow]调度器被用户中断。[/bold yellow]")
         except Exception as e:
             console.print(f"[bold red]调度器运行出错: {escape(str(e))}[/bold red]")
+            return 1  # 与 crawlo schedule 一致
         return 0
     show_json = ns.json
     no_stats = ns.no_stats

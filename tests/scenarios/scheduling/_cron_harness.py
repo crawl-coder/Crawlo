@@ -259,8 +259,11 @@ class _Base(Spider):
 
     async def spider_closed(self):
         st = self.crawler.stats.get_stats() if self.crawler and self.crawler.stats else {}
+        engine = getattr(self.crawler, 'engine', None)
         rec = {
             'spider': self.name, 'run': self.run_id, 't0': self.t0, 't1': time.time(),
+            'reason': getattr(engine, 'close_reason', None),
+            'job': self.crawler.settings.get('SCN_JOB'),
             'stats': {k: v for k, v in st.items() if isinstance(v, (int, float, str))},
             'threads': threading.active_count(),
             'thread_names': sorted(t.name for t in threading.enumerate()),
@@ -304,6 +307,16 @@ class Slow(_Base):
 
 class Slow2(Slow):
     name = 'slow2'
+
+
+class SlowMany(_Base):
+    """SCN_SLOW_N 个慢请求（CONCURRENCY=1 时其余请求在 Limiter / 并发槽前等待）"""
+    name = 'slow_many'
+
+    def start_requests(self):
+        d = self.crawler.settings.get_int('SCN_SLOW_MS', 8000)
+        for i in range(self.crawler.settings.get_int('SCN_SLOW_N', 3)):
+            yield Request(f'{self.site}/slow/m{i}?d={d}&r={uuid.uuid4().hex}', callback=self.parse_item, dont_filter=True)
 
 
 class Slow3(Slow):

@@ -869,7 +869,18 @@ CRON_JOBS = [
 CRON_CHECK_INTERVAL = 1  # 定时任务检查间隔（秒）
 # 爬虫实例最大并发数（同时运行的不同爬虫数量，非单个爬虫内部并发）
 CRON_MAX_CONCURRENT = 3
+
+# 首次运行与每次重试各自计时；超时后爬虫以 shutdown 结束（取消在途请求），
+# 超时计为一次失败，按 max_retries 重试
 CRON_JOB_TIMEOUT = 7200  # 单个任务超时时间（秒），长任务请调大
+
+# 守护进程（crawlo schedule）收到 SIGINT / SIGTERM 后不再调度新任务；
+# 运行中的任务超过这个时长仍未完成时，爬虫以 shutdown 结束（取消在途请求；
+# 启用检查点且 CHECKPOINT_SAVE_ON_SIGNAL = True 时保存检查点），随后清理连接池并退出；
+# 再次发送信号立即强制退出（退出码 1）。
+# 集群 Worker 的优雅关闭见 CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT
+# 定时任务守护进程停止时等待运行中任务完成的时长（秒）
+SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT = 60
 
 # ---------------------------------------------------------------------------#
 # 资源监控

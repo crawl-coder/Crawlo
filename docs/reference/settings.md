@@ -2,7 +2,7 @@
 
 <!-- 本文件由 scripts/gen_settings_doc.py 根据 crawlo/settings/schema.py 生成，请勿手工编辑 -->
 
-共 467 个配置项：321 个有效配置（即 `crawlo/settings/default_settings.py` 中的模块属性），79 个已弃用或不生效（只保留在 schema 中，计划 2.0 删除），67 个只登记名字（框架会读取，但没有默认值）。
+共 467 个配置项：322 个有效配置（即 `crawlo/settings/default_settings.py` 中的模块属性），78 个已弃用或不生效（只保留在 schema 中，计划 2.0 删除），67 个只登记名字（框架会读取，但没有默认值）。
 
 - **类型**：配置校验（`SETTINGS_VALIDATION`）期望的类型；默认值为 `None` 的配置不做类型校验。
   与框架读取方式一致的写法视为合法，例如整数写成 `"8"`、列表写成逗号分隔字符串、布尔写成 `"true"`。
@@ -694,7 +694,8 @@
 | `CRON_JOBS` | `[…]`（1 项，见 default_settings.py） | list |  | 定时任务配置列表 每个任务的字段： spider      爬虫名称（对应 spider 的 name 属性） cron        Cron 表达式（示例 '*/2 * * * *' 为每 2 分钟执行一次） enabled     任务启用状态 priority    任务优先级 max_retries 最大重试次数 retry_delay 重试延迟（秒） timeout     单次运行超时（秒，可选；未设置时用 CRON_JOB_TIMEOUT） args        本次运行的 settings 覆盖（dict，键为配置名，如 {'CONCURRENCY': 4}），作为 process.crawl(settings=...) 传入； 不是爬虫参数；不读取 kwargs 字段 | 1.8.0 |
 | `CRON_CHECK_INTERVAL` | `1` | int |  | 定时任务检查间隔（秒） | 1.8.0 |
 | `CRON_MAX_CONCURRENT` | `3` | int |  | 爬虫实例最大并发数（同时运行的不同爬虫数量，非单个爬虫内部并发） | 1.8.0 |
-| `CRON_JOB_TIMEOUT` | `7200` | int |  | 单个任务超时时间（秒），长任务请调大 | 1.8.0 |
+| `CRON_JOB_TIMEOUT` | `7200` | int |  | 单个任务超时时间（秒），长任务请调大 首次运行与每次重试各自计时；超时后爬虫以 shutdown 结束（取消在途请求）， 超时计为一次失败，按 max_retries 重试 | 1.8.0 |
+| `SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT` | `60` | int |  | 定时任务守护进程停止时等待运行中任务完成的时长（秒） 守护进程（crawlo schedule）收到 SIGINT / SIGTERM 后不再调度新任务； 运行中的任务超过这个时长仍未完成时，爬虫以 shutdown 结束（取消在途请求； 启用检查点且 CHECKPOINT_SAVE_ON_SIGNAL = True 时保存检查点），随后清理连接池并退出； 再次发送信号立即强制退出（退出码 1）。 集群 Worker 的优雅关闭见 CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT |  |
 
 ### 资源监控
 
@@ -723,7 +724,6 @@
 |---|---|---|---|---|---|
 | `SCHEDULER_TASK_CLEANUP_INTERVAL` | `60` | int |  | **不生效**（框架不读取）。 任务清理间隔（秒） |  |
 | `SCHEDULER_STATS_LOGGING_INTERVAL` | `300` | int |  | **不生效**（框架不读取）。 统计信息记录间隔（秒） |  |
-| `SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT` | `60` | int |  | **不生效**（框架不读取，请改用 `CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT`）。 优雅关闭超时时间（秒） |  |
 | `SCHEDULER_ERROR_RETRY_DELAY` | `30` | int |  | **不生效**（框架不读取）。 错误重试延迟（秒） |  |
 | `SCHEDULER_ERROR_LOG_RETENTION_DAYS` | `30` | int |  | **不生效**（框架不读取）。 错误日志保留天数 |  |
 | `SCHEDULER_STATS_RETENTION_HOURS` | `24` | int |  | **不生效**（框架不读取）。 统计信息保留小时数 |  |

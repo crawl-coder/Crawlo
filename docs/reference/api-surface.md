@@ -450,20 +450,21 @@ MCP 工具（`crawlo-mcp` 暴露，frozen）：
 
 完整清单见 [`settings.md`](settings.md)（由 `crawlo/settings/schema.py` 生成）与 `crawlo/settings/default_settings.py`。
 
-**有效设置键：321 个**（1.8.0rc1，2026-12-15）。计算方式：`crawlo.settings.schema.SCHEMA` 中不以下划线开头的键共 467 个，
-减去已弃用或不生效的 79 个（不生效 29 个、其余已弃用 50 个），再减去只登记名字、没有默认值的 67 个（框架会读取，
-但不生成到 `default_settings.py`，如 `MYSQL_TABLE`、`PIPELINE_USE_BATCH`）：467 − 79 − 67 = 321，
+**有效设置键：322 个**（1.8.1）。计算方式：`crawlo.settings.schema.SCHEMA` 中不以下划线开头的键共 467 个，
+减去已弃用或不生效的 78 个（不生效 28 个、其余已弃用 50 个），再减去只登记名字、没有默认值的 67 个（框架会读取，
+但不生成到 `default_settings.py`，如 `MYSQL_TABLE`、`PIPELINE_USE_BATCH`）：467 − 78 − 67 = 322，
 等于 `default_settings.py` 中不以下划线开头的大写模块属性数。可用下式复核：
 
 ```python
 from crawlo.settings import default_settings as d
-len([k for k in dir(d) if k.isupper() and not k.startswith('_')])  # 321
+len([k for k in dir(d) if k.isupper() and not k.startswith('_')])  # 322
 ```
 
 1.7 盘点基线为 361 个（`default_settings.py` 模块属性）；SET-09 把弃用与不生效的键移出生成文件（385 → 321），之后 b1 新增
 `LEGACY_SHARED_SETTINGS` / `LEGACY_RUN_MODE_OVERRIDES` / `LEGACY_SQL_MISSING_AS_EMPTY` / `MYSQL_UPSERT_ALIAS` /
 `NOTIFICATION_ALERT_CHANNELS` 等，并把 `PROGRESS_REPORT_INTERVAL` 标为不生效（b1 时为 323 个）；rc1 又把
-`STREAM_CONSUMER_IDLE_TIMEOUT` / `QUEUE_MAX_RETRIES` 标为不生效（323 → 321）。`tests/arch/test_settings_schema.py` 守护
+`STREAM_CONSUMER_IDLE_TIMEOUT` / `QUEUE_MAX_RETRIES` 标为不生效（323 → 321）；1.8.1 定时任务守护进程开始读取
+`SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT`（此前标为不生效，CRON-06），321 → 322。`tests/arch/test_settings_schema.py` 守护
 "读取的键都已登记"与"登记的有效键都有读取点"（未定义 / 未使用键均为 0）。
 
 本文档不逐一复制，但以下分组的**命名与语义**属于 frozen：

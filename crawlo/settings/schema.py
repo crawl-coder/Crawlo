@@ -1754,7 +1754,23 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         'CRON_JOB_TIMEOUT',
         7200,
         '单个任务超时时间（秒），长任务请调大',
+        comment=(
+            '首次运行与每次重试各自计时；超时后爬虫以 shutdown 结束（取消在途请求），',
+            '超时计为一次失败，按 max_retries 重试',
+        ),
         since='1.8.0',
+    ),
+    Setting(
+        'SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT',
+        60,
+        '定时任务守护进程停止时等待运行中任务完成的时长（秒）',
+        comment=(
+            '守护进程（crawlo schedule）收到 SIGINT / SIGTERM 后不再调度新任务；',
+            '运行中的任务超过这个时长仍未完成时，爬虫以 shutdown 结束（取消在途请求；',
+            '启用检查点且 CHECKPOINT_SAVE_ON_SIGNAL = True 时保存检查点），随后清理连接池并退出；',
+            '再次发送信号立即强制退出（退出码 1）。',
+            '集群 Worker 的优雅关闭见 CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT',
+        ),
     ),
     Section('资源监控', level=2),
     Setting('CRON_RESOURCE_MONITOR_ENABLED', True, '是否启用资源监控', since='1.8.0'),
@@ -1831,13 +1847,6 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         300,
         '统计信息记录间隔（秒）',
         ineffective=True,
-    ),
-    Setting(
-        'SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT',
-        60,
-        '优雅关闭超时时间（秒）',
-        ineffective=True,
-        replaced_by='CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT',
     ),
     Setting('SCHEDULER_ERROR_RETRY_DELAY', 30, '错误重试延迟（秒）', ineffective=True),
     Setting(

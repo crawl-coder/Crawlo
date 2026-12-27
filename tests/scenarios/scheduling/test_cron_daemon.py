@@ -7,13 +7,14 @@
 → 用本地站点访问计数、爬虫落盘的运行记录（out/runs.jsonl：每轮的统计、FD、线程、RSS）
 与守护进程输出核对。端口只用 19400-19449。
 
-已确认的缺陷以 ``xfail(strict=True)`` 锁定（修复后会变成 XPASS 提醒移除标记）：
+1.8.1 修复并由本文件锁定的缺陷：
 
 - CRON-01 第一次任务运行之后 SIGTERM / SIGINT 不再能停止守护进程；
-- CRON-02 CRON_JOB_TIMEOUT / 任务 timeout 到期后爬虫并未被终止（新运行时）；
+- CRON-02 CRON_JOB_TIMEOUT / 任务 timeout 到期后爬虫并未被终止（两种引擎）；
 - CRON-03 任务运行后项目 LOG_LEVEL 丢失（重配日志只带 LOG_FILE）；
 - CRON-04 interval 写错键 / 永不触发的任务让守护进程启动即崩溃（OverflowError）；
-- CRON-05 同一爬虫配置多个任务时只保留最后一个，且无提示。
+- CRON-05 同一爬虫配置多个任务时只保留最后一个，且无提示；
+- CRON-06 关闭时不等待运行中的任务、不清理连接池（SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT 不生效）。
 """
 
 import os
@@ -355,7 +356,7 @@ def test_failures_are_retried_and_daemon_survives(workdir, site, daemons):
 
 
 # --------------------------------------------------------------------------- #
-# 5. 信号与关闭
+# 5. 信号与关闭（CRON-01 / CRON-06）
 # --------------------------------------------------------------------------- #
 
 
@@ -375,15 +376,11 @@ def test_sigterm_before_first_job_exits_cleanly(workdir, site, daemons):
     assert d.children() == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="CRON-01：任务运行时 CrawlerProcess 用 loop.add_signal_handler 覆盖了守护进程的 "
-    "SIGINT/SIGTERM 处理器且不恢复，之后信号只取消当次爬虫，守护进程不退出",
-)
 @pytest.mark.parametrize(
     "sig", [signal.SIGTERM, signal.SIGINT], ids=["SIGTERM", "SIGINT"]
 )
 def test_signal_after_first_job_stops_daemon(workdir, site, daemons, sig):
+    """CRON-01：任务运行过之后信号仍由守护进程处理（爬虫不再覆盖守护进程的信号处理器）"""
     proj = _project(
         workdir,
         site,
@@ -391,44 +388,137 @@ def test_signal_after_first_job_stops_daemon(workdir, site, daemons, sig):
         _jobs({'spider': 'pages_a', 'interval': {'seconds': 2}}),
     )
     d = _start(daemons, proj)
-    assert d.wait_for(lambda: len(d.runs('pages_a')) >= 1, 20)
+    assert d.wait_for(lambda: len(d.runs('pages_a')) >= 2, 20)
     time.sleep(0.5)
     d.signal(sig)
-    assert d.wait_exit(15) is not None, "收到信号 15 秒后守护进程仍在运行"
+    assert d.wait_exit(15) == 0, "收到信号 15 秒后守护进程仍在运行"
+    out = d.output()
+    assert "准备停止调度器" in out
+    assert "定时任务调度器已停止" in out
+    assert "Redis连接池已清理" in out
+    assert d.children() == []
+
+
+def test_sigterm_waits_for_running_job(workdir, site, daemons):
+    """CRON-06：收到信号后不再调度新任务，等待运行中的任务正常完成、清理连接池后以 0 退出"""
+    proj = _project(
+        workdir,
+        site,
+        "cron_graceful",
+        "SCN_SLOW_MS = 5000\n" + _jobs({'spider': 'slow', 'interval': {'seconds': 1}}),
+    )
+    d = _start(daemons, proj)
+    assert d.wait_for(lambda: "调度任务: slow" in d.output(), 20)
+    time.sleep(1.5)
+    t_sig = time.time()
+    d.signal(signal.SIGTERM)
+    assert d.wait_exit(20) == 0, d.output()[-3000:]
+    runs = d.runs('slow')
+    assert len(runs) == 1, runs
+    assert runs[0]['reason'] == 'finished'
+    assert runs[0]['t1'] > t_sig + 2  # 确实等到了任务完成（约 5 秒）
+    out = d.output()
+    assert "等待 1 个运行中的任务完成" in out
+    assert "所有任务已完成" in out
+    assert out.count("调度任务: slow") == 1
+    assert "Redis连接池已清理" in out
+    assert "定时任务调度器已停止" in out
+
+
+def test_sigterm_grace_timeout_stops_job_with_shutdown(workdir, site, daemons):
+    """CRON-06：等待超过 SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT 后任务以 shutdown 结束（在途请求写回检查点）"""
+    proj = _project(
+        workdir,
+        site,
+        "cron_grace_tmo",
+        "SCN_SLOW_MS = 20000\nDOWNLOAD_TIMEOUT = 30\n"
+        "CHECKPOINT_ENABLED = True\nCHECKPOINT_SAVE_ON_SIGNAL = True\n"
+        "SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT = 2\n"
+        + _jobs({'spider': 'slow', 'interval': {'seconds': 1}}),
+    )
+    d = _start(daemons, proj)
+    assert d.wait_for(lambda: "调度任务: slow" in d.output(), 20)
+    time.sleep(1)
+    t_sig = time.time()
+    d.signal(signal.SIGTERM)
+    assert d.wait_exit(15) == 0, d.output()[-3000:]
+    assert time.time() - t_sig < 10
+    runs = d.runs('slow')
+    assert len(runs) == 1 and runs[0]['reason'] == 'shutdown', runs
+    out = d.output()
+    assert "未能在 2 秒内完成，正在停止" in out
+    assert "Checkpoint saved: 1 pending requests" in out
+    assert "定时任务被中断（调度器停止）: slow" in out
+    assert "定时任务完成: slow" not in out
+    assert "定时任务调度器已停止" in out
+
+
+def test_second_signal_forces_exit(workdir, site, daemons):
+    proj = _project(
+        workdir,
+        site,
+        "cron_sig_force",
+        "SCN_SLOW_MS = 20000\nDOWNLOAD_TIMEOUT = 30\n"
+        + _jobs({'spider': 'slow', 'interval': {'seconds': 1}}),
+    )
+    d = _start(daemons, proj)
+    assert d.wait_for(lambda: "调度任务: slow" in d.output(), 20)
+    time.sleep(1)
+    d.signal(signal.SIGTERM)
+    assert d.wait_for(lambda: "等待 1 个运行中的任务完成" in d.output(), 5)
+    assert d.proc.poll() is None  # 第一次信号：仍在等待任务完成（默认最多 60 秒）
+    t_sig = time.time()
+    d.signal(signal.SIGTERM)
+    assert d.wait_exit(5) == 1
+    assert time.time() - t_sig < 5
+    assert "强制退出" in d.output()
 
 
 # --------------------------------------------------------------------------- #
-# 已确认缺陷（xfail strict）
+# 6. 超时、日志与任务配置（CRON-02 ~ CRON-05）
 # --------------------------------------------------------------------------- #
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="CRON-02：超时后 job_task.cancel() 落在主循环等待处，close_spider 无限期"
-    "等待全部在途 / 已派发请求（含下载重试）完成，超时形同虚设",
-)
-def test_job_timeout_terminates_spider(workdir, site, daemons):
+@pytest.mark.parametrize("legacy", [False, True], ids=["runtime", "legacy"])
+def test_job_timeout_terminates_spider(workdir, site, daemons, legacy):
+    """CRON-02：CRON_JOB_TIMEOUT=4，页面 20 秒才响应（另有请求在并发槽前等待、下载允许重试）：
+    每次运行在 4 秒 + 收尾内以 shutdown 结束；重试同样受超时约束；之后正常触发下一次"""
     proj = _project(
         workdir,
         site,
         "cron_tmo",
-        "SCN_SLOW_MS = 20000\nDOWNLOAD_TIMEOUT = 15\n"
-        + _jobs({'spider': 'slow', 'interval': {'seconds': 1}, 'timeout': 2}),
+        f"LEGACY_ENGINE = {legacy}\n"
+        "SCN_SLOW_MS = 20000\nSCN_SLOW_N = 3\nCONCURRENCY = 1\n"
+        "DOWNLOAD_TIMEOUT = 15\nMAX_RETRY_TIMES = 3\nCRON_JOB_TIMEOUT = 4\n"
+        + _jobs(
+            {
+                'spider': 'slow_many',
+                'interval': {'seconds': 1},
+                'max_retries': 1,
+                'retry_delay': 1,
+            }
+        ),
     )
     d = _start(daemons, proj)
-    assert d.wait_for(lambda: "调度任务: slow" in d.output(), 20)
-    t0 = time.time()
-    assert d.wait_for(lambda: "定时任务超时: slow" in d.output(), 10), (
-        f"timeout=2 的任务 {time.time() - t0:.0f}s 后仍未结束"
-    )
+    assert d.wait_for(lambda: len(d.runs('slow_many')) >= 3, 45), d.output()[-3000:]
+    runs = d.runs('slow_many')
+    for r in runs:
+        assert r['reason'] == 'shutdown', r
+        assert r['t1'] - r['t0'] < 4 + 3, r
+        assert not r['stats'].get('item_successful_count'), r['stats']
+    out = d.output()
+    assert out.count("定时任务超时: slow_many (超时时间: 4秒)") >= 3
+    assert "任务 slow_many 将在 1 秒后重试 (第 1/1 次)" in out
+    assert "任务 slow_many 已达到最大重试次数 (1)，不再重试" in out
+    assert out.count("调度任务: slow_many") >= 2  # 超时后照常触发下一次
+    assert "强制取消" not in out
+    # 被停止的运行不泄漏连接 / FD
+    assert runs[-1]['fds'] <= runs[0]['fds'] + 3, [r['fds'] for r in runs]
+    assert d.proc.poll() is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="CRON-03：JobExecutor._run_spider_job 用只含 LOG_FILE 的 dict 重配日志，"
-    "项目 LOG_LEVEL 等被重置为默认 INFO",
-)
 def test_project_log_level_kept_after_job(workdir, site, daemons):
+    """CRON-03：任务运行后项目的 LOG_LEVEL 仍然生效"""
     proj = _project(
         workdir,
         site,
@@ -439,44 +529,62 @@ def test_project_log_level_kept_after_job(workdir, site, daemons):
     d = _start(daemons, proj)
     assert d.wait_for(lambda: len(d.runs('pages_a')) >= 2, 20)
     assert " - INFO: " not in d.output()
+    assert " - INFO: " not in d.project_log()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="CRON-04：interval 键写错 / 永不触发的任务下次时间为 inf，启动汇总调用 "
-    "format_duration(inf) 抛 OverflowError，守护进程退出码 1、其他任务全部不跑",
-)
 def test_never_firing_job_does_not_crash_daemon(workdir, site, daemons):
+    """CRON-04：interval 键写错 / 非正数、无触发器、永远匹配不到的 cron：报错并跳过，其他任务照常"""
     proj = _project(
         workdir,
         site,
         "cron_inf",
         _jobs(
             {'spider': 'slow', 'interval': {'second': 2}},
+            {'spider': 'slow', 'interval': {'seconds': 0}},
+            {'spider': 'slow', 'interval': {'seconds': -5}},
+            {'spider': 'slow'},
+            {'spider': 'slow', 'cron': '0 0 30 2 *'},
             {'spider': 'pages_a', 'interval': {'seconds': 2}},
         ),
     )
     d = _start(daemons, proj)
-    assert d.wait_for(lambda: len(d.runs('pages_a')) >= 1, 20), d.output()[-2000:]
+    assert d.wait_for(lambda: len(d.runs('pages_a')) >= 2, 20), d.output()[-2000:]
+    out = d.output()
+    assert "interval 含未知键 ['second']" in out
+    assert "interval 合计必须大于 0 秒" in out
+    assert "interval 的 seconds 必须是非负数" in out
+    assert out.count("任务永远不会触发") == 2
+    assert "共加载 1 个定时任务" in out
+    assert d.runs('slow') == []
+    assert d.proc.poll() is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="CRON-05：JobRegistry 以爬虫名为键，同一爬虫的第二个任务覆盖第一个且无提示",
-)
-def test_two_jobs_for_same_spider_both_loaded(workdir, site, daemons):
+def test_two_jobs_for_same_spider_both_run(workdir, site, daemons):
+    """CRON-05：同一爬虫的多个任务都加载、各用自己的 settings 覆盖运行，且不同时运行"""
     proj = _project(
         workdir,
         site,
         "cron_dup",
-        _jobs(
-            {'spider': 'pages_a', 'interval': {'seconds': 2}},
-            {'spider': 'pages_a', 'cron': '0 0 3 * * *', 'args': {'CONCURRENCY': 2}},
+        "SCN_SLOW_MS = 1500\n"
+        + _jobs(
+            {'spider': 'slow', 'interval': {'seconds': 1}, 'args': {'SCN_JOB': 'j1'}},
+            {'spider': 'slow', 'cron': '* * * * * *', 'args': {'SCN_JOB': 'j2'}},
         ),
     )
     d = _start(daemons, proj)
-    assert d.wait_for(lambda: "定时任务:" in d.output(), 20)
-    assert "共加载 2 个定时任务" in d.output()
+    assert d.wait_for(
+        lambda: (
+            {r['job'] for r in d.runs('slow')} == {'j1', 'j2'}
+            and len(d.runs('slow')) >= 4
+        ),
+        30,
+    ), d.output()[-3000:]
+    out = d.output()
+    assert "共加载 2 个定时任务" in out
+    assert "爬虫 slow 配置了 2 个定时任务，它们不会同时运行" in out
+    runs = sorted(d.runs('slow'), key=lambda r: r['t0'])
+    for a, b in zip(runs, runs[1:]):
+        assert b['t0'] >= a['t1'] - 0.05, (a, b)
 
 
 # --------------------------------------------------------------------------- #

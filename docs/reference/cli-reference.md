@@ -76,7 +76,7 @@ crawlo run <spider>|all|schedule [--json] [--no-stats] [-L LEVEL] [--concurrency
 
 - `<spider>`：运行指定爬虫；
 - `all`：运行项目中的全部爬虫；
-- `schedule`：启动定时任务调度器（等价于 [`crawlo schedule`](#crawlo-schedule)）。
+- `schedule`：启动定时任务调度器（与 [`crawlo schedule`](#crawlo-schedule) 相同，区别是需要在含 `crawlo.cfg` 的项目目录或其子目录中运行，找不到时以 1 退出）。
 
 | 选项 | 说明 |
 |---|---|
@@ -207,7 +207,7 @@ Shell 中可直接调用 `from_curl('curl ...')`。详见 [curl 命令转换](..
 
 ### `crawlo schedule`
 
-启动定时任务守护进程，等价于 `crawlo run schedule`。需要在项目配置中设置 `CRON_ENABLED = True`（任务列表见 `CRON_JOBS`），否则打印提示并以 1 退出。
+启动定时任务守护进程（`crawlo run schedule` 行为相同，但要求在含 `crawlo.cfg` 的项目目录或其子目录中运行）。需要在项目配置中设置 `CRON_ENABLED = True`（任务列表见 `CRON_JOBS`），否则打印提示并以 1 退出（两种写法相同）。收到 SIGINT / SIGTERM 后等待运行中的任务（最多 `SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT` 秒）再以 0 退出，再次发送信号立即以 1 退出，详见[定时任务调度器](../guides/scheduling/scheduler.md#停止与信号)。
 
 ```bash
 crawlo schedule

@@ -86,6 +86,32 @@ async def refresh_queue_gauges(engine, timeout: float = 5.0) -> None:
         _logger.debug(f"Failed to refresh queue gauges: {e}")
 
 
+async def wait_inflight_tasks(engine, reason: str) -> None:
+    """close_spider 的第一步：等在途任务（已派发的爬取任务）结束。
+
+    关闭原因为 ``'shutdown'``（关闭信号、定时任务超时 / 守护进程停止）或关闭发生在已被取消的
+    任务中时，先取消在途任务再等待（CRON-02：此前 gather 无超时也不取消，等 Limiter / 下载重试
+    的请求全部跑完，任务超时形同虚设）。被取消的请求按未完成处理（分布式不 XACK，启用检查点时
+    写回检查点，SCN-B-06），与新运行时收到关闭信号时的既有行为一致。其他原因（finished / error、分布式协调关闭）照常等在途任务完成（CORE-B5）。
+    """
+    task_manager = getattr(engine, 'task_manager', None)
+    tasks = list(task_manager.current_task) if task_manager is not None else []
+    if not tasks:
+        return
+    current = asyncio.current_task()
+    cancelling = getattr(current, 'cancelling', None)  # Python 3.11+
+    if reason == 'shutdown' or (cancelling is not None and cancelling()):
+        for task in tasks:
+            task.cancel()
+    engine.logger.debug("Waiting for %s active tasks to complete...", len(tasks))
+    try:
+        await asyncio.gather(*tasks, return_exceptions=True)
+    except asyncio.CancelledError:
+        # 关闭信号会取消爬取任务：取消落在等待在途这一步时继续完成关闭
+        # （检查点、spider_closed 钩子、组件关闭）
+        engine.logger.debug("Waiting for in-flight tasks cancelled")
+
+
 def has_pending_enqueues(scheduler) -> bool:
     """检查 scheduler 是否有阻塞等待中的入队请求。
 
