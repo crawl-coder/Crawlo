@@ -3,7 +3,7 @@ import hashlib
 import inspect
 import time
 import uuid
-from typing import Optional, Dict, Any, TYPE_CHECKING
+from typing import Optional, Dict, Any, List, Sequence, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from crawlo.http.request import Request
@@ -496,6 +496,138 @@ class AioRedisFilter(BaseFilter):
         except Exception as e:
             self.logger.debug(
                 "Failed to release dedup claim (expires by itself): %s", e
+            )
+
+    # ---- PERF-02：批量占位 / 登记 / 释放（种子按批入队），每批各一次 pipeline ----
+    # 每条命令与单个版本相同（同一 Lua 脚本），只是合并为一次往返：语义与逐个调用一致。
+    # 集群模式逐个执行（不依赖集群 pipeline 对 EVALSHA 的支持）。
+
+    async def _eval_many(
+        self, redis_client, script: str, sha: str, calls: Sequence[Tuple[Any, Any]]
+    ) -> List[Any]:
+        """一次 pipeline 执行多条 EVALSHA；单条出错时对应位置为异常对象（不抛出）。
+
+        脚本未缓存（NOSCRIPT，如 Redis 重启后）时 SCRIPT LOAD 后只重发这些位置——三个脚本都可安全重发。
+        连接错误等整体失败原样上抛。
+        """
+
+        async def run(indexes: Sequence[int]) -> List[Any]:
+            pipe = redis_client.pipeline(transaction=False)
+            for i in indexes:
+                keys, args = calls[i]
+                pipe.evalsha(sha, len(keys), *keys, *args)
+            return list(await pipe.execute(raise_on_error=False))
+
+        results = await run(range(len(calls)))
+        missing = [i for i, r in enumerate(results) if isinstance(r, NoScriptError)]
+        if missing:
+            loaded = redis_client.script_load(script)
+            if inspect.isawaitable(loaded):
+                await loaded
+            for i, r in zip(missing, await run(missing)):
+                results[i] = r
+        return results
+
+    async def _claim_fingerprints(self, fps: Sequence[str]) -> List[Optional[Any]]:
+        """``_claim_fingerprint`` 的批量版本（一次 pipeline）；Redis 不可用 / 单条出错时该条按新请求放行"""
+        fps = [str(fp) for fp in fps]
+        claims = [(fp, self._new_claim_token()) for fp in fps]
+        if not claims:
+            return []
+        try:
+            redis_client = await self._get_redis_client()
+            if redis_client is None:
+                for _ in claims:
+                    self._record_bypass("redis client unavailable")
+                return list(claims)
+            if self._is_cluster_mode():
+                return [await self._claim_fingerprint(fp) for fp in fps]
+            self._redis_operations += len(claims)
+            dedup_key = self._dedup_key()
+            results = await self._eval_many(
+                redis_client,
+                _CLAIM_LUA,
+                _CLAIM_SHA,
+                [
+                    (
+                        (dedup_key, self._claim_key(fp)),
+                        (fp, self._claim_lease_ms, token),
+                    )
+                    for fp, token in claims
+                ],
+            )
+        except Exception as e:
+            self.logger.warning(
+                f"Redis unavailable, allowing {len(claims)} requests without dedup. "
+                f"Duplicates possible but no data will be lost: {e}"
+            )
+            for _ in claims:
+                self._record_bypass(str(e))
+            return list(claims)
+        out: List[Optional[Any]] = []
+        for claim, result in zip(claims, results):
+            if isinstance(result, Exception):
+                self.logger.warning(
+                    f"Dedup claim failed, allowing request without dedup "
+                    f"(fingerprint {claim[0][:20]}...): {result}"
+                )
+                self._record_bypass(str(result))
+                out.append(claim)
+            else:
+                out.append(claim if int(result or 0) else None)
+        return out
+
+    async def _commit_fingerprints(self, claims: Sequence[Any]) -> None:
+        """``_commit_fingerprint`` 的批量版本（一次 pipeline）；失败只记 WARNING（请求已在队列中）"""
+        if not claims:
+            return
+        try:
+            redis_client = await self._get_redis_client()
+            if redis_client is None:
+                raise ConnectionError("Redis client unavailable")
+            if self._is_cluster_mode():
+                for claim in claims:
+                    await self._commit_fingerprint(claim)
+                return
+            self._redis_operations += len(claims)
+            dedup_key = self._dedup_key()
+            ttl = int(self.ttl or 0)
+            results = await self._eval_many(
+                redis_client,
+                _COMMIT_LUA,
+                _COMMIT_SHA,
+                [((dedup_key, self._claim_key(fp)), (fp, ttl)) for fp, _ in claims],
+            )
+            failed = [r for r in results if isinstance(r, Exception)]
+            if failed:
+                raise failed[0]
+        except Exception as e:
+            self.logger.warning(
+                f"Failed to register dedup fingerprints of {len(claims)} requests after "
+                f"enqueue; they are queued, but may be fetched again if produced again: {e}"
+            )
+
+    async def _release_fingerprints(self, claims: Sequence[Any]) -> None:
+        """``_release_fingerprint`` 的批量版本（一次 pipeline）；失败时占位到期自动失效"""
+        if not claims:
+            return
+        try:
+            redis_client = await self._get_redis_client()
+            if redis_client is None:
+                return
+            if self._is_cluster_mode():
+                for claim in claims:
+                    await self._release_fingerprint(claim)
+                return
+            await self._eval_many(
+                redis_client,
+                _RELEASE_LUA,
+                _RELEASE_SHA,
+                [((self._claim_key(fp),), (token,)) for fp, token in claims],
+            )
+        except Exception as e:
+            self.logger.debug(
+                "Failed to release dedup claims (expire by themselves): %s", e
             )
 
     # requested_async：使用 BaseFilter 默认实现（fp → await _add → 统计单点）

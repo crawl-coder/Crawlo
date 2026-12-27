@@ -14,7 +14,7 @@
 import asyncio
 import time
 import traceback
-from typing import Optional, TYPE_CHECKING, Dict, Callable, Any, List
+from typing import Optional, TYPE_CHECKING, Dict, Callable, Any, List, Tuple
 
 if TYPE_CHECKING:
     from crawlo.http.request import Request
@@ -85,6 +85,10 @@ def unregister_queue_backend(queue_type) -> bool:
     return existed
 
 
+# 不阻塞入队时每多少次抽查一次队列长度（只用于超限告警）
+_NONBLOCK_SIZE_SAMPLE = 64
+
+
 class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
     """Unified queue manager"""
 
@@ -123,6 +127,7 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
         # 非阻塞入队（block=False）未占用内存信号量的次数；出队时据此少释放，保持信号量平衡
         self._unacquired_puts = 0
         self._overflow_warned = False
+        self._nonblock_puts = 0
 
         # 初始化新的背压策略系统
         from crawlo.queue.backpressure import (
@@ -318,8 +323,20 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                 # 更新统计信息
                 self._priority_calculator.update_stats(request)
 
-            # 获取当前队列大小用于背压控制
-            current_queue_size = await self.size() if self._queue else 0
+            # 获取当前队列大小用于背压控制。不阻塞入队（回调产出的子请求）只用它做一次性的超限告警：
+            # Redis Stream 每 _NONBLOCK_SIZE_SAMPLE 次抽查一次、告警后不再查询，避免每个子请求一次
+            # 长度查询（Stream 为 2 条 XLEN + XPENDING，PERF-04）；其他队列（内存 / ZSET 的长度查询很便宜）
+            # 保持每次查询，入队时序不变
+            if not self._queue:
+                current_queue_size = 0
+            elif block or self._queue_type != QueueType.REDIS_STREAM:
+                current_queue_size = await self.size()
+            else:
+                self._nonblock_puts += 1
+                if self._overflow_warned or self._nonblock_puts % _NONBLOCK_SIZE_SAMPLE:
+                    current_queue_size = 0
+                else:
+                    current_queue_size = await self.size()
 
             # 获取配置的最大队列大小
             max_size = self.config.max_queue_size if hasattr(self, 'config') else 1000
@@ -424,6 +441,37 @@ class QueueManager(QueueStatusMixin, QueueBackpressureMixin):
                 except ValueError:
                     pass
             return False
+
+    def _supports_put_many(self) -> bool:
+        """后端能否一次 pipeline 入队多个请求（PERF-02，Redis Stream / ZSET）。
+
+        需要与 ``put(..., wait=False)`` 等价的路径：不经旧的队列侧背压与内存信号量，
+        优先级不经 PriorityCalculator 改写。
+        """
+        queue = self._queue
+        if queue is None or not callable(getattr(queue, '_put_many', None)):
+            return False
+        if getattr(self, 'legacy_backpressure', False) or getattr(
+            self, '_queue_semaphore', None
+        ):
+            return False
+        return (
+            self._queue_type == QueueType.REDIS_STREAM
+            or not self.use_priority_calculator
+        )
+
+    async def _put_many(self, items: List[Tuple["Request", int]]) -> List[bool]:
+        """``put(request, priority, wait=False)`` 的批量版本（调用方已做容量判断），返回逐条是否成功"""
+        if not self._queue:
+            raise RuntimeError("队列未初始化")
+        try:
+            results = list(await self._queue._put_many(items))
+        except Exception as e:
+            self.logger.error(f"Failed to enqueue {len(items)} requests: {e}")
+            return [False] * len(items)
+        if len(results) != len(items):  # 防御：后端返回长度不符时按失败处理
+            return [False] * len(items)
+        return [bool(r) for r in results]
 
     async def wait_for_capacity(
         self, timeout: Optional[float] = None, *, current_size: Optional[int] = None

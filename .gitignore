@@ -50,6 +50,8 @@ share/python-wheels/
 !tests/arch/api_signatures_baseline.json
 # SET-04：迁移前 default_settings 快照（schema 生成结果逐键比对的夹具）
 !tests/arch/fixtures/*.json
+# PERF-05：分布式基准的上一版本基线（CI integration job 对比用）
+!scripts/dist_bench_baseline.json
 MANIFEST
 
 # PyInstaller

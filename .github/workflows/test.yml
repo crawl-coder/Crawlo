@@ -125,6 +125,28 @@ jobs:
             --timeout=300 \
             -q --tb=short
 
+      # PERF-05：分布式基准（3 worker × 并发 32，纯种子 / 种子 + 子请求），吞吐与每请求命令数
+      # （客户端口径与 commandstats 口径）写入 job summary，与 scripts/dist_bench_baseline.json 对比：
+      # 吞吐低于基线 95%、客户端命令数超过 6 或高于基线 5% 时在表格中标注，不让 CI 失败。
+      # 基线来自其他环境时只比较命令数；更新基线：下载本步骤的 dist-bench 产物替换该文件
+      - name: Distributed benchmark (non-blocking)
+        continue-on-error: true
+        env:
+          DIST_BENCH_ENV: github-ubuntu-latest
+        run: |
+          python scripts/dist_bench.py --redis-url redis://127.0.0.1:6379/14 \
+            --modes seeds,children --children 4 -n 3000 --repeat 3 \
+            --baseline scripts/dist_bench_baseline.json --json-out dist-bench.json
+
+      - name: Upload distributed benchmark result
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-bench
+          path: dist-bench.json
+          if-no-files-found: ignore
+
   # TEST-13 混合版本集群：PyPI 上的 1.7.5 worker 与当前分支 worker 共用真实 Redis 队列
   # （QUEUE_SERIALIZATION_COMPAT='v1'），验证滚动升级路径：无丢失、回调不错配、互相消费
   mixed-version:

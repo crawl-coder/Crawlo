@@ -104,6 +104,8 @@ crawlo run my_spider
 
 - **种子只生成一次**：抢到种子锁的 worker 运行 `start_requests`，其余 worker 只消费队列，日志中会看到
   `another Worker is generating seed URLs, skipping start_requests`。种子 worker 在生成完之前退出时由其他 worker 接手，见[常见问题](#6-常见问题)。
+  1.8.2 起种子按批（最多 64 个）去重与入队、队列长度按批检查，种子 worker 在生成间隙照常消费队列
+  （1.8.1 及以前每个种子单独入队，单个 worker 每秒约入队 800 个种子，持种子锁的 worker 几乎处理不到页面）。
 - **并发按 worker 计算**：`CONCURRENCY`、`DOWNLOAD_DELAY`、`CONCURRENCY_PER_DOMAIN` 都是每个 worker 各自生效；
   N 个 worker 的总并发是 N 倍。需要所有 worker 共享按域名的限速时开启 `DISTRIBUTED_RATE_LIMIT_ENABLED`，
   见[分布式架构](../distributed_architecture.md)。

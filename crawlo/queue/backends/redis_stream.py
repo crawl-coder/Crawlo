@@ -26,7 +26,17 @@ import msgpack
 from crawlo.queue.legacy_pickle import is_legacy_pickle, legacy_queue_hint
 import time
 import uuid
-from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import (
+    Any,
+    Awaitable,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Optional,
+    Sequence,
+    Tuple,
+)
 
 from crawlo.logging import get_logger
 from crawlo.queue.exceptions import QueueBackendUnavailable
@@ -79,6 +89,10 @@ _POOL_TIMEOUT = 20.0
 # 重试仍失败时 put 返回 False（调度器计 queue/put_failed），ack 抛 QueueBackendUnavailable
 # （调用方计 scheduler/ack_failure_count）
 _WRITE_RETRY_DELAYS = (0.1, 0.5)
+# 批量读取（PERF-04）：一次读取没有读满时（流已读空），之后这段时间内的非阻塞读取直接返回 None、
+# 不访问 Redis；连续读空时按倍数退避到上限。阻塞读取不受影响（新消息到达即返回）
+_EMPTY_READ_BACKOFF_MIN = 0.01
+_EMPTY_READ_BACKOFF_MAX = 0.05
 
 
 class RedisStreamQueue:
@@ -196,6 +210,12 @@ class RedisStreamQueue:
         self._scripts: dict = {}
         # 一次 XREADGROUP 读两个流时多读到的消息（已投递给本 consumer，下次出队优先返回）
         self._read_buffer: deque = deque()
+        # 批量读取的条数上限（PERF-04）：新运行时分布式派发循环按就绪窗口空位设置，None 时每次读 1 条
+        # （现有引擎与其他调用方的行为不变）。多读到的消息进 _read_buffer，已在本 consumer 的 PEL 中
+        self._read_budget: Optional[int] = None
+        # 批量读取没有读满后，非阻塞读取暂停到这个时刻（time.monotonic()）
+        self._empty_until = 0.0
+        self._empty_streak = 0
         # 主动回收时判断 consumer 是否仍存活（CLU-05，由 ClusterNode 按注册表注入）
         self._live_consumer_checker: Optional[LiveConsumerChecker] = None
 
@@ -673,28 +693,8 @@ class RedisStreamQueue:
             入队是否成功
         """
         self._ensure_connected()
-
-        # 序列化请求
-        data = self._serialize_request(request)
-
-        # 选择目标 Stream（优先级关闭时一律走主 Stream）
-        target_stream = (
-            self._high_stream
-            if (self._priority_enabled and priority <= -self.high_priority_threshold)
-            else self._stream
-        )
-
-        # 消息字段
-        fields = {
-            "data": data,
-            "priority": str(priority),
-            "enqueued_at": str(time.time()),
-            "retry_count": "0",
-        }
-
-        kwargs: Dict[str, Any] = {}
-        if self._main_stream_maxlen:
-            kwargs = {"maxlen": self._main_stream_maxlen, "approximate": True}
+        target_stream, fields = self._xadd_entry(request, priority)
+        kwargs = self._xadd_kwargs()
         try:
             await self._retry_write(
                 lambda: self._redis.xadd(target_stream, fields, **kwargs), "XADD"
@@ -703,6 +703,68 @@ class RedisStreamQueue:
         except Exception as e:
             self.logger.error(f"XADD failed: {e}")
             return False
+
+    def _xadd_entry(self, request, priority: int) -> Tuple[str, Dict[str, Any]]:
+        """序列化请求，返回 ``(目标 Stream, 消息字段)``"""
+        data = self._serialize_request(request)
+        # 选择目标 Stream（优先级关闭时一律走主 Stream）
+        target_stream = (
+            self._high_stream
+            if (self._priority_enabled and priority <= -self.high_priority_threshold)
+            else self._stream
+        )
+        fields = {
+            "data": data,
+            "priority": str(priority),
+            "enqueued_at": str(time.time()),
+            "retry_count": "0",
+        }
+        return target_stream, fields
+
+    def _xadd_kwargs(self) -> Dict[str, Any]:
+        if self._main_stream_maxlen:
+            return {"maxlen": self._main_stream_maxlen, "approximate": True}
+        return {}
+
+    async def _put_many(self, items: Sequence[Tuple[Any, int]]) -> List[bool]:
+        """一次 pipeline 入队多个请求（PERF-02，框架内部：种子按批入队），返回逐条是否成功。
+
+        每条 XADD 与 :meth:`put` 相同（目标 Stream、字段、MAXLEN）；整批遇到 Redis 错误时按
+        ``_WRITE_RETRY_DELAYS`` 重试整批（极端情况下已执行的部分重复入队，至少一次语义），
+        仍失败则全部返回 False，由调度器按单个入队失败处理（STAB-01：后端不可达时等待恢复后重试）。
+        序列化失败的请求单独返回 False。
+        """
+        self._ensure_connected()
+        results = [False] * len(items)
+        entries: List[Tuple[int, str, Dict[str, Any]]] = []
+        for index, (request, priority) in enumerate(items):
+            try:
+                stream, fields = self._xadd_entry(request, priority)
+            except Exception as e:
+                self.logger.error(f"XADD failed (serialize): {e}")
+                continue
+            entries.append((index, stream, fields))
+        if not entries:
+            return results
+        kwargs = self._xadd_kwargs()
+
+        async def op() -> List[Any]:
+            pipe = self._redis.pipeline(transaction=False)
+            for _, stream, fields in entries:
+                pipe.xadd(stream, fields, **kwargs)
+            return list(await pipe.execute(raise_on_error=False))
+
+        try:
+            replies = await self._retry_write(op, "XADD pipeline")
+        except Exception as e:
+            self.logger.error(f"XADD failed ({len(entries)} requests): {e}")
+            return results
+        for (index, _, _), reply in zip(entries, replies):
+            if isinstance(reply, Exception):
+                self.logger.error(f"XADD failed: {reply}")
+            else:
+                results[index] = True
+        return results
 
     async def _retry_write(self, op: Callable[[], Awaitable[Any]], what: str) -> Any:
         """执行一次 Redis 写操作，出错时按 ``_WRITE_RETRY_DELAYS`` 重试（SCN-C-07）；最终失败原样上抛。
@@ -1418,6 +1480,9 @@ class RedisStreamQueue:
             return [(stream_key, [message])]
         if block and block > _MAX_BLOCK_MS:
             block = _MAX_BLOCK_MS
+        budget = getattr(self, "_read_budget", None)
+        if budget:
+            return await self._read_batch(consumer, max(1, int(budget)), block, buffer)
         dual = self._priority_enabled and self._high_stream != self._stream
         if dual and not self._is_cluster:
             try:
@@ -1481,6 +1546,122 @@ class RedisStreamQueue:
             block=block,
             cluster_mode=self._is_cluster,
         )
+
+    async def _read_batch(
+        self, consumer: str, budget: int, block: Optional[int], buffer: deque
+    ) -> Optional[List[Any]]:
+        """批量读取（PERF-04）：一次最多读 ``budget`` 条，返回第一条，其余放入本地缓冲。
+
+        ``budget`` 由新运行时的分布式派发循环按就绪窗口空位给出（SCN-C-02 / STAB-08），
+        读到的消息全部进入本 consumer 的 PEL，因此任何情况下读到的条数都不超过 ``budget``
+        （双流阻塞读取时每个流读 ``budget // 2`` 条；``budget`` 为 1 时沿用原有读法，
+        双流同时有消息可能多 1 条）。
+
+        - 非阻塞读取：高优流先读，没有高优消息时只读普通流（不再两个流合读）；
+        - 阻塞读取（``budget`` ≥ 2）：两个流合读一次（不再先单独读一次高优流），
+          读到的高优消息排在缓冲前面；
+        - 没有读满（流已读空）时记下退避时刻：此后短时间内的非阻塞读取直接返回 None，
+          调用方（主循环）随即转入阻塞读取等待新消息，省去必然落空的空轮询。
+
+        缓冲中的消息在关闭时不 ACK：留在 PEL 中，由回收机制（存活检查 / 空闲超时）重新投递。
+        """
+        now = time.monotonic()
+        if not block and now < getattr(self, "_empty_until", 0.0):
+            return None
+        dual = self._priority_enabled and self._high_stream != self._stream
+        group = self._group_name
+        requested = budget
+        # 只读了高优流（读到了高优消息）：普通流是否读空未知，不算读空
+        high_only = False
+        try:
+            if dual and not self._is_cluster:
+                if block and block > 0 and budget >= 2:
+                    requested = budget // 2
+                    result = await self._redis.xreadgroup(
+                        group,
+                        consumer,
+                        {self._high_stream: ">", self._stream: ">"},
+                        count=requested,
+                        block=block,
+                    )
+                else:
+                    result = await self._redis.xreadgroup(
+                        group, consumer, {self._high_stream: ">"}, count=budget
+                    )
+                    high_only = bool(result and result[0][1])
+                    if not high_only:
+                        if block and block > 0:
+                            # budget == 1 的阻塞读取：两个流合读并阻塞（任一流来消息即返回）
+                            streams = {self._high_stream: ">", self._stream: ">"}
+                            result = await self._redis.xreadgroup(
+                                group, consumer, streams, count=budget, block=block
+                            )
+                        else:
+                            result = await self._redis.xreadgroup(
+                                group, consumer, {self._stream: ">"}, count=budget
+                            )
+            elif dual:
+                # Cluster：两个流不在同一 slot，分两次读取（stream_read 已把读超时当作无消息）
+                result = await stream_read(
+                    self._redis,
+                    group,
+                    consumer,
+                    self._high_stream,
+                    count=budget,
+                    block=10,
+                    cluster_mode=True,
+                )
+                high_only = bool(result)
+                if not high_only:
+                    result = await stream_read(
+                        self._redis,
+                        group,
+                        consumer,
+                        self._stream,
+                        count=budget,
+                        block=block,
+                        cluster_mode=True,
+                    )
+            else:
+                result = await stream_read(
+                    self._redis,
+                    group,
+                    consumer,
+                    self._stream,
+                    count=budget,
+                    block=block,
+                    cluster_mode=self._is_cluster,
+                )
+        except Exception as e:
+            if is_read_timeout(e):
+                self.logger.debug("Stream read timed out: %s", e)
+                return None
+            raise
+        messages = [
+            (stream_key, message)
+            for stream_key, stream_messages in (result or [])
+            for message in (stream_messages or [])
+        ]
+        if not high_only and len(messages) < requested:
+            # 流已读空：之后的非阻塞读取暂停一小段时间（连续读空时加倍，有上限）
+            streak = 0 if messages else getattr(self, "_empty_streak", 0) + 1
+            self._empty_streak = streak
+            self._empty_until = time.monotonic() + min(
+                _EMPTY_READ_BACKOFF_MAX,
+                _EMPTY_READ_BACKOFF_MIN * (2 ** min(max(streak - 1, 0), 5)),
+            )
+        else:
+            self._empty_streak = 0
+            self._empty_until = 0.0
+        if not messages:
+            return None
+        if dual and len(messages) > 1:
+            high = self._high_stream
+            # 稳定排序：高优在前
+            messages.sort(key=lambda item: _as_str(item[0]) != high)
+        buffer.extend(messages[1:])
+        stream_key, message = messages[0]
+        return [(stream_key, [message])]
 
     def _parse_message(self, stream_msg: Tuple[Any, Any]) -> Optional[Any]:
         """解析 XREADGROUP 返回的消息（返回 Request，并在 meta 中注入 message_id 用于 ACK）"""

@@ -108,7 +108,7 @@ XPENDING（扩展形式）列出候选、在 Python 侧按 idle 过滤，再逐�
                                                               │
                 ┌─────────────────────────────────────────────┴───────────┐
                 ▼                                                         ▼
-     worker A：XREADGROUP（先高优流后普通流）                    worker B：同左
+     worker A：XREADGROUP 批量读取（先高优流后普通流）           worker B：同左
      消息进入本 consumer 的 PEL，回执为 "<流名>|<消息 ID>"
                 │
                 ▼
@@ -123,6 +123,9 @@ XPENDING（扩展形式）列出候选、在 Python 侧按 idle 过滤，再逐�
 
 要点：
 
+- **批量读取、PEL 有上限**（PERF-04，1.8.2）：一次 `XREADGROUP` 读取的条数按就绪窗口空位计算，单个 worker 的 PEL
+  不超过 `2 × CONCURRENCY`（在途 + 本地等待 + 本地缓冲）；下载槽全占用时等窗口空出一半并发再读，队列读空后
+  转入阻塞读取等待新消息，不再空轮询。本地缓冲中已读到、尚未处理的消息在 worker 退出时不确认，留在 PEL 由回收机制重新投递。
 - **去重在入队时**：同一指纹只入队一次；它不能防止同一条消息被重新投递后重复执行，幂等建议见
   [分布式可靠性 · 重复处理与幂等](concepts/distributed-reliability.md#3-重复处理与幂等)。
 - **容量只约束种子**：`SCHEDULER_MAX_QUEUE_SIZE`（默认 50000）与 `SEED_QUEUE_WATERMARK` 按全局 Stream 积压控制种子生成，

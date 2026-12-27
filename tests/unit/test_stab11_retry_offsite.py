@@ -234,6 +234,35 @@ class TestRedirectGuard:
         assert "Offsite request filtered" in str(exc_info.value)
 
 
+async def test_aiohttp_trace_config_only_for_guarded_requests():
+    """1.8.2 性能：重定向守卫的 TraceConfig 不挂在主 session 上（每请求 6～7 个信号的开销），
+    登记了守卫的请求改用挂 TraceConfig 的 session，与主 session 共用连接池与 CookieJar"""
+    from unittest.mock import patch
+
+    from crawlo.downloader import DownloaderBase
+    from crawlo.downloader.aiohttp_downloader import AioHttpDownloader
+    from crawlo.settings.setting_manager import SettingManager
+
+    crawler = Mock()
+    crawler.settings = SettingManager()
+    downloader = AioHttpDownloader(crawler)
+    with patch.object(DownloaderBase, "open", lambda self: None):
+        downloader.open()
+    session = downloader.session
+    try:
+        assert session.trace_configs == []
+        assert downloader._session_for_request() is session  # 未登记守卫
+        set_redirect_guard(lambda url: True)
+        guarded = downloader._session_for_request()
+        assert guarded is not session and len(guarded.trace_configs) == 1
+        assert guarded.connector is session.connector
+        assert guarded.cookie_jar is session.cookie_jar
+        assert downloader._session_for_request() is guarded  # 复用
+    finally:
+        await downloader.close()
+    assert guarded.closed and session.closed
+
+
 def test_curl_http09_reply_is_retryable():
     """libcurl 对非 HTTP 响应报 1（UNSUPPORTED_PROTOCOL，"Received HTTP/0.9"）：服务端临时故障，仍重试；
     URL 格式错误（3）、重定向过多（47）、证书校验失败（60）为确定性错误"""

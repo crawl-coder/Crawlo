@@ -18,7 +18,7 @@ Core Interface:
 
 import inspect
 from abc import ABC, abstractmethod
-from typing import Any, Iterable, Optional, Set
+from typing import Any, Iterable, List, Optional, Sequence, Set
 
 from crawlo.utils.request.fingerprint import generate_request_fingerprint
 
@@ -220,6 +220,35 @@ class BaseFilter(ABC):
             return claim
         self._record_duplicate(request)
         return None
+
+    # ---- 批量版本（PERF-02：种子按批入队）。默认逐个调用单个版本；Redis 过滤器用 pipeline ----
+
+    async def _reserve_fingerprints(
+        self, requests: Sequence[Any]
+    ) -> List[Optional[Any]]:
+        """``_reserve_fingerprint`` 的批量版本：返回与 ``requests`` 一一对应的占位句柄（重复为 None）。
+
+        同一批内指纹相同的请求只有第一个占位成功（与逐个调用一致）。
+        """
+        fps = [self._get_fingerprint(request) for request in requests]
+        for _ in requests:
+            self._record_request()
+        claims = await self._claim_fingerprints(fps)
+        for request, claim in zip(requests, claims):
+            if claim is None:
+                self._record_duplicate(request)
+        return claims
+
+    async def _claim_fingerprints(self, fps: Sequence[str]) -> List[Optional[Any]]:
+        return [await self._claim_fingerprint(fp) for fp in fps]
+
+    async def _commit_fingerprints(self, claims: Sequence[Any]) -> None:
+        for claim in claims:
+            await self._commit_fingerprint(claim)
+
+    async def _release_fingerprints(self, claims: Sequence[Any]) -> None:
+        for claim in claims:
+            await self._release_fingerprint(claim)
 
     async def _claim_fingerprint(self, fp: str) -> Optional[Any]:
         """原子地"未登记且未被占位则占位"；返回占位句柄，失败返回 None。默认实现为进程内占位"""

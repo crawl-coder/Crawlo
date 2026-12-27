@@ -3,7 +3,7 @@ import json
 import os
 import time
 import traceback
-from typing import Optional, List, Tuple, Any
+from typing import Optional, List, Sequence, Tuple, Any
 
 # 尝试导入Redis集群支持
 try:
@@ -385,6 +385,68 @@ class RedisPriorityQueue:
                 e, context=error_context, raise_error=False
             )
             return False
+
+    async def _put_many(self, items: Sequence[Tuple['Request', int]]) -> List[bool]:
+        """一次 pipeline 入队多个请求（PERF-02，框架内部：种子按批入队），返回逐条是否成功。
+
+        每条 ZADD + HSET 与 :meth:`put` 相同；整批出错时全部返回 False（与 :meth:`put` 一样不重试），
+        由调度器按单个入队失败处理（STAB-01：后端不可达时等待恢复后重试）。
+        """
+        results = [False] * len(items)
+        try:
+            await self._ensure_connection()
+            if not self._redis:
+                return results
+            if self._is_cluster_mode():
+                hash_tag = "{queue}"
+                queue_name = f"{self.queue_name}{hash_tag}"
+                data_key = self.key_manager.get_requests_data_key() + hash_tag
+            else:
+                queue_name = self.queue_name
+                data_key = self.key_manager.get_requests_data_key()
+            # (位置, 成员键, 序列化数据, score)；与 put 相同：score = priority（数值小的先出队）
+            entries: List[Tuple[int, str, Any, int]] = []
+            for index, (request, priority) in enumerate(items):
+                try:
+                    serialized = self._serialize(
+                        self.request_serializer.prepare_for_serialization(request)
+                    )
+                except Exception as e:
+                    logger.error(f"请求序列化失败，未入队: {e}")
+                    continue
+                entries.append(
+                    (index, self._get_request_key(request), serialized, priority)
+                )
+            if not entries:
+                return results
+            pipe = self._redis.pipeline()
+            for _, key, serialized, score in entries:
+                pipe.zadd(queue_name, {key: score})
+                pipe.hset(data_key, key, serialized)
+            replies = await pipe.execute(raise_on_error=False)
+        except Exception as e:
+            logger.error(
+                f"Redis队列批量入队失败 (Project: {self.key_manager.project_name}, "
+                f"Spider: {self.key_manager.spider_name}): {e}"
+            )
+            return results
+        succeeded = 0
+        for pos, (index, _, _, _) in enumerate(entries):
+            zadd_reply = replies[2 * pos]
+            hset_reply = replies[2 * pos + 1]
+            if zadd_reply is None or isinstance(zadd_reply, Exception):
+                continue
+            if isinstance(hset_reply, Exception):
+                continue
+            results[index] = True
+            succeeded += 1
+        stats = getattr(self, '_stats', None)
+        if stats is None:
+            stats = self._stats = {}
+        stats['successful_puts'] = stats.get('successful_puts', 0) + succeeded
+        if succeeded < len(items):
+            stats['failed_puts'] = stats.get('failed_puts', 0) + len(items) - succeeded
+        return results
 
     async def put_batch(
         self, requests: List[Tuple['Request', int]], batch_size: int = 50
