@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-27
+
+1.8 的第一个稳定性修复版本：修复一批会丢数据或静默失败的问题（STAB-01～16）与定时任务守护进程问题（CRON-01～06），只修缺陷、不新增配置项。发布说明见 [v1.8.1](docs/releases/v1.8.1.md)。
+
 ### Fixed
 
 - **Redis 故障时丢请求**（STAB-01，SCN-C-01）：Redis 队列不可达时，入队失败的请求留在 worker 中等待 Redis 恢复后重新入队，父请求在此之后才 ACK；放弃入队（Redis 可达但写入失败，或等待中爬虫停止）时撤销其去重指纹，撤销失败记 ERROR 并计入 `queue/dedup_discard_failed`。Redis 卡住超过 `socket_timeout` 时去重 SADD 不再由 redis-py 自动重发，修复重发返回 0 导致请求被误判为重复而丢失。
