@@ -10,7 +10,7 @@
 - ``Daemon``：以子进程运行 ``crawlo schedule``，采集输出，发送信号，读取爬虫落盘的运行记录。
 - ``RedisServer``：临时 redis-server（不持久化）。
 
-端口只用 19400-19449。可单独运行本文件中的 ``main``（见 repro_cron.py）做手工复现。
+端口只用 19400-19449。
 """
 
 import json
@@ -96,11 +96,18 @@ class Site:
                 if parts[:1] == ["list"] and len(parts) == 2:
                     n = int(q.get("n", ["5"])[0])
                     links = "".join(
-                        f"<a class='it' href='/item/{parts[1]}/{i}'>i{i}</a>" for i in range(n)
+                        f"<a class='it' href='/item/{parts[1]}/{i}'>i{i}</a>"
+                        for i in range(n)
                     )
-                    return self._send(200, f"<html><title>list</title><body>{links}</body></html>".encode())
+                    return self._send(
+                        200,
+                        f"<html><title>list</title><body>{links}</body></html>".encode(),
+                    )
                 if parts[:1] == ["item"]:
-                    return self._send(200, f"<html><title>{u.path}</title><body>ok</body></html>".encode())
+                    return self._send(
+                        200,
+                        f"<html><title>{u.path}</title><body>ok</body></html>".encode(),
+                    )
                 if parts[:1] == ["slow"]:
                     time.sleep(int(q.get("d", ["1000"])[0]) / 1000.0)
                     return self._send(200, b"<html><title>slow</title></html>")
@@ -119,7 +126,9 @@ class Site:
                     except ValueError:
                         payload = {"raw": body.decode("utf-8", "replace")}
                     site.hooks.append({"path": u.path, "body": payload})
-                return self._send(200, b'{"errcode":0,"errmsg":"ok","code":0}', "application/json")
+                return self._send(
+                    200, b'{"errcode":0,"errmsg":"ok","code":0}', "application/json"
+                )
 
         self.port = free_port()
         self._server = ThreadingHTTPServer(("127.0.0.1", self.port), Handler)
@@ -163,10 +172,25 @@ class RedisServer:
         self.port = free_port(exclude=self.exclude)
         os.makedirs(self.workdir, exist_ok=True)
         subprocess.run(
-            [self.exe, "--port", str(self.port), "--bind", "127.0.0.1", "--save", "",
-             "--appendonly", "no", "--daemonize", "yes", "--dir", self.workdir,
-             "--pidfile", os.path.join(self.workdir, f"redis_{self.port}.pid")],
-            check=True, stdout=subprocess.DEVNULL,
+            [
+                self.exe,
+                "--port",
+                str(self.port),
+                "--bind",
+                "127.0.0.1",
+                "--save",
+                "",
+                "--appendonly",
+                "no",
+                "--daemonize",
+                "yes",
+                "--dir",
+                self.workdir,
+                "--pidfile",
+                os.path.join(self.workdir, f"redis_{self.port}.pid"),
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
         )
         for _ in range(50):
             try:
@@ -184,8 +208,10 @@ class RedisServer:
 
     def stop(self):
         if self.port:
-            subprocess.run(["redis-cli", "-p", str(self.port), "shutdown", "nosave"],
-                           capture_output=True)
+            subprocess.run(
+                ["redis-cli", "-p", str(self.port), "shutdown", "nosave"],
+                capture_output=True,
+            )
             self.port = None
 
 
@@ -379,8 +405,15 @@ def crawlo_cmd(*args: str) -> List[str]:
     return [sys.executable, "-m", "crawlo.cli", *args]
 
 
-def make_project(parent: str, name: str, site: Site, redis_port: int,
-                 settings_extra: str = "", mode: str = "auto", cron_enabled: bool = True) -> str:
+def make_project(
+    parent: str,
+    name: str,
+    site: Site,
+    redis_port: int,
+    settings_extra: str = "",
+    mode: str = "auto",
+    cron_enabled: bool = True,
+) -> str:
     """用 crawlo startproject 生成项目并写入场景爬虫。
 
     redis_port：auto 模式探测的 Redis 端口（传一个无人监听的端口即退化为单机内存模式）。
@@ -390,8 +423,14 @@ def make_project(parent: str, name: str, site: Site, redis_port: int,
     root = os.path.join(parent, name)
     if os.path.exists(root):
         shutil.rmtree(root)
-    r = subprocess.run(crawlo_cmd("startproject", name), cwd=parent, env=cli_env(),
-                       capture_output=True, text=True, timeout=60)
+    r = subprocess.run(
+        crawlo_cmd("startproject", name),
+        cwd=parent,
+        env=cli_env(),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     assert r.returncode == 0, r.stdout + r.stderr
     pkg = os.path.join(root, name)
     sp = os.path.join(pkg, "settings.py")
@@ -402,8 +441,11 @@ def make_project(parent: str, name: str, site: Site, redis_port: int,
     text = text.replace("redis_port=6379", f"redis_port={redis_port}")
     if mode == "standalone":
         text = text.replace("CrawloConfig.auto(", "CrawloConfig.standalone(")
-        text = text.replace(f"    redis_host='127.0.0.1',\n    redis_port={redis_port},\n"
-                            "    redis_password='',\n    redis_db=0,\n", "")
+        text = text.replace(
+            f"    redis_host='127.0.0.1',\n    redis_port={redis_port},\n"
+            "    redis_password='',\n    redis_db=0,\n",
+            "",
+        )
     out_dir = os.path.join(root, "out")
     text += (
         "\n\n# ---- 场景测试追加 ----\n"
@@ -420,7 +462,9 @@ def make_project(parent: str, name: str, site: Site, redis_port: int,
     )
     with open(sp, "w", encoding="utf-8") as f:
         f.write(text)
-    with open(os.path.join(pkg, "spiders", "scn_spiders.py"), "w", encoding="utf-8") as f:
+    with open(
+        os.path.join(pkg, "spiders", "scn_spiders.py"), "w", encoding="utf-8"
+    ) as f:
         f.write(SPIDERS_PY.replace("__HOOK__", f"{site.base}/hook/dingtalk"))
     with open(os.path.join(pkg, "scn_pipeline.py"), "w", encoding="utf-8") as f:
         f.write(PIPELINE_PY)
@@ -438,8 +482,12 @@ class Daemon:
         self.log_path = os.path.join(project, "daemon.out")
         self._f = open(self.log_path, "w", encoding="utf-8")
         self.proc = subprocess.Popen(
-            crawlo_cmd(*args), cwd=project, env=cli_env(env), stdout=self._f,
-            stderr=subprocess.STDOUT, start_new_session=True,
+            crawlo_cmd(*args),
+            cwd=project,
+            env=cli_env(env),
+            stdout=self._f,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
         )
         self.started = time.time()
 
@@ -501,7 +549,9 @@ class Daemon:
         try:
             import psutil
 
-            return [c.pid for c in psutil.Process(self.proc.pid).children(recursive=True)]
+            return [
+                c.pid for c in psutil.Process(self.proc.pid).children(recursive=True)
+            ]
         except Exception:
             return []
 
