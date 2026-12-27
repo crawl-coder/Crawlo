@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### Documentation
+
+- 配置文档重构：配置参考（`docs/reference/settings.md`，由 `scripts/gen_settings_doc.py` 生成）新增顶部"常用配置"索引（31 项，正文加粗标出）和逐项锚点（`settings.md#<配置名小写>`）；`DOWNLOADER`、`FILTER_CLASS`、`DEFAULT_DEDUP_PIPELINE`、`QUEUE_TYPE`、`STATS_BACKEND`、`HYBRID_DEFAULT_*_DOWNLOADER` 等配置在"约束 / 可选值"列显示由框架注册表生成的内置可选值；已弃用与不生效的配置移到页末附录并给出替代写法。配置指南（`docs/guides/configuration/index.md`，444 → 142 行）改写为"配置怎么生效"（优先级、环境变量、`CrawloConfig` 工厂、`SETTINGS_VALIDATION`、查看生效配置）加"按需求速查"表，与专题指南重复的段落改为链接。schema 新增只用于文档的元数据字段 `common` / `options_from` / `options`，`default_settings.py` 不变。
+
 ## [1.8.2] - 2026-12-27
 
 1.8 的分布式性能版本：种子按批背压与批量入队、种子 worker 参与消费、Stream 消费端批量读取，每请求 Redis 命令数约 17.6 → 4.2；单机吞吐恢复到 1.8.0 水平。只做兼容改动，不新增配置项。发布说明见 [v1.8.2](docs/releases/v1.8.2.md)。

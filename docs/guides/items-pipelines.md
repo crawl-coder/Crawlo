@@ -189,7 +189,7 @@ PIPELINES = {
 
 ## 内置管道
 
-所有内置管道都可以用 `crawlo.pipelines.<类名>` 引用。配置键的完整默认值见 [配置参考 · 数据存储配置](../reference/settings.md#6-数据存储配置)，按场景的配置说明见 [配置指南 · 数据存储](configuration/index.md#6-数据存储-pipeline-配置)。
+所有内置管道都可以用 `crawlo.pipelines.<类名>` 引用。配置键的完整默认值见 [配置参考 · 数据存储配置](../reference/settings.md#6-数据存储配置)，按需求查找配置见 [配置指南 · 按需求速查](configuration/index.md#按需求速查)。
 
 ### 文件与控制台（无额外依赖）
 
@@ -224,7 +224,7 @@ SQL 类管道（MySQL / PostgreSQL / SQLite / ClickHouse）的共同点：
 - **表需要预先建好**，列名与 Item 字段名一致。框架只检查表是否存在（不存在时打 WARNING），不会自动建表。
 - 表名取值顺序：爬虫 `custom_settings` 中的 `MYSQL_TABLE` 等 → 爬虫属性 `mysql_table` 等 → `settings.py` → 默认 `<爬虫名>_items`。
 - 写入失败（如表不存在、列不匹配、连接断开）时记 ERROR（含表名与异常，不含数据内容；同一种错误首次及每 100 次记一条），失败的数据项计入 `<前缀>/failed`（如 `sqlite/failed`）。逐条写入（未开启 `*_USE_BATCH`）时可重试的错误先重试，最终失败的数据项被丢弃并同时计入 `item_discard_count`；批量写入时数据项先进缓冲区（此时已计入 `item_successful_count`），整批失败后改为逐条写入，只丢弃写不进去的行，连续失败达到 `*_FALLBACK_THRESHOLD`（默认 10）批后整批丢弃，同样计入 `<前缀>/failed`。数据库里没数据时先看 ERROR 日志与 `<前缀>/failed`。（1.8.1 起；此前逐条写入失败只记 DEBUG、批量整批丢弃不计数。）
-- 冲突处理（`*_INSERT_IGNORE` / `*_AUTO_UPDATE` / `*_UPDATE_COLUMNS`）与批量写入（`*_USE_BATCH` / `*_BATCH_SIZE`）的配置见 [配置指南 · 数据存储](configuration/index.md#6-数据存储-pipeline-配置)。
+- 冲突处理（`*_INSERT_IGNORE` / `*_AUTO_UPDATE` / `*_UPDATE_COLUMNS`）的默认值因管道而异：`*_INSERT_IGNORE` 默认 MySQL / SQLite 为 `True`、PostgreSQL 为 `False`；MySQL 三者同时设置时按 `MYSQL_UPDATE_COLUMNS` > `MYSQL_AUTO_UPDATE` > `MYSQL_INSERT_IGNORE` 生效。批量写入由 `*_USE_BATCH` / `*_BATCH_SIZE` 控制。各键默认值见 [配置参考 · 数据存储配置](../reference/settings.md#6-数据存储配置)。
 
 MySQL 8 默认认证方式 `caching_sha2_password` 在非 TLS 连接上会报 `(2061, 'Public key retrieval is not allowed ...')`，处理方法见 [故障排查 · MySQL 连接失败](../faq/troubleshooting.md#问题-2-mysql-连接失败)。
 

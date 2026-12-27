@@ -407,7 +407,7 @@ detail_req = Request(url="http://example.com/detail")
 DEPTH_PRIORITY = -1 # 列表页先出队
 ```
 
-详见 [调度策略配置](configuration/index.md#9-调度策略配置)。
+详见 [配置参考 · DEPTH_PRIORITY](../reference/settings.md#depth_priority)。
 
 ---
 

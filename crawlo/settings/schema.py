@@ -52,6 +52,8 @@ __all__ = [
     'kind_of',
     'ALIASES',
     'DEPRECATED',
+    'COMMON_SETTINGS',
+    'OPTION_SOURCES',
 ]
 
 
@@ -223,6 +225,13 @@ class Setting:
         group: 开关分类（TEST-11 开关矩阵）：``'legacy'`` 为 ``LEGACY_*`` 旧行为开关，
             ``'behavior'`` 为带行为含义的新配置项；两类都须在 ``tests/legacy/test_<键名小写>.py``
             中为两种取值各写行为用例（``tests/arch/test_switch_matrix.py`` 校验）
+        common: 常用配置的一句话用途（非空即"常用"）：配置参考页顶部生成"常用配置"索引表，
+            正文中加粗标出。只影响文档，不影响默认值与校验（由 ``COMMON_SETTINGS`` 填充）
+        options_from: 可选值来源（类路径 / 短名类配置）：配置参考页"约束 / 可选值"列由
+            ``scripts/gen_settings_doc.py`` 从该来源对应的框架注册表或内置清单读取，
+            如 ``'downloader'`` 为下载器注册表（由 ``OPTION_SOURCES`` 填充）
+        options: 没有注册表可读时声明的可选值（文档用，不参与校验；与代码的一致性由
+            ``tests/arch/test_settings_doc_options.py`` 保证；由 ``OPTION_SOURCES`` 填充）
         section / subsection: 所属分组（由 ENTRIES 中的 :class:`Section` 顺序自动填充）
     """
 
@@ -244,6 +253,9 @@ class Setting:
     item_docs: Mapping[Any, str] = field(default_factory=dict)
     item_notes: Mapping[Any, Tuple[str, ...]] = field(default_factory=dict)
     group: Optional[str] = None
+    common: str = ''
+    options_from: Optional[str] = None
+    options: Tuple[str, ...] = ()
     section: str = ''
     subsection: str = ''
 
@@ -2088,8 +2100,88 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
 )
 
 
+# ---------------------------------------------------------------------------#
+# 文档元数据：常用配置与可选值来源（只影响 docs/reference/settings.md）
+# ---------------------------------------------------------------------------#
+
+#: 常用配置 → 一句话用途（依据快速上手、项目模板与各指南中实际出现的配置选出）；
+#: 配置参考页顶部据此生成"常用配置"索引表
+COMMON_SETTINGS: Mapping[str, str] = MappingProxyType(
+    {
+        'PROJECT_NAME': '项目名：日志文件名与 Redis 键前缀',
+        'RUN_MODE': '运行模式：单机 / 共享队列 / 分布式',
+        'CONCURRENCY': '每个爬虫同时进行的请求数',
+        'DOWNLOADER': '使用的下载器（默认混合下载器）',
+        'DOWNLOAD_DELAY': '请求间隔（秒）',
+        'QUEUE_TYPE': '请求队列类型（一般由 RUN_MODE 决定）',
+        'DOWNLOAD_TIMEOUT': '单个请求的下载超时（秒）',
+        'MAX_RETRY_TIMES': '请求失败后的最大重试次数',
+        'RETRY_HTTP_CODES': '触发重试的状态码',
+        'HYBRID_DEFAULT_PROTOCOL_DOWNLOADER': '混合下载器使用的协议下载器',
+        'HYBRID_DEFAULT_DYNAMIC_DOWNLOADER': '混合下载器使用的浏览器下载器',
+        'BROWSER_HEADLESS': '浏览器是否无头运行',
+        'MIDDLEWARES': '启用 / 禁用下载中间件（与默认列表合并）',
+        'PIPELINES': '启用数据管道（存储、导出）',
+        'REDIS_URL': 'Redis 连接 URL（优先于分项）',
+        'REDIS_HOST': 'Redis 主机（REDIS_URL 未设置时使用）',
+        'JSON_FILE': 'JsonLinesPipeline 的输出文件',
+        'DEFAULT_DEDUP_PIPELINE': '数据项去重管道（一般由 RUN_MODE 决定）',
+        'FILTER_CLASS': '请求去重过滤器（一般由 RUN_MODE 决定）',
+        'DEFAULT_REQUEST_HEADERS': '所有请求默认携带的请求头',
+        'USER_AGENT': '默认 User-Agent',
+        'PROXY_LIST': '静态代理列表（需启用 ProxyMiddleware）',
+        'PROXY_API_URL': '动态代理 API（需启用 ProxyMiddleware）',
+        'DYNAMIC_RENDER_DOMAINS': '这些域名的请求走浏览器渲染',
+        'LOG_LEVEL': '日志级别',
+        'LOG_FILE': '日志文件路径',
+        'LOG_INTERVAL': '运行中输出统计日志的间隔（秒）',
+        'STATS_RECORD_DIR': '爬取结束时写出统计记录的目录',
+        'SETTINGS_VALIDATION': '配置校验：warn / strict / off',
+        'CHECKPOINT_ENABLED': '断点续爬（检查点）总开关',
+        'DOWNLOAD_DELAY_OVERRIDES': '按域名设置不同的请求间隔',
+    }
+)
+
+#: 类路径 / 短名类配置的可选值来源。值为字符串时是来源名，由 scripts/gen_settings_doc.py
+#: 从对应的注册表读取：
+#:   downloader          下载器注册表（crawlo.downloader 的短名称与内置类，可写短名或完整路径）
+#:   downloader_name     同上，只接受短名称（get_downloader_class 查注册表）
+#:   protocol_downloader 短名称中不执行 JavaScript 的下载器（capabilities 无 javascript）
+#:   dynamic_downloader  短名称中执行 JavaScript 的浏览器下载器
+#:   filter              crawlo/filters 中 BaseFilter 的内置实现
+#:   dedup_pipeline      crawlo.pipelines.dedup.__all__（去重管道）
+#: 值为元组时是声明的可选值（代码中没有可读的注册表；一致性由
+#: tests/arch/test_settings_doc_options.py 校验）
+OPTION_SOURCES: Mapping[str, Union[str, Tuple[str, ...]]] = MappingProxyType(
+    {
+        'DOWNLOADER': 'downloader',
+        'DOWNLOADER_TYPE': 'downloader_name',
+        'HYBRID_DEFAULT_PROTOCOL_DOWNLOADER': 'protocol_downloader',
+        'HYBRID_DEFAULT_DYNAMIC_DOWNLOADER': 'dynamic_downloader',
+        'FILTER_CLASS': 'filter',
+        'DEFAULT_DEDUP_PIPELINE': 'dedup_pipeline',
+        # QueueType 中 QueueType.DISK 未集成到框架（QueueManager 不支持），不列出
+        'QUEUE_TYPE': ('memory', 'redis', 'redis_stream', 'auto'),
+        # StatsBackendFactory.from_settings 按字符串分支创建，没有注册表
+        'STATS_BACKEND': ('memory', 'redis', 'file', 'prometheus'),
+    }
+)
+
+
+def _doc_metadata(name: str) -> Dict[str, Any]:
+    meta: Dict[str, Any] = {}
+    if name in COMMON_SETTINGS:
+        meta['common'] = COMMON_SETTINGS[name]
+    source = OPTION_SOURCES.get(name)
+    if isinstance(source, str):
+        meta['options_from'] = source
+    elif source:
+        meta['options'] = tuple(source)
+    return meta
+
+
 def _build(entries) -> Tuple[Tuple[Union[Section, Setting], ...], Dict[str, Setting]]:
-    """按 Section 顺序为每个 Setting 填充 section / subsection，并检查重名"""
+    """按 Section 顺序为每个 Setting 填充 section / subsection 与文档元数据，并检查重名"""
     built = []
     schema: Dict[str, Setting] = {}
     section = subsection = ''
@@ -2103,9 +2195,19 @@ def _build(entries) -> Tuple[Tuple[Union[Section, Setting], ...], Dict[str, Sett
             continue
         if entry.name in schema:
             raise ValueError(f"配置项重复定义：{entry.name}")
-        entry = replace(entry, section=section, subsection=subsection)
+        entry = replace(
+            entry,
+            section=section,
+            subsection=subsection,
+            **_doc_metadata(entry.name),
+        )
         schema[entry.name] = entry
         built.append(entry)
+    unknown = (set(COMMON_SETTINGS) | set(OPTION_SOURCES)) - set(schema)
+    if unknown:
+        raise ValueError(
+            f"COMMON_SETTINGS / OPTION_SOURCES 中有未登记的配置：{sorted(unknown)}"
+        )
     return tuple(built), schema
 
 

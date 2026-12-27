@@ -262,30 +262,9 @@ DEFAULT_DEDUP_PIPELINE = 'crawlo.pipelines.RedisDedupPipeline'
 
 ## 配置文件优先级？
 
-Crawlo 配置有多个层级，优先级从低到高：
-
-1. **默认配置**（框架内置）
-2. **`RUN_MODE` 预设**（只填补未显式设置的值）
-3. **项目配置**（settings.py）
-4. **命令行参数**（`crawlo run -s KEY=VALUE` / `--concurrency` / `-L` 等，覆盖项目配置）
-5. **爬虫配置**（Spider 的 `custom_settings`）
-6. **运行时参数**（`CrawlerProcess.crawl(..., settings={...})`，最高）
-
-> 命令行参数作用于项目配置层，**不会**覆盖爬虫 `custom_settings` 中的同名键：`custom_settings = {'CONCURRENCY': 16}` 时 `crawlo run myspider --concurrency 32` 仍按 16 运行。需要从命令行调整的配置项不要写进 `custom_settings`。
-
-单个请求的行为（代理、超时、是否走浏览器等）通过 `Request` 的构造参数或 `meta` 控制，不属于配置层级。
-
-**示例**：
-```python
-# settings.py（优先级低）
-CONCURRENCY = 8
-
-# 爬虫代码中（优先级高）
-class MySpider(Spider):
-    custom_settings = {
-        'CONCURRENCY': 16,  # 覆盖 settings.py
-    }
-```
+从低到高：框架默认值 < `RUN_MODE` 预设 < settings.py < 命令行（`-s` / `--concurrency` 等）< 爬虫 `custom_settings` <
+`crawl(settings=...)`。命令行**不会**覆盖 `custom_settings` 中的同名键。各层的细节、环境变量与配置校验见
+[配置指南 · 配置怎么生效](../guides/configuration/index.md#配置怎么生效)。
 
 ## 如何实现深度优先/广度优先？
 

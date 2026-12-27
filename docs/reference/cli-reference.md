@@ -91,7 +91,7 @@ crawlo run <spider>|all|schedule [--json] [--no-stats] [-L LEVEL] [--concurrency
 | `--no-resume` | 同 `--fresh`（兼容别名） |
 | `--clean-checkpoint` | 删除检查点并打印提示（仅单个爬虫） |
 
-> **优先级**：命令行覆盖项（`-L` / `--concurrency` / `--no-stats` / `-s` / `--mode`）作用于项目配置层——覆盖 settings.py，但**低于爬虫的 `custom_settings`**（与 1.7 一致）。需要从命令行调整的配置项，不要写进 `custom_settings`。完整层级见 [配置文件优先级](../faq/configuration.md#配置文件优先级)。
+> **优先级**：命令行覆盖项（`-L` / `--concurrency` / `--no-stats` / `-s` / `--mode`）作用于项目配置层——覆盖 settings.py，但**低于爬虫的 `custom_settings`**（与 1.7 一致）。需要从命令行调整的配置项，不要写进 `custom_settings`。完整层级见 [配置指南 · 来源与优先级](../guides/configuration/index.md#来源与优先级)。
 
 ```bash
 crawlo run baidu
