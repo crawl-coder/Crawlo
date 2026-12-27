@@ -69,6 +69,9 @@ class RequestDispatcher:
         idle_count = 0
         exit_check_interval, min_ci, max_ci = 10, 5, 20
         node = self._cluster_node
+        distributed = (
+            safe_get_config(self._settings, 'RUN_MODE', 'standalone') == 'distributed'
+        )
 
         while self._running():
             loop_count += 1
@@ -80,9 +83,18 @@ class RequestDispatcher:
                     await asyncio.sleep(0.5)
                     continue
 
+            limit = batch_size
+            if distributed:
+                # STAB-08（同新运行时 SCN-C-02）：分布式出队即进入本 Worker 的 PEL，
+                # 按"在途 + 已出队未派发 ≤ 2×CONCURRENCY"限额出队；没有余量时不出队（含空闲阻塞出队）
+                limit = min(batch_size, self._distributed_room())
+                if limit <= 0:
+                    await self._wait_slot_change()
+                    continue
+
             # 批量获取请求
             requests = []
-            for _ in range(batch_size):
+            for _ in range(limit):
                 if request := await engine._get_next_request():
                     requests.append(request)
                 else:
@@ -90,14 +102,20 @@ class RequestDispatcher:
 
             if requests:
                 idle_count = 0
+                if distributed:
+                    node.mark_active()  # 结束空闲期（STAB-02）
                 await self.dispatch_requests(requests, self._current_max_inflight())
+                if distributed:
+                    # 让派发包装任务先运行、计入 _crawl_pending，下一轮的出队余量才准确
+                    await asyncio.sleep(0)
                 exit_check_interval = min(exit_check_interval + 1, max_ci)
             else:
                 idle_count += 1
-                run_mode = safe_get_config(self._settings, 'RUN_MODE', 'standalone')
-                if run_mode == 'distributed' and self._start_requests_source() is None:
+                if distributed and self._start_requests_source() is None:
                     if await node.on_idle(idle_count):
                         break
+                    # on_idle 读到请求时以后台任务派发：让出一次事件循环使其计入 _crawl_pending
+                    await asyncio.sleep(0)
                     continue
 
                 if idle_count == 1:
@@ -132,6 +150,33 @@ class RequestDispatcher:
                     pass
 
         self._logger.debug("主爬取循环结束，总共执行了 %s 次", loop_count)
+
+    def _distributed_room(self) -> int:
+        """分布式模式还能出队的请求数（STAB-08，与新运行时的 SCN-C-02 一致）。
+
+        分布式出队的消息在本 Worker 处理完之前一直留在它的 PEL 中。现有引擎此前按批（CONCURRENCY 条）
+        出队、派发在途上限只看等待并发槽的包装任务，PEL 中囤积约 3×CONCURRENCY 条：暂停 / 动态
+        限速不及时生效、其他 Worker 拿不到活、kill -9 后大量消息等心跳超时才回收。这里按
+        ``在途请求（task_manager）+ 已派发等待并发槽（_crawl_pending）≤ 2×CONCURRENCY`` 限额。
+        """
+        engine = self.engine
+        task_manager = engine.task_manager
+        if task_manager is None:
+            return 2 * max(safe_get_config(self._settings, 'CONCURRENCY', 8, int), 1)
+        concurrency = max(int(getattr(task_manager, '_concurrency_limit', 8) or 8), 1)
+        running = sum(1 for t in list(task_manager.current_task) if not t.done())
+        held = running + int(getattr(engine, '_crawl_pending', 0) or 0)
+        return 2 * concurrency - held
+
+    async def _wait_slot_change(self) -> None:
+        """等待请求结束 / 派发包装任务结束（兜底 1 秒后返回，由主循环复查暂停与停止）"""
+        self._slot_available.clear()
+        if self._distributed_room() > 0:
+            return
+        try:
+            await asyncio.wait_for(self._slot_available.wait(), timeout=1.0)
+        except asyncio.TimeoutError:
+            pass
 
     # ------------------------------------------------------------------
     # 派发（对应旧 Engine._dispatch_requests）

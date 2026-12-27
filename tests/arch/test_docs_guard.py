@@ -41,6 +41,7 @@ USER_EXAMPLE_KEYS = frozenset(
         "CATALOG_BASE_URL",
         "CATALOG_OUTPUT_PATH",
         "MY_API_KEY",
+        "MY_KEYWORD",
         "NUM_WORKERS",
         "OFWEEK_BASE_URL",
         "OFWEEK_MAX_PAGES",

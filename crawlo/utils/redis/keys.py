@@ -164,6 +164,11 @@ class ClusterKeys:
         """分布式种子生成锁（只有一个 worker 生成 start_requests）"""
         return self.key("seed", "generator")
 
+    @property
+    def seed_generator_done(self) -> str:
+        """种子已全部生成的集群级标记（种子 worker 跑完 start_requests 后写入，STAB-15）"""
+        return self.key("seed", "done")
+
     def lock_name(self, name: str) -> str:
         """DistributedLock 的 lock_name（锁实际键为 ``crawlo:{lock_name}``）"""
         return f"{self.namespace}:lock:{name}"

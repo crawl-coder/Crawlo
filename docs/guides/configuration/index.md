@@ -119,7 +119,7 @@ DOWNLOAD_DELAY_OVERRIDES = {
 
 | 参数 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `DOWNLOAD_TIMEOUT` | `15` | 网络请求的超时时间（秒）。 |
+| `DOWNLOAD_TIMEOUT` | `15` | 网络请求的超时时间（秒，可为小数），见[下载器指南 · 协议下载器的共同行为](../downloader-guide.md#协议下载器的共同行为)。 |
 | `MAX_RETRY_TIMES` | `3` | 请求层：一个请求下载失败后的最大重试次数（RetryMiddleware）。 |
 
 重试次数分属不同层级，互不叠加：

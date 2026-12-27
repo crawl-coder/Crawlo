@@ -41,7 +41,7 @@ DOWNLOADER = "crawlo.downloader.aiohttp_downloader.AioHttpDownloader"
 # ===================================
 # 日志 & 监控指标发布周期
 # ===================================
-LOG_INTERVAL = 2  # 日志 & gauge 发布周期（秒）
+LOG_INTERVAL = 60  # 日志 & gauge 发布周期（秒）
 EVENTLOOP_LAG_SAMPLE_INTERVAL = 0.5
 EVENTLOOP_LAG_PUBLISH_INTERVAL = 2
 

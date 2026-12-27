@@ -103,7 +103,7 @@ crawlo run my_spider
 ```
 
 - **种子只生成一次**：抢到种子锁的 worker 运行 `start_requests`，其余 worker 只消费队列，日志中会看到
-  `another Worker is generating seed URLs, skipping start_requests`。
+  `another Worker is generating seed URLs, skipping start_requests`。种子 worker 在生成完之前退出时由其他 worker 接手，见[常见问题](#6-常见问题)。
 - **并发按 worker 计算**：`CONCURRENCY`、`DOWNLOAD_DELAY`、`CONCURRENCY_PER_DOMAIN` 都是每个 worker 各自生效；
   N 个 worker 的总并发是 N 倍。需要所有 worker 共享按域名的限速时开启 `DISTRIBUTED_RATE_LIMIT_ENABLED`，
   见[分布式架构](../distributed_architecture.md)。
@@ -129,8 +129,8 @@ Docker Compose（`docker compose up --scale crawler=N`）与 Kubernetes（Deploy
 
 | 情况 | 行为 |
 |---|---|
-| 任务全部完成 | leader 确认种子耗尽、队列为空、所有 worker 无在途请求后广播 `shutdown`，所有 worker 一起退出（`DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED`，默认开启） |
-| 长时间没有任务 | 连续空闲 `DISTRIBUTED_WORKER_IDLE_TIMEOUT` 秒（默认 120，0 = 不按空闲退出）后退出 |
+| 任务全部完成 | leader 确认种子已全部生成、队列为空、所有 worker 无在途请求后广播 `shutdown`，所有 worker 一起退出（`DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED`，默认开启） |
+| 长时间没有任务 | 连续空闲 `DISTRIBUTED_WORKER_IDLE_TIMEOUT` 秒（默认 120，0 = 不按空闲退出）后退出；种子尚未全部生成时不计空闲 |
 | Ctrl+C / SIGTERM | 优雅退出：停止取新任务，在 `CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT` 秒内处理完在途请求、刷出管道后注销；关闭原因为 `shutdown` |
 | `crawlo cluster shutdown` | 所有在线 worker 停止，见下节 |
 
@@ -307,8 +307,19 @@ $ crawlo dead-letter retry my_project broken
 `CLUSTER_WORKER_TIMEOUT`，默认 90 秒，再经 30 秒确认）、空闲 worker 的主动扫描（pending 超过
 `DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE`，默认 120 秒）、以及新 worker 启动时的孤儿回收。投递语义是"至少一次"，被回收的任务可能被处理两次，
 写库请做幂等（见[可靠性与故障恢复](../concepts/distributed-reliability.md)）。
-但**已确认、仍在管道缓冲中的数据**会随进程一起丢失：例如 JSON Lines 管道每 100 条落盘一次，kill -9 时最多丢失最近未落盘的 99 条
-（实测中崩溃 worker 丢失了 29 条已确认的数据）。正常停止请用 Ctrl+C / SIGTERM（实测优雅退出 0 丢失），对数据完整性要求高时用数据库管道。
+管道层：一个请求要等它产出的数据全部经过管道后才确认（默认引擎与 `LEGACY_ENGINE = True` 相同）；1.8.1 起 JSON Lines / CSV 管道在每条数据写入文件
+（flush 到操作系统）后才返回，所以 kill -9 不会丢失已确认请求的数据（1.8.0 及以前 JSON Lines 每 100 条落盘一次，
+实测崩溃 worker 丢失了 29 条已确认的数据）。仍需注意：写入只保证交给操作系统，整机掉电不在保证范围内；
+数据项去重：1.8.1 起去重管道只先检查，数据通过整条管道链（写入完成）后才登记指纹，被杀 worker 在途请求产出、
+尚未写出的数据不会留下指纹，回收重抓的同内容数据正常写入（1.8.0 及以前在写入之前就登记，重抓的数据被当作重复丢弃）。
+代价是两个 worker 几乎同时处理同内容数据时（都在对方登记之前完成检查），两条都可能写入，下游仍需幂等。
+种子层：生成种子的 worker 在 `start_requests` 尚未执行完时被杀，1.8.1 起由在线的其他 worker 接手：种子锁失效
+（持有者心跳超过 `CLUSTER_WORKER_TIMEOUT`，或锁已释放 / 过期）后，某个 worker 抢到锁并重新运行 `start_requests`
+（日志 `taking over start_requests`），已入队 / 已抓过的种子由 Redis 请求去重过滤，不会重复抓取；`dont_filter=True`
+的种子不经去重，会再处理一次。种子全部生成之前（集群级标记 `seed:done` 写入之前），其他 worker 不因队列暂时为空而按空闲退出，
+leader 也不发起协调退出。1.8.0 及以前其他 worker 不接手，消费完队列即以 finished 退出，未生成的种子页全部漏抓
+（实测 600 页种子、生成到约 300 页时被杀，漏抓 293 页）。种子 worker 健在、只是生成慢时不会被接手（锁每 60 秒续期，以心跳判断存活）。
+正常停止请用 Ctrl+C / SIGTERM，对数据完整性要求高时用数据库管道并做幂等写入。
 
 **Q：如何扩容、缩容？**
 扩容直接启动新的 worker，它会注册并开始从队列取任务；缩容向要下线的 worker 发送 SIGTERM，让它处理完在途请求后退出。

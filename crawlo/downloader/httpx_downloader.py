@@ -23,6 +23,7 @@ from crawlo.downloader._http_base import HttpDownloaderBase
 from crawlo.logging import get_logger
 from crawlo.utils.misc import safe_get_config
 from crawlo.http.exceptions import DownloadError
+from crawlo.http._download_support import check_redirect, redirect_guard_active
 from crawlo.constants import (
     ABSOLUTE_TIMEOUT_MULTIPLIER_NORMAL,
     ABSOLUTE_TIMEOUT_MULTIPLIER_EXTENDED,
@@ -54,6 +55,20 @@ def _timeout_key(timeout) -> Tuple:
     return (timeout.connect, timeout.read, timeout.write, timeout.pool)
 
 
+async def _check_redirect_hook(response) -> None:
+    """跟随重定向前检查目标是否在 allowed_domains 内（SCN-A-04；OffsiteMiddleware 登记的守卫）
+
+    httpx 在每个响应（含重定向中间响应）上调用 response 钩子，之后才构造下一跳请求；
+    守卫只在跟随重定向的请求上登记（``allow_redirects=False`` 时不检查）。
+    """
+    if not redirect_guard_active() or not response.has_redirect_location:
+        return
+    check_redirect(str(response.request.url.join(response.headers["Location"])))
+
+
+_EVENT_HOOKS = {"response": [_check_redirect_hook]}
+
+
 class HttpXDownloader(HttpDownloaderBase):
     """
     基于 httpx 的高性能异步下载器
@@ -73,7 +88,7 @@ class HttpXDownloader(HttpDownloaderBase):
         self._client_limits: Optional[Limits] = None
         self._client_verify: bool = True
         self._client_http2: bool = False
-        self._timeout_total: int = 15  # 总超时配置，用于重试时动态计算
+        self._timeout_total: float = 15.0  # 总超时配置（DOWNLOAD_TIMEOUT，浮点秒数）
         self.max_download_size: int = 0
         self.logger = get_logger(self.__class__.__name__)
 
@@ -95,9 +110,8 @@ class HttpXDownloader(HttpDownloaderBase):
         super().open()
 
         # 读取配置
-        timeout_total = safe_get_config(
-            self.crawler.settings, "DOWNLOAD_TIMEOUT", 15, int
-        )
+        # 浮点秒数（SCN-A-01：此前按 int() 读取，0.5 被截断为 0）
+        timeout_total = self._read_download_timeout(self.crawler.settings, 15.0)
         pool_limit = safe_get_config(
             self.crawler.settings, "CONNECTION_POOL_LIMIT", 100, int
         )
@@ -111,6 +125,7 @@ class HttpXDownloader(HttpDownloaderBase):
 
         self.max_download_size = max_download_size
         self._timeout_total = timeout_total  # 保存为实例变量
+        self._download_timeout = timeout_total
 
         # Initialize downloader-level concurrency control (complements TaskManager)
         self._concurrency = safe_get_config(
@@ -128,13 +143,14 @@ class HttpXDownloader(HttpDownloaderBase):
         # - write: 发送请求数据（通常很快）
         # - pool: 从连接池获取可用连接
         #
-        # 分配比例: connect=17%, read=50%, write=17%, pool=固定1s
-        # 默认 timeout_total=15: connect=2.6s, read=7.5s, write=2.6s, pool=1s → 13.7s
+        # 分配比例: connect=17%, read=100%, write=17%, pool=固定1s
+        # 默认 timeout_total=15: connect=2.6s, read=15s, write=2.6s, pool=1s
+        # （SCN-A-11：read 此前为 50%，响应头前挂起时在一半时间就失败，与 aiohttp / curl_cffi 不一致）
         self._client_timeout = Timeout(
             connect=min(
                 5.0, timeout_total * 0.17
             ),  # 连接超时：17%（上限5秒，网络异常快速失败）
-            read=timeout_total * 0.50,  # 读取超时：50%（主要等待时间）
+            read=timeout_total,  # 读取超时：完整超时（主要等待时间）
             write=min(5.0, timeout_total * 0.17),  # 写入超时：17%（上限5秒）
             pool=1.0,  # 连接池超时：固定1秒
         )
@@ -163,6 +179,7 @@ class HttpXDownloader(HttpDownloaderBase):
             verify=self._client_verify,
             http2=self._client_http2,
             follow_redirects=True,  # 自动跟随重定向
+            event_hooks=_EVENT_HOOKS,  # 逐跳检查重定向目标（SCN-A-04）
         )
 
         self.logger.debug("HttpXDownloader initialized.")
@@ -354,19 +371,15 @@ class HttpXDownloader(HttpDownloaderBase):
                     # 请求成功
                     httpx_response = done.pop().result()
                 else:
-                    # 超时，取消任务
-                    self.logger.error(
-                        f"请求绝对超时（{absolute_timeout:.0f}s），强制取消: {request.url}"
-                    )
+                    # 绝对超时兜底触发（httpx 自身的超时异常走 done 分支原样抛出）：取消任务
                     request_task.cancel()
                     try:
                         await request_task
                     except asyncio.CancelledError:
                         pass
 
-                    raise DownloadError(
-                        f"Connection timeout to host {request.url} (absolute timeout {absolute_timeout:.0f}s)",
-                        url=request.url,
+                    raise self._absolute_timeout_error(
+                        request, absolute_timeout, proxy=httpx_proxy_config
                     )
             except DownloadError:
                 raise
@@ -395,7 +408,8 @@ class HttpXDownloader(HttpDownloaderBase):
                     ) from e
                 raise
             except Exception as e:
-                self.logger.error(f"请求异常: {type(e).__name__}: {e}")
+                # 网络异常由基类包装为 DownloadError、交给 RetryMiddleware / errback；此处只记 DEBUG
+                self.logger.debug(f"请求异常: {type(e).__name__}: {e}")
                 raise
 
             # 安全检查：防止大响应体导致 OOM
@@ -475,6 +489,7 @@ class HttpXDownloader(HttpDownloaderBase):
                 "verify": verify,
                 "http2": self._client_http2,
                 "follow_redirects": True,
+                "event_hooks": _EVENT_HOOKS,
             }
             if proxy:
                 client_kwargs["proxy"] = proxy

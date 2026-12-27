@@ -11,7 +11,10 @@ SCN-C 场景通用爬虫（被复制进临时项目的 spiders 包，由 ``crawl
 - ``out_dir``：每个 worker 把解析过的 URL 逐行追加到 ``parsed.<pid>.txt``，
   关闭时写 ``closed.<pid>.json``（含事件循环延迟分位数）；
 - ``log_parsed``：是否逐行记录解析过的 URL（默认是；吞吐测试关闭）；
-- ``parse_sleep``：每页解析后 sleep 秒数（模拟慢 worker）。
+- ``parse_sleep``：每页解析后 sleep 秒数（模拟慢 worker）；
+- ``items``：每页产出一条 ``{"url": ...}``；``item_pid`` 时另带进程号 ``pid``；
+- ``pipeline_sleep``：配合 :class:`SlowPipeline`（``PIPELINES`` 中写
+  ``<package>.spiders.scn.SlowPipeline``），每条数据在管道中 sleep 的秒数（拉长去重与写入之间的窗口）。
 """
 
 import asyncio
@@ -24,6 +27,22 @@ from crawlo import Request, Spider
 
 def _conf() -> dict:
     return json.loads(os.environ.get("SCN_CONF", "{}"))
+
+
+class SlowPipeline:
+    """每条数据 sleep ``pipeline_sleep`` 秒后放行（模拟较慢的中间管道）"""
+
+    def __init__(self):
+        self.delay = float(_conf().get("pipeline_sleep", 0) or 0)
+
+    @classmethod
+    def from_crawler(cls, crawler):
+        return cls()
+
+    async def process_item(self, item, spider):
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        return item
 
 
 class _Lag:
@@ -116,7 +135,11 @@ class ScnSpider(Spider):
             for href in response.css("a::attr(href)").getall():
                 yield self._req(response.urljoin(href))
         if self.conf.get("items"):
-            yield {"url": response.url}
+            item = {"url": response.url}
+            if self.conf.get("item_pid"):
+                # 内容带上进程号：被回收重抓的数据不会被数据项去重当作重复丢弃
+                item["pid"] = os.getpid()
+            yield item
 
     async def on_error(self, failure):
         if self.conf.get("out_dir"):

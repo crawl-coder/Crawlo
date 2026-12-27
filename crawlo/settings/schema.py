@@ -658,7 +658,7 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting('DYNAMIC_CONFIG_ENABLED', False, '是否启用动态配置', comment=('动态配置',)),
     Section('3. 下载器配置'),
     Section('3.1 协议下载器通用配置', level=2),
-    Setting('DOWNLOAD_TIMEOUT', 15, '下载超时时间（秒）'),
+    Setting('DOWNLOAD_TIMEOUT', 15, '下载超时时间（秒，可为小数）', type=('float',)),
     Setting(
         'DOWNLOAD_HTTP2',
         False,
@@ -1135,8 +1135,14 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
     Setting('CSV_DELIMITER', ',', '分隔符'),
     Setting('CSV_QUOTECHAR', '"', '引号字符'),
     Setting('CSV_INCLUDE_HEADERS', True, '是否写入表头'),
-    Setting('CSV_USE_BUFFER', False, '是否启用批量缓冲（合并原 CsvBatchPipeline）'),
-    Setting('CSV_BATCH_SIZE', 100, '批量缓冲大小'),
+    Setting(
+        'CSV_USE_BUFFER',
+        False,
+        '兼容保留：1.8.1 起每行在 process_item 返回前写入、并发行自动合并写入，不再攒批',
+    ),
+    Setting(
+        'CSV_BATCH_SIZE', 100, '兼容保留：1.8.1 起不再推迟写入（见 CSV_USE_BUFFER）'
+    ),
     Section('6.10 JSON', level=2),
     Setting('JSON_FILE', None, 'JSON Lines 输出文件路径'),
     Setting('JSON_ADD_METADATA', False, '是否添加爬取元数据'),
@@ -1748,7 +1754,23 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         'CRON_JOB_TIMEOUT',
         7200,
         '单个任务超时时间（秒），长任务请调大',
+        comment=(
+            '首次运行与每次重试各自计时；超时后爬虫以 shutdown 结束（取消在途请求），',
+            '超时计为一次失败，按 max_retries 重试',
+        ),
         since='1.8.0',
+    ),
+    Setting(
+        'SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT',
+        60,
+        '定时任务守护进程停止时等待运行中任务完成的时长（秒）',
+        comment=(
+            '守护进程（crawlo schedule）收到 SIGINT / SIGTERM 后不再调度新任务；',
+            '运行中的任务超过这个时长仍未完成时，爬虫以 shutdown 结束（取消在途请求；',
+            '启用检查点且 CHECKPOINT_SAVE_ON_SIGNAL = True 时保存检查点），随后清理连接池并退出；',
+            '再次发送信号立即强制退出（退出码 1）。',
+            '集群 Worker 的优雅关闭见 CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT',
+        ),
     ),
     Section('资源监控', level=2),
     Setting('CRON_RESOURCE_MONITOR_ENABLED', True, '是否启用资源监控', since='1.8.0'),
@@ -1825,13 +1847,6 @@ ENTRIES: Tuple[Union[Section, Setting], ...] = (
         300,
         '统计信息记录间隔（秒）',
         ineffective=True,
-    ),
-    Setting(
-        'SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT',
-        60,
-        '优雅关闭超时时间（秒）',
-        ineffective=True,
-        replaced_by='CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT',
     ),
     Setting('SCHEDULER_ERROR_RETRY_DELAY', 30, '错误重试延迟（秒）', ineffective=True),
     Setting(

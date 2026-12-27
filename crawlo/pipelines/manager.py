@@ -29,6 +29,11 @@ from crawlo.utils.misc import load_object
 from crawlo.utils.aio import common_call
 from crawlo.errors import PipelineInitError, InvalidOutputError
 from crawlo.items.exceptions import ItemDiscard
+from crawlo.pipelines.base_pipeline import (
+    _commit_deferred_fingerprints,
+    _deferred_fingerprints,
+    _release_deferred_fingerprints,
+)
 
 
 def get_builtin_dedup_pipeline_classes():
@@ -236,6 +241,17 @@ class PipelineManager:
 
     async def process_item(self, item):
         legacy = self._legacy_counters()
+        # STAB-13：去重管道在本条数据处理期间只检查、不登记；整条管道链成功后才登记指纹，
+        # 被丢弃 / 出错 / 取消（含进程被杀）时不登记，重抓的同内容数据不会被当作重复
+        pending: list = []
+        token = _deferred_fingerprints.set(pending)
+        try:
+            await self._run_chain(item, legacy, pending)
+        finally:
+            _deferred_fingerprints.reset(token)
+            _release_deferred_fingerprints(pending)
+
+    async def _run_chain(self, item, legacy: bool, pending: list):
         try:
             for method in self.methods:
                 try:
@@ -264,6 +280,7 @@ class PipelineManager:
             )
             raise
         else:
+            await _commit_deferred_fingerprints(pending)
             if not legacy:
                 self._inc('item_successful_count')
             self.crawler.subscriber.emit_nowait(

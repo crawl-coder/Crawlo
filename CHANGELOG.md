@@ -7,6 +7,36 @@
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-27
+
+1.8 的第一个稳定性修复版本：修复一批会丢数据或静默失败的问题（STAB-01～16）与定时任务守护进程问题（CRON-01～06），只修缺陷、不新增配置项。发布说明见 [v1.8.1](docs/releases/v1.8.1.md)。
+
+### Fixed
+
+- **Redis 故障时丢请求**（STAB-01，SCN-C-01）：Redis 队列不可达时，入队失败的请求留在 worker 中等待 Redis 恢复后重新入队，父请求在此之后才 ACK；放弃入队（Redis 可达但写入失败，或等待中爬虫停止）时撤销其去重指纹，撤销失败记 ERROR 并计入 `queue/dedup_discard_failed`。Redis 卡住超过 `socket_timeout` 时去重 SADD 不再由 redis-py 自动重发，修复重发返回 0 导致请求被误判为重复而丢失。
+- **Redis 卡住时 worker 带着积压提前退出**（STAB-02）：读队列失败或卡住期间不计入空闲，本 worker 有在途请求时也不计空闲，取到请求即重新计时。
+- **SQL 管道写入失败静默丢数据**（STAB-03）：MySQL / PostgreSQL / SQLite / ClickHouse 管道写入失败时记 ERROR（含表名与异常，不含数据内容），失败条数计入 `<前缀>/failed`；批内个别行出错时改为逐条写入，不再整批丢弃；SQLite 管道不再误称会自动建表。
+- **kill -9 时文件管道丢失已确认的数据**（STAB-04）：JSON Lines / CSV 管道在每条数据写入文件（flush 到操作系统）后才返回，同时到达的数据合并写入；`CSV_USE_BUFFER` / `CSV_BATCH_SIZE` 不再推迟写入。单机吞吐不降反升。
+- **关闭结果不可见**（STAB-05）：检查点保存失败时 `crawlo run` 记 ERROR 并以 1 退出，`--json` 新增 `checkpoint_saved` 字段（`Crawler.checkpoint_saved`）；SIGINT / SIGTERM 中断时 `--json` 的 `success` 为 false（退出码仍为 0）。
+- **同进程多次爬取时 Redis 去重失效**（STAB-06，SCN-B-01）：进程级共享 Redis 连接池按事件循环区分，爬取结束时释放。
+- **大量域名时文件描述符耗尽**（STAB-07，SCN-C-08）：aiohttp 下载器（及默认的 HybridDownloader）的空闲 keep-alive 连接按进程 FD 上限封顶，超出时关闭最久未用的连接。
+- **现有引擎分布式下 worker 囤积 Stream 消息**（STAB-08）：`LEGACY_ENGINE=True` 分布式出队按"在途 + 已出队等待并发槽 ≤ 2×CONCURRENCY"限额，与新运行时一致。
+- **去重配置不一致**（STAB-09，SCN-C-10）：只设 `DEFAULT_DEDUP_PIPELINE = None` 即可关闭数据项去重；`crawlo run --mode standalone -s QUEUE_TYPE=redis` 与在 settings.py 中写同样配置得到相同的去重组件；`--mode distributed` 不再误报"in-memory kept as configured"；Redis 不可用回退为内存队列时，Redis 去重组件换成内存组件并告警。显式写出的去重组件按配置保留（1.8.0 的调度器在 `QUEUE_TYPE='redis'` 且过滤器写成完整模块路径的内存版时会改用 Redis 去重，写成短路径则不会；现统一为保留）。
+- **通知只读项目配置**（STAB-10）：爬虫 `custom_settings`（及 `crawl(settings=...)`）中的通知配置生效，同进程多个爬虫各按自己的配置发送；已用代码配置的渠道优先，且不再阻止其他渠道从 settings 加载。
+- **下载与重试**（STAB-11）：重定向跳到 `allowed_domains` 之外时在跟随前拦截并交给 errback（SCN-A-04）；证书校验失败、重定向环、URL 无主机等确定性错误不再重试（SCN-A-09）；429 / 503 的 `Retry-After` 作为重试等待下限，最长 60 秒（SCN-A-02）；`DOWNLOAD_TIMEOUT` 按浮点数读取（SCN-A-01）；aiohttp / httpx 读取超时由 `DOWNLOAD_TIMEOUT` 的 50% 改为完整超时，协议库自身的超时不再被误报为"绝对超时 / 代理连接可能死锁"，`DownloadError` 保留 `__cause__` / `.original`（SCN-A-11）。
+- **统计口径**（STAB-12）：响应缺少 `Content-Length` 时按响应体长度累加 `response_total_bytes`（EXT-API-05）；新运行时 `max_concurrent_seen` 按下载槽位统计，不超过 `CONCURRENCY`，`concurrency_utilization` ≤ 100%（EXT-API-06，SCN-B-02）；引擎关闭前刷新 `queue_size` / `queue/backlog`；HealthCheck 的 `total_requests` 计入重试。
+
+- **kill -9 后重抓的数据被当作重复丢弃**（STAB-13）：数据项去重管道（Redis / Memory / Bloom / MySQL）改为先检查、数据通过整条管道链（写入完成）后才登记指纹；被下游丢弃、写入出错或处理中进程被 kill -9 时不登记（此前在写入前即登记，分布式 worker 被杀后回收重抓的同内容数据被当作重复丢弃）。同一进程内并发到达的同内容数据仍只写入一份；跨 worker 几乎同时处理同内容数据时可能各写一份（至少一次，下游需幂等）。直接调用去重管道 `process_item` 的行为不变。
+- **种子 worker 中途退出后剩余种子漏抓**（STAB-15）：生成种子的 worker 在 `start_requests` 尚未执行完时被杀（kill -9 / 崩溃）或被停止，剩余种子此前无人生成，其他 worker 消费完队列即以 finished 退出（实测 600 页漏 293 页，两种引擎）。现在其他在线 worker 在种子锁失效（持有者心跳超时，或锁已释放 / 过期）后接手，重新运行 `start_requests`，已入队 / 已抓过的种子由 Redis 请求去重过滤（`dont_filter=True` 的种子会再处理一次）。种子 worker 跑完 `start_requests` 后写入集群级标记 `{ns}:seed:done`，写入前其他 worker 不按空闲退出，leader 也不发起协调退出；种子 worker 健在、只是生成慢时不会被接手。
+- **进程在去重与入队之间被杀时请求漏抓**（STAB-16）：Redis 去重下，worker 在请求去重之后、写入队列之前被 kill -9，指纹已登记却不在队列中，父请求被回收重抓或种子被接手重跑时被当作重复过滤（日志无异常）。现在 `AioRedisFilter` 先在 Redis 中占位（worker 之间互斥，带 1～15 秒租期，按心跳超时与 PEL 回收时延推算），请求入队成功后才登记指纹：入队前被杀时占位到期失效、重放的请求照常入队；入队与登记之间被杀时该请求再入队一次（至少一次）。并发产出的同一请求仍只入队一次。每个新请求的去重为 2 次 Redis 往返（原 1 次），新增内部键 `{ns}:dedup:request:claim:{指纹}`。
+- **定时任务守护进程**（CRON-01～06，1.8.1 补测发现）：任务运行过之后 SIGTERM / SIGINT 仍能停止守护进程（定时任务触发的爬虫不再安装自己的信号处理器，由守护进程统一处理）；收到信号后不再调度新任务，等待运行中的任务至多 `SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT` 秒（默认 60，此前标为不生效，现改为生效），超时后爬虫以 shutdown 结束（按配置保存检查点），随后清理连接池并以 0 退出，再次发送信号立即以 1 退出；`CRON_JOB_TIMEOUT` / 任务 `timeout` 到期后爬虫真正停止（以 shutdown 结束并取消在途请求，15 秒内未结束再取消），重试同样受超时约束（此前 4 秒超时实跑 67 秒）；任务运行后不再丢失项目的 `LOG_LEVEL` 等日志配置；interval 写错或非正数、没有触发器、永远匹配不到的 cron 报错并跳过该任务，守护进程不再启动即崩溃；同一爬虫可以配置多个任务（此前只保留最后一个且无提示），同一爬虫的任务不会同时运行；`crawlo run schedule` 在未启用或出错时与 `crawlo schedule` 一致以 1 退出。
+- 关闭原因为 shutdown（第一次 Ctrl+C / SIGTERM、定时任务超时或停止）时，两种引擎都取消在途请求再关闭（被取消的请求不 ACK，启用检查点时写回检查点）；此前 `LEGACY_ENGINE=True` 会等在途请求下载完、并可能卡在下载重试中。
+- 文档：分布式部署指南中"现有引擎请求可能先于数据被确认"的说法有误（经核实现有引擎同样在数据经过管道后才 ACK），已更正并以回归测试锁定（STAB-14）。
+
+### Added
+
+- 统计键 `queue/dedup_discard_failed`、`queue/backend_unavailable`；`crawlo run --json` 的 `checkpoint_saved` 字段与 `Crawler.checkpoint_saved` 属性。
+
 ## [1.8.0] - 2026-12-26
 
 1.8 正式版，首次发布到 PyPI。功能与修复内容以 [1.8.0rc3] 为准（rc1 / rc2 / rc3 的逐项变更见下方各版本条目），本版另完成文档站结构重组。

@@ -18,7 +18,11 @@ from crawlo.extensions.notifications.core.models import (
     ChannelType,
 )
 from crawlo.extensions.notifications.core.notifier import get_notifier
-from crawlo.extensions.notifications.utils.config_loader import ensure_config_loaded
+from crawlo.extensions.notifications.utils.config_loader import (
+    _bound_crawler_settings,
+    _resolve_channel,
+    ensure_config_loaded,
+)
 from crawlo.extensions.notifications.templates.manager import (
     get_template_manager,
     render_message,
@@ -43,21 +47,23 @@ class CrawlerNotificationHandler:
         self._enabled, self._channels = self._load_config()
         self._deduplicator = get_deduplicator()  # 添加去重器实例
 
+    @staticmethod
+    def _read_switches(settings) -> tuple:
+        """从 settings 读取 (NOTIFICATION_ENABLED, NOTIFICATION_CHANNELS)"""
+        enabled = settings.get('NOTIFICATION_ENABLED', False)
+        channels = settings.get('NOTIFICATION_CHANNELS', [])
+        # 如果未配置渠道，默认启用所有
+        if not channels:
+            channels = ['dingtalk', 'feishu', 'wecom', 'email', 'sms']
+        return enabled, channels
+
     def _load_config(self) -> tuple:
         """加载通知配置并输出统一日志"""
         try:
             # 使用框架的配置加载机制获取项目配置
             from crawlo.project import get_settings
 
-            settings = get_settings()
-
-            # 从配置中读取启用状态和渠道列表
-            enabled = settings.get('NOTIFICATION_ENABLED', False)
-            channels = settings.get('NOTIFICATION_CHANNELS', [])
-
-            # 如果未配置渠道，默认启用所有
-            if not channels:
-                channels = ['dingtalk', 'feishu', 'wecom', 'email', 'sms']
+            enabled, channels = self._read_switches(get_settings())
 
             # 输出统一的状态日志
             if enabled:
@@ -72,6 +78,45 @@ class CrawlerNotificationHandler:
             logger.debug(f"[Notification] 配置加载异常: {e}")
             logger.debug("[Notification] 通知系统已禁用")
             return False, []
+
+    def _resolve(self) -> tuple:
+        """(enabled, channels, crawler_settings)：在 crawler 中发送时取该 crawler 的
+        settings（含 custom_settings），否则取项目 settings（STAB-10）"""
+        settings = _bound_crawler_settings()
+        if settings is None:
+            return self._enabled, self._channels, None
+        try:
+            enabled, channels = self._read_switches(settings)
+        except Exception as e:
+            logger.debug(f"[Notification] 读取爬虫通知配置异常: {e}")
+            return self._enabled, self._channels, None
+        return enabled, channels, settings
+
+    def _precheck(self, message: NotificationMessage):
+        """返回 (跳过时的响应 或 None, crawler_settings)"""
+        enabled, channels, settings = self._resolve()
+        if not enabled:
+            return NotificationResponse.success_response("通知系统已禁用"), settings
+
+        if message.channel not in channels:
+            return (
+                NotificationResponse.success_response(f"渠道 {message.channel} 未启用"),
+                settings,
+            )
+
+        if self._should_skip_duplicate(message.title, message.content, message.channel):
+            logger.debug(f"[Notification] 跳过重复消息: {message.title[:50]}...")
+            return NotificationResponse.success_response(
+                "消息重复，已跳过发送"
+            ), settings
+        return None, settings
+
+    @staticmethod
+    def _send_via(channel, message: NotificationMessage) -> NotificationResponse:
+        try:
+            return channel.send(message)
+        except Exception as e:
+            return NotificationResponse.error_response(f"通知发送失败: {str(e)[:100]}")
 
     def _should_skip_duplicate(self, title: str, content: str, channel: str) -> bool:
         """
@@ -89,17 +134,14 @@ class CrawlerNotificationHandler:
 
     def _send_if_enabled(self, message: NotificationMessage) -> NotificationResponse:
         """如果通知系统启用则发送（同步），否则返回跳过的响应"""
-        if not self._enabled:
-            return NotificationResponse.success_response("通知系统已禁用")
+        skipped, settings = self._precheck(message)
+        if skipped is not None:
+            return skipped
 
-        if message.channel not in self._channels:
-            return NotificationResponse.success_response(
-                f"渠道 {message.channel} 未启用"
-            )
-
-        if self._should_skip_duplicate(message.title, message.content, message.channel):
-            logger.debug(f"[Notification] 跳过重复消息: {message.title[:50]}...")
-            return NotificationResponse.success_response("消息重复，已跳过发送")
+        if settings is not None:
+            channel = _resolve_channel(message.channel, settings)
+            if channel is not None:
+                return self._send_via(channel, message)
 
         ensure_config_loaded()
         return self.notifier.send_notification(message)
@@ -108,17 +150,19 @@ class CrawlerNotificationHandler:
         self, message: NotificationMessage
     ) -> NotificationResponse:
         """如果通知系统启用则发送（异步，避免阻塞事件循环）"""
-        if not self._enabled:
-            return NotificationResponse.success_response("通知系统已禁用")
+        skipped, settings = self._precheck(message)
+        if skipped is not None:
+            return skipped
 
-        if message.channel not in self._channels:
-            return NotificationResponse.success_response(
-                f"渠道 {message.channel} 未启用"
-            )
+        if settings is not None:
+            channel = _resolve_channel(message.channel, settings)
+            if channel is not None:
+                import asyncio
 
-        if self._should_skip_duplicate(message.title, message.content, message.channel):
-            logger.debug(f"[Notification] 跳过重复消息: {message.title[:50]}...")
-            return NotificationResponse.success_response("消息重复，已跳过发送")
+                loop = asyncio.get_running_loop()
+                return await loop.run_in_executor(
+                    None, self._send_via, channel, message
+                )
 
         ensure_config_loaded()
         return await self.notifier.async_send_notification(message)

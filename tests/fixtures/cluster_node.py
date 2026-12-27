@@ -70,6 +70,12 @@ class FakeHooks:
         self.max_concurrency = concurrency
         return True
 
+    async def start_seed_generation(self):
+        """STAB-15：记录接手次数；``seed_task`` 为返回的生成任务（None 模拟没有种子）"""
+        self.seed_generation_starts = getattr(self, 'seed_generation_starts', 0) + 1
+        self.seeds_done = False
+        return getattr(self, 'seed_task', None)
+
 
 def make_node(settings=None, **hook_kwargs) -> ClusterNode:
     """构造 ClusterNode（FakeHooks + Mock logger），``node.hooks`` 即 FakeHooks。"""

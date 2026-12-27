@@ -274,8 +274,16 @@ async def test_redis_filtered_count_once_via_scheduler(redis_client):
     stats = _Stats()
     f = AioRedisFilter(redis_key=_key(keys), client=client, stats=stats)
     scheduler = Scheduler(None, f, stats, 0)
+
+    class _AcceptingQueue:
+        """入队总是成功的队列替身（STAB-16：Redis 去重在入队成功后才登记指纹）"""
+
+        async def put(self, request, priority=0, **kwargs):
+            return True
+
+    scheduler.queue_manager = _AcceptingQueue()
     req = Request('http://example.com/a')
-    await scheduler.enqueue_request(req)
+    assert await scheduler.enqueue_request(req) is True
     assert await scheduler.enqueue_request(req) is False
     assert stats.values['AioRedisFilter/filtered_count'] == 1
 

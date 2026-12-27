@@ -431,7 +431,9 @@ def test_run_mode_applies_mode_settings(run_env):
     overrides = init.call_args.args[0]
     assert overrides["RUN_MODE"] == "distributed"
     assert overrides["QUEUE_TYPE"] == "redis"  # -s 优先于模式默认值
-    assert overrides["FILTER_CLASS"] == "crawlo.filters.AioRedisFilter"
+    # 去重组件由配置加载按实际生效的 QUEUE_TYPE 推导，与写在 settings.py 相同（STAB-09）
+    assert "FILTER_CLASS" not in overrides
+    assert "DEFAULT_DEDUP_PIPELINE" not in overrides
     settings, mode, overrides = apply_mode.call_args.args
     assert mode == "distributed" and overrides == {"QUEUE_TYPE": "redis"}
 

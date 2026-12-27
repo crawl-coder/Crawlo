@@ -149,6 +149,8 @@ Limiter 只管本进程。N 个 worker 抓同一个域名时，总速率约为�
 - 并发由 TaskManager 的信号量（含自适应调整）、派发在途上限与协议下载器信号量共同限制；
   `DownloadDelayMiddleware` 在下载中间件链内占着并发槽睡眠。
 - `CONCURRENCY_PER_DOMAIN`、`LIMITER_MAX_WAITING`、按域名出队、分布式全局限速都不生效。
+- 分布式模式下出队按"在途 + 已出队等待并发槽 ≤ `2 × CONCURRENCY`"限额（与新运行时一致，每个 worker 的
+  PEL 不超过该值）；因此自适应调整在分布式下最多把在途请求提高到 `2 × CONCURRENCY`。
 
 ## 相关文档
 

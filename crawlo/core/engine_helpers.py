@@ -7,26 +7,31 @@ Engine 辅助组件 — 从 engine.py 拆分的独立类和函数
 减少 engine.py 体积，便于独立测试和维护。
 
 Components:
-- safe_queue_size / has_pending_enqueues: 队列工具函数
+- safe_queue_size / has_pending_enqueues / refresh_queue_gauges: 队列工具函数
 - GenerationStats: 请求生成统计 dataclass
 - EngineBackpressureAdapter: Engine 级背压适配器
 - resolve_start_requests / process_callback_output: 请求生成工具函数
 """
 
+import asyncio
 import time
 from dataclasses import dataclass
 from inspect import isasyncgen, iscoroutine, isgenerator
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from crawlo import Request, Item
+from crawlo.logging import get_logger
 from crawlo.utils.func_tools import _transform as transform
 from crawlo.queue.backpressure.interfaces import BackpressureStrategyConfig
 from crawlo.queue.backpressure.strategies import QueueSizeStrategy, AdaptiveStrategy
 from crawlo.queue.backpressure import BackpressureController as _UnifiedController
 
+_logger = get_logger(__name__)
+
 __all__ = [
     'safe_queue_size',
     'has_pending_enqueues',
+    'refresh_queue_gauges',
     'GenerationStats',
     'EngineBackpressureAdapter',
     'resolve_start_requests',
@@ -48,6 +53,63 @@ def safe_queue_size(scheduler) -> int:
         return -1 if size is None else size
     except Exception:
         return -1
+
+
+async def refresh_queue_gauges(engine, timeout: float = 5.0) -> None:
+    """关闭前（在途任务结束、调度器关闭之前）刷新 ``queue_size`` / ``queue/backlog``（STAB-12）。
+
+    这两个 gauge 由 LogIntervalExtension 每个 tick 写入，第一个 tick 在爬虫启动时立即执行；
+    此前最后一个 tick 之后不再刷新，结束统计停在中途的值（新运行时种子已入队时第一个 tick
+    就读到几十上百，运行不足一个 ``LOG_INTERVAL`` 时一直不归零）。只刷新已写入过的 gauge。
+    """
+    crawler = getattr(engine, 'crawler', None)
+    stats = getattr(crawler, 'stats', None)
+    if stats is None:
+        return
+    try:
+        if (
+            stats.get_value('queue/backlog') is None
+            and stats.get_value('queue_size') is None
+        ):
+            return
+        qm = getattr(getattr(engine, 'scheduler', None), 'queue_manager', None)
+        size_fn = getattr(qm, 'size', None)
+        if size_fn is None:
+            return
+        size = size_fn()
+        if iscoroutine(size):
+            size = await asyncio.wait_for(size, timeout)
+        size = int(size or 0)
+        stats.set_value('queue_size', size)
+        stats.set_value('queue/backlog', size)
+    except (Exception, asyncio.TimeoutError) as e:
+        _logger.debug(f"Failed to refresh queue gauges: {e}")
+
+
+async def wait_inflight_tasks(engine, reason: str) -> None:
+    """close_spider 的第一步：等在途任务（已派发的爬取任务）结束。
+
+    关闭原因为 ``'shutdown'``（关闭信号、定时任务超时 / 守护进程停止）或关闭发生在已被取消的
+    任务中时，先取消在途任务再等待（CRON-02：此前 gather 无超时也不取消，等 Limiter / 下载重试
+    的请求全部跑完，任务超时形同虚设）。被取消的请求按未完成处理（分布式不 XACK，启用检查点时
+    写回检查点，SCN-B-06），与新运行时收到关闭信号时的既有行为一致。其他原因（finished / error、分布式协调关闭）照常等在途任务完成（CORE-B5）。
+    """
+    task_manager = getattr(engine, 'task_manager', None)
+    tasks = list(task_manager.current_task) if task_manager is not None else []
+    if not tasks:
+        return
+    current = asyncio.current_task()
+    cancelling = getattr(current, 'cancelling', None)  # Python 3.11+
+    if reason == 'shutdown' or (cancelling is not None and cancelling()):
+        for task in tasks:
+            task.cancel()
+    engine.logger.debug("Waiting for %s active tasks to complete...", len(tasks))
+    try:
+        await asyncio.gather(*tasks, return_exceptions=True)
+    except asyncio.CancelledError:
+        # 关闭信号会取消爬取任务：取消落在等待在途这一步时继续完成关闭
+        # （检查点、spider_closed 钩子、组件关闭）
+        engine.logger.debug("Waiting for in-flight tasks cancelled")
 
 
 def has_pending_enqueues(scheduler) -> bool:

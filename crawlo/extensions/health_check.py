@@ -158,9 +158,12 @@ class HealthCheckExtension(BaseMonitorExtension):
         if stats is None or self.settings.get_bool('LEGACY_EVENT_COUNTERS', False):
             return
         values = stats.get_stats() or {}
+        # total_requests = 发出的请求数：入队的请求（request_scheduler_count 不含重试副本）+
+        # 重试次数；total_responses 含每次重试收到的响应，此前只按入队数计请求时响应数会大于
+        # 请求数（STAB-12）。重定向在下载器内跟随，一个请求只计一个响应
         self.stats['total_requests'] = int(
             values.get('request_scheduler_count', 0) or 0
-        )
+        ) + int(values.get('retry_count', 0) or 0)
         self.stats['total_responses'] = int(
             values.get('response_received_count', 0) or 0
         )

@@ -4,6 +4,9 @@ start_scheduler 合并迁移到 commands/scheduler.py）
 """
 
 import asyncio
+import logging
+import math
+import os
 import signal
 import time
 from datetime import datetime
@@ -18,6 +21,30 @@ from crawlo.commands.job_executor import (
 from crawlo.commands.cleanup import ResourceCleanup
 from crawlo.utils.parsing import format_duration
 
+_INTERVAL_UNITS = {'seconds': 1, 'minutes': 60, 'hours': 3600, 'days': 86400}
+
+
+def _validate_interval(interval) -> None:
+    """校验 interval 配置（CRON-04）：只允许 seconds / minutes / hours / days，值为非负数，合计大于 0"""
+    if interval is None:
+        return
+    if not isinstance(interval, dict):
+        raise ValueError(
+            f"interval 必须是 dict（如 {{'seconds': 30}}），实际为 {interval!r}"
+        )
+    unknown = sorted(str(k) for k in interval if k not in _INTERVAL_UNITS)
+    if unknown:
+        raise ValueError(
+            f"interval 含未知键 {unknown}，可用的键: seconds / minutes / hours / days"
+        )
+    total = 0.0
+    for key, value in interval.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            raise ValueError(f"interval 的 {key} 必须是非负数，实际为 {value!r}")
+        total += value * _INTERVAL_UNITS[key]
+    if total <= 0:
+        raise ValueError(f"interval 合计必须大于 0 秒，实际为 {interval!r}")
+
 
 class SchedulerDaemon:
     """定时任务守护进程"""
@@ -27,6 +54,8 @@ class SchedulerDaemon:
 
         self.settings = settings
         self.running = False
+        self._started = False
+        self._stop_task: Optional[asyncio.Future] = None
         self._registry = JobRegistry()
         self._sorted_jobs: list = []
         self.loop: Optional[asyncio.AbstractEventLoop] = None
@@ -71,6 +100,7 @@ class SchedulerDaemon:
         for job_config in scheduler_jobs:
             if job_config.get('enabled', True):
                 try:
+                    _validate_interval(job_config.get('interval'))
                     job = ScheduledJob(
                         spider_name=job_config['spider'],
                         cron=job_config.get('cron'),
@@ -81,15 +111,25 @@ class SchedulerDaemon:
                         retry_delay=job_config.get('retry_delay', 60),
                         timeout=job_config.get('timeout'),
                     )
+                    # CRON-04：永不触发的任务（无 cron / interval、永远匹配不到的 cron）报错并跳过，
+                    # 此前下次时间为 inf，启动汇总 format_duration(inf) 抛错使守护进程退出
+                    if not math.isfinite(job.next_execution_time):
+                        raise ValueError(
+                            "任务永远不会触发（需要 cron 或 interval；"
+                            "cron 表达式在 8 年内没有匹配的时间）"
+                        )
                     self._registry.register_job(job)
-                    self._stats['job_stats'][job.spider_name] = {
-                        'total': 0,
-                        'successful': 0,
-                        'failed': 0,
-                        'last_execution': None,
-                        'last_success': None,
-                        'last_failure': None,
-                    }
+                    self._stats['job_stats'].setdefault(
+                        job.spider_name,
+                        {
+                            'total': 0,
+                            'successful': 0,
+                            'failed': 0,
+                            'last_execution': None,
+                            'last_success': None,
+                            'last_failure': None,
+                        },
+                    )
                 except Exception as e:
                     self.logger.error(f"加载定时任务失败: {job_config}, 错误: {e}")
 
@@ -123,6 +163,17 @@ class SchedulerDaemon:
                         f"  {job.spider_name} [{cron_expr}] 下次: {next_time_str} (即将执行)"
                     )
 
+        # CRON-05：同一爬虫可配置多个任务（如不同触发时间、不同 settings 覆盖）；同一爬虫的
+        # 任务不会同时运行（共用队列 / 去重键），到点时另一个仍在运行则等其结束后再启动
+        counts: Dict[str, int] = {}
+        for job in self._sorted_jobs:
+            counts[job.spider_name] = counts.get(job.spider_name, 0) + 1
+        for spider_name, count in counts.items():
+            if count > 1:
+                self.logger.info(
+                    f"爬虫 {spider_name} 配置了 {count} 个定时任务，它们不会同时运行"
+                )
+
     async def start(self):
         """启动调度守护进程"""
         if self.running:
@@ -130,6 +181,7 @@ class SchedulerDaemon:
             return
 
         self.running = True
+        self._started = True
 
         # 初始化执行器
         self._executor = JobExecutor(self.settings, self._stats, self.logger)
@@ -139,17 +191,9 @@ class SchedulerDaemon:
         if _shadow is not None:
             self._executor._semaphore = _shadow
 
-        # 设置信号处理器
-        self._pending_stop_tasks: set = set()
-
-        def signal_handler(signum, frame):
-            self.logger.info(f"收到信号 {signum}，准备停止调度器")
-            task = asyncio.create_task(self.stop())
-            self._pending_stop_tasks.add(task)
-            task.add_done_callback(self._pending_stop_tasks.discard)
-
-        signal.signal(signal.SIGINT, signal_handler)
-        signal.signal(signal.SIGTERM, signal_handler)
+        # 设置信号处理器（CRON-01：改用 loop.add_signal_handler；定时任务触发的爬虫不再安装
+        # 进程级处理器，信号始终由守护进程处理）
+        self._install_signal_handlers()
 
         # 启动资源监控任务（如果启用）
         if self._resource_monitor_enabled:
@@ -158,8 +202,72 @@ class SchedulerDaemon:
         else:
             self.logger.info("资源监控未启用")
 
-        # 启动调度主循环
-        await self._run_scheduler()
+        try:
+            # 启动调度主循环
+            await self._run_scheduler()
+        finally:
+            # CRON-06：主循环退出后在这里完成收尾（等待运行中的任务、清理连接池）再返回；
+            # 此前收尾在信号处理器里 create_task，start() 返回后被 asyncio.run 取消
+            try:
+                await self.stop()
+            finally:
+                self._remove_signal_handlers()
+
+    def _install_signal_handlers(self):
+        self._signal_count = 0
+        self._signal_loop = asyncio.get_running_loop()
+        self._signal_fallback: Dict[int, Any] = {}
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                self._signal_loop.add_signal_handler(sig, self._on_signal, sig)
+            except (NotImplementedError, RuntimeError, ValueError):
+                # Windows 等不支持 add_signal_handler：退回 signal.signal，转到事件循环中处理
+                loop = self._signal_loop
+
+                def _fallback(signum, frame, _loop=loop):
+                    _loop.call_soon_threadsafe(self._on_signal, signum)
+
+                try:
+                    self._signal_fallback[sig] = signal.signal(sig, _fallback)
+                except (ValueError, OSError) as e:
+                    self.logger.debug(f"无法注册信号处理器 {sig}: {e}")
+
+    def _remove_signal_handlers(self):
+        loop = getattr(self, '_signal_loop', None)
+        if loop is None:
+            return
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            if sig in self._signal_fallback:
+                try:
+                    signal.signal(sig, self._signal_fallback[sig])
+                except (ValueError, OSError, TypeError):
+                    pass
+                continue
+            try:
+                loop.remove_signal_handler(sig)
+            except (NotImplementedError, RuntimeError, ValueError):
+                pass
+        self._signal_loop = None
+
+    def _on_signal(self, signum):
+        """第一次信号：停止调度并收尾（等待运行中的任务，见 stop）；第二次：立即强制退出"""
+        self._signal_count += 1
+        if self._signal_count == 1:
+            self.logger.info(
+                f"收到信号 {int(signum)}，准备停止调度器（再次发送信号将强制退出）"
+            )
+            self.running = False
+            return
+        self.logger.warning(f"再次收到信号 {int(signum)}，强制退出")
+        handlers = list(logging.root.handlers) + list(
+            getattr(self.logger, 'handlers', [])
+        )
+        for handler in handlers:
+            try:
+                handler.flush()
+            except (OSError, ValueError):
+                pass
+        os._exit(1)
 
     async def _run_scheduler(self):
         """调度主循环 — 按最近任务时间智能 sleep，避免忙轮询"""
@@ -196,8 +304,15 @@ class SchedulerDaemon:
         self._ensure_executor_ready()
         current_time = time.time()
 
+        # 同一爬虫的多个任务不同时运行（CRON-05）
+        busy = {job.spider_name for job in self._sorted_jobs if job.is_executing}
         for job in self._sorted_jobs:
+            if not self.running:
+                break
+            if job.spider_name in busy:
+                continue
             if job.should_execute(current_time):
+                busy.add(job.spider_name)
                 job.mark_execution_started()
                 self.logger.info(f"调度任务: {job.spider_name}")
 
@@ -270,18 +385,25 @@ class SchedulerDaemon:
                 await asyncio.sleep(self._resource_check_interval)
 
     async def stop(self):
-        """停止调度守护进程"""
-        if not self.running:
-            return
-
-        self.logger.info("正在停止定时任务调度器...")
+        """停止调度守护进程：停止调度，等待运行中的任务（至多 SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT 秒，
+        超时后让任务以 shutdown 结束），再清理资源与连接池。可重复调用，并发调用者等待同一次收尾"""
+        if not (self.running or self._started or self._stop_task):
+            return  # 从未启动
         self.running = False
+        if self._stop_task is None:
+            self._stop_task = asyncio.ensure_future(self._do_stop())
+        await asyncio.shield(self._stop_task)
+
+    async def _do_stop(self):
+        self.logger.info("正在停止定时任务调度器...")
 
         # 执行资源清理
         await self._cleanup.cleanup_all(
             self._resource_manager,
             self._resource_monitor_task,
             self._executor.running_tasks if self._executor else set(),
+            timeout=self.settings.get_float('SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT', 60),
+            executor=self._executor,
         )
 
         self.logger.info("定时任务调度器已停止")
@@ -346,6 +468,9 @@ def start_scheduler(project_root: str = None):
 
     Args:
         project_root: 项目根目录路径
+
+    Returns:
+        未启用定时任务（CRON_ENABLED 不为 True）时返回 False，否则运行到守护进程停止后返回 True
     """
     import os
     import time
@@ -375,7 +500,7 @@ def start_scheduler(project_root: str = None):
 
     if not settings.get_bool('CRON_ENABLED', False):
         logger.info("定时任务未启用，如需启用请在配置中设置 CRON_ENABLED = True")
-        return
+        return False
 
     # 初始化调度器（加载任务配置）
     daemon = SchedulerDaemon(settings)
@@ -394,3 +519,4 @@ def start_scheduler(project_root: str = None):
         import traceback
 
         logger.debug(f"详细错误信息:\n{traceback.format_exc()}")
+    return True

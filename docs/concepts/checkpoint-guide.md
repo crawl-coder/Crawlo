@@ -20,6 +20,8 @@
 | 关闭原因为 `error`（如 `start_requests` 抛错） | ❌ 否 | 不保存，也不清除已有检查点，修复后可从上一次保存的检查点续爬 |
 | 进程崩溃 / 被 SIGKILL | ❌ 否 | 信号处理器不会运行，无法保存；只能恢复到上一次保存的检查点 |
 
+保存失败（检查点目录不可写、磁盘满等）时记 ERROR `Checkpoint NOT saved ...`，`crawlo run` 以退出码 1 结束，`--json` 输出 `"checkpoint_saved": false`（保存成功时为 `true`）；调度脚本据此判断断点是否可用（1.8.1 起；此前仍以 0 退出）。见 [CLI 参考 · 退出码](../reference/cli-reference.md#crawlo-run)。
+
 ### 存储内容
 
 - **待处理请求**：队列中尚未抓取的 Request（恢复时以 `dont_filter=True` 重新入队）

@@ -6,7 +6,9 @@ Redis 连接池管理
 提供 Redis 连接池、连接池管理器和全局连接池管理功能
 """
 
+import asyncio
 import warnings
+import weakref
 from contextlib import asynccontextmanager
 from typing import Dict, Any, Optional, List, TYPE_CHECKING
 
@@ -93,6 +95,8 @@ class RedisConnectionPool:
         self._connection_pool: Optional[aioredis.ConnectionPool] = None
         self._redis_client = None
         self._connection_tested = False
+        # 共享池所属的事件循环（get_redis_pool 登记；None = 未绑定，STAB-06）
+        self._owner_loop: Optional[asyncio.AbstractEventLoop] = None
 
         # 初始化连接池
         self._initialize_pool()
@@ -388,6 +392,27 @@ class RedisConnectionPool:
         yield connection
 
 
+def _running_loop() -> Optional[asyncio.AbstractEventLoop]:
+    try:
+        return asyncio.get_running_loop()
+    except RuntimeError:
+        return None
+
+
+def _pool_usable_in(pool: Any, loop: Optional[asyncio.AbstractEventLoop]) -> bool:
+    """共享池能否在 ``loop`` 中继续使用（STAB-06 / SCN-B-01）
+
+    池内连接与阻塞池的等待条件绑定在首次使用时的事件循环上；所属循环已关闭、或与当前循环
+    不同的池不能再用（否则报 "attached to a different loop" / "Event loop is closed"）。
+    """
+    owner = getattr(pool, '_owner_loop', None)
+    if owner is None:
+        return True
+    if owner.is_closed():
+        return False
+    return loop is None or owner is loop
+
+
 def get_redis_pool(
     redis_url: str,
     is_cluster: bool = False,
@@ -395,33 +420,100 @@ def get_redis_pool(
     shared: bool = True,
     **kwargs,
 ) -> RedisConnectionPool:
-    """获取Redis连接池实例（通过 RuntimeContext.connection_pools 管理）"""
+    """获取Redis连接池实例（通过 RuntimeContext.connection_pools 管理）
+
+    ``shared=True`` 的共享池按事件循环区分（STAB-06）：同一进程中先后多次 ``asyncio.run``
+    爬取时，后一次拿到的是绑定当前循环的新池，而不是绑定已关闭循环的旧池。
+    """
     if shared:
         runtime_ctx = runtime_state()
         pools = runtime_ctx.connection_pools
-        pool_key = (
+        loop = _running_loop()
+        _drop_stale_pools(pools)
+        base_key = (
             f"{redis_url}:{is_cluster}:{cluster_nodes}"
             if cluster_nodes
             else f"{redis_url}:{is_cluster}"
         )
-        if pool_key not in pools:
-            pools[pool_key] = RedisConnectionPool(
+        pool_key = base_key if loop is None else f"{base_key}@loop{id(loop)}"
+        pool = pools.get(pool_key)
+        if pool is not None and not _pool_usable_in(pool, loop):
+            pools.pop(pool_key, None)
+            pool = None
+        if pool is None:
+            pool = RedisConnectionPool(
                 redis_url, is_cluster=is_cluster, cluster_nodes=cluster_nodes, **kwargs
             )
-        return pools[pool_key]
+            pool._owner_loop = loop
+            pools[pool_key] = pool
+        return pool
     else:
         return RedisConnectionPool(
             redis_url, is_cluster=is_cluster, cluster_nodes=cluster_nodes, **kwargs
         )
 
 
+def _drop_stale_pools(pools: Dict[str, Any]) -> None:
+    """丢弃所属事件循环已关闭的共享池（循环已关闭，无法再 await close，只能移出登记表）"""
+    for key, pool in list(pools.items()):
+        owner = getattr(pool, '_owner_loop', None)
+        if owner is not None and owner.is_closed():
+            pools.pop(key, None)
+
+
 async def close_all_pools():
-    """关闭所有共享连接池（通过 RuntimeContext.connection_pools 清理）"""
+    """关闭所有共享连接池（通过 RuntimeContext.connection_pools 清理）
+
+    属于其他（或已关闭）事件循环的池无法在当前循环中关闭，只移出登记表。
+    """
     runtime_ctx = runtime_state()
     pools = runtime_ctx.connection_pools
+    loop = _running_loop()
     for pool in list(pools.values()):
+        owner = getattr(pool, '_owner_loop', None)
+        if owner is not None and (owner.is_closed() or owner is not loop):
+            continue
         await pool.close()
     pools.clear()
+
+
+# 每个事件循环中正在进行的爬取数（STAB-06）：最后一个爬取结束时关闭该循环的共享池
+_active_crawls: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, int]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _crawl_started() -> None:
+    """登记当前事件循环中开始了一次爬取（由 ``Crawler.crawl`` 调用）"""
+    loop = _running_loop()
+    if loop is not None:
+        _active_crawls[loop] = _active_crawls.get(loop, 0) + 1
+
+
+async def _crawl_finished() -> None:
+    """登记一次爬取结束；当前事件循环中已无进行中的爬取时关闭属于该循环的共享池
+
+    同一进程中先后多次 ``asyncio.run`` 爬取时，连接不会残留在已关闭的循环上（STAB-06）。
+    之后仍可再调用 ``get_redis_pool`` 取得新池；已持有旧池对象的代码再次
+    ``get_connection()`` 时会重建连接。
+    """
+    loop = _running_loop()
+    if loop is None:
+        return
+    remaining = _active_crawls.get(loop, 0) - 1
+    if remaining > 0:
+        _active_crawls[loop] = remaining
+        return
+    _active_crawls.pop(loop, None)
+    pools = runtime_state().connection_pools
+    for key, pool in list(pools.items()):
+        if getattr(pool, '_owner_loop', None) is not loop:
+            continue
+        pools.pop(key, None)
+        try:
+            await pool.close()
+        except Exception as e:  # 尽力释放，不影响爬取结果
+            pool.logger.debug(f"关闭共享 Redis 连接池失败: {e}")
 
 
 class CrawloRedisManager:

@@ -92,13 +92,8 @@ def test_status_codes_routing(servers, site, combo, passthrough):
 
 @pytest.mark.timeout(60)
 @pytest.mark.parametrize("fmt", ["seconds", "date"])
-@pytest.mark.xfail(
-    strict=True,
-    reason="SCN-A-02: RetryMiddleware 不读取 429/503 的 Retry-After，"
-    "固定按 1s/2s/4s 指数退避重试",
-)
 def test_retry_after_respected(servers, site, combo, fmt):
-    """429 + Retry-After: 3（秒数或 HTTP 日期）→ 第 2 次请求应在约 3 秒后才发出"""
+    """429 + Retry-After: 3（秒数或 HTTP 日期）→ 第 2 次请求应在约 3 秒后才发出（SCN-A-02）"""
     base = servers.base
     k = f"{combo.id}-{fmt}"
     query = "ra=3" if fmt == "seconds" else "ra_date=4"

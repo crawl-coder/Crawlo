@@ -59,7 +59,7 @@ def test_redis_config_consistency():
 
 
 async def test_scheduler_redis_config_update():
-    """测试调度器在 QUEUE_TYPE = 'redis' 时的配置更新"""
+    """QUEUE_TYPE = 'redis' + 显式内存去重组件：调度器按配置保留（STAB-09）"""
     print("\n=== 测试调度器在 QUEUE_TYPE = 'redis' 时的配置更新 ===")
 
     # 创建配置，QUEUE_TYPE 设置为 'redis'，但过滤器和管道使用内存版本
@@ -110,15 +110,16 @@ async def test_scheduler_redis_config_update():
     print(f"队列类型: {queue_status['type']}")
     print(f"队列健康状态: {queue_status['health']}")
 
-    # 验证配置更新：QUEUE_TYPE=redis 时过滤器切换为 AioRedisFilter；
-    # 去重管道与队列类型解耦，保持用户配置（此处为内存版本）
-    assert 'AioRedisFilter' in updated_filter, (
-        f"期望更新后的过滤器为 AioRedisFilter，实际得到 {updated_filter}"
+    # 显式写出的去重组件按配置保留（STAB-09，见 docs/guides/dedup-queue.md 第 5 节）：
+    # 1.8.0 的调度器只在过滤器写成完整模块路径时才偷偷换成 AioRedisFilter（写短路径则不换），
+    # 1.8.1 起统一为"显式即保留"，只在 Redis 不可用回退为内存队列时把 Redis 组件换成内存组件
+    assert 'MemoryFilter' in updated_filter, (
+        f"期望保持用户显式配置的 MemoryFilter，实际得到 {updated_filter}"
     )
     assert 'MemoryDedupPipeline' in updated_pipeline, (
         f"期望管道保持用户配置的内存版本，实际得到 {updated_pipeline}"
     )
-    print("✅ 配置已正确更新（过滤器→AioRedisFilter，管道保持内存版本）")
+    print("✅ 显式配置的去重组件按配置保留")
 
     # 验证队列类型为 Redis
     assert queue_status['type'] == 'redis', (

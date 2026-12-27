@@ -12,7 +12,7 @@ def build_parser():
     return build_command_parser(
         "schedule",
         "启动定时任务守护进程（需在项目配置中设置 CRON_ENABLED = True；"
-        "等价于 crawlo run schedule）",
+        "与 crawlo run schedule 相同，后者需在含 crawlo.cfg 的项目目录中运行）",
     )
 
 

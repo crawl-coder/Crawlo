@@ -215,9 +215,9 @@ def run_crawl(
 
     收集事件循环的未处理异常（"Task exception was never retrieved" 等），供用例断言。
 
-    ``close_pools``：结束前在同一事件循环中关闭进程级共享 Redis 连接池。共享池按 URL 缓存、
-    不区分事件循环，不关闭时同一进程中下一次 ``asyncio.run`` 的爬取会拿到绑定在已关闭循环上的
-    连接（见 SCN-B-01）；这里默认关闭以隔离用例，SCN-B-01 的复现用例传 False。
+    ``close_pools``：结束前在同一事件循环中再关闭一次进程级共享 Redis 连接池（兜底隔离用例）。
+    1.8.1 起共享池按事件循环区分、爬取结束时由框架释放（SCN-B-01 / STAB-06），SCN-B-01 的用例
+    传 False 验证框架自身的释放。
     """
     from crawlo.crawler import CrawlerProcess
     from crawlo.settings.setting_manager import SettingManager

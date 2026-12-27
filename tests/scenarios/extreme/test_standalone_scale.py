@@ -10,6 +10,8 @@
 断言宽松：不崩溃、不重不漏、内存有界；具体数据见报告。
 """
 
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -37,6 +39,35 @@ def _settings(**overrides):
     s = dict(STANDALONE)
     s.update(overrides)
     return s
+
+
+#: 上一次万级连接用例结束的时刻（time.monotonic()），见 _wait_time_wait_drained
+_last_heavy_run_end = None
+
+
+def _darwin_time_wait_seconds() -> float:
+    """macOS TIME_WAIT 时长 = 2 × net.inet.tcp.msl（默认 15000 毫秒）"""
+    try:
+        out = subprocess.run(  # nosec B603 B607
+            ["sysctl", "-n", "net.inet.tcp.msl"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        ).stdout
+        return 2 * int(out.strip()) / 1000.0
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 30.0
+
+
+def _wait_time_wait_drained() -> None:
+    """macOS：上万条连接关闭后在本机留下 TIME_WAIT（2×MSL，默认 30 秒），临时端口只有约 1.6 万个
+    且全局分配；紧接着再跑一次万级连接的用例会 "Can't assign requested address"。运行前等到上一个
+    万级连接用例结束满 2×MSL（Linux 回环地址可复用 TIME_WAIT 端口，不需要等待）"""
+    if sys.platform != "darwin" or _last_heavy_run_end is None:
+        return
+    remaining = _last_heavy_run_end + _darwin_time_wait_seconds() + 2 - time.monotonic()
+    if remaining > 0:
+        time.sleep(remaining)
 
 
 def _summary(report):
@@ -120,28 +151,14 @@ def test_concurrency_1000_no_fd_leak(site, workdir):
     assert report["fd_after"] <= 64, "爬取结束后仍有大量 FD 未关闭（连接泄漏）"
 
 
-@pytest.mark.parametrize(
-    "nofile",
-    [
-        0,
-        pytest.param(
-            1024,
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=(
-                    "SCN-C-08: 大量不同域名时 aiohttp 按主机保留空闲 keep-alive 连接（keepalive_timeout=15s，"
-                    "CONNECTION_POOL_LIMIT 只限制在用连接），并发 128 下 FD 仍涨到约 1 万；FD 上限 1024 时 "
-                    "'Too many open files'，约 90% 页面下载失败，运行仍以 finished 结束"
-                ),
-            ),
-        ),
-    ],
-)
+@pytest.mark.parametrize("nofile", [0, 1024])
 def test_10k_domains_via_proxy(site, workdir, nofile):
     """1 万个不同域名（d<i>.scn.test，每域名 2 页）经 mock 站点代理：全部抓到且只抓一次，
     内存有界（Limiter / 下载器按域名的状态不随域名数无界增长）。
 
-    ``nofile=1024``：爬虫进程 FD 软限制取 Linux 常见默认值 1024（并发只有 128）。"""
+    ``nofile=1024``：爬虫进程 FD 软限制取 Linux 常见默认值 1024（并发只有 128）。SCN-C-08：此前每个
+    域名各保留一个空闲 keep-alive 连接，FD 涨到约 1 万、大量 "Too many open files"；现在空闲连接总数
+    不超过 CONNECTION_POOL_LIMIT。"""
     domains = 10_000
     conf = {
         "base": "",
@@ -153,7 +170,12 @@ def test_10k_domains_via_proxy(site, workdir, nofile):
     }
     settings = _settings(CONCURRENCY=128)
     name = f"standalone_10k_domains_nofile{nofile}"
-    report = run_inproc(conf, settings, name, timeout=900, nofile=nofile)
+    global _last_heavy_run_end
+    _wait_time_wait_drained()
+    try:
+        report = run_inproc(conf, settings, name, timeout=900, nofile=nofile)
+    finally:
+        _last_heavy_run_end = time.monotonic()
     time.sleep(1.3)
     snap = site.snapshot()
     counts = snap["counts"]

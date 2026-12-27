@@ -301,6 +301,10 @@ class SettingManager(MutableMapping):
         """确保去重管道在管道列表最前面（优先级最高，数字最小）"""
         dedup_pipeline = self.attributes.get('DEFAULT_DEDUP_PIPELINE')
         if not dedup_pipeline:
+            if 'DEFAULT_DEDUP_PIPELINE' in self.attributes:
+                # 显式关闭数据项去重（STAB-09）：移除默认值阶段已放入 PIPELINES 的内置去重管道，
+                # 此前它以优先级 400 留在管道链中，DEFAULT_DEDUP_PIPELINE = None 关不掉去重
+                self._remove_builtin_dedup_pipelines()
             return
 
         pipelines = self.attributes.get('PIPELINES') or {}
@@ -327,6 +331,21 @@ class SettingManager(MutableMapping):
             pipelines[dedup_pipeline] = max(1, min_priority - 100)
 
         self.attributes['PIPELINES'] = pipelines
+
+    def _remove_builtin_dedup_pipelines(self) -> None:
+        pipelines = self.attributes.get('PIPELINES')
+        if not pipelines:
+            return
+        if isinstance(pipelines, dict):
+            if any(k in self._DEDUP_PIPELINES for k in pipelines):
+                self.attributes['PIPELINES'] = {
+                    k: v for k, v in pipelines.items() if k not in self._DEDUP_PIPELINES
+                }
+        elif isinstance(pipelines, (list, tuple)):
+            if any(p in self._DEDUP_PIPELINES for p in pipelines):
+                self.attributes['PIPELINES'] = type(pipelines)(
+                    p for p in pipelines if p not in self._DEDUP_PIPELINES
+                )
 
     def set_settings(self, module: Union[str, object]) -> None:
         """

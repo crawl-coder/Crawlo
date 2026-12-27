@@ -16,11 +16,16 @@
   ``['dingtalk']``，与此前一致）逐个渠道发送；出口不可用或发送失败只记调试日志，不向调用方抛错。
 
 是否真正发出仍由通知系统自身的 ``NOTIFICATION_ENABLED`` 等配置决定。
+
+按爬虫取通知配置（STAB-10）：Crawler 启动时把自己的 settings（含 ``custom_settings``）绑定到
+``_crawler_settings``（ContextVar，作用于该 crawler 派生的任务树）；``send_alert`` 传入 settings 时
+在发送期间绑定它。通知系统发送时优先读取这里绑定的 settings，未绑定时才回落到项目 settings。
 """
 
 from __future__ import annotations
 
 import importlib
+from contextvars import ContextVar
 from typing import Any, List, Optional, Protocol, runtime_checkable
 
 from crawlo.logging import get_logger
@@ -41,6 +46,11 @@ class AlertSink(Protocol):
 
 
 _sink: Optional[AlertSink] = None
+
+#: 当前 crawler 的 settings（内部使用：Crawler 启动时绑定，通知系统读取，STAB-10）
+_crawler_settings: ContextVar[Optional[Any]] = ContextVar(
+    'crawlo_crawler_settings', default=None
+)
 _default_loaded = False
 
 
@@ -84,12 +94,18 @@ async def send_alert(title: str, content: str, settings: Any = None) -> int:
     if sink is None:
         return 0
     sent = 0
-    for channel in alert_channels(settings):
-        try:
-            await sink.send(title, content, channel=channel)
-            sent += 1
-        except Exception as e:
-            _logger.debug(f"Failed to send alert '{title}' via {channel}: {e}")
+    # 通知配置与渠道列表取自同一份 settings（STAB-10）
+    token = _crawler_settings.set(settings) if settings is not None else None
+    try:
+        for channel in alert_channels(settings):
+            try:
+                await sink.send(title, content, channel=channel)
+                sent += 1
+            except Exception as e:
+                _logger.debug(f"Failed to send alert '{title}' via {channel}: {e}")
+    finally:
+        if token is not None:
+            _crawler_settings.reset(token)
     return sent
 
 

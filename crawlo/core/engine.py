@@ -52,6 +52,8 @@ from crawlo.core.engine_generation import (
     RequestGenerationMixin as _RequestGenerationMixin,
 )
 from crawlo.core.engine_helpers import (
+    refresh_queue_gauges as _refresh_queue_gauges,
+    wait_inflight_tasks as _wait_inflight_tasks,
     safe_queue_size as _safe_queue_size,
     GenerationStats as _GenerationStats,
     EngineBackpressureAdapter as _EngineBackpressureAdapter,
@@ -555,6 +557,12 @@ class Engine(_RequestGenerationMixin):
             finally:
                 if finished:
                     self._checkpoint.request_finished(request)
+                # 请求结束：唤醒因分布式出队限额而等待的主循环（STAB-08）
+                notify = getattr(
+                    getattr(self, '_dispatcher', None), '_notify_slot_available', None
+                )
+                if callable(notify):
+                    notify()
 
         if self.task_manager:
             coro = crawl_task()
@@ -685,22 +693,11 @@ class Engine(_RequestGenerationMixin):
 
         try:
             # 无论关闭原因都先等在途任务：分布式 leader 协调关闭 / control shutdown
-            # 以 'finished' 进入，此时仍可能有爬取任务在跑（CORE-B5）
-            if self.task_manager is not None and self.task_manager.current_task:
-                self.logger.debug(
-                    "Waiting for %s active tasks to complete...",
-                    len(self.task_manager.current_task),
-                )
-                try:
-                    await asyncio.gather(
-                        *self.task_manager.current_task, return_exceptions=True
-                    )
-                except asyncio.CancelledError:
-                    self.logger.debug("Task manager gather cancelled")
-                except Exception as e:
-                    self.logger.debug(
-                        "Task manager gather completed with errors: %s", e
-                    )
+            # 以 'finished' 进入，此时仍可能有爬取任务在跑（CORE-B5）；shutdown 时先取消（CRON-02）
+            await _wait_inflight_tasks(self, reason)
+
+            # 结束统计的队列 gauge 在调度器关闭前刷新一次（STAB-12）
+            await _refresh_queue_gauges(self)
 
             if reason == 'shutdown':
                 await self._checkpoint.save_checkpoint(

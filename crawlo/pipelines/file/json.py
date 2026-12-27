@@ -6,8 +6,12 @@ JSON Pipeline — 重构后继承 FileBasedPipeline
 - JsonArrayPipeline: 所有 item 组成 JSON 数组输出，流式写入
 
 写入策略（PIPE-05）：序列化在事件循环中逐条完成（坏 item 按条丢弃），
-序列化后的文本先进内存缓冲，攒满一批后通过 asyncio.to_thread 一次性落盘，
-关闭时刷出剩余部分。
+序列化后的文本先进内存缓冲，批量落盘。
+
+JsonLinesPipeline（STAB-04）：组提交（见 ``_commit.py``），``process_item`` 在这条数据写入文件
+（flush 到操作系统）后才返回，并发到达的数据合并为一次写入，小批量在事件循环中直接写、
+大批量在工作线程中写；此前攒满 100 条才落盘，
+worker 被 kill -9 时已 ACK 的数据丢失。JsonArrayPipeline 的文件在关闭时才完整，仍按批写 ``.part``。
 
 设计文档：docs/internal/non-db-pipelines-design.md §3.1, §3.5
 """
@@ -23,6 +27,7 @@ from crawlo.items import Item
 from crawlo.items.exceptions import ItemDiscard
 from crawlo.pipelines.base_pipeline import FileBasedPipeline
 from crawlo.pipelines.base_pipeline import AIOFILES_AVAILABLE  # noqa: F401  向后兼容导出
+from crawlo.pipelines.file._commit import FlushTicket, run_flush, wait_flushed
 
 # 每批落盘的条数（JSON Lines / JSON Array 共用）
 WRITE_BATCH_SIZE = 100
@@ -52,8 +57,10 @@ class JsonLinesPipeline(FileBasedPipeline):
         self._use_sync_io = True
         self.items_count = 0
         self.add_metadata = self.settings.get_bool('JSON_ADD_METADATA', False)
+        # 向后兼容保留；STAB-04 起不再攒批，写入时机见 process_item
         self.batch_size = WRITE_BATCH_SIZE
         self._buffer: List[str] = []
+        self._ticket = FlushTicket()
 
     # ── 生命周期 ──
 
@@ -74,29 +81,26 @@ class JsonLinesPipeline(FileBasedPipeline):
 
     async def process_item(self, item: Item, spider, **kwargs) -> Optional[Item]:
         try:
-            async with self._file_lock:
-                await self._ensure_open()
-                item_dict = dict(item)
+            item_dict = dict(item)
 
-                # 可选元数据
-                if self.add_metadata:
-                    item_dict['_crawl_time'] = datetime.now().isoformat()
-                    item_dict['_spider_name'] = spider.name
+            # 可选元数据
+            if self.add_metadata:
+                item_dict['_crawl_time'] = datetime.now().isoformat()
+                item_dict['_spider_name'] = spider.name
 
-                # 紧凑 JSON 格式
-                json_line = json.dumps(
-                    item_dict, ensure_ascii=False, separators=(',', ':')
-                )
+            # 紧凑 JSON 格式
+            json_line = json.dumps(item_dict, ensure_ascii=False, separators=(',', ':'))
 
-                self._buffer.append(json_line + '\n')
-                if len(self._buffer) >= self.batch_size:
-                    await self._flush_buffer()
+            # 组提交（STAB-04）：入缓冲与取 ticket 之间没有 await；等包含本条的写入完成再返回
+            ticket = self._ticket
+            self._buffer.append(json_line + '\n')
+            await wait_flushed(self, ticket, self._open_and_flush)
 
-                self.items_count += 1
-                self.crawler.stats.inc_value('json_pipeline/items_written')
+            self.items_count += 1
+            self.crawler.stats.inc_value('json_pipeline/items_written')
 
-                if self.items_count % 100 == 0:
-                    self.logger.info(f"Written {self.items_count} JSON objects")
+            if self.items_count % 100 == 0:
+                self.logger.info(f"Written {self.items_count} JSON objects")
 
             return item
 
@@ -109,13 +113,18 @@ class JsonLinesPipeline(FileBasedPipeline):
         if self.file_handle is None:
             await self._initialize_resources()
 
+    async def _open_and_flush(self):
+        """组提交的写入（调用方持有 _file_lock）"""
+        await self._ensure_open()
+        await self._flush_buffer()
+
     async def _flush_buffer(self):
-        """批量落盘（调用方需持有 _file_lock）"""
+        """落盘缓冲中的全部行（调用方需持有 _file_lock）"""
         if not self._buffer or self.file_handle is None:
             return
         text = ''.join(self._buffer)
         self._buffer.clear()
-        await asyncio.to_thread(_write_text, self.file_handle, text)
+        await run_flush(self, len(text), _write_text, self.file_handle, text)
 
 
 class JsonArrayPipeline(FileBasedPipeline):

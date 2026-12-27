@@ -44,6 +44,9 @@ class CheckpointCoordinator:
         # 也不在指纹中）。保存为检查点的 ``seeds_pending``，续爬时恢复后仍执行 start_requests，
         # 已处理 / 已在检查点中的种子由恢复的指纹过滤
         self._seeds_pending = False
+        # 关闭时检查点的保存结果（STAB-05）：None 未尝试，True 成功，False 失败；
+        # Crawler 在引擎关闭后读取为 ``checkpoint_saved``，`crawlo run` 据此判定退出码
+        self.saved: Optional[bool] = None
 
     # ------------------------------------------------------------------
     # 未完成请求登记（SCN-B-06）
@@ -252,7 +255,7 @@ class CheckpointCoordinator:
         spider: Any,
         stats: Any,
         save_on_signal: bool,
-    ) -> None:
+    ) -> Optional[bool]:
         """保存检查点（仅在 shutdown 触发时调用）。
 
         Args:
@@ -260,24 +263,39 @@ class CheckpointCoordinator:
             spider: 爬虫实例
             stats: 统计收集器
             save_on_signal: 是否由信号触发（``CHECKPOINT_SAVE_ON_SIGNAL``）
+
+        Returns:
+            未启用检查点 / 未开启 ``save_on_signal`` 时为 None（不保存）；否则为是否保存成功，
+            同时记录在 :attr:`saved`。此前保存失败（目录不可写、磁盘满）只记一条日志，
+            调用方无从得知断点未保存（STAB-05）。
         """
+        spider_name = spider.name if spider else 'unknown'
         try:
-            spider_name = spider.name if spider else 'unknown'
             checkpoint_mgr = CheckpointManager(spider_name, self._settings)
 
             if not checkpoint_mgr.enabled:
-                return
+                return None
 
             if not save_on_signal:
-                return
+                return None
 
             await self._requeue_unfinished(scheduler)
             if self._seeds_pending:
                 checkpoint_mgr._extra_data['seeds_pending'] = True
-            await checkpoint_mgr.save(scheduler, stats)
+            ok = bool(await checkpoint_mgr.save(scheduler, stats))
+            error = None if ok else 'see the previous error for the cause'
 
         except Exception as e:
-            self._logger.warning(f"Failed to save checkpoint on shutdown: {e}")
+            ok, error = False, f"{type(e).__name__}: {e}"
+
+        self.saved = ok
+        if not ok:
+            self._logger.error(
+                f"Checkpoint NOT saved on shutdown for spider '{spider_name}' "
+                f"({error}); the crawl cannot be resumed from this point, "
+                "crawlo run exits with code 1"
+            )
+        return ok
 
     async def clear_checkpoint(self, spider: Any) -> None:
         """清除检查点（爬取正常完成后调用）。

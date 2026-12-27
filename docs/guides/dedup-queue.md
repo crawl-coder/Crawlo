@@ -104,7 +104,19 @@ crawlo run site --mode standalone \
 - 连接信息与队列共用（`REDIS_URL`，或 `REDIS_HOST` / `REDIS_PORT` 等分项）。
 - `REDIS_TTL`（秒，默认 0 = 永不过期）：大于 0 时每次写入新指纹都把整个指纹集合的过期时间重置为该值，
   即"连续 N 秒没有新请求后整体过期"，不是逐条过期。
-- **Redis 不可用时放行**：判重出错的请求按新请求处理（宁可重复，不丢请求），计入 `AioRedisFilter/dedup_bypassed_count`。
+- **先占位、入队成功后再登记**（1.8.1）：调度器先检查指纹并占位（指纹未登记时写一个短期占位键，worker 之间互斥），
+  请求写入队列成功后才登记指纹（SADD）并删除占位。并发产出的同一请求——无论是否在同一个 worker——仍只入队一次。
+  worker 在入队前被 kill -9 时不会留下"指纹已登记、请求却不在队列中"的记录（此前父请求被回收重抓、或种子被接手重跑时，
+  这类请求会被当作重复过滤而永久漏抓）：占位在租期后自动失效，之后重放的同一请求照常入队；入队与登记之间被杀时，
+  同一请求之后会再入队一次（至少一次）。
+  租期取心跳超时（`CLUSTER_WORKER_TIMEOUT` − `CLUSTER_HEARTBEAT_INTERVAL`）与 `DISTRIBUTED_IDLE_XCLAIM_MIN_IDLE`
+  中较短者的一半，限制在 1～15 秒（默认 15 秒），保证在父请求被回收、种子被接手之前失效；非分布式模式下被杀后
+  在租期内重启，被杀时正在入队的请求仍会被过滤。入队等待超过租期（种子等队列容量、等 Redis 恢复）时，
+  其他 worker 产出的同一请求可能再入队一次。每个新请求的去重为 2 次 Redis 往返（占位 + 登记，1.8.0 为 1 次）。
+- **Redis 不可用时放行**：检查出错的请求按新请求处理（宁可重复，不丢请求），计入 `AioRedisFilter/dedup_bypassed_count`；
+  入队后登记失败只记 WARNING（请求已在队列中，之后可能再入队一次）。
+- **入队失败不留指纹**：请求通过检查后入队失败时指纹本就没有登记（占位随即删除），之后再产出的同一请求仍可入队；
+  Redis 队列不可达时请求先等待 Redis 恢复再入队，见[运行统计字段](../reference/stats-fields.md)中的 `queue/put_failed`。
 
 `FILTER_DEBUG = True` 时逐条输出被过滤的请求（DEBUG 级别）。
 
@@ -223,6 +235,10 @@ class UtmSpider(Spider):
 
 - `QUEUE_TYPE` 可取 `memory`、`redis`、`redis_stream`、`auto`。在 settings.py 中显式写出时运行模式的预设不会覆盖它，
   去重组件按它推导：例如 `RUN_MODE = 'standalone'` + `QUEUE_TYPE = 'redis'` 得到 Redis ZSET 队列 + Redis 去重。
+  命令行 `crawlo run <spider> --mode standalone -s QUEUE_TYPE=redis` 得到相同的组件（1.8.0 得到内存去重）。
+- 非分布式模式下 `QUEUE_TYPE` 为 `redis` / `auto` 而启动时 Redis 不可用、回退为内存队列时，Redis 去重组件
+  （`AioRedisFilter` / `RedisDedupPipeline`）随之换成内存组件并记一条 WARNING；其余组合按配置保留（例如显式写出的
+  "内存队列 + Redis 去重"）。
 - `distributed` 模式下 `QUEUE_TYPE = 'redis'` 会自动升级为 Stream。Stream 的 ACK、重投与回收只在
   `RUN_MODE = 'distributed'` 下启用，其他模式显式设 `redis_stream` 得不到这些能力。
 - 内存队列在进程退出时清空；需要中断后续爬时启用检查点。Redis ZSET 队列中尚未取出的请求保留在 Redis，

@@ -45,8 +45,14 @@ Engine.crawl
 ```
 
 **种子锁**（`seed:generator`）：Lua 原子获取，TTL 120 秒，持有者每 60 秒续期，关闭时释放。锁的持有者不在
-活跃 worker 列表中（上一轮崩溃遗留）时会被清除重抢。没抢到的 worker 不运行 `start_requests`，只消费队列；
-运行中新加入的 worker 同样如此，可以随时扩容。
+活跃 worker 列表中（上一轮崩溃遗留）时会被清除重抢。启动时抢到锁的 worker 在同一脚本内清除上一轮留下的种子完成标记
+（`seed:done`），跑完 `start_requests`（耗尽或抛错）后写入该标记；被停止中断的生成不写。没抢到的 worker 不运行
+`start_requests`，只消费队列；运行中新加入的 worker 同样如此，可以随时扩容。
+
+**种子接手**（1.8.1，STAB-15）：没抢到锁的 worker 在读到 `seed:done` 之前每 `CLUSTER_HEARTBEAT_INTERVAL` 秒检查一次
+种子锁。持有者心跳超过 `CLUSTER_WORKER_TIMEOUT`（kill -9 / 崩溃）或锁已释放 / 过期时，第一个抢到锁的 worker 接手：
+续期种子锁并重新运行 `start_requests`，已入队 / 已抓过的种子由请求去重过滤（`dont_filter=True` 的种子会再处理一次）。
+持有者健在时（心跳正常，锁按时续期）即使生成很慢也不会被接手。暂停期间不接手。
 
 `ProgressAggregator` / `ClusterMonitor` 不再默认创建（框架不读取其结果），需要时由命令行或用户代码创建。
 
@@ -61,7 +67,7 @@ Engine.crawl
 | 控制状态 | 启动时读一次 `control:state`，之后由 Pub/Sub 推送即时更新暂停 / 恢复 / 停止；另按 `CLUSTER_CONTROL_POLL_INTERVAL`（默认 5 秒，0 = 每轮都读）兜底读取 |
 | 暂停 | 不再出队，每 0.5 秒复查；在途请求继续完成 |
 | 出队 | 与单机相同（预取预算、Limiter），见[并发与限流模型](concurrency.md) |
-| 空闲 | 取不到请求且本 worker 种子已生成完毕时进入 `on_idle`：阻塞出队（每次至多 30 秒，且不超过 `CLUSTER_CONTROL_POLL_INTERVAL`；收到停止信号时立即中断）；累计空闲达 `DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL` 秒时主动回收 stale 消息；连续空闲 `DISTRIBUTED_WORKER_IDLE_TIMEOUT` 秒（默认 120，0 = 不按空闲退出）后本 worker 退出 |
+| 空闲 | 取不到请求且本 worker 种子已生成完毕时进入 `on_idle`（集群种子尚未全部生成、即未读到 `seed:done` 时不计入空闲，见上文种子接手）：阻塞出队（每次至多 30 秒，且不超过 `CLUSTER_CONTROL_POLL_INTERVAL`；收到停止信号时立即中断）；累计空闲达 `DISTRIBUTED_IDLE_XCLAIM_SCAN_INTERVAL` 秒时主动回收 stale 消息；连续空闲 `DISTRIBUTED_WORKER_IDLE_TIMEOUT` 秒（默认 120，0 = 不按空闲退出）后本 worker 退出。"空闲"指取不到请求且本 worker 无在途请求；主循环取到请求即结束空闲期，读队列失败或卡住（Redis 不可用 / 冻结 / `CLIENT PAUSE`）期间不计入空闲 |
 | 请求结束 | `ClusterNode.ack`：成功 XACK，失败 NACK（见[队列后端](queues.md#3-stream-的确认重投与回收)） |
 
 ### 每个 worker 各自限速
@@ -80,7 +86,7 @@ Engine.crawl
 - 每 `CLUSTER_FAILOVER_CHECK_INTERVAL` 秒执行一轮 failover 检测（见[分布式可靠性](distributed-reliability.md#2-故障检测与任务回收)）；
 - `DISTRIBUTED_COORDINATED_SHUTDOWN_ENABLED = True`（默认）时，每 10 秒检查一次协调退出条件：
 
-  1. 本 worker 的种子已生成完毕；
+  1. 本 worker 的种子已生成完毕；本 worker 不是种子 worker 时，另须已写入种子完成标记 `seed:done`；
   2. 队列为空，本 worker 无在途请求；2 秒后再确认一次队列为空；
   3. 注册表中其他活跃 worker 的心跳都报告在途请求数为 0。
 
@@ -126,7 +132,7 @@ worker 在兜底轮询时读到，关闭原因相同）；默认另删除 leader
 
 1. 注册表状态标为 `stopping`（failover 不回收该 worker 的任务）；
 2. 停止消息监听与心跳，取消维护循环；
-3. 释放 leader 锁与种子锁；
+3. 释放 leader 锁与种子锁（种子未生成完时其他 worker 随即接手）；
 4. 等待在途请求结束，至多 `CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT` 秒；超时的请求任务被取消，
    未确认的消息留在 PEL 中，由其他 worker 回收；
 5. 从注册表注销。

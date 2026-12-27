@@ -53,6 +53,7 @@ class SeedFeeder:
     async def run(self) -> None:
         engine = self.engine
         logger = engine.logger
+        completed = False
         try:
             while engine.running and engine._start_requests_source is not None:
                 try:
@@ -65,6 +66,7 @@ class SeedFeeder:
                     self.fed += 1
                 except (StopIteration, StopAsyncIteration):
                     logger.debug("所有起始请求处理完成，共 %s 个", self.fed)
+                    completed = True
                     break
                 except Exception as exc:
                     # 与现有引擎一致：start_requests 抛错后停止生成，关闭原因记为 error，
@@ -73,6 +75,7 @@ class SeedFeeder:
                         f"start_requests 抛出异常，停止生成种子: {exc}", exc_info=True
                     )
                     engine._mark_seed_error()
+                    completed = True
                     break
                 if self.fed % 64 == 0:
                     await asyncio.sleep(0)
@@ -85,6 +88,11 @@ class SeedFeeder:
                     logger.debug("Suppressed exception: %s", e)
             engine._start_requests_source = None
             engine._request_available.set()
+        # start_requests 已跑完（耗尽或抛错）：分布式下写入集群种子完成标记（STAB-15）；
+        # 被停止中断的生成不写，剩余种子由其他 worker 接手
+        node = getattr(engine, "_cluster_node", None)
+        if completed and engine.running and node is not None:
+            await node.mark_seeds_done()
 
 
 __all__ = ["SeedFeeder"]

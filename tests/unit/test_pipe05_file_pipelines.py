@@ -83,21 +83,27 @@ async def test_csv_output_bytes_unchanged(tmp_path, buffered):
 
 
 @pytest.mark.asyncio
-async def test_csv_buffered_writes_in_batches_via_to_thread(tmp_path, to_thread_calls):
+async def test_csv_buffered_writes_in_batches_via_to_thread(
+    tmp_path, to_thread_calls, monkeypatch
+):
+    """STAB-04 起不再攒满 CSV_BATCH_SIZE 才落盘：每行在 process_item 返回前写入，
+    并发到达的行合并为一次写入（组提交）；超过内联上限的写入放到工作线程"""
+    from crawlo.pipelines.file import _commit
     from crawlo.pipelines.file.csv import CsvPipeline
 
+    monkeypatch.setattr(_commit, "INLINE_WRITE_LIMIT", 0)  # 全部走工作线程
     out = tmp_path / "out.csv"
     pipeline = CsvPipeline(
         _crawler({"CSV_FILE": str(out), "CSV_USE_BUFFER": True, "CSV_BATCH_SIZE": 4})
     )
     items = [{"i": i, "v": f"值{i}"} for i in range(10)]
-    for it in items:
-        await pipeline.process_item(it, Mock())
-    # 10 行、每批 4 行 → 关闭前只落盘 2 批，剩余 2 行仍在缓冲
-    assert len(to_thread_calls) == 2
-    assert len(pipeline.batch_buffer) == 2
+    await pipeline.process_item(items[0], Mock())
+    assert len(to_thread_calls) == 1
+    await asyncio.gather(*(pipeline.process_item(it, Mock()) for it in items[1:]))
+    # 第一个拿到锁的写 1 行，其余行合并写入
+    assert len(to_thread_calls) <= 3
+    assert pipeline.batch_buffer == []
     await _close(pipeline)
-    assert len(to_thread_calls) == 3
     assert all(t != threading.get_ident() for t in to_thread_calls)
     assert out.read_bytes() == _expected_csv(items)
     # 缓冲模式下 items_written 不再重复计数
@@ -111,14 +117,20 @@ async def test_csv_buffered_writes_in_batches_via_to_thread(tmp_path, to_thread_
 
 @pytest.mark.asyncio
 async def test_csv_unbuffered_writes_off_event_loop(tmp_path, to_thread_calls):
+    """每条立即落盘；小写入在事件循环中直接写（STAB-04），超过内联上限的放到工作线程"""
+    from crawlo.pipelines.file import _commit
     from crawlo.pipelines.file.csv import CsvPipeline
 
     out = tmp_path / "out.csv"
     pipeline = CsvPipeline(_crawler({"CSV_FILE": str(out), "CSV_USE_BUFFER": False}))
     await pipeline.process_item({"a": 1}, Mock())
-    # 未开启缓冲：每条立即落盘（行为不变），但在工作线程中执行
-    assert len(to_thread_calls) == 1
+    assert to_thread_calls == []
     assert out.read_bytes() == b"a\r\n1\r\n"
+    big = "x" * (_commit.INLINE_WRITE_LIMIT + 1)
+    await pipeline.process_item({"a": big}, Mock())
+    assert len(to_thread_calls) == 1
+    assert to_thread_calls[0] != threading.get_ident()
+    assert out.read_bytes() == b"a\r\n1\r\n" + big.encode() + b"\r\n"
     await _close(pipeline)
 
 
@@ -255,6 +267,9 @@ async def test_json_array_unserializable_item_discarded_alone(tmp_path):
 
 @pytest.mark.asyncio
 async def test_json_lines_bytes_unchanged_and_batched(tmp_path, to_thread_calls):
+    """字节与逐行写一致；STAB-04 起每条在 process_item 返回前写入，
+    小写入在事件循环中直接写，超过内联上限的放到工作线程"""
+    from crawlo.pipelines.file import _commit
     from crawlo.pipelines.file import json as json_mod
     from crawlo.pipelines.file.json import JsonLinesPipeline
 
@@ -263,11 +278,14 @@ async def test_json_lines_bytes_unchanged_and_batched(tmp_path, to_thread_calls)
     spider = types.SimpleNamespace(name="probe")
     n = json_mod.WRITE_BATCH_SIZE + 3
     items = [dict(ITEMS[i % len(ITEMS)], i=i) for i in range(n)]
-    for it in items:
+    items.append({"big": "x" * (_commit.INLINE_WRITE_LIMIT + 1)})
+    for it in items[:-1]:
         await pipeline.process_item(it, spider)
+    assert to_thread_calls == []
+    await pipeline.process_item(items[-1], spider)
     assert len(to_thread_calls) == 1
     await _close(pipeline)
-    assert len(to_thread_calls) == 2
+    assert all(t != threading.get_ident() for t in to_thread_calls)
 
     expected = "".join(
         json.dumps(it, ensure_ascii=False, separators=(",", ":")) + "\n" for it in items

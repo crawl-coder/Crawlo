@@ -1,8 +1,8 @@
 #!/usr/bin/python
 # -*- coding: UTF-8 -*-
-import asyncio
 import time
 from typing import Optional, Dict, Any
+from urllib.parse import urljoin
 
 try:
     from curl_cffi.requests import AsyncSession
@@ -15,10 +15,14 @@ except ImportError as _e:  # DEP-02：缺失时给出安装命令
 
 from crawlo.utils.redact import redact_url
 from crawlo.http.response import Response
-from crawlo.downloader._http_base import HttpDownloaderBase
+from crawlo.downloader._http_base import (
+    AbsoluteTimeoutError,
+    HttpDownloaderBase,
+    run_with_absolute_timeout,
+)
+from crawlo.http._download_support import check_redirect, redirect_guard_active
 from crawlo.logging import get_logger
 from crawlo.utils.misc import safe_get_config
-from crawlo.http.exceptions import DownloadError
 from crawlo.constants import (
     ABSOLUTE_TIMEOUT_MULTIPLIER_NORMAL,
     ABSOLUTE_TIMEOUT_MULTIPLIER_EXTENDED,
@@ -42,7 +46,7 @@ class CurlCffiDownloader(HttpDownloaderBase):
         super().__init__(crawler)
         self.logger = get_logger(self.__class__.__name__)
         self.session: Optional[AsyncSession] = None
-        self._timeout_secs: int = 15  # 总超时配置，用于重试时动态计算
+        self._timeout_secs: float = 15.0  # 总超时配置（DOWNLOAD_TIMEOUT，浮点秒数）
         self.max_download_size: int = 0
 
     def open(self) -> None:
@@ -56,9 +60,8 @@ class CurlCffiDownloader(HttpDownloaderBase):
         super().open()
 
         # 读取配置
-        timeout_secs = safe_get_config(
-            self.crawler.settings, "DOWNLOAD_TIMEOUT", 15, int
-        )
+        # 浮点秒数（SCN-A-01：此前按 int() 读取，0.5 被截断为 0）
+        timeout_secs = self._read_download_timeout(self.crawler.settings, 15.0)
         verify_ssl = safe_get_config(self.crawler.settings, "VERIFY_SSL", True, bool)
         pool_size = safe_get_config(
             self.crawler.settings, "CONNECTION_POOL_LIMIT", 100, int
@@ -69,6 +72,7 @@ class CurlCffiDownloader(HttpDownloaderBase):
 
         # 保存为实例变量
         self._timeout_secs = timeout_secs
+        self._download_timeout = timeout_secs
 
         # 浏览器指纹模拟配置
         user_browser_map = (
@@ -166,26 +170,19 @@ class CurlCffiDownloader(HttpDownloaderBase):
                 request_timeout = timeout_secs
             elif is_retry:
                 request_timeout = min(10.1, timeout_secs * 0.67)
-            download_task = asyncio.ensure_future(
-                self._download_with_timeout(request, request_timeout)
-            )
             try:
-                response = await asyncio.wait_for(
-                    download_task, timeout=absolute_timeout
+                response = await run_with_absolute_timeout(
+                    self._download_with_timeout(request, request_timeout),
+                    absolute_timeout,
                 )
-            except asyncio.TimeoutError:
-                download_task.cancel()
-                try:
-                    await download_task
-                except asyncio.CancelledError:
-                    pass
-                self.logger.error(
-                    f"请求绝对超时（{absolute_timeout:.0f}s），代理连接可能死锁: {request.url}"
-                )
-                raise DownloadError(
-                    f"Connection timeout to host {request.url} (absolute timeout {absolute_timeout:.0f}s)",
-                    url=request.url,
-                )
+            except AbsoluteTimeoutError as exc:
+                # 只有绝对超时兜底触发才到这里；libcurl 自身的超时原样抛出，由基类包装（SCN-A-11）
+                raise self._absolute_timeout_error(
+                    request,
+                    absolute_timeout,
+                    proxy=getattr(request, "proxy", None),
+                    cause=exc,
+                ) from exc
 
             # 记录下载统计
             if start_time:
@@ -244,7 +241,13 @@ class CurlCffiDownloader(HttpDownloaderBase):
             raise ValueError(f"不支持的 HTTP 方法: {request.method}")
 
         method_func = getattr(session, method)
-        response = await method_func(request.url, **kwargs)
+        if kwargs.get("allow_redirects", True) and redirect_guard_active():
+            # libcurl 在内部跟随重定向、没有逐跳回调：需要检查重定向目标时改为逐跳跟随（SCN-A-04）
+            response = await self._request_following_redirects(
+                session, request.method, request.url, kwargs
+            )
+        else:
+            response = await method_func(request.url, **kwargs)
 
         # 检查 Content-Length
         content_length = response.headers.get("Content-Length")
@@ -265,6 +268,40 @@ class CurlCffiDownloader(HttpDownloaderBase):
             raise OverflowError(f"响应体过大: {actual_size} > {self.max_download_size}")
 
         return self._structure_response(request, response, body)
+
+    async def _request_following_redirects(
+        self, session, method: str, url: str, kwargs: Dict[str, Any]
+    ):
+        """逐跳跟随重定向，每一跳前检查目标（OffsiteMiddleware 登记的守卫，SCN-A-04）
+
+        方法改写与 libcurl / 浏览器一致：303 改 GET（HEAD 除外），301 / 302 的 POST 改 GET 并丢弃请求体，
+        307 / 308 保持方法与请求体；跳数上限沿用 session 的 ``max_redirects``（curl_cffi 默认 30）。
+        """
+        from curl_cffi.requests.exceptions import TooManyRedirects
+
+        max_hops = getattr(session, "max_redirects", 30)
+        if not isinstance(max_hops, int) or max_hops < 0:
+            max_hops = 30
+        kwargs = dict(kwargs, allow_redirects=False)
+        method = method.upper()
+        hops = 0
+        while True:
+            response = await session.request(method, url, **kwargs)
+            location = response.headers.get("Location")
+            if response.status_code not in (301, 302, 303, 307, 308) or not location:
+                return response
+            if hops >= max_hops:
+                raise TooManyRedirects(f"Maximum ({max_hops}) redirects followed")
+            url = urljoin(str(response.url), location)
+            check_redirect(url)
+            hops += 1
+            status = response.status_code
+            if (status == 303 and method != "HEAD") or (
+                status in (301, 302) and method == "POST"
+            ):
+                method = "GET"
+                for key in ("data", "json", "content", "files"):
+                    kwargs.pop(key, None)
 
     def _build_request_kwargs(self, request) -> Dict[str, Any]:
         """

@@ -16,13 +16,23 @@ class ResourceCleanup:
     def __init__(self, logger: Optional[logging.Logger] = None):
         self.logger = logger or get_logger("SchedulerCleanup")
 
-    async def cleanup_all(self, resource_manager, monitor_task, running_tasks):
+    async def cleanup_all(
+        self,
+        resource_manager,
+        monitor_task,
+        running_tasks,
+        timeout: float = 30.0,
+        executor=None,
+    ):
         """执行所有资源清理
 
         Args:
             resource_manager: 资源管理器
             monitor_task: 资源监控任务
             running_tasks: 运行中的任务集合
+            timeout: 等待运行中任务的时长（秒，守护进程传入 SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT）
+            executor: 任务执行器（JobExecutor）；提供时由它停止任务：超时后让爬虫以 shutdown 结束
+                （保存检查点等正常关闭逻辑照常执行），仍不结束再取消（CRON-06）
         """
         self.logger.info("正在清理定时任务调度器资源...")
 
@@ -30,7 +40,10 @@ class ResourceCleanup:
         await self._stop_monitor_task(monitor_task)
 
         # 等待运行中的任务完成
-        await self._wait_for_tasks(running_tasks)
+        if executor is not None and hasattr(executor, 'shutdown'):
+            await executor.shutdown(timeout)
+        else:
+            await self._wait_for_tasks(running_tasks, timeout)
 
         # 清理资源管理器
         await self._cleanup_resources(resource_manager)
@@ -52,13 +65,14 @@ class ResourceCleanup:
                 pass
             self.logger.info("资源监控任务已停止")
 
-    async def _wait_for_tasks(self, running_tasks):
+    async def _wait_for_tasks(self, running_tasks, timeout: float = 30.0):
         """等待运行中的任务完成"""
         if running_tasks:
             self.logger.info(f"等待 {len(running_tasks)} 个任务完成...")
             try:
                 await asyncio.wait_for(
-                    asyncio.gather(*running_tasks, return_exceptions=True), timeout=30.0
+                    asyncio.gather(*running_tasks, return_exceptions=True),
+                    timeout=timeout,
                 )
                 self.logger.info("所有任务已完成")
             except asyncio.TimeoutError:

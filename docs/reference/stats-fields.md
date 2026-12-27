@@ -58,7 +58,7 @@
 | `response_status_code/2xx` | 2xx 响应汇总 | 累计整数 | **只在日志中**：输出 `<spider> stats:` 日志时由 `StatsCollector` 把具体状态码聚合为区间；`--json` / `final_stats` 中没有该键，请用 `response_status_code/success_count` | `44` |
 | `response_status_code/success_count` | 2xx 响应计数 | 累计整数 | `ResponseCodeMiddleware` 判断 `200 <= status < 300` 时累加 | `44` |
 | `response_status_code/error_count` | 4xx + 5xx 响应计数 | 累计整数 | `ResponseCodeMiddleware` 判断为客户端 / 服务端错误时累加 | — |
-| `response_total_bytes` | 响应体字节数累计 | 累计字节 | `ResponseCodeMiddleware` 按 `response.content_length` 累加 | — |
+| `response_total_bytes` | 响应字节数累计 | 累计字节 | `ResponseCodeMiddleware` 累加：响应带 `Content-Length` 头时取头的值（压缩站点为传输字节数）；头缺失或无效时（分块传输等）按响应体长度 `len(response.body)` 计（1.8.1 起，此前计 0） | — |
 | `item_successful_count` | 通过全部管道且未被丢弃的 item 数 | 累计整数 | `PipelineManager` 在 item 成功走完管道后累加 | `42` |
 | `item_discard_count` | 被管道丢弃（抛出 `ItemDiscard`，包括去重管道判定为重复）的 item 数 | 累计整数 | `PipelineManager` 捕获 `ItemDiscard` 时累加 | — |
 | `item_error_count` | 管道抛出 `ItemDiscard` 以外异常的 item 数 | 累计整数 | `PipelineManager` 捕获其他异常时累加 | — |
@@ -112,29 +112,34 @@
 
 | 字段 | 含义 | 单位 / 类型 | 写入时机与来源 | 示例值 |
 |---|---|---|---|---:|
-| `queue_size` | 当前队列中的待处理请求数 | 瞬时整数 | `LogIntervalExtension` 每个 tick 写入 | `0` |
+| `queue_size` | 当前队列中的待处理请求数 | 瞬时整数 | `LogIntervalExtension` 每个 tick 写入；1.8.1 起引擎关闭时（在途请求结束、调度器关闭之前）再刷新一次，结束统计反映最终积压 | `0` |
 | `queue/backlog` | 队列积压大小；与 `queue_size` 取值相同，用于监控侧区分语义 | 瞬时整数 | 同上 | `0` |
 | `queue/pending_count` | Redis Stream 中已投递但尚未 ACK 的消息数；非 Stream 队列为 0 | 瞬时整数 | `LogIntervalExtension` 每个 tick 从 QueueManager 读取 | `0` |
-| `queue/put_failed` | 请求已通过去重、但入队失败的次数（如 Redis 写入重试后仍失败）；这些请求本次运行不会再入队 | 累计计数 | 调度器入队失败时累加，只在发生时出现 | `0` |
+| `queue/put_failed` | 请求已通过去重、但入队失败的次数（Redis 可达但写入失败，或等待 Redis 恢复期间爬虫停止）。Redis 不可达时请求不计入这里，而是等待恢复后重试入队；放弃入队后，之后再产出的同一请求仍可入队（Redis 去重在入队成功后才登记指纹；内存去重撤销已登记的指纹） | 累计计数 | 调度器入队失败时累加，只在发生时出现 | `0` |
+| `queue/dedup_discard_failed` | 入队失败后撤销去重指纹也失败的次数；这些请求本次运行会被当作重复过滤。内置过滤器不会出现（1.8.1 起 `AioRedisFilter` 入队成功后才登记指纹，无需撤销），只见于自定义的"判重即登记"过滤器 | 累计计数 | 调度器撤销指纹失败时累加，只在发生时出现 | `0` |
+| `queue/backend_unavailable` | 队列后端（Redis）不可达或卡住的次数：分布式 worker 出队失败退避、调度器入队时检测到 Redis 不可达而等待恢复时各累加一次 | 累计计数 | 集群节点出队退避与调度器入队等待时累加，只在发生时出现 | `0` |
+| `cluster/seed_takeover` | 本 worker 接手生成种子的次数：原种子 worker 在 `start_requests` 执行完之前退出（种子锁失效），本 worker 抢到锁并重新运行 `start_requests` | 累计计数 | 分布式 worker 接手种子生成时累加，只在发生时出现 | `0` |
 
-一次性单机爬虫结束时 `queue_size`、`queue/backlog`、`queue/pending_count` 都为 0，说明没有未处理请求，也没有未确认消息。分布式运行时如果 `queue/pending_count` 长时间大于 0 且不下降，通常意味着有 worker 崩溃或 XCLAIM 回收失败。
+一次性单机爬虫结束时 `queue_size`、`queue/backlog`、`queue/pending_count` 都为 0，说明没有未处理请求，也没有未确认消息。（1.8.0 中这两个 gauge 在最后一个 tick 之后不再刷新，新运行时种子已入队时第一个 tick 就读到几十上百，运行不足一个 `LOG_INTERVAL` 时结束统计不归零；1.8.1 已修正。）分布式运行时如果 `queue/pending_count` 长时间大于 0 且不下降，通常意味着有 worker 崩溃或 XCLAIM 回收失败。
 
 ## 并发与延迟
 
 | 字段 | 含义 | 单位 / 类型 | 写入时机与来源 | 示例值 |
 |---|---|---|---|---:|
 | `concurrency_limit` | 配置的初始并发上限 | 整数 | 关闭时从 TaskManager 收集 | `12` |
-| `max_concurrent_seen` | 运行期间登记到的峰值请求任务数 | 整数 | TaskManager 每次创建任务时更新 | `15` |
-| `concurrency_utilization` | `max_concurrent_seen / max(1, concurrency_limit) × 100` | 百分比 | 关闭时计算 | `125.0` |
+| `max_concurrent_seen` | 运行期间同时下载的峰值请求数 | 整数 | 新运行时：`Limiter` 每次占用下载槽时更新（不超过 `CONCURRENCY`）；现有引擎（`LEGACY_ENGINE=True`）：TaskManager 每次创建任务时更新 | `12` |
+| `concurrency_utilization` | `max_concurrent_seen / max(1, concurrency_limit) × 100` | 百分比 | 关闭时计算；新运行时封顶 100%（运行中经 `set_concurrency` 调大上限时峰值可能高于初始上限） | `100.0` |
 | `downloader/p99_response_ms` | 下载响应耗时的 P99 | 毫秒 | `LogIntervalExtension` 周期读取下载器的最近样本；**只有 `DOWNLOADER = 'crawlo.downloader.AioHttpDownloader'` 时产出**（默认的 `HybridDownloader` 及其他下载器不提供），且至少经过一个 `LOG_INTERVAL` 周期才写入 | `1668.33` |
 | `pipeline/item/p99_latency_ms` | 各管道单 item 处理延迟 P99 的最大值 | 毫秒 | `LogIntervalExtension` 周期读取各管道的 P99 并取最大值 | `4.87` |
 | `resource/eventloop_lag_ms_p50` | 事件循环延迟 P50 | 毫秒 | `EventloopLagProbe` 周期写入 | `0.1` |
 | `resource/eventloop_lag_ms_p95` | 事件循环延迟 P95 | 毫秒 | 同上 | `0.21` |
 | `resource/eventloop_lag_ms_p99` | 事件循环延迟 P99 | 毫秒 | 同上 | `0.27` |
 
-!!! warning "`concurrency_utilization` 可能超过 100%"
+!!! note "1.8.0 中 `concurrency_utilization` 可能超过 100%"
 
-    新运行时由 `Limiter` 控制实际下载并发，TaskManager 只做在途任务登记。因此 `max_concurrent_seen` 统计的是请求任务数，不一定等于同时下载的页数。本例中 `15 / 12 = 125%` 表示任务登记峰值高于初始并发配置，不能直接解读为“同时发生了 15 个下载”。
+    新运行时由 `Limiter` 控制实际下载并发，TaskManager 只做在途任务登记（含等待下载槽、正在执行回调的任务）。
+    1.8.0 的 `max_concurrent_seen` 取 TaskManager 的登记峰值，会出现"峰值 15 / 上限 12 / 利用率 125%"；
+    1.8.1 起新运行时改按 `Limiter` 下载槽位统计，`max_concurrent_seen ≤ CONCURRENCY`、利用率 ≤ 100%。现有引擎口径不变。
 
 延迟字段都是**快照值**，不是全程聚合：
 
@@ -152,7 +157,7 @@
 
 ## MySQL 管道
 
-以下字段由 `MySQLPipeline`（继承 `GenericSQLPipeline`，前缀 `MYSQL`）写入。如果使用其他存储管道，这些字段不会出现。
+以下字段由 `MySQLPipeline`（继承 `GenericSQLPipeline`，前缀 `MYSQL`）写入。其他 SQL 管道写同名字段，前缀换成各自的小写前缀（`sqlite/`、`pg/`、`clickhouse/`）。如果使用其他存储管道，这些字段不会出现。
 
 | 字段 | 含义 | 单位 / 类型 | 写入时机与来源 | 示例值 |
 |---|---|---|---|---:|
@@ -160,6 +165,9 @@
 | `mysql/batch_success` | 成功批量提交的次数 | 累计整数 | 每次批量提交成功后累加 | `5` |
 | `mysql/batch_time` | 批量写入累计耗时 | 累计秒数，输出保留 2 位小数 | 每次批量提交成功后累加耗时 | `0.11` |
 | `mysql/rows` | 数据库驱动报告的影响行数累计 | 累计整数 | 每次批量提交后累加 `rowcount` | `44` |
+| `mysql/success` | 逐条写入成功的 item 数 | 累计整数 | 未开启批量时每条写入成功后累加 | `42` |
+| `mysql/failed` | 写入失败而被丢弃的 item 数 | 累计整数 | 逐条写入重试后仍失败、批量降级逐条写入失败、或超过降级阈值整批丢弃时按 item 数累加（1.8.1 起批量路径也计数），同时记 ERROR | `0` |
+| `mysql/skipped` | 因可跳过错误（重复数据等）未写入的 item 数 | 累计整数 | 逐条写入或降级逐条写入遇到可跳过错误时累加 | `3` |
 
 `mysql/batch_items=42` 但 `mysql/rows=44` 是正常的：后者是数据库驱动报告的 affected rows。在 `REPLACE INTO` / UPSERT 场景下，覆盖一条已有记录可能报告 2 行影响，因此不能把 `mysql/rows` 当作 item 数使用。
 

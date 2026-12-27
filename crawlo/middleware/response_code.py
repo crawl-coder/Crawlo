@@ -122,7 +122,24 @@ class ResponseCodeMiddleware:
         elif self._is_client_error(status) or self._is_server_error(status):
             self.stats.inc_value('response_status_code/error_count')
 
-        if hasattr(response, 'content_length') and response.content_length:
-            self.stats.inc_value('response_total_bytes', response.content_length)
+        size = self._response_size(response)
+        if size:
+            self.stats.inc_value('response_total_bytes', size)
 
         return response
+
+    @staticmethod
+    def _response_size(response) -> int:
+        """有 ``Content-Length`` 头时取头的值（口径不变）；头缺失或无效时（分块传输 / 压缩站点
+        常见）按响应体长度计（STAB-12 / EXT-API-05）"""
+        try:
+            length = getattr(response, 'content_length', None)
+        except (TypeError, ValueError):
+            length = None
+        if length:
+            return int(length)
+        body = getattr(response, 'body', None)
+        try:
+            return len(body) if body else 0
+        except TypeError:
+            return 0

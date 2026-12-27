@@ -6,12 +6,16 @@ import socket
 import time
 from typing import Optional, TYPE_CHECKING, Dict, Any
 from yarl import URL
+from urllib.parse import urljoin
+
 from aiohttp import (
     ClientSession,
     CookieJar,
     TCPConnector,
     ClientTimeout,
     ClientResponse,
+    TraceConfig,
+    hdrs,
 )
 
 try:
@@ -39,7 +43,12 @@ except ImportError:
 from crawlo.utils.redact import redact_url
 from crawlo.http.response import Response
 from crawlo.logging import get_logger
-from crawlo.downloader._http_base import HttpDownloaderBase
+from crawlo.downloader._http_base import (
+    AbsoluteTimeoutError,
+    HttpDownloaderBase,
+    run_with_absolute_timeout,
+)
+from crawlo.http._download_support import check_redirect, redirect_guard_active
 from crawlo.utils.misc import safe_get_config
 from crawlo.utils.ring_buffer import RingBuffer
 from crawlo.constants import (
@@ -93,7 +102,121 @@ def _connector_kwargs(verify_ssl: bool, limit: int, limit_per_host: int) -> dict
     return kwargs
 
 
-from crawlo.http.exceptions import DownloadError  # noqa: E402
+class _BoundedIdleConnector(TCPConnector):
+    """限制空闲 keep-alive 连接总数的 TCPConnector（STAB-07 / SCN-C-08）
+
+    aiohttp 的 ``limit`` 只限制在用连接；归还的连接按 (主机, 端口, 代理...) 分别保留
+    ``keepalive_timeout`` 秒。访问大量不同域名时每个域名都留下空闲连接，文件描述符随域名数增长
+    （并发 128、1 万域名时约 1 万个 FD，FD 上限 1024 时大量 "Too many open files"）。
+
+    这里在每次归还连接后检查空闲连接总数，超过 ``max_idle``（见 :func:`_idle_connection_cap`，
+    按进程 FD 上限计算）时关闭最久未用的空闲连接，使 FD 数不超过"在用连接 + max_idle"。
+    单域名（或少量域名）时空闲连接数本就不超过连接池上限，不会触发裁剪，连接复用不受影响。
+
+    统计空闲连接数要遍历所有连接键：每次归还最多新增一个空闲连接，因此上次统计为 ``n`` 时，
+    再归还 ``max_idle - n`` 次之前不可能超限，期间跳过统计（空闲连接远低于上限时几乎没有开销）。
+    依赖 aiohttp 内部结构（``_conns``），结构不符时自动停用，退回 aiohttp 原行为。
+    """
+
+    def __init__(self, *args, max_idle: int = 0, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._crawlo_max_idle = max(0, int(max_idle or 0))
+        self._crawlo_idle_headroom = 0  # 距下次统计还可归还的次数
+
+    def _release(self, key, protocol, *args, **kwargs):  # type: ignore[override]
+        super()._release(key, protocol, *args, **kwargs)
+        if self._crawlo_max_idle:
+            self._crawlo_idle_headroom -= 1
+            if self._crawlo_idle_headroom <= 0:
+                self._trim_idle()
+
+    def _trim_idle(self) -> None:
+        conns = getattr(self, "_conns", None)
+        if not conns:
+            self._crawlo_idle_headroom = self._crawlo_max_idle
+            return
+        try:
+            idle = sum(len(queue) for queue in conns.values())
+            excess = idle - self._crawlo_max_idle
+            self._crawlo_idle_headroom = max(1, -excess)
+            while excess > 0:
+                # 每个连接键的队列按归还时间排列（队首最旧）：关闭全局最旧的一个
+                candidates = [(k, q) for k, q in conns.items() if q]
+                if not candidates:
+                    break
+                key, queue = min(candidates, key=lambda kv: kv[1][0][1])
+                proto, _ = queue[0]
+                del queue[0]
+                if not queue:
+                    del conns[key]
+                transport = proto.transport
+                proto.close()
+                if getattr(key, "is_ssl", False) and not getattr(
+                    self, "_cleanup_closed_disabled", True
+                ):
+                    self._cleanup_closed_transports.append(transport)
+                excess -= 1
+        except (AttributeError, TypeError, IndexError, KeyError, ValueError) as exc:
+            # aiohttp 内部结构与预期不符（版本差异）：停用裁剪，退回原行为
+            self._crawlo_max_idle = 0
+            get_logger(AioHttpDownloader.__name__).debug(
+                "Idle connection trimming disabled: %s: %s", type(exc).__name__, exc
+            )
+
+
+#: 无法读取 FD 上限（Windows 等）时的空闲连接上限
+_DEFAULT_IDLE_CAP = 512
+
+
+def _idle_connection_cap(pool_limit: int, concurrency: int) -> int:
+    """空闲 keep-alive 连接总数上限（STAB-07）：进程 FD 软上限的一半减去在用连接数，至少等于在用连接数。
+
+    - FD 上限 1024、连接池 100：空闲最多 412 个，在用 + 空闲约 512，给文件、日志、Redis 等留出余量；
+    - FD 上限很大（或不限）时上限相应放大，与此前（不限空闲连接）基本一致，仍能复用各域名的连接；
+    - 读不到 FD 上限（Windows）时取 ``max(在用连接数, 512)``。
+    """
+    in_use = pool_limit if pool_limit > 0 else max(concurrency, 1)
+    try:
+        import resource
+
+        soft, _hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    except (ImportError, OSError, ValueError):
+        return max(in_use, _DEFAULT_IDLE_CAP)
+    if soft == resource.RLIM_INFINITY or soft <= 0:
+        return 0  # 不限 FD：不裁剪
+    return max(in_use, soft // 2 - in_use)
+
+
+def _client_timeout(timeout_secs: float) -> ClientTimeout:
+    """由 DOWNLOAD_TIMEOUT / Request(timeout=) 计算分层超时
+
+    total = 超时（单次尝试的总时长上限）；读取超时同为完整超时（SCN-A-11：此前 sock_read 为 50%，
+    响应头前挂起时在一半时间就失败，与 httpx / curl_cffi 不一致）；建连超时为 33%（上限 10 秒）。
+    """
+    connect = min(10.0, timeout_secs * 0.33)
+    return ClientTimeout(
+        total=timeout_secs,
+        connect=connect,
+        sock_read=timeout_secs,
+        sock_connect=connect,
+    )
+
+
+async def _on_request_redirect(session, trace_config_ctx, params) -> None:
+    """跟随重定向前检查目标是否在 allowed_domains 内（SCN-A-04；OffsiteMiddleware 登记的守卫）"""
+    if not redirect_guard_active():
+        return
+    response = params.response
+    location = response.headers.get(hdrs.LOCATION) or response.headers.get(hdrs.URI)
+    if not location:
+        return
+    check_redirect(urljoin(str(response.url), location))
+
+
+def _redirect_trace_config() -> TraceConfig:
+    trace = TraceConfig()
+    trace.on_request_redirect.append(_on_request_redirect)
+    return trace
 
 
 class AioHttpDownloader(HttpDownloaderBase):
@@ -121,7 +244,7 @@ class AioHttpDownloader(HttpDownloaderBase):
         self.session: Optional[ClientSession] = None
         # 是否发起过 HTTPS 请求：关闭时只有 SSL 连接需要等待底层传输优雅关闭
         self._used_ssl = False
-        self._timeout_secs: int = 30  # 总超时配置，用于重试时动态计算（增加到30秒）
+        self._timeout_secs: float = 30.0  # 总超时配置（DOWNLOAD_TIMEOUT，浮点秒数）
         self.max_download_size: int = 0
         self.logger = get_logger(self.__class__.__name__)
 
@@ -145,9 +268,8 @@ class AioHttpDownloader(HttpDownloaderBase):
         super().open()
 
         # 读取配置
-        timeout_secs = safe_get_config(
-            self.crawler.settings, "DOWNLOAD_TIMEOUT", 15, int
-        )
+        # 浮点秒数（SCN-A-01：此前按 int() 读取，0.5 被截断为 0）
+        timeout_secs = self._read_download_timeout(self.crawler.settings, 15.0)
         verify_ssl = safe_get_config(self.crawler.settings, "VERIFY_SSL", True, bool)
         pool_limit = safe_get_config(
             self.crawler.settings, "CONNECTION_POOL_LIMIT", 100, int
@@ -164,6 +286,7 @@ class AioHttpDownloader(HttpDownloaderBase):
 
         # 保存为实例变量
         self._timeout_secs = timeout_secs
+        self._download_timeout = timeout_secs
 
         # Initialize concurrency control
         self._concurrency = safe_get_config(
@@ -184,21 +307,14 @@ class AioHttpDownloader(HttpDownloaderBase):
         # 2. keepalive_timeout=15: 使用 aiohttp 默认值（15秒）
         # 3. enable_cleanup_closed=True: 防止 SSL 连接泄漏（重要！）
         # 4. happy_eyeballs_delay=0.25: RFC 8305 快速连接建立（如果支持）
-        connector = TCPConnector(
-            **_connector_kwargs(verify_ssl, pool_limit, pool_per_host)
+        # 5. 空闲 keep-alive 连接总数按进程 FD 上限封顶（STAB-07：大量域名时 FD 有界）
+        connector = _BoundedIdleConnector(
+            **_connector_kwargs(verify_ssl, pool_limit, pool_per_host),
+            max_idle=_idle_connection_cap(pool_limit, self._concurrency),
         )
 
-        # 基于 DOWNLOAD_TIMEOUT 动态计算分层超时
-        # 优化分配比例: connect=33%, sock_read=50%, sock_connect=33%, total=100%
-        # 默认 timeout_secs=30: total=30s, connect=10s, sock_read=15s, sock_connect=10s
-        timeout = ClientTimeout(
-            total=timeout_secs,  # 总超时：30秒（覆盖99%场景）
-            connect=min(
-                10.0, timeout_secs * 0.33
-            ),  # 连接超时：33%（上限10秒，给足连接时间）
-            sock_read=timeout_secs * 0.50,  # 读取超时：50%（主要等待时间）
-            sock_connect=min(10.0, timeout_secs * 0.33),  # 连接超时：33%（上限10秒）
-        )
+        # 基于 DOWNLOAD_TIMEOUT 计算分层超时：total=100%、sock_read=100%、connect=33%（上限 10 秒）
+        timeout = _client_timeout(timeout_secs)
 
         # 创建持久化 session
         # unsafe=True：aiohttp 默认的 CookieJar 会丢弃 IP 地址站点设置的 Cookie，
@@ -208,12 +324,13 @@ class AioHttpDownloader(HttpDownloaderBase):
             timeout=timeout,
             auto_decompress=auto_decompress,
             cookie_jar=CookieJar(unsafe=True),
+            trace_configs=[_redirect_trace_config()],
         )
 
         self.logger.info(
-            f"AioHttpDownloader initialized with timeout {timeout_secs}s "
-            f"(total={timeout_secs}s, connect={min(10.0, timeout_secs * 0.33):.1f}s, "
-            f"sock_read={timeout_secs * 0.50:.1f}s, sock_connect={min(10.0, timeout_secs * 0.33):.1f}s)"
+            f"AioHttpDownloader initialized with timeout {timeout_secs:g}s "
+            f"(total={timeout.total:g}s, connect={timeout.connect:.1f}s, "
+            f"sock_read={timeout.sock_read:g}s, sock_connect={timeout.sock_connect:.1f}s)"
         )
 
     async def download(self, request: 'Request') -> Optional[Response]:
@@ -255,30 +372,21 @@ class AioHttpDownloader(HttpDownloaderBase):
             # （此前重试请求每次新建临时 session，连接无法复用）
             request_timeout = None
             if is_retry or self.has_request_timeout(request):
-                request_timeout = ClientTimeout(
-                    total=timeout_secs,
-                    connect=min(10.0, timeout_secs * 0.33),
-                    sock_read=timeout_secs * 0.50,
-                    sock_connect=min(10.0, timeout_secs * 0.33),
-                )
+                request_timeout = _client_timeout(timeout_secs)
             try:
                 response = await self._run_with_absolute_timeout(
                     self._download_with_timeout(request, request_timeout),
                     absolute_timeout,
                 )
-            except asyncio.TimeoutError:
-                self.logger.error(
-                    f"请求绝对超时（{absolute_timeout:.0f}s），代理连接可能死锁: {request.url}"
-                    + (
-                        f" (retry_times={request.meta.get('retry_times', 0)})"
-                        if is_retry
-                        else ""
-                    )
-                )
-                raise DownloadError(
-                    f"Connection timeout to host {request.url} (absolute timeout {absolute_timeout:.0f}s)",
-                    url=request.url,
-                )
+            except AbsoluteTimeoutError as exc:
+                # 只有绝对超时兜底触发才到这里；aiohttp 自身的超时（ServerTimeoutError 等）原样抛出，
+                # 由基类包装为 DownloadError（SCN-A-11）
+                raise self._absolute_timeout_error(
+                    request,
+                    absolute_timeout,
+                    proxy=getattr(request, "proxy", None),
+                    cause=exc,
+                ) from exc
 
             return response
 
@@ -317,16 +425,9 @@ class AioHttpDownloader(HttpDownloaderBase):
 
     @staticmethod
     async def _run_with_absolute_timeout(coro, absolute_timeout: float):
-        """绝对超时保护：超时即取消下载（防止连接泄漏）并抛 asyncio.TimeoutError。
-
-        Python 3.11+ 用 asyncio.timeout 在当前任务内限时，不再为每个请求额外创建任务
-        （每请求任务数优化，a1 退出标准）；3.10 回退到 wait_for（超时时会取消并等待内部任务）。
-        """
-        timeout_cm = getattr(asyncio, 'timeout', None)
-        if timeout_cm is not None:
-            async with timeout_cm(absolute_timeout):
-                return await coro
-        return await asyncio.wait_for(coro, timeout=absolute_timeout)
+        """绝对超时保护：超时即取消下载并抛 ``AbsoluteTimeoutError``（asyncio.TimeoutError 子类）；
+        aiohttp 自身的超时异常原样抛出。实现见 ``_http_base.run_with_absolute_timeout``"""
+        return await run_with_absolute_timeout(coro, absolute_timeout)
 
     async def _download_with_timeout(
         self, request: 'Request', timeout: Optional[ClientTimeout] = None

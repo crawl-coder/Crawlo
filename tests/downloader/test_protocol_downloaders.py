@@ -141,6 +141,14 @@ def _build_site_app(hits):
         hits.append(request.path)
         raise web.HTTPFound("/final")
 
+    async def redirect_to(request):
+        hits.append(request.path)
+        raise web.HTTPFound(request.query["to"])
+
+    async def loop(request):
+        hits.append(request.path)
+        raise web.HTTPFound("/loop")
+
     async def final(request):
         hits.append(request.path)
         return web.Response(text="final")
@@ -168,6 +176,8 @@ def _build_site_app(hits):
     app.router.add_get("/echo", echo)
     app.router.add_get("/set-cookies", set_cookies)
     app.router.add_get("/redirect", redirect)
+    app.router.add_route("*", "/redirect-to", redirect_to)
+    app.router.add_get("/loop", loop)
     app.router.add_get("/final", final)
     app.router.add_get("/big", big)
     app.router.add_get("/big-chunked", big_chunked)
@@ -218,9 +228,24 @@ def _build_proxy_app(proxy_hits, state):
     return app
 
 
+def _build_sink_app(peers):
+    """对任何请求（含 absolute-form 代理请求）返回 200，记录 (Host, 客户端端口)；用于连接池用例"""
+
+    async def sink(request):
+        peer = (
+            request.transport.get_extra_info("peername") if request.transport else None
+        )
+        peers.append((request.host, peer[1] if peer else None))
+        return web.Response(text="ok")
+
+    app = web.Application()
+    app.router.add_route("*", "/{tail:.*}", sink)
+    return app
+
+
 @pytest.fixture(scope="module")
 def servers():
-    hits, proxy_hits, state = [], [], {}
+    hits, proxy_hits, state, peers = [], [], {}, []
     holder, ready = {}, threading.Event()
     ssl_ctx = _self_signed_ssl_context()
 
@@ -245,6 +270,7 @@ def servers():
         holder["proxy"] = loop.run_until_complete(
             start(_build_proxy_app(proxy_hits, state))
         )
+        holder["sink"] = loop.run_until_complete(start(_build_sink_app(peers)))
         holder["loop"] = loop
         ready.set()
         loop.run_forever()
@@ -262,8 +288,10 @@ def servers():
         http=f"http://127.0.0.1:{holder['http']}",
         https=f"https://127.0.0.1:{holder['https']}" if "https" in holder else None,
         proxy=f"http://127.0.0.1:{holder['proxy']}",
+        sink=f"http://127.0.0.1:{holder['sink']}",
         hits=hits,
         proxy_hits=proxy_hits,
+        peers=peers,
     )
     holder["loop"].call_soon_threadsafe(holder["loop"].stop)
     thread.join(timeout=10)
@@ -540,3 +568,264 @@ async def test_cancel_inflight_download(name, servers, make_downloader):
     assert dl.idle()
     resp = await dl.download(Request(f"{servers.http}/final"))
     assert resp.status == 200 and resp.body == b"final"
+
+
+# ====================================================================
+# STAB-11：超时（SCN-A-01 / SCN-A-11）、确定性错误（SCN-A-09）、重定向守卫（SCN-A-04）
+# STAB-07：空闲连接上限（SCN-C-08）
+# ====================================================================
+
+
+@pytest.mark.parametrize("name", _params())
+async def test_fractional_download_timeout_not_truncated(
+    name, servers, make_downloader
+):
+    """SCN-A-01：DOWNLOAD_TIMEOUT=1.5 不被 int() 截断为 1——1.1 秒才响应的页面正常返回"""
+    dl = make_downloader(name, DOWNLOAD_TIMEOUT=1.5)
+    resp = await dl.download(Request(f"{servers.http}/slow?delay=1.1"))
+    assert resp is not None and resp.status == 200
+
+
+@pytest.mark.parametrize("name", _params())
+@pytest.mark.parametrize("per_request", [False, True], ids=["setting", "request"])
+async def test_timeout_is_full_value(name, per_request, servers, make_downloader):
+    """SCN-A-11：超时在三个下载器上含义相同——DOWNLOAD_TIMEOUT=2 / Request(timeout=2) 时，
+    1.4 秒才返回响应头的页面不应失败（此前 aiohttp / httpx 的读取超时只有 50%）"""
+    dl = make_downloader(name, DOWNLOAD_TIMEOUT=10 if per_request else 2)
+    request = Request(
+        f"{servers.http}/slow?delay=1.4", timeout=2 if per_request else None
+    )
+    resp = await dl.download(request)
+    assert resp is not None and resp.status == 200
+
+
+@pytest.mark.parametrize("name", _params())
+async def test_library_timeout_error_keeps_cause(name, servers, make_downloader):
+    """SCN-A-11：协议库自身的超时 → DownloadError，保留 __cause__ / .original，文案带超时秒数，
+    不再误报为"绝对超时 / 代理连接死锁\""""
+    from crawlo.http.exceptions import DownloadError
+
+    dl = make_downloader(name, DOWNLOAD_TIMEOUT=1)
+    with pytest.raises(DownloadError) as exc_info:
+        await dl.download(Request(f"{servers.http}/slow?delay=3"))
+    error = exc_info.value
+    assert error.__cause__ is not None
+    assert getattr(error, "original", None) is error.__cause__
+    message = str(error)
+    assert "absolute" not in message.lower() and "proxy" not in message.lower()
+    assert "1s" in message, message
+
+
+def _hang_downloader(name, dl, monkeypatch):
+    """让下载在协议库内部永久挂起（协议库超时不触发），只剩绝对超时兜底"""
+
+    async def hang(*args, **kwargs):
+        await asyncio.sleep(30)
+
+    if name == "httpx":
+        import httpx
+
+        monkeypatch.setattr(httpx.AsyncClient, "send", hang)
+    else:
+        monkeypatch.setattr(dl, "_download_with_timeout", hang)
+
+
+@pytest.mark.parametrize("name", _params())
+@pytest.mark.parametrize("via_proxy", [False, True], ids=["direct", "proxy"])
+async def test_absolute_timeout_message(
+    name, via_proxy, servers, make_downloader, monkeypatch
+):
+    """SCN-A-11：绝对超时兜底触发时，文案按直连 / 经代理区分，DownloadError 保留 __cause__ / .original"""
+    from crawlo.http.exceptions import DownloadError
+
+    dl = make_downloader(name, DOWNLOAD_TIMEOUT=0.3)
+    _hang_downloader(name, dl, monkeypatch)
+    request = Request(
+        f"{servers.http}/final", proxy=servers.proxy if via_proxy else None
+    )
+    started = time.monotonic()
+    with pytest.raises(DownloadError) as exc_info:
+        await dl.download(request)
+    assert time.monotonic() - started < 3
+    error = exc_info.value
+    assert isinstance(error.__cause__, asyncio.TimeoutError)
+    assert getattr(error, "original", None) is error.__cause__
+    message = str(error)
+    assert "Absolute timeout" in message
+    if via_proxy:
+        assert "via proxy" in message and "direct" not in message
+    else:
+        assert "direct connection" in message and "proxy" not in message
+
+
+@pytest.mark.parametrize("name", _params())
+@pytest.mark.parametrize("case", ["loop", "nohost", "cert"])
+async def test_deterministic_errors_classified(name, case, servers, make_downloader):
+    """SCN-A-09：重定向环 / URL 无主机 / 证书校验失败 → DownloadError（保留原异常），
+    判定为确定性错误，RetryMiddleware 不重试"""
+    from unittest.mock import Mock
+
+    from crawlo.http._download_support import is_deterministic_error
+    from crawlo.http.exceptions import DownloadError
+    from crawlo.middleware.retry import RetryMiddleware
+
+    if case == "cert" and servers.https is None:
+        pytest.skip("cryptography 不可用，无自签名 HTTPS 站点")
+    url = {
+        "loop": f"{servers.http}/loop",
+        "nohost": "http://",
+        "cert": f"{servers.https}/final" if servers.https else "",
+    }[case]
+    dl = make_downloader(name)
+    request = Request(url)
+    with pytest.raises(DownloadError) as exc_info:
+        await dl.download(request)
+    error = exc_info.value
+    assert getattr(error, "original", None) is not None
+    assert is_deterministic_error(error), repr(error.original)
+    mw = RetryMiddleware(
+        retry_http_codes=[],
+        ignore_http_codes=[],
+        max_retry_times=3,
+        retry_exceptions=[],
+        stats=Mock(),
+        retry_priority=-1,
+    )
+    assert mw.process_exception(request, error, Mock(_closing=False)) is None
+
+
+@pytest.mark.parametrize("name", _params())
+async def test_timeout_not_classified_deterministic(name, servers, make_downloader):
+    """超时仍按可重试处理（只有确定性错误跳过重试）"""
+    from crawlo.http._download_support import is_deterministic_error
+    from crawlo.http.exceptions import DownloadError
+
+    dl = make_downloader(name, DOWNLOAD_TIMEOUT=0.5)
+    with pytest.raises(DownloadError) as exc_info:
+        await dl.download(Request(f"{servers.http}/slow?delay=2"))
+    assert not is_deterministic_error(exc_info.value)
+
+
+@pytest.fixture
+def redirect_guard():
+    """登记重定向守卫（只允许 127.0.0.1），用例结束时清除"""
+    from urllib.parse import urlparse
+
+    from crawlo.http._download_support import set_redirect_guard
+
+    checked = []
+
+    def guard(url):
+        checked.append(url)
+        return urlparse(url).hostname == "127.0.0.1"
+
+    set_redirect_guard(guard)
+    yield checked
+    set_redirect_guard(None)
+
+
+@pytest.mark.parametrize("name", _params())
+async def test_redirect_guard_blocks_offsite_hop(
+    name, servers, make_downloader, redirect_guard
+):
+    """SCN-A-04：跟随重定向前检查目标，跳到域外时抛 IgnoreRequestError，目标站不被请求"""
+    from crawlo.http.exceptions import IgnoreRequestError
+
+    port = servers.http.rsplit(":", 1)[1]
+    target = f"http://localhost:{port}/final"
+    dl = make_downloader(name)
+    before = servers.hits.count("/final")
+    with pytest.raises(IgnoreRequestError):
+        await dl.download(Request(f"{servers.http}/redirect-to?to={target}"))
+    assert servers.hits.count("/final") == before
+    assert redirect_guard == [target]
+
+
+@pytest.mark.parametrize("name", _params())
+async def test_redirect_guard_allows_onsite_hop(
+    name, servers, make_downloader, redirect_guard
+):
+    """守卫放行站内跳转：行为与未登记守卫时相同（Response.url 为最终地址）"""
+    dl = make_downloader(name)
+    resp = await dl.download(Request(f"{servers.http}/redirect"))
+    assert resp.status == 200 and resp.body == b"final"
+    assert resp.url == f"{servers.http}/final"
+    assert redirect_guard == [f"{servers.http}/final"]
+
+
+@pytest.mark.parametrize("name", _params())
+async def test_redirect_guard_post_302_becomes_get(
+    name, servers, make_downloader, redirect_guard
+):
+    """逐跳跟随时（curl_cffi）保持库的方法改写：POST 经 302 改为 GET（/echo 只接受 GET）"""
+    dl = make_downloader(name)
+    resp = await dl.download(
+        Request(
+            f"{servers.http}/redirect-to?to=/echo", method="POST", body=b"payload=1"
+        )
+    )
+    assert resp.status == 200
+
+
+async def test_aiohttp_idle_connections_bounded(servers, make_downloader, monkeypatch):
+    """STAB-07 / SCN-C-08：大量不同域名时空闲 keep-alive 连接总数有上限（按 FD 上限计算）
+    （此前每个域名各保留一个空闲连接，FD 随域名数增长）"""
+    import crawlo.downloader.aiohttp_downloader as mod
+
+    monkeypatch.setattr(mod, "_idle_connection_cap", lambda pool_limit, concurrency: 5)
+    dl = make_downloader("aiohttp", CONNECTION_POOL_LIMIT=5, CONCURRENCY=5)
+    for i in range(30):
+        resp = await dl.download(
+            Request(f"http://d{i}.stab07.test/x", proxy=servers.sink)
+        )
+        assert resp.status == 200
+    connector = dl.session.connector
+    idle = sum(len(queue) for queue in connector._conns.values())
+    assert idle <= 5, idle
+
+
+async def test_aiohttp_single_host_connection_reused(
+    servers, make_downloader, monkeypatch
+):
+    """空闲连接上限不影响单域名的连接复用：顺序请求同一主机只用一条连接"""
+    import crawlo.downloader.aiohttp_downloader as mod
+
+    monkeypatch.setattr(mod, "_idle_connection_cap", lambda pool_limit, concurrency: 5)
+    dl = make_downloader("aiohttp", CONNECTION_POOL_LIMIT=5, CONCURRENCY=5)
+    start = len(servers.peers)
+    for _ in range(20):
+        resp = await dl.download(Request(f"{servers.sink}/same"))
+        assert resp.status == 200
+    ports = {port for _host, port in servers.peers[start:]}
+    assert len(ports) == 1, ports
+
+
+@pytest.mark.parametrize(
+    "soft, pool_limit, concurrency, expected",
+    [
+        (1024, 100, 128, 412),  # FD 1024：在用 100 + 空闲 412 ≈ 一半
+        (256, 100, 8, 100),  # FD 很小：至少保留与在用连接数相同的空闲连接
+        (1024, 0, 128, 384),  # 连接池不限：按并发数估算在用连接
+    ],
+)
+def test_idle_connection_cap_from_fd_limit(
+    soft, pool_limit, concurrency, expected, monkeypatch
+):
+    """空闲连接上限按 FD 软上限计算（STAB-07）"""
+    resource = pytest.importorskip("resource")
+    from crawlo.downloader.aiohttp_downloader import _idle_connection_cap
+
+    monkeypatch.setattr(resource, "getrlimit", lambda which: (soft, soft))
+    assert _idle_connection_cap(pool_limit, concurrency) == expected
+
+
+def test_idle_connection_cap_unlimited_fd(monkeypatch):
+    resource = pytest.importorskip("resource")
+    from crawlo.downloader.aiohttp_downloader import _idle_connection_cap
+
+    monkeypatch.setattr(
+        resource,
+        "getrlimit",
+        lambda which: (resource.RLIM_INFINITY, resource.RLIM_INFINITY),
+    )
+    assert _idle_connection_cap(100, 8) == 0

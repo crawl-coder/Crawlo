@@ -32,6 +32,7 @@ SNAPSHOT = {
     "registry_workers": "crawlo:P:S:registry:workers",
     "requests_data": "crawlo:P:S:queue:requests:data",
     "requests_queue": "crawlo:P:S:queue:requests",
+    "seed_generator_done": "crawlo:P:S:seed:done",
     "seed_generator_lock": "crawlo:P:S:seed:generator",
     "stream_failed": "crawlo:P:S:stream:failed",
     "stream_legacy": "crawlo:P:S:stream:legacy",

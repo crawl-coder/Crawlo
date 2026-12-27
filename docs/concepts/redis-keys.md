@@ -21,7 +21,8 @@ crawlo:{project}[:{spider}]:<组件>:<子组件>
 
 | Key | 类型 | 写入方 | 用途 |
 |---|---|---|---|
-| `{ns}:dedup:request` | SET | `AioRedisFilter` | 请求指纹（入队前去重）；`REDIS_TTL` > 0 时带过期时间 |
+| `{ns}:dedup:request` | SET | `AioRedisFilter` | 请求指纹（入队前检查、入队成功后登记）；`REDIS_TTL` > 0 时带过期时间 |
+| `{ns}:dedup:request:claim:{指纹}` | STRING | `AioRedisFilter` | 请求入队期间的占位（1.8.1），入队成功后随指纹登记删除；持有者崩溃时按租期（1～15 秒）自动过期 |
 | `{ns}:dedup:item` | SET | `RedisDedupPipeline` | 数据项指纹 |
 
 运行结束后保留（跨运行去重）。需要从头重抓时手动删除（`redis-cli DEL crawlo:{project}:{spider}:dedup:request`）。
@@ -61,6 +62,7 @@ Redis Cluster 模式下以上队列键带 `{queue}` hash tag 后缀，保证落�
 | `{ns}:lock:leader:fence` | STRING | leader 锁的 fencing 计数器 |
 | `{ns}:lock:failover` | STRING + TTL | 只在 leader 锁未初始化的退化路径中由 failover 自行加锁使用；正常运行时 failover 共用 leader 锁 |
 | `{ns}:seed:generator` | STRING + TTL | 种子锁：只有持有者运行 `start_requests`；TTL 120 秒，持有者每 60 秒续期 |
+| `{ns}:seed:done` | STRING | 种子已全部生成标记（值为写入者 worker_id）：种子 worker 跑完 `start_requests` 后写入；写入前其他 worker 关注种子锁、持有者失效时接手，且不按空闲退出（1.8.1） |
 | `{ns}:control:state` | STRING | 持久化控制状态：`running` / `paused` / `shutdown` |
 | `{ns}:control` | Pub/Sub 频道 | 控制消息（`pause` / `resume` / `shutdown`） |
 | `{ns}:config` | Pub/Sub 频道 | 配置消息（`rate_limit`、`seed_urls` 等） |
@@ -90,6 +92,7 @@ failover 与回收见[分布式可靠性与故障恢复](distributed-reliability
 | `registry:*` | worker 正常退出时注销自己；崩溃的 worker 由 failover 注销 |
 | `lock:leader` | worker 关闭时释放自己持有的锁；崩溃遗留的按 TTL 过期 |
 | `seed:generator` | 关闭时释放；崩溃遗留的锁在持有者不在活跃 worker 列表中时被下一个 worker 清除 |
+| `seed:done` | 保留；下一轮启动时抢到种子锁的 worker 清除它 |
 | `control:state` | leader 协调退出后保持 `shutdown`，下次启动时若注册表中没有其他活跃 worker，由 `CLUSTER_AUTO_CLEAR_SHUTDOWN_ON_START`（默认 True）重置为 `running`；也可用 `crawlo cluster reset` 手动重置。`crawlo cluster shutdown` 写入 `shutdown`（同时发布 Pub/Sub），不加 `--no-cleanup` 时另删除 leader 锁，`control:state` 保持 `shutdown` |
 | `config:*` | 保留（用户配置） |
 

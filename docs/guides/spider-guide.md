@@ -55,7 +55,7 @@ crawlo run shop
 |---|---|---|
 | `name` | 是 | 字符串，项目内唯一。缺失或不是字符串时**定义类时**就抛 `AttributeError`；重名时后定义的覆盖先定义的并发出 `SpiderNameConflictWarning`，按名称运行时抛 `AmbiguousSpiderError` |
 | `start_urls` | 否 | 起始 URL 列表，由默认的 `start_requests()` 使用 |
-| `allowed_domains` | 否 | 允许的域名（含子域名，比较主机名、忽略端口）。默认 `start_requests()` 跳过域外 URL 并记 WARNING；其余请求由 `OffsiteMiddleware` 丢弃并交给 errback。为空时不限制（也可用全局 `ALLOWED_DOMAINS`） |
+| `allowed_domains` | 否 | 允许的域名（含子域名，比较主机名、忽略端口）。默认 `start_requests()` 跳过域外 URL 并记 WARNING；其余请求由 `OffsiteMiddleware` 丢弃并交给 errback；重定向跳到域外时同样拦截（目标站不会被请求，1.8.1）。为空时不限制（也可用全局 `ALLOWED_DOMAINS`） |
 | `custom_settings` | 否 | 本爬虫的配置，优先级高于 settings.py 与命令行 `-s`。可用的键见[配置参考](../reference/settings.md) |
 | `handle_httpstatus_list` | 否 | 要交给 callback 自行处理的非 2xx 状态码，见[第 7 节](#7-errback-与非-2xx-响应) |
 

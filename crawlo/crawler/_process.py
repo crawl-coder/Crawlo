@@ -90,6 +90,16 @@ class CrawlerProcess:
             if getattr(engine, 'is_runtime_engine', False) is True:
                 engine.request_stop('shutdown')
 
+    def _request_shutdown(self) -> None:
+        """与首个关闭信号相同的停止入口（不经信号）：爬虫以 'shutdown' 结束（取消在途请求、
+        保存检查点等正常关闭逻辑照常执行）。定时任务守护进程在任务超时 / 守护进程停止时调用"""
+        handler = self._signal_handler
+        if handler.shutdown_requested:
+            return
+        handler.shutdown_requested = True
+        handler.shutdown_event.set()
+        handler._notify_runtime_engines()
+
     @property
     def _shutdown_requested(self) -> bool:
         return self._signal_handler.shutdown_requested
@@ -175,7 +185,10 @@ class CrawlerProcess:
         if sys.platform.lower().startswith('win'):
             asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
 
-        self._signal_handler.setup_signal_handlers()
+        # 定时任务触发的爬虫（_INTERNAL_SCHEDULER_TASK）不安装进程级信号处理器：信号由守护进程
+        # 统一处理（CRON-01：此前每轮任务覆盖守护进程的处理器且不恢复，SIGTERM 停不下守护进程）
+        if not (settings and settings.get('_INTERNAL_SCHEDULER_TASK')):
+            self._signal_handler.setup_signal_handlers()
 
         result = None
         try:

@@ -163,7 +163,7 @@ DYNAMIC_CONFIG_ENABLED = False  # 是否启用动态配置
 # 3.1 协议下载器通用配置
 # ---------------------------------------------------------------------------#
 
-DOWNLOAD_TIMEOUT = 15  # 下载超时时间（秒）
+DOWNLOAD_TIMEOUT = 15  # 下载超时时间（秒，可为小数）
 
 # HTTP/2（DL-12）：True 时 HybridDownloader 把协议请求路由到支持 HTTP/2 的下载器
 # （HYBRID_HTTP2_DOWNLOADERS 中第一个可用的：httpx 需 pip install 'httpx[http2]'，其次 curl_cffi），
@@ -519,8 +519,9 @@ HBASE_BATCH_SIZE = 100  # 批量大小
 CSV_DELIMITER = ','  # 分隔符
 CSV_QUOTECHAR = '"'  # 引号字符
 CSV_INCLUDE_HEADERS = True  # 是否写入表头
-CSV_USE_BUFFER = False  # 是否启用批量缓冲（合并原 CsvBatchPipeline）
-CSV_BATCH_SIZE = 100  # 批量缓冲大小
+# 兼容保留：1.8.1 起每行在 process_item 返回前写入、并发行自动合并写入，不再攒批
+CSV_USE_BUFFER = False
+CSV_BATCH_SIZE = 100  # 兼容保留：1.8.1 起不再推迟写入（见 CSV_USE_BUFFER）
 
 # ---------------------------------------------------------------------------#
 # 6.10 JSON
@@ -868,7 +869,18 @@ CRON_JOBS = [
 CRON_CHECK_INTERVAL = 1  # 定时任务检查间隔（秒）
 # 爬虫实例最大并发数（同时运行的不同爬虫数量，非单个爬虫内部并发）
 CRON_MAX_CONCURRENT = 3
+
+# 首次运行与每次重试各自计时；超时后爬虫以 shutdown 结束（取消在途请求），
+# 超时计为一次失败，按 max_retries 重试
 CRON_JOB_TIMEOUT = 7200  # 单个任务超时时间（秒），长任务请调大
+
+# 守护进程（crawlo schedule）收到 SIGINT / SIGTERM 后不再调度新任务；
+# 运行中的任务超过这个时长仍未完成时，爬虫以 shutdown 结束（取消在途请求；
+# 启用检查点且 CHECKPOINT_SAVE_ON_SIGNAL = True 时保存检查点），随后清理连接池并退出；
+# 再次发送信号立即强制退出（退出码 1）。
+# 集群 Worker 的优雅关闭见 CLUSTER_GRACEFUL_SHUTDOWN_TIMEOUT
+# 定时任务守护进程停止时等待运行中任务完成的时长（秒）
+SCHEDULER_GRACEFUL_SHUTDOWN_TIMEOUT = 60
 
 # ---------------------------------------------------------------------------#
 # 资源监控

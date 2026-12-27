@@ -539,9 +539,13 @@ def _load_project_settings(custom_settings: Optional[dict] = None) -> SettingMan
         run_mode = custom.get('RUN_MODE') or settings.get('RUN_MODE', 'standalone')
         if run_mode:
             explicit_keys = _explicit_module_keys(settings_module_path) | set(custom)
-            if 'QUEUE_TYPE' in custom:
-                # 去重组件按实际生效的 QUEUE_TYPE 推导（custom_settings 在第 6 步正式合并）
-                settings.set('QUEUE_TYPE', custom['QUEUE_TYPE'])
+            # 去重组件按实际生效的 QUEUE_TYPE 推导、distributed 告警按实际生效的值判断：
+            # custom_settings 中的模式相关键先写入（其余键在第 6 步正式合并）。此前只写入
+            # QUEUE_TYPE，`crawlo run --mode distributed` 的 FILTER_CLASS 等按合并前的默认值
+            # （内存组件）判断，误报 "explicitly set to in-memory"（SCN-C-10 / STAB-09）
+            for key in _MODE_GOVERNED_KEYS:
+                if key in custom:
+                    settings.set(key, custom[key])
             _apply_mode_settings(settings, run_mode, explicit_keys.__contains__)
             _logger.debug(f"Applied {run_mode} mode configuration")
 

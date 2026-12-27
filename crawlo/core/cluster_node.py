@@ -66,6 +66,22 @@ except ImportError:  # pragma: no cover
 
 from crawlo.utils.alerting import send_alert
 
+# STAB-15：种子锁 Lua 的两个变体（KEYS[1]=种子锁，KEYS[2]=种子已全部生成标记，ARGV 同 SEED_LOCK_LUA）
+# 启动时抢到锁 = 本轮开始生成种子：同一脚本内清除上一轮留下的完成标记（没抢到的 worker 读标记时
+# 看不到上一轮的残留）
+SEED_LOCK_START_LUA = (
+    "local function acquire() " + SEED_LOCK_LUA + " end "
+    "local r = acquire() "
+    "if r > 0 then redis.call('DEL', KEYS[2]) end "
+    "return r"
+)
+# 接手：种子已全部生成时不抢锁（返回 -1）；否则与 SEED_LOCK_LUA 相同（持有者仍在活跃列表中则返回 0）
+SEED_TAKEOVER_LUA = (
+    "if redis.call('EXISTS', KEYS[2]) == 1 then return -1 end "
+    "local function acquire() " + SEED_LOCK_LUA + " end "
+    "return acquire()"
+)
+
 
 # 日志文件名追加 worker_id 的进程级状态（日志配置是进程级单例）：
 # - base：追加前的原始路径，后缀总是基于它计算（多个节点 / 重复调用不叠加）；
@@ -132,6 +148,10 @@ class EngineHooks(Protocol):
 
     def set_concurrency(self, concurrency: int) -> bool:
         """运行中调整本 Worker 的并发上限（集群 ``set_concurrency`` 下发）；不支持时返回 False"""
+        ...
+
+    async def start_seed_generation(self) -> Optional[asyncio.Task]:
+        """接手种子生成（STAB-15）：重新解析 ``start_requests`` 并启动生成任务；不支持时返回 None"""
         ...
 
 
@@ -218,6 +238,23 @@ class EngineClusterHooks:
             task_manager._concurrency_limit = concurrency
         return True
 
+    async def start_seed_generation(self) -> Optional[asyncio.Task]:
+        # 与启动时相同：解析 start_requests、登记检查点种子状态，再按各引擎的生成方式启动
+        # （现有引擎 _setup_generation 的传统 / 受控生成，新运行时 SeedFeeder）
+        from crawlo.core.engine_helpers import resolve_start_requests
+
+        engine: Any = self._engine
+        if not engine.running or engine._start_requests_source is not None:
+            return None
+        source, is_async = await resolve_start_requests(engine.spider, engine.logger)
+        if source is None:
+            return None
+        engine._start_requests_source = engine._checkpoint.track_seeds(source, is_async)
+        engine._start_requests_is_async = is_async
+        task = engine._setup_generation()
+        engine._request_available.set()
+        return task
+
 
 class ClusterNode:
     """本 Worker 在集群中的角色：注册 / 心跳 / failover / leader 协调退出 / 种子锁 / 控制消息。
@@ -263,6 +300,11 @@ class ClusterNode:
         # 种子角色
         self.seed_lock_key: Optional[str] = None
         self.seed_renewal_task: Optional[asyncio.Task] = None
+        # STAB-15：没抢到种子锁的 worker 在集群种子生成完成前持续关注种子锁，持有者失效后接手
+        self._seed_keys: Optional[ClusterKeys] = None
+        self._awaiting_cluster_seeds = False
+        self._seed_watch_task: Optional[asyncio.Task] = None
+        self._seed_takeover_task: Optional[asyncio.Task] = None
         # 首次成功读取 control:state 之前为 False："清除上次残留的 shutdown"只允许在
         # 启动时的这一次检查里发生；运行中收到的 shutdown 必须生效（CLU-B20）
         self._startup_state_checked = False
@@ -628,6 +670,13 @@ class ClusterNode:
         if state.failover or self._leader_shutdown_enabled():
             state.maintenance_task = asyncio.create_task(self.maintenance_loop())
 
+        if self._awaiting_cluster_seeds and self._seed_watch_task is None:
+            self._seed_watch_task = asyncio.create_task(self.seed_watch_loop())
+        elif self.seed_lock_key and self.hooks.is_running():
+            # 种子 worker 的 start_requests 没有产出任何种子（返回 None）时生成任务不会写完成标记
+            if self.hooks.seeds_exhausted():
+                await self.mark_seeds_done()
+
         self.logger.debug("Cluster background tasks started")
 
     async def stop(self) -> None:
@@ -665,6 +714,8 @@ class ClusterNode:
                 state.maintenance_task,
                 state.failover_task,
                 state.leader_shutdown_task,
+                self._seed_watch_task,
+                self._seed_takeover_task,
             ):
                 if task and not task.done():
                     task.cancel()
@@ -889,6 +940,9 @@ class ClusterNode:
         5. 所有已注册 Worker 均空闲（tasks_processing == 0）
         """
         if not self.hooks.seeds_exhausted():
+            return False
+        # STAB-15：其他 worker 负责的种子尚未全部生成（含持有者失效、等待接手）时不退出
+        if self._awaiting_cluster_seeds and not await self._cluster_seeds_done():
             return False
 
         scheduler = self.hooks.get_scheduler()
@@ -1136,7 +1190,9 @@ class ClusterNode:
             return True
         project = safe_get_config(self.settings, 'PROJECT_NAME', 'crawlo')
         spider_name = safe_get_config(self.settings, 'SPIDER_NAME', 'default')
-        seed_lock_key = ClusterKeys(project, spider_name).seed_generator_lock
+        keys = ClusterKeys(project, spider_name)
+        seed_lock_key = keys.seed_generator_lock
+        self._seed_keys = keys
         if not await self.try_acquire_seed_lock_atomic(
             seed_lock_key, project, spider_name
         ):
@@ -1144,23 +1200,141 @@ class ClusterNode:
                 f"Worker {self.state.worker_id}: another Worker is generating "
                 f"seed URLs, skipping start_requests"
             )
+            # 持有者在生成完成前退出时由本 Worker 接手（seed_watch_loop）
+            self._awaiting_cluster_seeds = True
             return False
         self.seed_lock_key = seed_lock_key
         self.seed_renewal_task = asyncio.create_task(self.renew_seed_role())
         return True
 
     async def cancel_seed_renewal(self) -> None:
-        """停止种子锁续期任务（不释放锁；释放在 :meth:`stop` 中）"""
-        task = self.seed_renewal_task
-        if task and not task.done():
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
-            except Exception as e:
-                self.logger.debug("Seed renewal task completed with error: %s", e)
+        """停止种子锁续期任务（不释放锁；释放在 :meth:`stop` 中）。
+
+        引擎结束爬取时调用：同时停止种子接手的关注任务与接手后启动的种子生成任务（STAB-15）。
+        """
+        for task in (
+            self.seed_renewal_task,
+            self._seed_watch_task,
+            self._seed_takeover_task,
+        ):
+            if task and not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+                except Exception as e:
+                    self.logger.debug("Seed task completed with error: %s", e)
         self.seed_renewal_task = None
+        self._seed_watch_task = None
+        self._seed_takeover_task = None
+
+    # ---- STAB-15：种子已全部生成标记与接手 ----
+    async def mark_seeds_done(self) -> None:
+        """本 Worker（种子锁持有者）跑完 ``start_requests`` 后调用：写入集群级完成标记。
+
+        正常耗尽与 ``start_requests`` 抛错都算完成（生成器已结束，接手重跑也只会再次失败）；
+        被停止 / 取消而中断的生成不调用。非分布式或未持有种子锁时为空操作。
+        """
+        keys = self._seed_keys
+        redis = self.state.redis
+        if keys is None or redis is None or not self.seed_lock_key:
+            return
+        try:
+            await redis.set(keys.seed_generator_done, self.state.worker_id or "1")
+        except Exception as e:
+            self.logger.warning("Failed to write seed completion marker: %s", e)
+
+    async def _cluster_seeds_done(self) -> bool:
+        """集群种子是否已全部生成（读完成标记；读到后不再关注种子锁）"""
+        if not self._awaiting_cluster_seeds:
+            return True
+        keys = self._seed_keys
+        redis = self.state.redis
+        if keys is None or redis is None:
+            return True
+        if await redis.exists(keys.seed_generator_done):
+            self._awaiting_cluster_seeds = False
+        return not self._awaiting_cluster_seeds
+
+    def _seed_watch_interval(self) -> float:
+        # 复用心跳间隔：持有者失效以心跳超时（CLUSTER_WORKER_TIMEOUT）或锁过期为准，检查不必更频繁
+        return max(
+            1.0,
+            float(safe_get_config(self.settings, 'CLUSTER_HEARTBEAT_INTERVAL', 15)),
+        )
+
+    async def seed_watch_loop(self) -> None:
+        """没抢到种子锁的 Worker：种子全部生成前定期检查，持有者失效后抢锁接手（STAB-15）。
+
+        持有者健在时（心跳在活跃列表中，锁每 ``SEED_RENEW_INTERVAL`` 秒续期、TTL 为其 2 倍）
+        Lua 返回 0，不会误接手；持有者心跳超时（kill -9 / 崩溃）或锁已释放 / 过期才抢到锁。
+        """
+        interval = self._seed_watch_interval()
+        while self.hooks.is_running() and self._awaiting_cluster_seeds:
+            try:
+                if await self._cluster_seeds_done():
+                    break
+                if not self.paused and await self._try_take_over_seeds():
+                    break
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                self.logger.debug("Seed watch check failed: %s", e)
+            try:
+                await asyncio.wait_for(self._stop_signal.wait(), timeout=interval)
+                break
+            except asyncio.TimeoutError:
+                pass
+
+    async def _try_take_over_seeds(self) -> bool:
+        """种子锁失效且种子未全部生成时抢锁并重新运行 start_requests；返回是否已接手"""
+        keys = self._seed_keys
+        redis = self.state.redis
+        registry = self.state.registry
+        if keys is None or redis is None or registry is None:
+            return False
+        my_id = self.state.worker_id
+        active = [w for w in await self.list_active_worker_ids(registry, redis) if w]
+        if my_id not in active:
+            # 自己的心跳都还不可见时无法判断持有者是否存活
+            return False
+        args = [my_id, self.SEED_LOCK_TTL, len(active)] + active
+        result = await redis.eval(
+            SEED_TAKEOVER_LUA,
+            2,
+            keys.seed_generator_lock,
+            keys.seed_generator_done,
+            *args,
+        )
+        result_int = int(result) if result is not None else 0
+        if result_int < 0:
+            self._awaiting_cluster_seeds = False
+            return False
+        if result_int == 0:
+            return False
+        self.logger.warning(
+            f"Worker {my_id}: seed lock holder left before seed generation completed, "
+            f"taking over start_requests (seeds already enqueued or crawled are "
+            f"filtered by request dedup)"
+        )
+        self.inc_stats_counter('cluster/seed_takeover', 1)
+        self.seed_lock_key = keys.seed_generator_lock
+        self._awaiting_cluster_seeds = False
+        self.seed_renewal_task = asyncio.create_task(self.renew_seed_role())
+        start = getattr(self.hooks, 'start_seed_generation', None)
+        task = None
+        try:
+            task = await start() if start is not None else None
+        except Exception as e:
+            # 与启动时解析失败不同，这里不中断本 Worker：记为种子生成结束，已入队的请求照常处理
+            self.logger.error(f"解析 start_requests 失败（接手种子生成）: {e}")
+            task = None
+        if task is None and self.hooks.is_running():
+            # 没有生成任务（start_requests 返回 None 等）：记为种子生成结束，避免其他 worker 一直等待
+            await self.mark_seeds_done()
+        self._seed_takeover_task = task
+        return True
 
     async def list_active_worker_ids(self, registry: Any, redis: Any) -> list:
         """
@@ -1216,6 +1390,7 @@ class ClusterNode:
         redis = self.state.redis
         if redis is None:
             return False
+        done_key = ClusterKeys(project, spider_name).seed_generator_done
 
         # 1. 等待自身注册可见（保证活跃列表至少能看到自己，避免 active=[]）
         if registry is not None:
@@ -1247,7 +1422,10 @@ class ClusterNode:
                         )
 
                 args = [my_id, self.SEED_LOCK_TTL, len(active_workers)] + active_workers
-                result = await redis.eval(self.SEED_LOCK_LUA, 1, seed_lock_key, *args)
+                # 抢到锁时同一脚本内清除上一轮的种子完成标记（STAB-15）
+                result = await redis.eval(
+                    SEED_LOCK_START_LUA, 2, seed_lock_key, done_key, *args
+                )
                 result_int = int(result) if result is not None else 0
 
                 if result_int == 1:
@@ -1291,6 +1469,8 @@ class ClusterNode:
                     acquired = await redis.set(
                         seed_lock_key, my_id, nx=True, ex=self.SEED_LOCK_TTL
                     )
+                    if acquired:
+                        await redis.delete(done_key)
                     return bool(acquired)
                 except Exception as fallback_err:
                     self.logger.error(
@@ -1419,12 +1599,43 @@ class ClusterNode:
             return None
         return request
 
+    def mark_active(self) -> None:
+        """主循环取到请求：结束当前空闲期（下次取不到请求时重新计时，STAB-02）。
+
+        此前只有 :meth:`_on_idle` 自己读到请求时才重置空闲起点；主循环经非阻塞出队取到请求时
+        不重置，之前某次短暂空闲留下的起点一直保留，之后一次取不到请求（如 Redis 卡住导致读失败）
+        就按"已空闲超时"立即退出。
+        """
+        self.idle_since = None
+        self.idle_scan_counter = 0.0
+
+    def _locally_busy(self) -> bool:
+        """本 Worker 是否仍有在途请求（有在途时不算空闲：其子请求还会入队）"""
+        try:
+            count = self.hooks.inflight_count()
+        except Exception:
+            return False
+        return isinstance(count, int) and count > 0
+
+    def _idle_blocked(self) -> bool:
+        """不开始 / 不累计空闲：本 Worker 有在途请求，或集群种子尚未全部生成（STAB-15）"""
+        return self._awaiting_cluster_seeds or self._locally_busy()
+
+    #: 空闲阻塞出队比请求的等待时间多出这么多秒才返回、且没有读到消息时，视为队列后端卡住
+    #: （读超时 / 等待连接），这段时间不计入空闲（STAB-02）
+    _QUEUE_STALL_GRACE = 5.0
+
     async def _on_idle(self, idle_count: int) -> bool:
         """集成主动 XCLAIM 扫描（双层回收的主动层）：
 
         - 累计 idle 时间达到阈值后，扫描 stale pending 消息并重新入队
         - 回收到消息时重置 idle 计时器，避免在新任务消费前超时退出
+        - 本 Worker 仍有在途请求、或读队列失败 / 卡住期间不累计空闲（STAB-02）
         """
+        if self._idle_blocked():
+            # 在途请求结束前不算空闲：它们的子请求会入队，且可能仍在等待卡住的 Redis；
+            # 集群种子尚未全部生成时同样不算空闲（STAB-15）
+            self.idle_since = None
         idle_timeout = self.idle_timeout
         if idle_timeout > 0:
             if self.idle_since is not None:
@@ -1464,8 +1675,26 @@ class ClusterNode:
             self.idle_since = None
             self.idle_scan_counter = 0.0
             self.hooks.dispatch(request)
+        elif actual_wait > wait_timeout + self._QUEUE_STALL_GRACE:
+            # 读超时 / 等待连接远超请求的阻塞时间：队列后端卡住（如 CLIENT PAUSE），不是队列空
+            self.logger.warning(
+                "Queue read stalled for %.0fs (requested %.0fs); not counted as idle",
+                actual_wait,
+                wait_timeout,
+            )
+            if self.idle_since is not None:
+                self.idle_since += actual_wait
         else:
-            if self.idle_since is None:
+            if self._awaiting_cluster_seeds:
+                # 队列空时顺带读一次种子完成标记（不必等关注循环的下一轮），读到后开始空闲计时
+                try:
+                    await self._cluster_seeds_done()
+                except Exception as e:
+                    self.logger.debug("Seed completion marker check failed: %s", e)
+            if self._idle_blocked():
+                # 本 Worker 仍有在途请求 / 集群种子未生成完：不开始空闲计时（stale 扫描照常）
+                self.idle_since = None
+            elif self.idle_since is None:
                 self.idle_since = time.monotonic()
 
             self.idle_scan_counter += actual_wait

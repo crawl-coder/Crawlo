@@ -102,6 +102,8 @@ class RuntimeDispatcher(RequestDispatcher):
                 requests.append(request)
             if requests:
                 idle_count = 0
+                if distributed:
+                    node.mark_active()  # 结束空闲期（STAB-02）
                 await self.dispatch_requests(requests, 0)
                 continue
 

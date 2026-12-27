@@ -47,7 +47,8 @@ def test_error_reason_is_failure():
 
 def test_shutdown_and_missing_reason_are_not_failures():
     r1, r2 = _crawl_results([_fake("a", "shutdown"), SimpleNamespace()], ["a", "b"])
-    assert r1["success"] is True and r1["reason"] == "shutdown"
+    # STAB-05：被中断（shutdown）不算成功，但退出码仍为 0（见 test_stab05_run_result）
+    assert r1["success"] is False and r1["reason"] == "shutdown"
     # 取不到 Crawler 信息时按名字列表兜底、原因记 finished
     assert r2 == {"spider": "b", "success": True, "reason": "finished", "stats": None}
 

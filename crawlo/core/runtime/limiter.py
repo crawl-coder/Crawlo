@@ -84,6 +84,8 @@ class Limiter:
         self._domains: Dict[str, _DomainState] = {}
         self._waiters: Deque[Tuple[str, asyncio.Future]] = deque()
         self.in_use = 0
+        #: 运行期间同时占用的下载槽峰值（结束统计 ``max_concurrent_seen``，STAB-12）
+        self.max_in_use = 0
         #: 正在 acquire 中的请求数（等域名延迟 + 等槽）
         self.waiting = 0
         #: 其中正在等待域名延迟或分布式令牌（不占就绪窗口）的请求数
@@ -164,6 +166,8 @@ class Limiter:
                 if self.in_use < self.capacity and state.active < self.per_domain:
                     woken = False
                     self.in_use += 1
+                    if self.in_use > self.max_in_use:
+                        self.max_in_use = self.in_use
                     state.active += 1
                     state.next_allowed = now + self._delay_fn(domain)
                     return Slot(domain)
